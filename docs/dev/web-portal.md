@@ -3631,7 +3631,10 @@ The `voice-notes` component and its fragment and script require
 
 * `GET /api/component/voice-notes/list` returns indexed note metadata,
   `has_transcript`, `has_enrichment`, `title`, and `enrichment_error`, without
-  transcript or summary text.
+  transcript or summary text. Ready-catalog requests use cached metadata only;
+  they never load or rebuild the index or probe artifact files. Preparation,
+  recovery, or a busy catalog returns a retryable `503`. The fragment shares
+  in-flight list requests and retries failures at five-second intervals.
 * `GET /api/component/voice-notes/status` returns recording and service attempt
   snapshots, setup status, backend, cached total/free capacity, and a
   `processing` object. Its `state` is `idle`, `waiting`, `running`, or
@@ -3644,6 +3647,12 @@ The `voice-notes` component and its fragment and script require
   saved transcript and enrichment, or `null` for missing results. An
   `enrichment_error` reports an unreadable saved enrichment.
   An enrichment summary may be an empty string; the title remains nonblank.
+  Detail loading runs on a dedicated internal-stack storage worker, not
+  AsyncTCP. Only one detail request is admitted at a time, including its
+  response lifetime. Additional requests, interrupted loads, or a load exceeding
+  30 seconds return retryable `503` errors. Response polling does not wait on
+  catalog locks or perform storage I/O. Disconnecting cancels the worker's own
+  operation at its next safe checkpoint and releases its note reader.
 * `POST /api/component/voice-notes/process?id=<id>` accepts missing work with
   HTTP `202`, or returns `200` with `unchanged` if both results exist.
   `retranscribe` replaces only a transcript and `regenerate` replaces only a
@@ -3661,6 +3670,13 @@ can browse the directory and read its files. Generic Storage deletion does not
 coordinate with the recorder or update its index. Manual firmware upload and
 factory reset return a retryable `409` while recorder cancellation is pending,
 or `503` if it cannot stop safely.
+
+The recorder worker prepares and, when needed, reconciles the existing
+`FsIndexedStore` after normal runtime initialization. Artifact saves persist a
+dirty schema marker before changing files, update indexed artifact availability
+and title metadata, then mark the index clean. Interrupted saves are reconciled
+before cached metadata becomes available again. Automatic discovery uses the
+cached index on catalog/configuration changes, not periodic artifact probes.
 
 Feature-gated `/api/config` fields are `voice_notes_auto_process` and, for each
 of `transcription` and `llm`, `voice_notes_<service>_endpoint`,

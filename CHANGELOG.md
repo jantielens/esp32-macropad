@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-26
+ms.date: 2026-11-27
 ms.topic: reference
 ---
 
@@ -95,6 +95,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Prevent Voice Notes list polling from blocking boot on slow SD storage.
+  Cache artifact availability and titles in the existing filesystem index,
+  recover interrupted updates, and defer catalog preparation and automatic
+  processing until normal runtime starts. Bound portal list requests and back
+  off polling after failures.
+* Prevent Voice Notes detail requests from blocking the networking task during
+  result saves. Load details on a storage worker with bounded admission, a
+  timeout, and cancellation when the browser disconnects.
+* Include HTTP/TLS error codes and internal RAM/PSRAM availability in Voice Notes
+  transport failure logs instead of suggesting only a connectivity problem.
+  Keep TLS allocation and retry behavior unchanged.
 * Prevent Save volume and Save brightness actions from crashing when invoked
   on a PSRAM-backed display task. Persist the selected level on the main loop
   and continue the action list only after a successful save.

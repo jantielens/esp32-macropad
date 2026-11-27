@@ -392,6 +392,10 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 #if HAS_AUTO_SHUTDOWN
 	auto_shutdown_configure(device_config.auto_shutdown_timeout_seconds);
 #endif
+	#if HAS_VOICE_NOTES
+	voice_notes_start_runtime();
+	if (!voice_notes_processing_init()) LOGE("Main", "Voice Notes processing initialization failed");
+	#endif
 }
 
 bool app_continue_offline_from_setup() {
@@ -779,7 +783,6 @@ void setup()
 
 	#if HAS_VOICE_NOTES
 	if (!voice_notes_init()) LOGE("Main", "Voice Notes initialization failed");
-	else if (!voice_notes_processing_init()) LOGE("Main", "Voice Notes processing initialization failed");
 	#endif
 
 	bool enter_setup_ap = (boot_mode == PowerMode::Ap);

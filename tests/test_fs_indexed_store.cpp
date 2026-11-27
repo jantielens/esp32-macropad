@@ -8,6 +8,13 @@
 
 FakeIndexedStorage LittleFS;
 
+bool storage_write_atomic(const char* path, const uint8_t* bytes, size_t length) {
+    if (LittleFS.short_write || LittleFS.fail_rename || path == LittleFS.fail_remove_path)
+        return false;
+    LittleFS.files[path] = std::vector<uint8_t>(bytes, bytes + length);
+    return true;
+}
+
 namespace {
 bool fail_allocation = false;
 bool have_psram = false;
@@ -187,6 +194,63 @@ TEST_F(IndexedStoreTest, ReportsIoAndDeletionFailuresWithoutLosingEntry) {
     EXPECT_TRUE(store.remove("first"));
 }
 
+TEST_F(IndexedStoreTest, CachedReadsNeverLoadOrRecoverAndPatchesOwnStrings) {
+    FsIndexedStore store("/clips", kFields, 4, nullptr, 0, ".wav", voice_notes_metadata_read_metadata);
+    JsonDocument output;
+    EXPECT_FALSE(store.copy_manifest(output, true));
+    EXPECT_TRUE(LittleFS.opens.empty());
+    ASSERT_TRUE(store.begin());
+    add_wav("/clips/first.wav");
+    JsonDocument fields;
+    ASSERT_TRUE(store.register_pre_written("first", 123, fields.to<JsonObject>()));
+    char title[] = "Saved title";
+    fields["title"] = static_cast<const char*>(title);
+    ASSERT_TRUE(store.patch_entry("first", fields.as<JsonObject>()));
+    memset(title, 'x', strlen(title));
+    const auto opens = LittleFS.opens;
+    ASSERT_TRUE(store.copy_manifest(output, true));
+    EXPECT_STREQ(output["entries"][0]["title"], "Saved title");
+    EXPECT_EQ(LittleFS.opens, opens);
+    LittleFS.short_write = true;
+    EXPECT_FALSE(store.patch_entry("first", fields.as<JsonObject>()));
+    const auto failed_opens = LittleFS.opens;
+    EXPECT_FALSE(store.copy_manifest(output, true));
+    EXPECT_EQ(LittleFS.opens, failed_opens);
+}
+
+TEST_F(IndexedStoreTest, RefreshesLegacyArtifactMetadataAndRecoversManifestBackup) {
+    const char* const fields[] = {"size_bytes", "duration_ms", "has_transcript",
+                                  "has_enrichment", "title", "enrichment_error"};
+    LittleFS.mkdir("/clips");
+    add_wav("/clips/first.wav");
+    const char legacy[] = R"({"entries":[{"id":"first","created_at":123,"duration_ms":10}]})";
+    LittleFS.files["/clips/_index.json.bak"] = std::vector<uint8_t>(legacy, legacy + strlen(legacy));
+    const char enrichment[] = R"({"enrichment":{"title":"Recovered title"}})";
+    LittleFS.files["/clips/first.enrichment.json.bak"] =
+        std::vector<uint8_t>(enrichment, enrichment + strlen(enrichment));
+    LittleFS.files["/clips/first.json"] = {'{', '}'};
+    FsIndexedStore store("/clips", fields, 6, nullptr, 0, ".wav", voice_notes_metadata_read_metadata);
+    ASSERT_TRUE(store.begin());
+    ASSERT_TRUE(store.refresh_metadata());
+    JsonDocument output;
+    ASSERT_TRUE(store.copy_manifest(output, true));
+    EXPECT_EQ(output["entries"][0]["created_at"].as<uint32_t>(), 123u);
+    EXPECT_TRUE(output["entries"][0]["has_transcript"].as<bool>());
+    EXPECT_TRUE(output["entries"][0]["has_enrichment"].as<bool>());
+    EXPECT_STREQ(output["entries"][0]["title"], "Recovered title");
+    LittleFS.files["/clips/first.enrichment.json.bak"] = {'{'};
+    ASSERT_TRUE(store.refresh_metadata());
+    ASSERT_TRUE(store.copy_manifest(output, true));
+    EXPECT_TRUE(output["entries"][0]["title"].isNull());
+    EXPECT_NE(output["entries"][0]["enrichment_error"].as<std::string>(), "");
+    EXPECT_FALSE(store.refresh_metadata([] { return false; }));
+    EXPECT_FALSE(store.copy_manifest(output, true));
+    ASSERT_TRUE(store.begin());
+    LittleFS.fail_open_path = "/clips/first.enrichment.json.bak";
+    EXPECT_FALSE(store.refresh_metadata());
+    EXPECT_FALSE(store.copy_manifest(output, true));
+}
+
 TEST_F(IndexedStoreTest, RejectsInvalidPayloadAndManifestWriteFailure) {
     FsIndexedStore store("/clips", kFields, 4, nullptr, 0, ".wav", voice_notes_metadata_read_metadata);
     ASSERT_TRUE(store.begin());
@@ -202,7 +266,7 @@ TEST_F(IndexedStoreTest, RejectsInvalidPayloadAndManifestWriteFailure) {
     LittleFS.fail_rename = true;
     EXPECT_FALSE(store.register_pre_written("first", 0, metadata.as<JsonObject>()));
     ASSERT_TRUE(LittleFS.remove("/clips/first.wav"));
-    EXPECT_TRUE(store.list().isEmpty());
+    EXPECT_EQ(store.count(), 0);
     LittleFS.fail_rename = false;
     EXPECT_EQ(store.count(), 0);
 }

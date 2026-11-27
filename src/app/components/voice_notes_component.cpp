@@ -1,5 +1,6 @@
 #include "component_registry.h"
 #include "voice_notes.h"
+#include "voice_notes_detail.h"
 #include "voice_notes_file.h"
 #include "voice_note_range.h"
 #include "voice_notes_processing.h"
@@ -11,20 +12,9 @@
 #include <ArduinoJson.h>
 #include <memory>
 #include <new>
-#include <ctype.h>
 #include <esp_heap_caps.h>
 
 namespace {
-bool voice_note_valid_string(JsonVariantConst value, bool nonblank) {
-    if (!value.is<const char*>()) return false;
-    const JsonString text = value.as<JsonString>();
-    if (!text.c_str() || strlen(text.c_str()) != text.size()) return false;
-    if (!nonblank) return true;
-    for (size_t i = 0; i < text.size(); ++i)
-        if (!isspace(static_cast<unsigned char>(text.c_str()[i]))) return true;
-    return false;
-}
-
 bool voice_note_id_valid(const String& id) {
     if (id.length() != 16) return false;
     for (size_t i = 0; i < id.length(); ++i) {
@@ -77,7 +67,7 @@ void voice_notes_send_json(AsyncWebServerRequest* request,
 void voice_notes_list_get(AsyncWebServerRequest* request) {
     auto list = std::make_shared<VoiceNotesResponse>();
     if (!voice_notes_list(list->document)) {
-        web_portal_send_json_error(request, 503, "Note catalog unavailable");
+        web_portal_send_json_error(request, 503, "Note catalog preparing or temporarily unavailable");
         return;
     }
     voice_notes_send_json(request, list);
@@ -135,70 +125,76 @@ void voice_notes_status_get(AsyncWebServerRequest* request) {
     web_portal_send_json_sized(request, doc);
 }
 
+class VoiceNotesDetailResponse final : public AsyncWebServerResponse {
+public:
+    explicit VoiceNotesDetailResponse(std::shared_ptr<VoiceNotesDetail> detail)
+        : detail_(std::move(detail)) {}
+    ~VoiceNotesDetailResponse() override {
+        detail_->cancelled.store(true, std::memory_order_release);
+    }
+
+    bool _sourceValid() const override { return true; }
+    bool _finished() const override { return response_ && response_->_finished(); }
+    bool _failed() const override { return response_ && response_->_failed(); }
+    void _respond(AsyncWebServerRequest* request) override { _ack(request, 0, 0); }
+
+    size_t _ack(AsyncWebServerRequest* request, size_t length, uint32_t time) override {
+        if (response_) return response_->_ack(request, length, time);
+        const bool complete = detail_->complete.load(std::memory_order_acquire);
+        const bool timeout = detail_->timed_out();
+        if (!complete && !timeout) return 0;
+        if (!complete || detail_->status != 200) {
+            detail_->cancelled.store(true, std::memory_order_release);
+            JsonDocument error;
+            error["error"] = complete ? detail_->error : "Note detail loading timed out; retry";
+            String json;
+            serializeJson(error, json);
+            response_.reset(request->beginResponse(complete ? detail_->status : 503,
+                                                  "application/json", json));
+        } else {
+            const auto body = detail_;
+            const size_t size = measureJson(body->document);
+            response_.reset(request->beginResponse("application/json", size,
+                [body, size](uint8_t* buffer, size_t max_len, size_t index) -> size_t {
+                    if (index >= size) return 0;
+                    const size_t count = min(max_len, size - index);
+                    ChunkPrint output(buffer, index, count);
+                    serializeJson(body->document, output);
+                    return count;
+                }));
+        }
+        if (!response_) {
+            LOGE("VoiceNotes", "Cannot create detail response");
+            request->client()->close();
+            return 0;
+        }
+        for (const auto& header : _headers) response_->addHeader(header);
+        response_->_respond(request);
+        return 0;
+    }
+private:
+    std::shared_ptr<VoiceNotesDetail> detail_;
+    std::unique_ptr<AsyncWebServerResponse> response_;
+};
+
 void voice_notes_detail_get(AsyncWebServerRequest* request) {
     const String id = request->hasParam("id") ? request->getParam("id")->value() : "";
     if (!voice_note_id_valid(id)) {
         web_portal_send_json_error(request, 400, "Invalid note ID");
         return;
     }
-    File recording;
-    if (voice_note_file_error(request, voice_notes_open(id.c_str(), &recording))) return;
-    auto detail = std::make_shared<VoiceNotesResponse>();
-    const bool found = voice_notes_read_metadata(id.c_str(), detail->document["note"].to<JsonObject>());
-    if (!found || detail->document.overflowed()) {
-        voice_notes_close(&recording, id.c_str());
-        web_portal_send_json_error(request, 503, "Note metadata unavailable");
+    auto detail = voice_notes_detail_request(id.c_str());
+    if (!detail) {
+        web_portal_send_json_error(request, 503, "Note details busy or unavailable; retry");
         return;
     }
-    File transcript;
-    const VoiceNoteFileStatus status = voice_notes_open_artifact(id.c_str(), VoiceNoteArtifact::Transcript, &transcript);
-    if (status == VoiceNoteFileStatus::Ready) {
-        JsonDocument saved(&detail->allocator);
-        const DeserializationError error = deserializeJson(saved, transcript);
-        transcript.close();
-        JsonObjectConst value = saved["transcript"].as<JsonObjectConst>();
-        if (error || saved.overflowed() || value.isNull() ||
-            !value["text"].is<const char*>() || !value["model"].is<const char*>() ||
-            !value["created_at"].is<uint32_t>()) {
-            voice_notes_close(&recording, id.c_str());
-            web_portal_send_json_error(request, 500, "Saved transcript is invalid");
-            return;
-        }
-        detail->document["transcript"].set(value);
-    } else if (status == VoiceNoteFileStatus::NotFound) {
-        detail->document["transcript"] = nullptr;
-    } else {
-        voice_notes_close(&recording, id.c_str());
-        voice_note_file_error(request, status);
+    auto* response = new (std::nothrow) VoiceNotesDetailResponse(detail);
+    if (!response) {
+        detail->cancelled.store(true, std::memory_order_release);
+        web_portal_send_json_error(request, 503, "Cannot start note detail response");
         return;
     }
-    detail->document["enrichment"] = nullptr;
-    detail->document["enrichment_error"] = "";
-    File enrichment;
-    const VoiceNoteFileStatus enrichment_status =
-        voice_notes_open_artifact(id.c_str(), VoiceNoteArtifact::Enrichment, &enrichment);
-    if (enrichment_status == VoiceNoteFileStatus::Ready) {
-        JsonDocument saved(&detail->allocator);
-        const DeserializationError error = deserializeJson(saved, enrichment);
-        enrichment.close();
-        JsonObjectConst value = saved["enrichment"].as<JsonObjectConst>();
-        if (error == DeserializationError::NoMemory || saved.overflowed()) {
-            voice_notes_close(&recording, id.c_str());
-            web_portal_send_json_error(request, 503, "Voice Notes response memory unavailable");
-            return;
-        }
-        if (error || value.isNull() || !voice_note_valid_string(value["title"], true) ||
-            !voice_note_valid_string(value["summary"], false) || !value["model"].is<const char*>() ||
-            !value["created_at"].is<uint32_t>()) {
-            detail->document["enrichment_error"] = "Saved title and summary are invalid";
-        } else {
-            detail->document["enrichment"].set(value);
-        }
-    } else if (enrichment_status != VoiceNoteFileStatus::NotFound) {
-        detail->document["enrichment_error"] = "Saved title and summary are unavailable";
-    }
-    voice_notes_close(&recording, id.c_str());
-    voice_notes_send_json(request, detail);
+    request->send(response);
 }
 
 void voice_notes_process_post(AsyncWebServerRequest* request, VoiceNotesProcessingMode mode) {

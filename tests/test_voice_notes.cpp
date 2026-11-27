@@ -1,5 +1,6 @@
 #include "voice_notes.h"
 #include "voice_notes_file.h"
+#include "voice_notes_detail.h"
 #include "audio_input.h"
 #include "rtos_task_utils.h"
 #include "fs_health.h"
@@ -115,6 +116,10 @@ std::atomic<bool> block_capacity{false};
 std::atomic<bool> capacity_entered{false};
 std::atomic<bool> block_write{false};
 std::atomic<bool> write_entered{false};
+std::atomic<bool> block_artifact_save{false};
+std::atomic<bool> artifact_save_entered{false};
+std::atomic<bool> block_detail_read{false};
+std::atomic<bool> detail_read_entered{false};
 std::atomic<bool> fail_stop{false};
 std::atomic<bool> block_stop{false};
 std::atomic<bool> stop_entered{false};
@@ -164,12 +169,6 @@ void begin_ota_during_read(const char* path, size_t) {
     assert(ota_activity_try_begin());
 }
 #endif
-
-void interrupt_candidate_scan(const char* path) {
-    if (!strstr(path, ".json")) return;
-    LittleFS.exists_hook = nullptr;
-    assert(voice_notes_command(VoiceNoteCommand::Start, 2040));
-}
 
 void usage_hook() {
     if (!block_capacity) return;
@@ -228,7 +227,11 @@ void log_noop(const char* module, const char* format, ...) {
 
 bool storage_mount() { return true; }
 bool storage_write_atomic(const char* path, const uint8_t* bytes, size_t length) {
-    if (fail_transcript_write) return false;
+    if (block_artifact_save && strstr(path, "/_index.json")) {
+        artifact_save_entered = true;
+        while (block_artifact_save) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (fail_transcript_write && !strstr(path, "/_index.json")) return false;
     LittleFS.files[path] = std::vector<uint8_t>(bytes, bytes + length);
     return true;
 }
@@ -371,11 +374,18 @@ static bool wait_completion(uint32_t token) {
 }
 
 template <typename Predicate>
-static void wait_until(Predicate predicate) {
+static void wait_until(Predicate predicate, unsigned line = __builtin_LINE()) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!predicate() && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    assert(predicate());
+    if (!predicate()) {
+        VoiceNotesProcessingSnapshot state{};
+        voice_notes_processing_snapshot(&state);
+        fprintf(stderr, "Wait failed at line %u: processing=%s reason=%s service=%s\n", line,
+            voice_notes_processing_state_name(state.state), voice_notes_processing_reason_name(state.reason),
+            voice_notes_processing_service_name(state.service));
+        abort();
+    }
 }
 
 static VoiceNoteSnapshot snapshot() {
@@ -407,7 +417,40 @@ int main(int argc, char**) {
     no_psram = argc > 1;
     LittleFS.usage_hook = usage_hook;
     LittleFS.write_hook = write_hook;
+    LittleFS.mkdir("/storage");
+    LittleFS.mkdir("/storage/voice-notes");
+    const char recovered_id[] = "0000000000000001";
+    const char recovered_path[] = "/storage/voice-notes/0000000000000001.wav";
+    auto& recovered_wav = LittleFS.files[recovered_path];
+    recovered_wav.resize(VOICE_WAV_HEADER_BYTES + 320);
+    voice_wav_build_header(recovered_wav.data(), 320, 16000, 1, 16);
+    const char legacy[] = R"({"artifact_schema":0,"entries":[{"id":"0000000000000001","created_at":123,"duration_ms":10}]})";
+    LittleFS.files["/storage/voice-notes/_index.json"] =
+        std::vector<uint8_t>(legacy, legacy + strlen(legacy));
+    LittleFS.files["/storage/voice-notes/0000000000000001.json.bak"] = {'{', '}'};
     assert(voice_notes_init());
+    {
+        JsonDocument unavailable;
+        const auto opens = LittleFS.opens;
+        assert(!voice_notes_catalog_ready());
+        assert(!voice_notes_list(unavailable));
+        assert(LittleFS.opens == opens);
+#if USE_SD_STORAGE && HAS_AUTO_SHUTDOWN
+        assert(ota_activity_try_begin());
+        voice_notes_start_runtime();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        assert(!voice_notes_catalog_ready() && LittleFS.opens == opens);
+        ota_activity_finish();
+#endif
+        voice_notes_start_runtime();
+        wait_until([] { return voice_notes_catalog_ready(); });
+        assert(voice_notes_list(unavailable));
+        assert(unavailable["entries"][0]["created_at"].as<uint32_t>() == 123);
+        assert(unavailable["entries"][0]["has_transcript"].as<bool>());
+        VoiceNoteCursor next{};
+        if (!no_psram) assert(voice_notes_next_candidate({}, &next) == VoiceNoteCandidate::None);
+        assert(voice_notes_remove(recovered_id) == VoiceNoteFileStatus::Ready);
+    }
     voice_notes_binding_init();
     char latest[128] = {};
     assert(voice_notes_latest_transcript_resolve("text", latest, sizeof(latest)) ==
@@ -598,17 +641,122 @@ int main(int argc, char**) {
     assert(LittleFS.files.at(enrichment_path.c_str()) ==
         std::vector<uint8_t>(enrichment, enrichment + strlen(enrichment)));
     if (!no_psram) {
-        LittleFS.files[enrichment_path.c_str()] = {'{'};
+        const uint8_t corrupt[] = {'{'};
+        assert(voice_notes_write_artifact(saved.last_clip, VoiceNoteArtifact::Enrichment,
+            corrupt, sizeof(corrupt)));
         catalog.clear();
         assert(voice_notes_list(catalog));
         assert(catalog["entries"][0]["has_enrichment"].as<bool>());
         assert(catalog["entries"][0]["title"].isNull());
         assert(strlen(catalog["entries"][0]["enrichment_error"]) > 0);
-        LittleFS.files[enrichment_path.c_str()] =
-            std::vector<uint8_t>(enrichment, enrichment + strlen(enrichment));
+        assert(voice_notes_write_artifact(saved.last_clip, VoiceNoteArtifact::Enrichment,
+            reinterpret_cast<const uint8_t*>(enrichment), strlen(enrichment)));
+        const auto opens = LittleFS.opens;
+        unsigned filesystem_queries = 0;
+        static unsigned* queries = nullptr;
+        queries = &filesystem_queries;
+        LittleFS.exists_hook = [](const char*) { ++*queries; };
+        catalog.clear();
+        assert(voice_notes_list(catalog));
+        assert(voice_notes_has_artifact(saved.last_clip, VoiceNoteArtifact::Transcript));
+        VoiceNoteCursor next{};
+        assert(voice_notes_next_candidate({}, &next, true, true) == VoiceNoteCandidate::None);
+        JsonDocument recent;
+        assert(voice_notes_select_recent(recent, 20) == VoiceNoteRecentResult::Ready);
+        assert(voice_notes_enrich_recent(recent[0]) == VoiceNoteRecentResult::Ready);
+        LittleFS.exists_hook = nullptr;
+        queries = nullptr;
+        assert(filesystem_queries == 0 && LittleFS.opens == opens);
+        LittleFS.fail_open_path = enrichment_path.c_str();
+        assert(!voice_notes_write_artifact(saved.last_clip, VoiceNoteArtifact::Enrichment,
+            reinterpret_cast<const uint8_t*>(enrichment), strlen(enrichment)));
+        assert(!voice_notes_catalog_ready());
+        catalog.clear();
+        assert(!voice_notes_list(catalog));
+        LittleFS.fail_open_path.clear();
+        wait_until([] { return voice_notes_catalog_ready(); });
+        assert(voice_notes_list(catalog));
+        assert(strcmp(catalog["entries"][0]["title"], "First title") == 0);
     }
     voice_notes_close(&other, saved.last_clip);
     assert(LittleFS.files.at(path.c_str()) == original_wav);
+    if (!no_psram) {
+        File lease;
+        assert(voice_notes_open(saved.last_clip, &lease) == VoiceNoteFileStatus::Ready);
+        block_artifact_save = true;
+        artifact_save_entered = false;
+        std::thread saving([&] {
+            assert(voice_notes_write_artifact(saved.last_clip, VoiceNoteArtifact::Transcript,
+                reinterpret_cast<const uint8_t*>(next_transcript), strlen(next_transcript)));
+        });
+        wait_until([] { return artifact_save_entered.load(); });
+        const auto started = std::chrono::steady_clock::now();
+        auto detail = voice_notes_detail_request(saved.last_clip);
+        assert(detail && std::chrono::steady_clock::now() - started < std::chrono::milliseconds(100));
+        assert(!voice_notes_detail_request(saved.last_clip));
+        detail->cancelled = true;
+        std::weak_ptr<VoiceNotesDetail> abandoned = detail;
+        detail.reset();
+        block_artifact_save = false;
+        saving.join();
+        wait_until([&] { return abandoned.expired(); });
+        voice_notes_close(&lease, saved.last_clip);
+
+        detail = voice_notes_detail_request(saved.last_clip);
+        assert(detail);
+        wait_until([&] { return detail->complete.load(); });
+        assert(detail->status == 200);
+        assert(strcmp(detail->document["note"]["id"], saved.last_clip) == 0);
+        assert(strcmp(detail->document["transcript"]["text"], "next") == 0);
+        assert(strcmp(detail->document["enrichment"]["title"], "First title") == 0);
+        assert(!voice_notes_detail_request(saved.last_clip));
+        abandoned = detail;
+        detail.reset();
+        wait_until([&] { return abandoned.expired(); });
+
+        LittleFS.read_hook = [](const char* file, size_t) {
+            if (!strstr(file, ".json")) return;
+            assert(std::this_thread::get_id() != test_thread);
+            detail_read_entered = true;
+            while (block_detail_read) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        block_detail_read = true;
+        detail_read_entered = false;
+        detail = voice_notes_detail_request(saved.last_clip);
+        assert(detail);
+        wait_until([] { return detail_read_entered.load(); });
+        detail->cancelled = true;
+        abandoned = detail;
+        detail.reset();
+        block_detail_read = false;
+        wait_until([&] { return abandoned.expired(); });
+        block_detail_read = true;
+        detail_read_entered = false;
+        detail = voice_notes_detail_request(saved.last_clip);
+        assert(detail);
+        wait_until([] { return detail_read_entered.load(); });
+        audio_test_time_offset_us += int64_t(VOICE_NOTES_DETAIL_TIMEOUT_MS) * 1000;
+        assert(detail->timed_out());
+        block_detail_read = false;
+        wait_until([&] { return detail->complete.load(); });
+        assert(detail->status == 503);
+        audio_test_time_offset_us -= int64_t(VOICE_NOTES_DETAIL_TIMEOUT_MS) * 1000;
+        abandoned = detail;
+        detail.reset();
+        wait_until([&] { return abandoned.expired(); });
+        LittleFS.read_hook = nullptr;
+        for (auto& reader : readers)
+            assert(voice_notes_open(saved.last_clip, &reader) == VoiceNoteFileStatus::Ready);
+        for (auto& reader : readers) voice_notes_close(&reader, saved.last_clip);
+
+        detail = voice_notes_detail_request("0000000000000000");
+        assert(detail);
+        wait_until([&] { return detail->complete.load(); });
+        assert(detail->status == 404);
+        abandoned = detail;
+        detail.reset();
+        wait_until([&] { return abandoned.expired(); });
+    }
     if (!no_psram) {
         const std::string text = std::string(2048, 'x') + "\xe2\x82\xac[item:id]";
         JsonDocument full_artifact;
@@ -1126,6 +1274,7 @@ int main(int argc, char**) {
     const String buffered_sidecar = String("/storage/voice-notes/") + buffered.last_clip + ".json";
     LittleFS.fail_remove_path = buffered_sidecar.c_str();
     assert(voice_notes_remove(buffered.last_clip) == VoiceNoteFileStatus::Error);
+    wait_until([] { return voice_notes_catalog_ready(); });
     assert(voice_notes_exists(buffered.last_clip));
     LittleFS.fail_remove_path.clear();
     assert(voice_notes_remove(buffered.last_clip) == VoiceNoteFileStatus::Ready);
@@ -1162,11 +1311,6 @@ int main(int argc, char**) {
         assert(voice_notes_next_candidate({}, &candidate) == VoiceNoteCandidate::Interrupted);
         ota_activity_finish();
 #endif
-        LittleFS.exists_hook = interrupt_candidate_scan;
-        assert(voice_notes_next_candidate({}, &candidate) == VoiceNoteCandidate::Interrupted);
-        assert(wait_completion(2040));
-        assert(voice_notes_command(VoiceNoteCommand::Discard, 2041));
-        assert(wait_completion(2041));
         assert(voice_notes_next_candidate({}, &candidate) == VoiceNoteCandidate::Found);
         {
             std::lock_guard<std::mutex> lock(request_mutex);
@@ -1754,8 +1898,6 @@ int main(int argc, char**) {
         }
         assert(enrichment_retry_status() == "Retries halted");
         const unsigned halted_enrichment_requests = enrichment_requests;
-        const String resumed_transcript = String("/storage/voice-notes/") + resumed_id.c_str() + ".json";
-        assert(LittleFS.remove(resumed_transcript.c_str()));
         audio_test_time_offset_us += 6000000;
         wait_until([&] {
             return voice_notes_has_artifact(resumed_id.c_str(), VoiceNoteArtifact::Transcript) &&
@@ -1902,7 +2044,9 @@ int main(int argc, char**) {
     xTaskNotifyGive(&audio_test_worker_handle);
     xTaskNotifyGive(&audio_test_worker2_handle);
     if (audio_test_worker3.joinable()) xTaskNotifyGive(&audio_test_worker3_handle);
+    if (audio_test_worker4.joinable()) xTaskNotifyGive(&audio_test_worker4_handle);
     audio_test_worker.join();
     audio_test_worker2.join();
     if (audio_test_worker3.joinable()) audio_test_worker3.join();
+    if (audio_test_worker4.joinable()) audio_test_worker4.join();
 }

@@ -44,6 +44,12 @@ your browser's microphone. Recordings use the device input's native 16-bit PCM
 format and stay on its selected storage backend. Free space limits recording
 time; the device saves captured audio when it reaches the storage reserve.
 
+After startup, the device prepares the note catalog in the background. Recording
+and processing are unavailable until it is ready. The portal retries temporary
+catalog errors automatically. The first startup after an index change or an
+interrupted save can take longer while saved results are reconciled; existing
+recordings are retained.
+
 The latest saved ID remains available until the device restarts. A reboot,
 firmware update, factory reset, or device shutdown discards an unfinished
 recording. If a manual update or reset reports that recording is stopping,
@@ -63,13 +69,16 @@ or query. Select **Save**; a reboot is not required. Leave either key blank on
 later saves to keep its stored value.
 
 Enable **Automatically process saved notes** to include existing and future
-notes with missing results. Automatic processing waits for Wi-Fi and other
+notes with missing results. Automatic processing starts after normal device
+initialization and catalog preparation. It waits for Wi-Fi and other
 required resources; it does not connect Wi-Fi or keep the device awake. It
 retries each failing service after 30 seconds, 1 minute, and 5 minutes, then
 pauses automatic retries. Save another recording or start processing manually
 to begin a fresh cycle. Changing that service's settings also resets its cycle.
 Provider cooldowns remain in effect; new recordings do not clear access or
 configuration errors. Correct service settings if processing is blocked.
+Configuration-blocked services do not repeatedly scan saved files. Save corrected
+service settings or retry manually to resume them.
 
 Alternatively, add a **Voice notes > Process saved notes** action to start a
 best-effort pass without enabling automation. An offline or busy press schedules
@@ -84,7 +93,10 @@ In **Notes**, select **Process note**. Open **View details** to play the note an
 read its summary and transcript. Transcription sends the recording to Azure;
 title and summary generation sends the saved transcript. Keep recordings,
 downloads, and credentials protected. A failed attempt leaves saved results
-intact. Use **More actions** in details to replace a transcript or regenerate a
+intact. Details can take longer to load while results are being saved. If the
+device reports that details are busy, unavailable, or timed out, reopen
+**View details** after the save finishes.
+Use **More actions** in details to replace a transcript or regenerate a
 title and summary. These actions may incur service charges; retranscribing does
 not update an existing title or summary.
 

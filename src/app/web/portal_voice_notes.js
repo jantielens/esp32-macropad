@@ -4,6 +4,7 @@
   var playbackError = 'Could not play this recording. Try again.';
   var generation = 0, timer = null, selected = null, latest = null, rows = [], lastStatusError = '';
   var reconcileNeeded = false, lastAttempt = '', detailRefresh = null, selectionVersion = 0;
+  var catalogRequest = null, catalogNeedsLoad = false, catalogFailed = false;
   if (typeof window.registerConfigFields === 'function')
     window.registerConfigFields(['voice_notes_transcription_endpoint', 'voice_notes_transcription_deployment',
       'voice_notes_llm_endpoint', 'voice_notes_llm_deployment', 'voice_notes_auto_process']);
@@ -27,6 +28,30 @@
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
+  }
+
+  function fetchCatalog() {
+    if (catalogRequest && catalogRequest.token === generation) return catalogRequest.promise;
+    var pending = { token: generation, controller: new AbortController() };
+    var timeout = setTimeout(function () { pending.controller.abort(); }, 8000);
+    pending.promise = fetch(base + 'list', { signal: pending.controller.signal }).then(json)
+      .then(function (value) {
+        if (pending.token === generation) catalogFailed = false;
+        return value;
+      }, function (error) {
+        if (pending.token === generation) catalogFailed = true;
+        throw error;
+      }).then(function (value) {
+        clearTimeout(timeout);
+        if (catalogRequest === pending) catalogRequest = null;
+        return value;
+      }, function (error) {
+        clearTimeout(timeout);
+        if (catalogRequest === pending) catalogRequest = null;
+        throw error;
+      });
+    catalogRequest = pending;
+    return pending.promise;
   }
 
   function clipDate(entry) {
@@ -239,8 +264,8 @@
     return request;
   }
 
-  function reconcile(token, signal) {
-    return fetch(base + 'list', { signal: signal }).then(json).then(function (result) {
+  function reconcile(token) {
+    return fetchCatalog().then(function (result) {
       if (token !== generation) return;
       var entries = new Map((result.entries || []).map(function (entry) { return [entry.id, entry]; }));
       var refreshSelected = false;
@@ -285,7 +310,8 @@
             (enrichment.note_id === selected && enrichment.state === 'ready'))) refreshDetail(selected);
       }
       lastAttempt = attemptKey;
-      if (reconcileNeeded) return reconcile(token, controller.signal);
+      if (catalogNeedsLoad) return load();
+      if (reconcileNeeded) return reconcile(token);
     }).catch(function (error) {
       if (token === generation) {
         lastStatusError = error.name === 'AbortError' ? 'Voice Notes status request timed out.' : error.message;
@@ -293,7 +319,7 @@
       }
     }).then(function () {
       clearTimeout(timeout);
-      if (token === generation) timer = setTimeout(function () { poll(token); }, 2000);
+      if (token === generation) timer = setTimeout(function () { poll(token); }, catalogFailed ? 5000 : 2000);
     });
   }
 
@@ -421,9 +447,10 @@
 
   function load(initialStatus) {
     var token = generation;
+    catalogNeedsLoad = false;
     var existingList = document.getElementById('voice-notes-list');
     if (!existingList || !existingList.children.length) status('Loading voice notes...');
-    return Promise.all([fetch(base + 'list').then(json), initialStatus])
+    return Promise.all([fetchCatalog(), initialStatus])
       .then(function (results) {
         if (token !== generation) return;
         var result = results[0];
@@ -524,7 +551,12 @@
           group.appendChild(row);
         });
         updateStatus();
-      }).catch(function (error) { if (token === generation) status(error.message); });
+      }).catch(function (error) {
+        if (token === generation) {
+          catalogNeedsLoad = true;
+          status(error.name === 'AbortError' ? 'Voice Notes list request timed out.' : error.message);
+        }
+      });
   }
 
   window.init_voice_notes_fragment = function () {
@@ -536,6 +568,10 @@
     reconcileNeeded = false;
     lastAttempt = '';
     detailRefresh = null;
+    catalogNeedsLoad = false;
+    catalogFailed = false;
+    if (catalogRequest) catalogRequest.controller.abort();
+    catalogRequest = null;
     ++selectionVersion;
     var refresh = document.getElementById('voice-notes-refresh');
     if (refresh) refresh.addEventListener('click', function () {
@@ -560,6 +596,10 @@
       ++generation;
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      if (catalogRequest && catalogRequest.token === token) {
+        catalogRequest.controller.abort();
+        catalogRequest = null;
+      }
       document.querySelectorAll('#voice-notes-list audio, #voice-notes-detail-player audio').forEach(releaseAudio);
       window.removeEventListener('portal-fragment-leave', dispose);
     }

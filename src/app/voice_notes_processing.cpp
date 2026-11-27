@@ -508,10 +508,13 @@ void log_retry(const char* service, const Retry& retry, const PassService& pass)
 
 void worker(void*) {
     uint64_t next_scan = 0;
+    uint32_t catalog_revision = 0;
     for (;;) {
         VoiceNoteSnapshot recorder = {};
         voice_notes_snapshot(&recorder);
-        const bool discovery_available = !recorder.session_active && !ota_activity_is_busy();
+        const bool discovery_available = voice_notes_catalog_ready() &&
+            !recorder.session_active && !ota_activity_is_busy();
+        const uint32_t revision = voice_notes_catalog_revision();
         xSemaphoreTake(g_mutex, portMAX_DELAY);
         if (recorder.last_clip[0] && strcmp(recorder.last_clip, g_last_saved) != 0) {
             strlcpy(g_last_saved, recorder.last_clip, sizeof(g_last_saved));
@@ -520,23 +523,28 @@ void worker(void*) {
         }
         Work work = g_work;
         const bool scan = discovery_available && work == Work::None && g_config && g_config->auto_process &&
-                          (g_refresh || now_ms() >= next_scan);
-        const bool scan_llm = scan && configured(g_config->llm);
+                          (g_refresh || revision != catalog_revision || now_ms() >= next_scan);
+        const bool scan_tx = scan && !g_retry[0].setup_blocked && g_retry[0].failures < 4;
+        const bool scan_llm = scan && configured(g_config->llm) &&
+            !g_retry[1].setup_blocked && g_retry[1].failures < 4;
         if (scan) g_refresh = false;
         xSemaphoreGive(g_mutex);
         if (scan) {
             VoiceNoteCursor cursor = {}, candidate = {};
-            const VoiceNoteCandidate tx = voice_notes_next_candidate(cursor, &candidate, true, false);
+            const VoiceNoteCandidate tx = scan_tx
+                ? voice_notes_next_candidate(cursor, &candidate, true, false) : VoiceNoteCandidate::None;
             const VoiceNoteCandidate llm = scan_llm
                 ? voice_notes_next_candidate(cursor, &candidate, false, true) : VoiceNoteCandidate::None;
             xSemaphoreTake(g_mutex, portMAX_DELAY);
             if (tx == VoiceNoteCandidate::Interrupted || llm == VoiceNoteCandidate::Interrupted) {
                 g_refresh = true;
             } else {
-                g_pending_tx = tx != VoiceNoteCandidate::None;
-                g_pending_llm = llm != VoiceNoteCandidate::None;
-                next_scan = deadline(now_ms(), 5000);
+                if (scan_tx) g_pending_tx = tx != VoiceNoteCandidate::None;
+                if (scan_llm) g_pending_llm = llm != VoiceNoteCandidate::None;
+                catalog_revision = revision;
+                next_scan = UINT64_MAX;
                 if (tx == VoiceNoteCandidate::Error || llm == VoiceNoteCandidate::Error) {
+                    next_scan = deadline(now_ms(), 30000);
                     for (auto& retry : g_retry) {
                         if (retry.failures < 4 && now_ms() >= retry.retry_until &&
                             now_ms() >= retry.cooldown_until && !retry.setup_blocked)
@@ -548,7 +556,7 @@ void worker(void*) {
         }
         update_processing();
         xSemaphoreTake(g_mutex, portMAX_DELAY);
-        if (g_work == Work::None && g_config && g_config->auto_process &&
+        if (voice_notes_catalog_ready() && g_work == Work::None && g_config && g_config->auto_process &&
             g_processing.state == VoiceNotesProcessingState::Waiting &&
             g_processing.reason == VoiceNotesProcessingReason::None) {
             Job* job = static_cast<Job*>(heap_caps_malloc(sizeof(Job), kPsramCaps));
@@ -881,7 +889,8 @@ bool voice_notes_processing_init() {
 
 static VoiceNotesProcessingStart admit(const char* id, Work work, bool needs_tx, bool needs_llm,
                                        bool llm_depends_on_tx = false) {
-    if (!g_mutex || !g_config || !g_initialized) return VoiceNotesProcessingStart::Unavailable;
+    if (!g_mutex || !g_config || !g_initialized || !voice_notes_catalog_ready())
+        return VoiceNotesProcessingStart::Unavailable;
     if (ota_activity_is_busy()) return VoiceNotesProcessingStart::Busy;
     VoiceNoteSnapshot recorder = {};
     voice_notes_snapshot(&recorder);
@@ -946,6 +955,7 @@ VoiceNotesProcessingStart voice_notes_processing_start() {
 }
 VoiceNotesProcessingStart voice_notes_processing_start(const char* id, VoiceNotesProcessingMode mode) {
     if (!voice_notes_id_valid(id)) return VoiceNotesProcessingStart::InvalidId;
+    if (!voice_notes_catalog_ready()) return VoiceNotesProcessingStart::Unavailable;
     if (!voice_notes_exists(id)) return VoiceNotesProcessingStart::NotFound;
     const bool tx = voice_notes_has_artifact(id, VoiceNoteArtifact::Transcript);
     const bool llm = voice_notes_has_artifact(id, VoiceNoteArtifact::Enrichment);

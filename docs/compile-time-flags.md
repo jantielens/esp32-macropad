@@ -1646,6 +1646,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/voice_notes.h
   - src/app/voice_notes_binding.cpp
   - src/app/voice_notes_binding.h
+  - src/app/voice_notes_detail.cpp
+  - src/app/voice_notes_detail.h
   - src/app/voice_notes_enrichment.cpp
   - src/app/voice_notes_enrichment.h
   - src/app/voice_notes_enrichment_request.cpp

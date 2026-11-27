@@ -6,6 +6,7 @@
 #include "voice_notes_transcription_request.h"
 #include "net_activity.h"
 #include "time_service.h"
+#include "log_manager.h"
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
@@ -15,6 +16,20 @@
 namespace voice_notes_transport {
 constexpr uint32_t kPsramCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr uint32_t kTimeoutMs = 15000;
+
+inline void log_transport_failure(const char* service, int status, WiFiClientSecure& client) {
+    if (status >= 0) return;
+    char detail[80] = {};
+    const int tls_error = client.lastError(detail, sizeof(detail));
+    LOGW("VoiceNotes", "%s transport failed http_error=%d tls_error=%d detail=%.79s",
+         service, status, tls_error, tls_error < 0 ? detail : "No TLS error available");
+    LOGW("VoiceNotes", "%s heap after failure internal_free=%u internal_largest=%u psram_free=%u psram_largest=%u",
+         service,
+         unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+         unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+         unsigned(heap_caps_get_free_size(kPsramCaps)),
+         unsigned(heap_caps_get_largest_free_block(kPsramCaps)));
+}
 
 class ResponseStream : public Stream {
 public:

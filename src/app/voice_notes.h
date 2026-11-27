@@ -39,6 +39,8 @@ enum class VoiceNoteCandidate : uint8_t { Found, None, Error, Interrupted };
 enum class VoiceNoteRecentResult : uint8_t { Ready, Deferred, Error };
 
 bool voice_notes_init();
+void voice_notes_start_runtime();
+bool voice_notes_catalog_ready();
 bool voice_notes_command(VoiceNoteCommand command, uint32_t continuation_token,
                          bool type_after_transcription = false);
 bool voice_notes_take_typing_request(const char* id);

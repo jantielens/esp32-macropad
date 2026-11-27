@@ -105,7 +105,7 @@ public:
 
     // Call after Storage is mounted. Creates the base directory if missing.
     // Binary stores load their catalog here; JSON stores load it on first use.
-    bool begin();
+    bool begin(bool (*checkpoint)() = nullptr);
 
     // Write a new document to disk and append its entry to the manifest.
     // id           — unique document identifier (caller-managed, e.g. timestamp string).
@@ -145,11 +145,16 @@ public:
     String list();
 
     // Copy cached index data into a caller-owned document without String copies.
-    bool copy_manifest(JsonDocument& output);
-    bool copy_entry(const char* id, JsonObject output);
+    // cached_only forbids lazy filesystem loading/recovery in latency-sensitive callers.
+    bool copy_manifest(JsonDocument& output, bool cached_only = false);
+    bool copy_entry(const char* id, JsonObject output, bool cached_only = false);
     // Copies at most limit entries into an array, ordered by created_at and ID
     // descending. Selection scratch is allocated strictly in PSRAM.
-    bool copy_recent(JsonDocument& output, size_t limit);
+    bool copy_recent(JsonDocument& output, size_t limit, bool cached_only = false);
+
+    // Refresh configured binary metadata in one manifest write, preserving IDs,
+    // timestamps and unrelated fields. Call only from an I/O-capable worker.
+    bool refresh_metadata(bool (*checkpoint)() = nullptr);
 
     // Return the number of entries, or -1 on load or rebuild failure.
     int count();
@@ -192,8 +197,8 @@ public:
     bool clear_all();
 
 private:
-    bool _ensure_loaded();
-    bool _rebuild_manifest();
+    bool _ensure_loaded(bool (*checkpoint)() = nullptr);
+    bool _rebuild_manifest(bool (*checkpoint)() = nullptr);
     bool _write_manifest();
     bool _atomic_write(const char* path, const String& content);
     bool _atomic_write_from_doc(const char* path, JsonDocument& doc);

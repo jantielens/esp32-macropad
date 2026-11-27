@@ -74,6 +74,7 @@ const entries = [
     { id: '0000000100000003', created_at: 1791366989, duration_ms: 3000, has_transcript: false }
 ];
 let nextPoll;
+let nextPollDelay;
 let currentState = { transcription_configured: true, transcription: { state: 'idle', note_id: '', error: '' } };
 let releaseInitialStatus;
 const initialStatus = new Promise(resolve => { releaseInitialStatus = resolve; });
@@ -115,7 +116,10 @@ const context = {
     showMessage() {},
     console,
     AbortController,
-    setTimeout(callback) { nextPoll = callback; return 1; },
+    setTimeout(callback, delay) {
+        if (delay < 8000) { nextPoll = callback; nextPollDelay = delay; }
+        return 1;
+    },
     clearTimeout() {},
     fetch(url, options) {
         if (url.endsWith('list')) listRequests++;
@@ -344,6 +348,7 @@ vm.runInContext(fs.readFileSync('src/app/web/portal_voice_notes.js', 'utf8'), co
     nextPoll();
     await new Promise(resolve => setImmediate(resolve));
     assert.strictEqual(elements['voice-notes-status'].textContent, 'List unavailable');
+    assert.strictEqual(nextPollDelay, 5000);
     currentState.processing = { state: 'idle', reason: 'none' };
     failList = false;
     nextPoll();
@@ -447,6 +452,24 @@ vm.runInContext(fs.readFileSync('src/app/web/portal_voice_notes.js', 'utf8'), co
     assert(!list.querySelectorAll('span').some(node => node.textContent === 'Title and summary ready'));
     assert.strictEqual(list.querySelectorAll('button')
         .find(button => button.textContent === 'Process note').hidden, true);
+    leave();
+    failList = true;
+    await context.window.init_voice_notes_fragment();
+    assert.strictEqual(elements['voice-notes-status'].textContent, 'List unavailable');
+    failList = false;
+    nextPoll();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(list.querySelectorAll('audio').length, 2);
+    let releaseSharedList;
+    listGate = new Promise(resolve => { releaseSharedList = resolve; });
+    const beforeShared = listRequests;
+    elements['voice-notes-refresh'].emit('click');
+    elements['voice-notes-refresh'].emit('click');
+    assert.strictEqual(listRequests, beforeShared + 1);
+    releaseSharedList({ ok: true, json: () => Promise.resolve({ entries }) });
+    await new Promise(resolve => setImmediate(resolve));
+    listGate = null;
+    assert.strictEqual(elements['voice-notes-refresh'].disabled, false);
     leave();
     console.log('PASS: Voice Notes settings, guidance, reconciliation, playback, and errors');
 })().catch(error => {

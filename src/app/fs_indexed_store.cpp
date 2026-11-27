@@ -52,7 +52,7 @@ FsIndexedStore::FsIndexedStore(const char* base_path,
 // begin()
 // ---------------------------------------------------------------------------
 
-bool FsIndexedStore::begin() {
+bool FsIndexedStore::begin(bool (*checkpoint)()) {
     if (!_mutex) {
         LOGE(TAG, "Mutex creation failed for %s", _base_path);
         return false;
@@ -76,7 +76,7 @@ bool FsIndexedStore::begin() {
 
     if (!_metadata_reader) return true;
     if (xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE) return false;
-    const bool loaded = _ensure_loaded();
+    const bool loaded = _ensure_loaded(checkpoint);
     xSemaphoreGive(_mutex);
     return loaded;
 }
@@ -105,40 +105,10 @@ String FsIndexedStore::data_path(const char* id) const {
 // ---------------------------------------------------------------------------
 
 bool FsIndexedStore::_atomic_write(const char* path, const String& content) {
-    const StorageMutationGuard guard;
-    if (!guard) return false;
-    String tmp_path = String(path) + ".tmp";
-
-    File f = Storage.open(tmp_path.c_str(), "w");
-    if (!f) {
-        LOGE(TAG, "Cannot open %s for writing", tmp_path.c_str());
-        return false;
-    }
-    size_t written = f.print(content);
-    f.close();
-
-    if (written != content.length()) {
-        LOGE(TAG, "Incomplete write to %s (%u/%u bytes)",
-             tmp_path.c_str(), (unsigned)written, (unsigned)content.length());
-        Storage.remove(tmp_path.c_str());
-        return false;
-    }
-
-    // Both LittleFS and SD/FAT rename() fail if the destination exists.
-    // Remove any prior file at the target path so the rename is idempotent.
-    if (Storage.exists(path) && !Storage.remove(path)) {
-        LOGE(TAG, "Cannot replace %s", path);
-        Storage.remove(tmp_path.c_str());
-        return false;
-    }
-
-    if (!Storage.rename(tmp_path.c_str(), path)) {
-        LOGE(TAG, "Rename %s -> %s failed", tmp_path.c_str(), path);
-        Storage.remove(tmp_path.c_str());
-        return false;
-    }
-
-    return true;
+    const bool written = storage_write_atomic(path,
+        reinterpret_cast<const uint8_t*>(content.c_str()), content.length());
+    if (!written) LOGE(TAG, "Cannot replace manifest %s", path);
+    return written;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +182,7 @@ bool FsIndexedStore::_write_manifest() {
 // Private: _rebuild_manifest
 // ---------------------------------------------------------------------------
 
-bool FsIndexedStore::_rebuild_manifest() {
+bool FsIndexedStore::_rebuild_manifest(bool (*checkpoint)()) {
     LOGD(TAG, "Rebuilding manifest for %s", _base_path);
 
     delete _manifest_doc;
@@ -258,6 +228,10 @@ bool FsIndexedStore::_rebuild_manifest() {
 
     File file = dir.openNextFile();
     while (file) {
+        if (checkpoint && !checkpoint()) {
+            dir.close();
+            return false;
+        }
         const char* fname = file.name();
 
         if (strcmp(fname, MANIFEST_FILENAME) == 0) {
@@ -350,7 +324,7 @@ bool FsIndexedStore::_rebuild_manifest() {
     }
 
     dir.close();
-    if (!_sort_entries() || !_write_manifest()) {
+    if ((checkpoint && !checkpoint()) || !_sort_entries() || !_write_manifest()) {
         LOGE(TAG, "Failed rebuilding manifest for %s", _base_path);
         return false;
     }
@@ -363,11 +337,21 @@ bool FsIndexedStore::_rebuild_manifest() {
 // Private: _ensure_loaded
 // ---------------------------------------------------------------------------
 
-bool FsIndexedStore::_ensure_loaded() {
+bool FsIndexedStore::_ensure_loaded(bool (*checkpoint)()) {
     if (_loaded) return true;
+    if (checkpoint && !checkpoint()) return false;
 
     char path[128];
     _manifest_path(path, sizeof(path));
+
+    const String backup = String(path) + ".bak";
+    if (!Storage.exists(path) && Storage.exists(backup.c_str())) {
+        const StorageMutationGuard guard;
+        if (!guard || !Storage.rename(backup.c_str(), path)) {
+            LOGE(TAG, "Cannot recover manifest %s", path);
+            return false;
+        }
+    }
 
     bool do_rebuild = _needs_rebuild;
 
@@ -419,7 +403,7 @@ bool FsIndexedStore::_ensure_loaded() {
     }
 
     if (do_rebuild) {
-        if (!_rebuild_manifest()) {
+        if (!_rebuild_manifest(checkpoint)) {
             _invalidate();
             return false;
         }
@@ -901,15 +885,17 @@ bool FsIndexedStore::patch_entry(const char* id, const JsonObject& fields) {
     }
 
     bool ok = _write_manifest();
+    if (ok) {
+        // Own all patched strings, including nested values, without a disk reload.
+        const DeserializationError error = deserializeJson(*_manifest_doc, _manifest_cache);
+        ok = !error && !_manifest_doc->overflowed();
+        if (!ok) LOGE(TAG, "Cannot retain patched manifest for %s", _base_path);
+    }
     if (!ok) {
         delete _manifest_doc;
         _manifest_doc = nullptr;
         _loaded = false;
         _manifest_cache = "";
-    } else {
-        // Patch fields may alias caller's string buffers (zero-copy storage).
-        // Force reload from disk on next access so we never read dangling pointers.
-        _loaded = false;
     }
 
     xSemaphoreGive(_mutex);
@@ -931,18 +917,19 @@ String FsIndexedStore::list() {
     return result;
 }
 
-bool FsIndexedStore::copy_manifest(JsonDocument& output) {
+bool FsIndexedStore::copy_manifest(JsonDocument& output, bool cached_only) {
     if (xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE) return false;
-    const bool copied = _ensure_loaded() && output.set(*_manifest_doc) && !output.overflowed();
+    const bool copied = (cached_only ? _loaded : _ensure_loaded()) &&
+        output.set(*_manifest_doc) && !output.overflowed();
     xSemaphoreGive(_mutex);
     if (!copied) LOGE(TAG, "Cannot copy manifest for %s", _base_path);
     return copied;
 }
 
-bool FsIndexedStore::copy_entry(const char* id, JsonObject output) {
+bool FsIndexedStore::copy_entry(const char* id, JsonObject output, bool cached_only) {
     if (!id || output.isNull() || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE) return false;
     bool copied = false;
-    if (_ensure_loaded()) {
+    if (cached_only ? _loaded : _ensure_loaded()) {
         for (JsonObjectConst entry : (*_manifest_doc)["entries"].as<JsonArrayConst>()) {
             if (strcmp(entry["id"] | "", id) == 0) {
                 copied = output.set(entry);
@@ -954,7 +941,7 @@ bool FsIndexedStore::copy_entry(const char* id, JsonObject output) {
     return copied;
 }
 
-bool FsIndexedStore::copy_recent(JsonDocument& output, size_t limit) {
+bool FsIndexedStore::copy_recent(JsonDocument& output, size_t limit, bool cached_only) {
     output.clear();
     if (!limit || limit > FS_STORE_RECENT_MAX_ENTRIES) {
         LOGE(TAG, "Invalid recent selection limit for %s", _base_path);
@@ -969,7 +956,7 @@ bool FsIndexedStore::copy_recent(JsonDocument& output, size_t limit) {
     for (size_t i = 0; i < limit; ++i) new (&selected[i]) JsonObjectConst();
     bool ok = xSemaphoreTake(_mutex, portMAX_DELAY) == pdTRUE;
     if (ok) {
-        ok = _ensure_loaded();
+        ok = cached_only ? _loaded : _ensure_loaded();
         size_t count = 0;
         if (ok) {
             for (JsonObjectConst entry : (*_manifest_doc)["entries"].as<JsonArrayConst>()) {
@@ -1007,6 +994,38 @@ bool FsIndexedStore::copy_recent(JsonDocument& output, size_t limit) {
         output.clear();
         LOGE(TAG, "Cannot select recent entries for %s", _base_path);
     }
+    return ok;
+}
+
+bool FsIndexedStore::refresh_metadata(bool (*checkpoint)()) {
+    if (!_metadata_reader || xSemaphoreTake(_mutex, portMAX_DELAY) != pdTRUE) return false;
+    bool ok = _ensure_loaded(checkpoint);
+    if (ok) {
+        for (JsonObject entry : (*_manifest_doc)["entries"].as<JsonArray>()) {
+            if (checkpoint && !checkpoint()) { ok = false; break; }
+            const char* id = entry["id"];
+            if (!id || !id[0]) { ok = false; break; }
+            char path[256];
+            _data_path(id, path, sizeof(path));
+            BasicJsonDocument<PsramJsonAllocator> metadata(2048);
+            if (_metadata_reader(path, metadata.to<JsonObject>()) != FsIndexedStoreReadResult::Valid ||
+                metadata.overflowed()) {
+                LOGE(TAG, "Cannot refresh metadata for %s", path);
+                ok = false;
+                break;
+            }
+            for (size_t i = 0; i < _num_index_fields; ++i) {
+                const char* field = _index_fields[i];
+                if (strcmp(field, "created_at") != 0 && metadata.containsKey(field))
+                    entry[field] = metadata[field];
+            }
+        }
+        ok = ok && !_manifest_doc->overflowed();
+        if (ok && checkpoint) ok = checkpoint();
+        if (ok) ok = _write_manifest();
+    }
+    if (!ok) _invalidate();
+    xSemaphoreGive(_mutex);
     return ok;
 }
 

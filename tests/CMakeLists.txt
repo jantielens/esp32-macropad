@@ -1758,6 +1758,7 @@ foreach(storage_profile IN ITEMS flash sd no_hid)
 add_host_legacy_test(${voice_notes_target}
     SOURCES test_voice_notes.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/voice_notes_detail.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes_loaded.cpp
         ${PROJECT_SOURCE_DIR}/src/app/loaded_data.cpp
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
