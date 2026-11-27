@@ -12,41 +12,38 @@ expression, not an inner token. Numeric inner results become numbers;
 non-numeric results are quoted as strings automatically.
 An unresolved inner value makes the expression unavailable.
 
-## Use the portal Expression builder
+## Use the portal Binding editor
 
-In a field with Binding tools, choose **Build an expression**. The same menu
-also opens the binding builder and Binding Reference. Custom color pickers use
-their separate workflow. Enter the expression body without the outer
-`[expr:...]` wrapper.
+In a field's **Binding tools**, choose **Edit binding...**. Choose a value,
+then expand **Add logic...** and choose **Calculation**, **If / then / else**,
+or **Thresholds**. You can also start with these options before choosing a value.
+Enter the expression
+body without the outer `[expr:...]` wrapper.
 
-Use **Insert binding** to add a raw binding token, **Insert function** to add a
+Use **Insert value** to add a raw binding token, **Insert function** to add a
 supported function or conditional snippet, and **Insert color** to add a
-quoted hex color at the current selection. Use **?** to open Binding Reference
+quoted hex color at the current selection. Use **Binding reference**
 for expression basics and the bindings available on the device. Enable
 **Numeric formatting** to show the decimal-place and unit-suffix controls.
 Formatting sets 0 through 6 decimal places and a display-only unit suffix.
 A literal percent suffix is escaped as `%%`; units are not converted.
 
-The builder can reopen one supported expression and its numeric format anywhere
-in a field. For example, `Temperature: [expr:1 + 2] °C` loads `1 + 2` for editing.
-Surrounding text, whitespace, and other bindings stay unchanged. Check
-**Resulting field value**, then choose **Replace expression** to apply the edit.
-The length limit includes the surrounding content.
+The editor reopens a supported standalone expression and its numeric format.
+Mixed text, multiple expressions, expression fallbacks, and unfamiliar formats
+open as complete field syntax instead. Existing text and whitespace are preserved
+until explicitly edited. **Edit syntax** switches to the complete field value.
+**Back to guided editing** restores the expression controls when they can
+represent the current syntax, without changing its text. Validation errors
+appear beside the relevant input.
 
-Multiple expressions, expression fallbacks, and unsupported formats cannot be
-loaded. The dialog explains why the existing value cannot be edited. Choose
-**Start new expression** to build a replacement from scratch, then **Replace
-field** to replace the entire value. Cancel to keep the original instead.
-Plain text or a single non-expression binding also opens an empty editor for
-building a replacement.
-
-The Result preview uses the device's live binding resolver, not a browser
-expression evaluator. Missing values and request failures are shown as
-unavailable or failed previews; they do not block a structurally valid
-expression from being applied. The Result preview resolves the expression only,
-not the surrounding text. Portal checks do not prove that the firmware
-will accept every expression. Applying updates only the selected field; choose
-**Save Pad** to persist it. **Cancel** leaves the field unchanged.
+Use the refresh icon (**Test on device**) to evaluate handwritten expressions.
+Inserting a selected value or committing numeric formatting also tests a locally
+valid draft automatically. There is no automatic evaluation while typing.
+The previous result becomes stale after an edit;
+unavailable values or failed tests do not block valid syntax from being applied.
+Portal checks do not prove that the firmware accepts every expression.
+Check **Field value**, then choose **Apply** and **Save Pad**.
+**Cancel** leaves the field unchanged.
 
 ## Operators and values
 
@@ -89,7 +86,8 @@ While recording, a duration of 12 seconds displays `12 s`; zero displays
 
 To build this in the portal:
 
-1. Open a field's **Binding tools** and choose **Build an expression**.
+1. Open a field's **Binding tools**, choose **Edit binding...**, and start an
+   expression using **Add logic... > If / then / else**.
 2. Under **Insert function**, choose **if / then / else**.
 3. Replace the comparison and both results so the Expression reads:
 
@@ -99,9 +97,8 @@ To build this in the portal:
 
 4. Enable **Numeric formatting**, set **Decimals** to **0**, and **Unit suffix**
    to `s`.
-5. Check **Resulting field value** and the live **Result**, then choose
-   **Replace field** (or **Replace expression** when editing an existing
-   expression). Choose **Save Pad** to persist the change.
+5. Check **Field value**, choose **Test on device** when ready, then
+   **Apply**. Choose **Save Pad** to persist the change.
 
 The empty branch hides a known value; it does not protect against unavailable
 inner bindings. Both branches still evaluate, as explained under

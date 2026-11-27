@@ -36,10 +36,13 @@ Use the source in a label or widget binding:
 [ext:weather;daily.temperature_2m_max.1;%.0f C|No data]
 ```
 
-In the pad editor, open **fx > Build a binding**, choose **External Data**,
-and select a configured source. Enter a JSON path or choose a source statistic.
-The preview reads cached JSON values or current source statistics; it does not
-fetch the source. Choose display formatting or a fallback, then insert the binding.
+In the pad editor, open **Binding tools > Edit binding...** and select
+**External Data** from source selection (**Change source** for an existing value).
+Select a configured source, then enter a JSON path or choose a source statistic.
+Selected values and committed display formatting or fallback changes test
+automatically. Use the refresh icon (**Test on device**) after typing a custom path.
+Testing reads cached JSON values or current source statistics; it does not
+fetch the source. Choose **Apply**, then save the pad.
 
 The dot-separated path selects object keys and zero-based array indices.
 Numeric object keys remain keys. An empty path or `.` selects the root.

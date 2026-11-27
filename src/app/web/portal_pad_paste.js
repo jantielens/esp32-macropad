@@ -1,5 +1,17 @@
 function padPasteFields(button) {
-    const fields = PAD_PV_FIELDS.map(field => ({
+    const fields = [
+        { id: 'pad-edit-label-top', kind: 'text', field: 'label_top' },
+        { id: 'pad-edit-label-center', kind: 'text', field: 'label_center' },
+        { id: 'pad-edit-label-bottom', kind: 'text', field: 'label_bottom' },
+        { id: 'pad-edit-bg-color', kind: 'color', field: 'bg_color' },
+        { id: 'pad-edit-fg-color', kind: 'color', field: 'fg_color' },
+        { id: 'pad-edit-icon-color', kind: 'color', field: 'icon_color' },
+        { id: 'pad-edit-icon-badge-color', kind: 'color', field: 'icon_badge_color' },
+        { id: 'pad-edit-border-color', kind: 'color', field: 'border_color' },
+        { id: 'pad-edit-border-width', kind: 'text', field: 'border_width' },
+        { id: 'pad-edit-corner-radius', kind: 'text', field: 'corner_radius' },
+        { id: 'pad-edit-btn-state', kind: 'text', field: 'btn_state' }
+    ].map(field => ({
         key: field.field, id: field.id, kind: field.kind,
         label: /^label_/.test(field.field)
     }));

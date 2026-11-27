@@ -64,8 +64,7 @@ function bindingToolsRefresh(root = document) {
             _bhEsc('Binding tools' + (fieldName ? ' for ' + fieldName : '')) + '">' +
             '<span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button>' +
             '<div class="binding-tools-menu" role="menu" aria-label="Binding tools" hidden>' +
-            '<button type="button" class="binding-tools-item" role="menuitem" tabindex="-1" data-binding-tool="binding">Build a binding</button>' +
-            '<button type="button" class="binding-tools-item" role="menuitem" tabindex="-1" data-binding-tool="expression"' + expressionDisabled + '>Build an expression</button>' +
+            '<button type="button" class="binding-tools-item" role="menuitem" tabindex="-1" data-binding-tool="binding"' + expressionDisabled + '>Edit binding...</button>' +
             '<button type="button" class="binding-tools-item" role="menuitem" tabindex="-1" data-binding-tool="reference">Binding Reference</button>' +
             '</div>';
         tools.hidden = hint.hidden || hint.style.display === 'none';
@@ -641,8 +640,7 @@ document.addEventListener('click', event => {
         const wrapper = trigger.closest('.binding-tools');
         const opener = wrapper.querySelector('.binding-tools-trigger');
         bindingToolsCloseMenu(wrapper);
-        if (action === 'binding') showBindingBuilder();
-        else if (action === 'expression') {
+        if (action === 'binding') {
             _bindingHelp.target = null;
             _bindingHelp.targetFocused = false;
             _bindingHelp.opener = null;
@@ -677,7 +675,7 @@ if (document.readyState === 'loading') {
 }
 
 document.addEventListener('click', event => {
-    const overlay = event.target.closest && event.target.closest('#binding-help-overlay, .binding-builder-dialog');
+    const overlay = event.target.closest && event.target.closest('#binding-help-overlay');
     if (!overlay) return;
     const view = event.target.closest('[data-bh-view]');
     if (view) {
@@ -697,8 +695,7 @@ document.addEventListener('click', event => {
     const insert = event.target.closest('[data-bh-insert]');
     if (insert && _bindingHelp.target && _bindingHelp.target.isConnected) {
         bindingHelpInsertText(_bindingHelp.target, insert.dataset.bhInsert, _bindingHelp.targetFocused);
-        if (overlay.matches('.binding-builder-dialog')) closeBindingBuilder();
-        else closeBindingHelp();
+        closeBindingHelp();
         return;
     }
     if (event.target.closest('[data-bh-retry]')) {

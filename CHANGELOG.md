@@ -68,6 +68,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Combine portal binding and expression authoring in one Binding editor with
+  progressive source selection, expression templates, reversible syntax editing,
+  inline validation, and Start over. Preserve compatible formatting and fallbacks
+  when changing sources, restore HA entity details when reopening bindings, and
+  keep the dialog layout stable.
+  See the [binding guide](docs/user/pads/bindings.md).
+* Move editable-field binding previews into the Binding editor and remove
+  automatic previews from the button inspector and named pad bindings.
+  Test completed selections and committed formatting or fallback changes through
+  a coalesced, single-flight queue, with a refresh icon for explicit testing.
+  Typing does not evaluate bindings, stale results are identified, and failed
+  tests do not retry automatically.
 * Default to preferring PSRAM for ordinary allocations larger than 512 bytes
   when PSRAM is available, preserving explicit board overrides.
 * Use a final full refresh for automatic shutdown notices on e-paper after

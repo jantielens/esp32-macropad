@@ -2,18 +2,8 @@
 .binding-builder [hidden] { display: none; }
 .binding-source-picker [hidden] { display: none !important; }
 .binding-source-picker .binding-builder-input-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.binding-builder-dialog .binding-source-customize { margin-top: 20px; }
-.pad-button-builder:not(.binding-builder-dialog) .binding-source-customize { display: block; }
-.pad-button-builder:not(.binding-builder-dialog) [data-bb-picked-result] { padding: 0; border: 0; }
-.binding-builder-dialog [data-bb-display] { margin: 0; padding: 0; border: 0; }
-.binding-builder-dialog [data-bb-display] > summary { font-size: 15px; font-weight: 650; color: var(--portal-docs-heading); }
-.binding-builder-dialog [data-bb-picked-result] { min-width: 0; margin: 0; }
-.binding-builder-dialog .binding-builder-fields { grid-template-columns: 1fr; margin-top: 12px; }
-.binding-builder-dialog [data-catalog-fields] { display: grid; gap: 12px; margin-top: 12px; }
-.binding-builder-dialog [data-catalog-fields] > label { display: flex; flex-direction: column; gap: 4px; }
-.binding-builder-dialog .binding-example-code { margin: 0; padding: 10px; border-radius: 6px; background: var(--portal-docs-code-bg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.binding-builder-dialog .binding-example-actions { flex-wrap: wrap; padding: 0; margin-top: 12px; }
-.binding-builder-dialog .binding-copy-btn { min-height: 36px; }
+.pad-button-builder .binding-source-customize { display: block; }
+.pad-button-builder [data-bb-picked-result] { padding: 0; border: 0; }
 .binding-source-options { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 16px; border: 1px solid var(--portal-docs-border); border-radius: 10px; background: var(--portal-surface-alt); }
 .binding-source-options > label { position: relative; display: flex; flex: 1 1 130px; min-width: 0; margin: 0; cursor: pointer; }
 .binding-source-options input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
@@ -108,6 +98,81 @@
 .expression-builder-result output { display: block; min-width: 0; max-width: 100%; max-height: 100%; flex: 1 1 auto; overflow: auto; overflow-wrap: anywhere; color: var(--portal-docs-heading); font-size: 18px; line-height: 1.3; font-weight: 600; }
 .expression-builder-result output[data-state="empty"], .expression-builder-result output[data-state="invalid"], .expression-builder-result output[data-state="resolving"], .expression-builder-result output[data-state="unavailable"], .expression-builder-result output[data-state="failed"] { color: var(--portal-text-muted); font-weight: 400; }
 .expression-builder-dialog footer > span { min-width: 0; }
+.pad-button-builder.binding-editor-dialog { width: min(1080px, calc(100vw - 40px)); max-width: none; height: min(720px, calc(100dvh - 40px)); max-height: calc(100dvh - 40px); }
+.binding-editor-dialog [hidden] { display: none !important; }
+.binding-editor-dialog .be-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.be-title > span { color: var(--portal-text-muted); font-size: 13px; }
+.be-step { color: var(--portal-text-muted); font-size: 12px; font-weight: 650; }
+.binding-editor-dialog .be-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 28px; padding: 24px; overflow: hidden; }
+.be-workspace, .be-inspector { min-width: 0; }
+.binding-editor-dialog :is(.be-workspace, .be-inspector) { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.be-workspace h3 { margin: 12px 0; font-size: 23px; font-weight: 650; color: var(--portal-docs-heading); }
+.be-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.be-section-heading h3 { font-size: 19px; overflow-wrap: anywhere; }
+.be-section-heading .binding-docs-link { flex-shrink: 0; }
+.be-advanced { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px; margin-top: 24px; font-size: 13px; }
+.be-advanced > button { justify-self: end; }
+.be-logic > summary, .be-path-options > summary { width: fit-content; color: var(--portal-link-blue); cursor: pointer; }
+.be-starters { display: grid; gap: 8px; margin-top: 12px; }
+.be-starters > button { display: grid; gap: 4px; padding: 14px 16px; text-align: left; color: var(--portal-docs-heading); background: var(--portal-surface); border: 1px solid var(--portal-docs-border); border-radius: 9px; font-size: 14px; cursor: pointer; }
+.be-starters > button:hover { border-color: var(--portal-primary); background: rgba(var(--portal-primary-rgb), .05); }
+.be-starters small { color: var(--portal-text-muted); font-size: 12px; font-weight: 400; }
+.be-source-id { display: block; color: var(--portal-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.be-source-details { height: 40px; margin-top: 6px; overflow-y: auto; font-size: 12px; line-height: 1.5; color: var(--portal-text-muted); }
+.be-source-details button { margin-left: 6px; }
+.be-section-heading [data-editor-source-name] { height: 2.6em; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.binding-editor-dialog .be-field-error { display: block; grid-column: 1 / -1; height: 36px; margin: 4px 0 0; overflow-y: auto; color: var(--bs-danger, #dc3545); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.be-field-error:empty { visibility: hidden; }
+.binding-editor-dialog .be-field-feedback { display: grid; grid-column: 1 / -1; min-height: 36px; margin-top: 4px; }
+.binding-editor-dialog .be-field-feedback > * { grid-area: 1 / 1; margin: 0; }
+.be-field-feedback:has(.be-field-error:not(:empty)) > :not(.be-field-error) { visibility: hidden; }
+.binding-editor-dialog [aria-invalid="true"],
+.binding-editor-dialog .cdd-wrap:has(select[aria-invalid="true"]) .cdd-toggle { border-color: var(--bs-danger, #dc3545); }
+.be-path { display: grid; gap: 6px; margin: 20px 0; }
+.be-path-options { margin-top: 20px; font-size: 13px; }
+.be-simple-format { border-top: 1px solid var(--portal-docs-border); padding-top: 16px; margin-top: 16px; }
+.be-simple-format .binding-builder-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.binding-editor-dialog .be-simple-format .binding-builder-fields > label { grid-column: auto; }
+.be-simple-format .binding-builder-options { padding-top: 12px; margin-top: 16px; }
+.be-simple-format .binding-builder-options label { max-width: none; }
+.be-inspector { align-self: stretch; display: grid; align-content: start; gap: 16px; }
+.binding-editor-dialog .be-inspector[hidden] { display: grid !important; visibility: hidden; }
+.binding-editor-dialog .expression-builder-generated { display: grid; align-items: stretch; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 54px auto; box-sizing: border-box; height: 220px; padding: 18px; gap: 12px; border-radius: 10px; }
+.binding-editor-dialog .expression-builder-generated > .be-section-heading { width: 100%; min-height: 28px; }
+.binding-editor-dialog .expression-builder-generated > pre { grid-column: 1; max-height: none; font-size: 13px; line-height: 1.8; }
+.binding-editor-dialog .expression-builder-validation { overflow-y: auto; }
+.binding-editor-dialog .expression-builder-bytes { grid-column: 1; justify-self: end; }
+.binding-editor-dialog .expression-builder-result { display: grid; grid-template-rows: auto minmax(34px, 1fr) minmax(0, 58px); height: 180px; min-height: 180px; max-height: 180px; padding: 18px; gap: 12px; border-radius: 10px; background: var(--portal-surface); }
+.binding-editor-dialog .expression-builder-result output { font-size: 26px; }
+.binding-editor-dialog .be-test-refresh { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 34px; padding: 4px; }
+.be-test-refresh .material-symbols-outlined { font-size: 20px; }
+.binding-editor-dialog .be-test-status { overflow-y: auto; }
+.binding-editor-dialog .expression-builder-result output[data-state="empty"],
+.binding-editor-dialog .expression-builder-result output[data-state="resolving"],
+.binding-editor-dialog .expression-builder-result output[data-state="unavailable"],
+.binding-editor-dialog .expression-builder-result output[data-state="failed"] { font-size: 16px; }
+.be-test-status { margin: 0; font-size: 12px; line-height: 1.6; color: var(--portal-text-muted); }
+.be-test-status[data-state="stale"] { color: var(--portal-link-blue); }
+.binding-editor-dialog .expression-builder-tools { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+.binding-editor-dialog .expression-builder-tools:has([data-expression-function][hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.binding-editor-dialog .expression-builder-tools > .cdd-wrap:has([data-expression-function][hidden]) { display: none; }
+.binding-editor-dialog .expression-builder-input { min-height: 190px; margin-top: 8px; }
+.binding-editor-dialog .expression-builder-format-row { margin-top: 16px; }
+.binding-editor-dialog .binding-builder-suggestions { max-height: 280px; overflow-y: auto; }
+.binding-editor-dialog .binding-source-options { margin-top: 16px; }
+.binding-editor-dialog .binding-source-options > label { flex-basis: 100px; }
+.binding-editor-dialog > footer { border-top: 1px solid var(--portal-docs-border); }
+@media (max-width: 760px) {
+  .pad-button-builder.binding-editor-dialog { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+  .binding-editor-dialog .be-layout { display: block; padding: 18px; overflow-y: auto; }
+  .binding-editor-dialog :is(.be-workspace, .be-inspector) { overflow: visible; scrollbar-gutter: auto; }
+  .binding-editor-dialog .be-inspector[hidden] { display: none !important; }
+  .binding-editor-dialog .be-workspace { margin-bottom: 24px; }
+  .binding-editor-dialog .binding-source-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .binding-editor-dialog .expression-builder-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .binding-editor-dialog .expression-builder-tools > :first-child { grid-column: 1 / -1; }
+  .pad-button-builder.binding-editor-dialog > footer { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; }
+}
 @media (max-width: 600px) {
   .binding-builder-header, .binding-builder-step { padding: 14px; }
   .binding-builder-selection { flex-direction: column; }

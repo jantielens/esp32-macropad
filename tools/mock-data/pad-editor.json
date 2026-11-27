@@ -80,6 +80,14 @@
     ]}
   },
   "binding_values": {
+    "[ha:sensor.living_room_temperature]": "21.37",
+    "[ha:sensor.living_room_temperature;;%.1f °C]": "21.4 °C",
+    "[ha:sensor.living_room_temperature;;%.1f °C|Unavailable]": "21.4 °C",
+    "[ha:sensor.living_room_humidity]": "54.2",
+    "[ha:light.kitchen]": "on",
+    "[expr:[ha:sensor.living_room_temperature] * 1.8 + 32;%.1f °F]": "70.5 °F",
+    "[expr:[ha:sensor.living_room_temperature] > 20 ? [ha:sensor.living_room_humidity] : 0]": "54.2",
+    "Room: [ha:sensor.living_room_temperature;;%.1f °C|Offline]": "Room: 21.4 °C",
     "[mqtt:home/living/temperature]": "21.5 C", "[mqtt:home/living/humidity]": "46",
     "[mqtt:home/living/light]": "ON", "[mqtt:home/power]": "420", "[mqtt:home/solar]": "780",
     "[mqtt:home/setpoint]": "22.0",

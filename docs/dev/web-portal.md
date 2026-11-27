@@ -729,11 +729,29 @@ invalidate static backgrounds.
 
 The image-library list is cached for the mounted editor, with concurrent loads
 sharing one request. Explicit Refresh bypasses settled cached data; failures
-remain retryable, and disposal clears the cache. Live binding previews resolve
-on selection, explicit refresh, or changes to the active binding inputs, not
-unrelated inspector edits. Selection cancels pending edit-triggered refreshes
-before issuing its immediate resolve. Existing stale-selection guards still
-apply to asynchronous results.
+remain retryable, and disposal clears the cache. The combined Binding editor
+owns device tests through `POST /api/pad/resolve`; neither the button
+inspector nor named binding rows resolve values automatically. Local validation
+continues while typing. Complete value/known-attribute selections and committed
+formatting/fallback changes schedule a test after a short settling delay.
+Only the latest eligible draft is queued behind an in-flight request; typing
+invalidates queued work. Unchanged tested drafts are not retested automatically,
+including failed tests. The refresh icon explicitly retests the current draft.
+Tests reject stale draft/context responses and never retry automatically.
+Applying changes the originating field only. Source selection shares the Button
+Builder's provider picker without opening another modal. Unsupported guided syntax
+remains intact in complete-field syntax editing. One shared draft parser gates the return to
+guided editing; switching modes preserves exact draft text until another edit.
+Inline error slots reserve space near controls and associate errors through
+`aria-describedby` and `aria-invalid`.
+
+Source changes retain supported formatting and fallback options. Units survive
+only for the same value or compatible known source units; resets are explained.
+Reopening an HA binding uses the existing provider details lookup to restore its
+name and attribute suggestions, never `/api/pad/resolve`. The dialog caches those
+details, cancels obsolete lookups, rejects late responses, and offers an explicit
+retry on failure. Metadata arrival does not replace in-progress field edits.
+Other providers are not probed automatically when reopening a binding.
 
 The workspace owns raw drafts, dirty tracking, tab/error presentation, and
 fragment disposal. A successful save reloads canonical configuration while
@@ -778,11 +796,11 @@ from the default. Essential groups and ancestors of open groups start open.
 Draft and post-save disclosure
 restoration override these initial choices; refresh never reapplies the rule.
 Gauge, Bar Chart, and Sparkline source color fields declare optional `preview(resolved)`
-callbacks. Shared loading and live binding previews invoke these callbacks;
+callbacks. Shared loading and local field changes invoke these callbacks;
 owners choose the source group and use `padWidgetSetGroupColor()` to set
-`--pad-source-color`. Literal edits update immediately. Binding colors reuse
-the guarded preview results, with the source's firmware palette default while
-unresolved or invalid. Bar Chart uses its base color, not its pattern color.
+`--pad-source-color`. Literal edits update immediately. Binding colors use
+the source's firmware palette default rather than requesting live values.
+Bar Chart uses its base color, not its pattern color.
 The accent remains visible when collapsed and does not change disclosure state.
 Gauge does not hide dependent fields or
 reset settings when a feature is off. Only the selected supported editor builds
@@ -1022,7 +1040,7 @@ every component in that custom section to the same category ID.
   - Pad selection and naming: Left rail for up to 16 pads with optional custom names (max 31 chars). Labels retain the `Pad X: Name` format whether selected or not; no legacy selection dropdown is needed.
   - **Grid preview**: Configuration overview with consistent widget type markers for local and inherited buttons. Unlabeled widgets show larger symbols and names when space allows; directional symbols follow widget axis settings. Click a button to open its editor
   - **Main and Overlay layers**: The segmented selector edits one layer through the shared grid and inspector. Overlay previews Main dimmed, permits matching coordinates, and keeps selections, drafts, and validation errors layer-qualified. Shared pad settings are read-only in Overlay. Both layers share the grid and the device-reported `max_pad_buttons` limit.
-  - Button inspector: Content, Actions, and Appearance tabs retain the complete label, widget, icon, image, confirmation, and appearance forms. Actions and Appearance expose controls without duplicate same-named accordions. Compact action summaries expand into registry-driven editors. The Pad Bindings tab has no duplicate inner heading; each binding groups its name, expression, live preview, and delete control inside one bordered row.
+  - Button inspector: Content, Actions, and Appearance tabs retain the complete label, widget, icon, image, confirmation, and appearance forms. Actions and Appearance expose controls without duplicate same-named accordions. Compact action summaries expand into registry-driven editors. The Pad Bindings tab has no duplicate inner heading; each binding groups its name, expression, Binding tools, and delete control inside one bordered row.
   - Bar-chart Content: Data sources groups each bar's binding, caption, and color/fill. Scale and Layout & style (including Animation) follow, then optional Gridlines and Target groups. Optional bars use fixed collapsed defaults, including when configured or paired. Disabled gridlines and empty targets retain editable styling and validation. Drafts preserve manual disclosure; field IDs and persisted configuration keys are unchanged.
   - Gauge Content: Data sources groups each ring's binding, label, and color, followed by pair controls with rings 2/4 explicitly identified as negative. Scale and Arc & track (including Animation and the existing shared outline controls) precede Needle, Tick marks, and Target. Core groups and ring 1 open on load; optional rings and feature groups start collapsed regardless of configured values. Needle off, tick count 0, and an empty target retain editable styling and validation. Drafts preserve manual disclosure. Angular units, limits, defaults, IDs, and load/build mappings remain unchanged.
   - Background image: One collapsible frame contains unframed Local Image and Camera Feed or Remote Image disclosures plus their shared Scale control. Source visibility follows image-library and remote-fetch capabilities; the frame opens when an image source or letterbox setting is configured.
@@ -1792,21 +1810,27 @@ The binding and button builders share `bindingSourcePickerHTML`, the picker
 session lifecycle, and selected-value display options. On-device bindings and HA
 search after three characters; MQTT explicitly reads one exact topic and
 offers clickable scalar fields. HA defaults to state and permits attribute or
-custom-path selection. External Data lists configured sources and previews JSON
-paths or source statistics via `/api/pad/resolve`, without fetching the source.
+custom-path selection. External Data lists configured sources and accepts JSON
+paths or source statistics without evaluating them while typing. The Binding
+editor evaluates completed selections and committed display options, never search
+or path keystrokes; custom paths can be tested with its refresh icon.
+The Button Builder acquires
+one cached sample on **Use value**, through `/api/pad/resolve`, to retain numeric
+scenario eligibility without fetching the external source.
 Its provider is loaded from the `HAS_EXTERNAL_DATA`-gated component asset.
 Display options travel with the selected candidate; button scenarios apply them
 to labels, never to raw numeric widget inputs.
-Only missing required catalog parameters interrupt direct selection in either
-builder. Binding Builder's **Edit value** opens the catalog parameter form for
-optional changes, including expressions and named pad bindings.
+Only missing required catalog parameters interrupt direct selection.
+The Binding editor supports exact syntax editing for other catalog parameters,
+including named pad bindings.
 Guided device selection uses declared `example_value` or reference-row samples,
 without calling `/api/pad/resolve`. Samples carry `sampleIsExample` and are shown
 as **Sample value (example)**, never as current readings. Numeric scenarios
 require explicit capability metadata plus a complete, finite, non-truncated
 sample; a declared example can supply that sample but cannot grant capabilities.
-Numeric display defaults to `number`, or `integer` for integer-only resolvers,
-when those modes are declared. An empty `integer_format` means the resolver
+The Button Builder defaults numeric display to `number`, or `integer` for
+integer-only resolvers, when those modes are declared. The Binding editor starts
+new selections as received. An empty `integer_format` means the resolver
 already emits whole numbers and receives no formatting parameter. Raw-only
 numeric values retain their native output; duration syntax is not printf syntax.
 Explicit display choices are preserved. Authoring kinds are `integer`, `number`,
@@ -1818,15 +1842,15 @@ Completeness is enforced across the core and device-class host profiles.
 HA/MQTT lookup values, computed expressions, named pad bindings, and arbitrary
 custom free-form formats do not have fixed local samples.
 
-The compact wand control opens a native modal Binding Builder
-(`portal_binding_builder.js`) using the Button Builder dialog shell, selected
-source summary, customization/preview columns, and Cancel/Insert footer.
-Both dialogs use `portal-form` for shared input styles, plus shared design-grid
-and preview-panel classes. Generated binding text, sample provenance, and Copy
-remain visible during binding customization. Samples are declared examples, the
-first value acquired during HA/MQTT selection, or the External Data preview.
-Widget targets restrict display options.
-Close disposes the picker and pending acquisition work before restoring focus.
+Each bindable field's Binding tools menu opens one native modal Binding editor
+(`portal_expression_builder.js`). It embeds the shared picker from
+`portal_binding_builder.js` and `portal_button_builder.js`, then offers simple
+formatting, expression authoring, or complete-field syntax. The exact generated
+field, UTF-8 byte budget, and **Test on device** refresh icon remain together.
+Mixed text and unsupported guided formats open intact in syntax mode.
+Widget targets restrict display options. **Apply** changes only the originating
+field; **Cancel** leaves it untouched. Close disposes the picker and pending
+acquisition work before restoring focus.
 
 The separate Binding Reference dialog (`portal_binding_help.js`, markup in `_binding_help.html`) lists
 guides and the registered schemes by category, searches scheme names, keys,
@@ -1836,9 +1860,9 @@ the dialog, inserting at the cursor when that field had focus and appending
 otherwise. Host profile tests require every registered scheme to document all
 parameters and keys and validate every example; the portal dev server serves
 `tools/mock-data/binding-docs.json`, generated from the full host profile and
-checked by `test_binding_docs_fixture`. The field's `fx` control opens this
-reference. Neither dialog links to the other; the reference contains no builder
-navigation or builder-launch actions.
+checked by `test_binding_docs_fixture`. The field's Binding tools menu opens this
+reference, and the Binding editor can temporarily open it before returning to
+the draft. The reference contains no builder navigation or builder-launch actions.
 
 On `HAS_USB_HID` builds, the health key list includes `usb_status` for
 `[health:usb_status]`: `disabled`, `ready`, `connected`, `suspended`, or `error`.

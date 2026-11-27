@@ -148,7 +148,6 @@ function padWorkspaceDispose() {
     padWorkspace.controller.abort();
     if (padWorkspace.resizeObserver) padWorkspace.resizeObserver.disconnect();
     if (padWorkspace.confirmResolve) padWorkspace.confirmResolve(false);
-    if (typeof padPvHide === 'function') padPvHide();
     if (typeof padWidgetEditorsDispose === 'function') padWidgetEditorsDispose();
     // @portal-if HAS_IMAGE_LIBRARY
     padImageLibraryCache = null;
@@ -168,7 +167,6 @@ function padWorkspaceSetLayer(layer) {
         padState.layerSelections[padState.selectedLayer] = { col: padState.editCol, row: padState.editRow };
     }
     padWorkspace.selected = false;
-    padPvHide();
     padState.selectedLayer = layer;
     padWorkspaceSetScope('pad');
     padWorkspaceRenderLayer();
