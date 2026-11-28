@@ -22,7 +22,6 @@ The Pad provides multi-page, customizable button layouts that adapt to any displ
 |---|---|
 | `src/app/board_config.h` | Add `DISPLAY_SHAPE_*` constants (0/1/2), `UI_SCALE_*` tier constants (0–3), defaults: `DISPLAY_SHAPE_RECT`, `UI_SCALE_MEDIUM`. Default `CURATED_LAYOUTS` empty (no curated layouts) |
 | `src/app/lv_conf.h` | Enable `LV_FONT_MONTSERRAT_12`, `LV_FONT_MONTSERRAT_32`, `LV_FONT_MONTSERRAT_36` (set to 1) |
-| `src/boards/cyd-v2/board_overrides.h` | Add `DISPLAY_SHAPE DISPLAY_SHAPE_RECT`, `UI_SCALE_TIER UI_SCALE_SMALL` |
 | `src/boards/jc3248w535/board_overrides.h` | Add `DISPLAY_SHAPE DISPLAY_SHAPE_RECT`, `UI_SCALE_TIER UI_SCALE_SMALL` |
 | `src/boards/jc3636w518/board_overrides.h` | Add `DISPLAY_SHAPE DISPLAY_SHAPE_ROUND`, `UI_SCALE_TIER UI_SCALE_MEDIUM`, `CURATED_LAYOUTS "round_7", "round_4"` |
 | `src/boards/esp32-4848S040/board_overrides.h` | Add `DISPLAY_SHAPE DISPLAY_SHAPE_SQUARE`, `UI_SCALE_TIER UI_SCALE_MEDIUM`, `CURATED_LAYOUTS "square_hero_5", "square_dash_9"` |
@@ -459,7 +458,6 @@ Add "Image Background" collapsible section to button editor dialog:
 
 | Board | Grid | Tile W×H | Per slot (2× RGB565) | 16 slots |
 |-------|------|----------|---------------------|----------|
-| cyd-v2 | 4×3 | 76×76 | 23 KB | 368 KB |
 | jc3248w535 | 3×5 | 102×92 | 37 KB | 592 KB |
 | esp32-4848S040 | 4×4 | 115×115 | 53 KB | 848 KB |
 | jc4880p433 | 3×5 | 155×156 | 97 KB | 1.5 MB |

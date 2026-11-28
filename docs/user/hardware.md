@@ -14,11 +14,14 @@ Similar names, screen sizes, or connectors do not guarantee compatible
 firmware. Pin tables record configured connections, not spare GPIOs or a
 complete circuit schematic. Verify the board revision before wiring accessories.
 
+> [!IMPORTANT]
+> Supported display boards require PSRAM for the firmware's memory needs.
+> Headless sensor targets have different requirements.
+
 ## Touchscreen Macropads
 
 | Board or firmware variant                 | Target and hardware reference                                         |
 | ----------------------------------------- | --------------------------------------------------------------------- |
-| Cheap Yellow Display, one-USB v2          | [`cyd-v2`](../../src/boards/cyd-v2/README.md)                         |
 | ESP32-4848S040, square RGB display        | [`esp32-4848S040`](../../src/boards/esp32-4848S040/README.md)         |
 | Guition JC3248W535                        | [`jc3248w535`](../../src/boards/jc3248w535/README.md)                 |
 | Guition JC3636W518, round display         | [`jc3636w518`](../../src/boards/jc3636w518/README.md)                 |

@@ -395,7 +395,7 @@ python3 tests/test_portal_dev_server.py
 declare -A FQBN_TARGETS=(
   ["esp32-nodisplay"]="esp32:esp32:esp32"  # ESP32 Dev Module (no display)
   ["esp32c3_ota_1_9mb"]="esp32:esp32:nologo_esp32c3_super_mini:CDCOnBoot=cdc,PartitionScheme=ota_1_9mb"  # ESP32-C3 w/ custom partitions
-  ["cyd-v2"]="esp32:esp32:esp32"  # CYD v2 (same FQBN, different board_overrides.h)
+  ["jc3248w535"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default"  # PSRAM-equipped display board
 )
 ```
 
@@ -437,7 +437,7 @@ missing dependencies. Run `npm ci --prefix tools` before an offline build.
 ```bash
 ./build.sh              # Build all configured boards
 ./build.sh esp32-nodisplay        # Build only ESP32 Dev Module (no display)
-./build.sh cyd-v2                 # Build CYD v2 display board
+./build.sh jc3248w535             # Build JC3248W535 display board
 ./build.sh esp32c3_ota_1_9mb  # Build ESP32-C3 using custom partitions (example)
 BOARD_PROFILE=psram ./build.sh esp32-nodisplay  # Optional build profile (if defined in config.sh)
 ```
@@ -449,7 +449,7 @@ BOARD_PROFILE=psram ./build.sh esp32-nodisplay  # Optional build profile (if def
   - Also generates `src/app/repo_slug_config.h` when `git remote origin` points at a GitHub repo (used to construct GitHub Pages links)
 - Prints a per-board "Compile-time flags summary" (active `HAS_*` features + key selectors) to make it clear what the build will include
 - Compiles `src/app/app.ino` for specified board(s)
-- Creates board-specific directories: `./build/esp32-nodisplay/`, `./build/cyd-v2/`, etc.
+- Creates board-specific directories: `./build/esp32-nodisplay/`, `./build/jc3248w535/`, etc.
 - Uses a per-board `intermediate/` subdirectory for `arduino-cli`'s object cache, so switching between boards does not invalidate the build cache
 - Generates `.bin`, `.bootloader.bin`, `.merged.bin`, and `.partitions.bin` files per board
 - Detects build errors including:
@@ -459,7 +459,7 @@ BOARD_PROFILE=psram ./build.sh esp32-nodisplay  # Optional build profile (if def
   - Provides helpful diagnostics for Arduino build system limitations
 - If `src/boards/<board>/` exists, adds it to include path and defines:
     - `BOARD_<BOARDNAME>` - Board name sanitized to valid C++ macro (alphanumeric + underscore only)
-      - Examples: `cyd-v2` → `BOARD_CYD_V2`, `esp32-4848S040` → `BOARD_ESP32_4848S040`
+      - Examples: `jc3248w535` → `BOARD_JC3248W535`, `esp32-4848S040` → `BOARD_ESP32_4848S040`
     - `BOARD_HAS_OVERRIDE` (triggers inclusion of `board_overrides.h`)
     - `BUILD_BOARD_NAME` (string literal; used to select the correct per-board app-only GitHub release asset for online updates)
     - Note: these flags are applied to both C++ and C compilation units (LVGL is built as C), so LVGL config can also react to board overrides.
@@ -485,7 +485,7 @@ When present, `build.sh` will force-include that file for the board and set `USE
 ```mermaid
 graph LR
     Build[build/] --> Board1[esp32-nodisplay/]
-    Build --> Board2[cyd-v2/]
+    Build --> Board2[jc3248w535/]
     Board1 --> F1[app.ino.bin]
     Board1 --> F2[app.ino.bootloader.bin]
     Board1 --> F3[app.ino.merged.bin]
@@ -676,7 +676,7 @@ implementation files appear before staging. Ignored generated files are excluded
 python3 tools/compile_flags_report.py md --out docs/compile-time-flags.md
 
 # Print active flags for a board (useful for build logs)
-python3 tools/compile_flags_report.py build --board cyd-v2
+python3 tools/compile_flags_report.py build --board jc3248w535
 ```
 
 **CI enforcement:** GitHub Actions regenerates `docs/compile-time-flags.md` and fails if it differs, so changes to compile-time flags must be accompanied by a regenerated doc.
@@ -777,7 +777,7 @@ This script automates both steps.
 **Multiple Boards Configuration:**
 ```bash
 ./upload.sh esp32-nodisplay              # Upload ESP32 build, auto-detect port
-./upload.sh cyd-v2                       # Upload CYD v2 display build, auto-detect port
+./upload.sh jc3248w535                    # Upload JC3248W535 display build, auto-detect port
 ./upload.sh esp32c3_ota_1_9mb   # Upload ESP32-C3 build using custom partitions
 ./upload.sh esp32-nodisplay /dev/ttyUSB0 # Upload ESP32 build to specific port
 ```
@@ -876,7 +876,7 @@ HID support retain their existing UART or USB CDC logging behavior.
 **Multiple Boards Configuration:**
 ```bash
 ./upload-erase.sh esp32-nodisplay              # Erase ESP32, auto-detect port
-./upload-erase.sh cyd-v2                       # Erase CYD v2 display board, auto-detect port
+./upload-erase.sh jc3248w535                    # Erase JC3248W535 display board, auto-detect port
 ./upload-erase.sh esp32-nodisplay /dev/ttyUSB0 # Erase ESP32 on specific port
 ```
 
@@ -962,20 +962,20 @@ HID support retain their existing UART or USB CDC logging behavior.
 
 # Or build specific board
 ./build.sh esp32-nodisplay
-./build.sh cyd-v2
+./build.sh jc3248w535
 ./build.sh esp32c3_ota_1_9mb
 
 # Upload to specific board
 ./upload.sh esp32-nodisplay       # Auto-detects port
-./upload.sh cyd-v2                # Auto-detects port
+./upload.sh jc3248w535            # Auto-detects port
 ./upload.sh esp32c3_ota_1_9mb
 
 # Full cycle for specific board
 ./bum.sh esp32-nodisplay          # Build + Upload + Monitor
-./um.sh cyd-v2                    # Upload + Monitor
+./um.sh jc3248w535                # Upload + Monitor
 
 # With upload options
-./um.sh --baud 921600 cyd-v2                  # Upload + Monitor at custom baud
+./um.sh --baud 921600 jc3248w535              # Upload + Monitor at custom baud
 
 # Clean all board builds
 ./clean.sh

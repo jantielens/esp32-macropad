@@ -17,12 +17,6 @@ This document captures research performed while adding support for the **JC3248W
 - Current approach in this repo: **PSRAM framebuffer** (`renderMode() == Buffered`) with driver-level pixel rotation in `pushColors()`. The panel stays in portrait; `present()` sends dirty rows 0..maxDirtyRow via `gfx->draw16bitRGBBitmap(0, 0, fb, w, rows)` — always starting at (0,0) because QSPI address windows are lost on CS toggle.
 - **History:** Originally used `Arduino_Canvas` as a buffered backend, replaced in issue #65 with a leaner PSRAM framebuffer (no Canvas object or GFX drawing API overhead) and dirty-row tracking.
 
-### CYD v2 / v3 (ESP32-2432S028R, 320×240)
-- Display controller: **ILI9341-class** (SPI)
-- Current approach: **TFT_eSPI**
-- Notes:
-  - CYD v2/v3 require a gamma/inversion workaround today (see existing display driver fixes).
-
 ### ESP32-C3 Super Mini + ST7789 panel (240×280)
 - Display controller: **ST7789V2-class** (SPI)
 - Current approach: **Removed** (board and driver discontinued in v0.0.56).
@@ -102,10 +96,10 @@ If we decide to pursue Arduino_GFX unification, the cleanest structure is:
 2. Provide **two Arduino_GFX-backed implementations**:
 
    - **Arduino_GFX SPI (direct/streaming)**
-     - Targets: ILI9341 (CYD), ST7789 (ESP32-C3)
+     - Controllers: ILI9341, ST7789
      - Implements LVGL flush by streaming pixels directly.
      - Uses `renderMode() == Direct` and keeps `present()` as a no-op.
-     - Re-implements CYD gamma/inversion and ST7789 offset quirks in `applyDisplayFixes()` and/or panel setup.
+     - Handles panel-specific gamma/inversion and offset quirks in `applyDisplayFixes()` and/or panel setup.
 
    - **Arduino_GFX QSPI (buffered/canvas)**
      - Targets: AXS15231B (JC3248W535)
@@ -118,7 +112,7 @@ This avoids forcing all boards into a higher-RAM buffered model, while still all
 Before switching any existing board from TFT_eSPI/native drivers to Arduino_GFX:
 
 - Confirm correctness:
-  - gamma/inversion matches current behavior (CYD)
+  - gamma/inversion matches the existing driver
   - offsets/color order match current behavior (ST7789 module)
 - Confirm performance:
   - UI responsiveness and frame rate
@@ -128,5 +122,5 @@ Before switching any existing board from TFT_eSPI/native drivers to Arduino_GFX:
 
 ## Suggested Next Steps (Optional)
 
-- Prototype an Arduino_GFX-based **SPI direct** driver for CYD + ST7789 to evaluate simplification impact.
+- Prototype an Arduino_GFX-based **SPI direct** driver to evaluate simplification impact.
 - The Canvas has been replaced with a leaner PSRAM framebuffer (issue #65) — same memory footprint but avoids the Canvas object overhead. True direct QSPI partial writes are impossible due to CS-toggle address-window loss.

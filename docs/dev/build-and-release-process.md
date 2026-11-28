@@ -542,7 +542,7 @@ Driver implementations are conditionally compiled via the sketch-root translatio
 **Build Detection**: The build script automatically:
 1. Checks if `src/boards/[board-name]/` directory exists
 2. Adds it to the compiler include path with `-I` flag (for both C++ and C compilation units)
-3. Defines `BOARD_<BOARDNAME>` (uppercased, e.g., `BOARD_CYD_V2`) and `BOARD_HAS_OVERRIDE=1` (for both C++ and C compilation units)
+3. Defines `BOARD_<BOARDNAME>` (uppercased, e.g., `BOARD_JC3248W535`) and `BOARD_HAS_OVERRIDE=1` (for both C++ and C compilation units)
 4. `src/app/board_config.h` includes `board_overrides.h` first (Phase 1)
 5. Default values are defined with `#ifndef` guards so overrides take precedence (Phase 2)
 6. If no override directory exists, uses defaults only
@@ -952,7 +952,7 @@ git push origin v0.0.5
 ```
 
 **What happens automatically**:
-- GitHub Actions builds firmware for all boards (e.g., esp32-nodisplay, cyd-v2, jc3636w518)
+- GitHub Actions builds firmware for the targets configured in `config.sh` (e.g., jc3248w535, jc3636w518)
 - Extracts changelog section for v0.0.5
 - Creates a draft GitHub Release and uploads:
   - `esp32-template-esp32-nodisplay-v0.0.5.bin` (app-only)

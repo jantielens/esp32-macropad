@@ -7,7 +7,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 - Update this doc:
   - `python3 tools/compile_flags_report.py md --out docs/compile-time-flags.md`
 - Print active flags during a build (example):
-  - `python3 tools/compile_flags_report.py build --board cyd-v2`
+  - `python3 tools/compile_flags_report.py build --board jc3248w535`
 
 ## Build system notes
 

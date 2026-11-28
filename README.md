@@ -262,6 +262,9 @@ every target to its connections, safety notes, and recovery procedure; use it
 alongside the [installer](https://jantielens.github.io/esp32-macropad/) to choose
 the right combination.
 
+Supported display boards require PSRAM for the firmware's memory needs.
+Headless sensor targets have different requirements.
+
 Persistent storage uses internal flash or a MicroSD card, depending on the
 target. It holds pad configurations, images, sounds, and recorded data such as
 brew logs or shutter-test sessions. SD-primary variants give media and recordings
@@ -269,7 +272,6 @@ more room without using the board's internal flash for those files.
 
 | Board | Chip | Display | Resolution | Shape |
 |-------|------|---------|------------|-------|
-| **Cheap Yellow Display (CYD) v2** | ESP32 | 2.8" TFT LCD | 320 x 240 | Landscape |
 | **Guition ESP32-S3-4848S040** | ESP32-S3 | 4.0" IPS LCD | 480 × 480 | Square |
 | **Guition JC3248W535** | ESP32-S3 | 3.5" IPS LCD | 480 × 320 | Landscape |
 | **Guition JC4827W543C** | ESP32-S3 | 4.3" IPS LCD | 480 x 272 | Landscape |

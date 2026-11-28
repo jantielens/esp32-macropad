@@ -2446,7 +2446,7 @@ Each board can define display and touch settings in `src/boards/[board-name]/boa
 **Conditional Compilation:**
 
 Both display and touch are optional - boards can have:
-- ✅ Display + Touch (e.g., CYD boards)
+- ✅ Display + Touch (e.g., JC3248W535)
 - ✅ Display only (e.g., dev boards with TFT shields)
 - ✅ Neither (headless operation)
 
@@ -2475,7 +2475,7 @@ All included screens are designed for **240x240 minimum round displays**:
 The build system automatically detects board-specific display configurations:
 
 ```bash
-./build.sh cyd-v2  # Builds with CYD display config
+./build.sh jc3248w535  # Builds with JC3248W535 display config
 ./build.sh esp32-nodisplay       # Builds without display (HAS_DISPLAY=false)
 ```
 
@@ -2818,7 +2818,7 @@ The XPT2046_Driver wraps TFT_eSPI's touch extensions:
 // Automatic rotation handling
 ```
 
-**Hardware Setup (CYD boards):**
+**XPT2046 Hardware Setup:**
 - Touch controller on separate VSPI bus
 - 5-pin configuration: IRQ, MOSI, MISO, CLK, CS
 - Calibration values: (300-3900, 200-3700) - from macsbug.wordpress.com
@@ -3111,7 +3111,7 @@ To determine calibration values for a new board:
 3. Add to board_overrides.h as TOUCH_CAL_* defines
 4. Rebuild and test touch accuracy
 
-**Default values (XPT2046 on CYD):**
+**Example calibration values (XPT2046):**
 - X range: 300 to 3900
 - Y range: 200 to 3700
 
