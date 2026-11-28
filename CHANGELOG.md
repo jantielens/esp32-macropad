@@ -41,11 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Preserve ordinary button labels and actions, and use expressions to map
   numeric ranges, such as Open-Meteo weather codes, to icon states.
   See the [State icon guide](docs/user/widgets/state-icon.md).
-* Add optional automatic typing after a Voice Note is transcribed, using the
-  existing keyboard connection without changing recording or processing.
-  Add latest-transcript text and note ID bindings for preview and manual typing.
-  Automatic typing requests last until reboot and are attempted once.
-  See the [Voice Notes guide](docs/user/media/voice-notes.md#type-a-transcript-on-a-connected-computer).
+* Add the passive, binding-driven Progress widget for displaying values as
+  ordered dots, blocks, or strips. Stack up to four nonnegative sources with
+  per-series colors, shared fractional units, and animated color boundaries.
+  Customize layouts, appearance, fill order, and transitions, or apply a sample
+  look. Animations are disabled on e-paper.
+  See the [Progress guide](docs/user/widgets/progress.md).
 * Add 20 shared USB/BLE host layouts, including US International, European
   layouts, and Brazilian ABNT2, with one table-driven mapping engine.
   Add literal Type text actions for up to
@@ -55,12 +56,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Layout changes affect existing macros without migrating them; raw
   `hid:XX` keys retain physical-key control.
   See the [HID guide](docs/user/integrations/keyboard-mouse-gamepad.md).
-* Add the passive, binding-driven Progress widget for displaying values as
-  ordered dots, blocks, or strips. Stack up to four nonnegative sources with
-  per-series colors, shared fractional units, and animated color boundaries.
-  Customize layouts, appearance, fill order, and transitions, or apply a sample
-  look. Animations are disabled on e-paper.
-  See the [Progress guide](docs/user/widgets/progress.md).
+* Add optional automatic typing after a Voice Note is transcribed, using the
+  existing keyboard connection without changing recording or processing.
+  Add latest-transcript text and note ID bindings for preview and manual typing.
+  Automatic typing requests last until reboot and are attempted once.
+  See the [Voice Notes guide](docs/user/media/voice-notes.md#type-a-transcript-on-a-connected-computer).
+* Enable native Extensions on both reTerminal Sticky Interactive variants.
+  See the [Sticky board reference](src/boards/reterminal-sticky-interactive/README.md).
+* Add an interactive Calculator Extension with immediate arithmetic, memory
+  keys, configurable colors and fonts, and device-managed tap feedback.
+  See the [Calculator reference](extensions/calculator/README.md).
 * Add an optional shutdown message and delay to reTerminal Sticky's Shutdown
   action. A message requests a full e-paper refresh and remains visible after
   power-off; shutdown waits for message presentation and the configured minimum
@@ -68,11 +73,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image against later partial updates. Unacknowledged messages time out
   without powering off.
   Existing assignments keep immediate behavior with no message.
-* Enable native Extensions on both reTerminal Sticky Interactive variants.
-  See the [Sticky board reference](src/boards/reterminal-sticky-interactive/README.md).
-* Add an interactive Calculator Extension with immediate arithmetic, memory
-  keys, configurable colors and fonts, and device-managed tap feedback.
-  See the [Calculator reference](extensions/calculator/README.md).
 * Add JC3636W518 SD-primary USB-only and BLE-only HID
   firmware targets. All SD variants prefer PSRAM for ordinary allocations
   larger than 128 bytes. BLE requires further physical workload validation;
@@ -92,33 +92,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a coalesced, single-flight queue, with a refresh icon for explicit testing.
   Typing does not evaluate bindings, stale results are identified, and failed
   tests do not retry automatically.
-* Default to preferring PSRAM for ordinary allocations larger than 512 bytes
-  when PSRAM is available, preserving explicit board overrides.
-* Use a final full refresh for automatic shutdown notices on e-paper after
-  presentation acknowledgement and one second of settling. Hold display updates
-  until power-off and release the hold on cancellation or failure.
-* Use black-and-white appearance defaults on interactive e-paper devices,
-  including 2 px button borders and gauge and bar-chart track outlines.
-  Existing saved overrides remain in effect. LCD boards retain their existing
-  defaults. See [interactive e-paper](docs/user/specialized/interactive-epaper.md).
-* Improve ESP32-P4 display rendering with hardware acceleration for supported
-  drawing operations and reusable patterned-fill masks. Enable bounded,
-  PSRAM-only pattern caches on supported ESP32-S3 LCD/AMOLED boards as well.
-  Keep detailed display-performance diagnostics disabled on every board.
 * Use synchronized double-buffered presentation across all ESP32-P4 MIPI-DSI
   profiles to avoid split-frame tearing. Native orientation retains dirty-area
   rendering; rotated orientations use a logical PSRAM framebuffer and hardware
   rotation before presentation. Preserve independent rendering rollback options.
+* Improve ESP32-P4 display rendering with hardware acceleration for supported
+  drawing operations and reusable patterned-fill masks. Enable bounded,
+  PSRAM-only pattern caches on supported ESP32-S3 LCD/AMOLED boards as well.
+  Keep detailed display-performance diagnostics disabled on every board.
 * Show save progress for Pad and Button Defaults, including the current pad
   and artwork preparation, upload, and save stages when regenerating icons.
   Reuse the pad editor's dialog to block editing and navigation during saving
   and report partial failures after defaults have been saved.
+* Use black-and-white appearance defaults on interactive e-paper devices,
+  including 2 px button borders and gauge and bar-chart track outlines.
+  Existing saved overrides remain in effect. LCD boards retain their existing
+  defaults. See [interactive e-paper](docs/user/specialized/interactive-epaper.md).
+* Use a final full refresh for automatic shutdown notices on e-paper after
+  presentation acknowledgement and one second of settling. Hold display updates
+  until power-off and release the hold on cancellation or failure.
+* Default to preferring PSRAM for ordinary allocations larger than 512 bytes
+  when PSRAM is available, preserving explicit board overrides.
 * Default BLE HID support off globally, with explicit opt-ins preserving
   existing supported boards. Advertise E1003 Interactive BLE HID in installer
   metadata. Runtime HID selection still defaults Off.
 
 ### Fixed
 
+* Prevent Save volume and Save brightness actions from crashing when invoked
+  on a PSRAM-backed display task. Persist the selected level on the main loop
+  and continue the action list only after a successful save.
 * Preserve saved-pad HA subscriptions and cached values when testing unsaved
   bindings. Add and remove preview subscriptions on the existing connection,
   expire preview-only references after 60 seconds, and reject late replies and
@@ -133,31 +136,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Prevent Voice Notes detail requests from blocking the networking task during
   result saves. Load details on a storage worker with bounded admission, a
   timeout, and cancellation when the browser disconnects.
-* Include HTTP/TLS error codes and internal RAM/PSRAM availability in Voice Notes
-  transport failure logs instead of suggesting only a connectivity problem.
-  Keep TLS allocation and retry behavior unchanged.
-* Prevent Save volume and Save brightness actions from crashing when invoked
-  on a PSRAM-backed display task. Persist the selected level on the main loop
-  and continue the action list only after a successful save.
-* Play the configured Long-Press Feedback sound for hardware button holds.
-  Preserve tap feedback and suppress feedback when an action already produces
-  audio.
-* Preserve explicit track outline settings when editing pads, and prevent
-  saving or importing with unavailable firmware appearance defaults.
-* Defer full-frame display rotation when OTA becomes active while waiting for
-  DMA access. Release the DMA token without changing scanout ownership, then
-  redraw when rendering resumes after OTA ends.
-* Refresh cached portal JavaScript and styles after every firmware build, even
-  when the release version is unchanged. Share one timestamp-based build ID
-  across bundled and optional assets, while retaining immutable browser caching
-  for repeat visits. Unversioned or stale-ID requests are not cached; local
-  portal development keeps its existing reload behavior.
 * Allow incompatible saved alarm, shutter session, darkroom relay, and camera
   motion actions to be replaced from the portal. Show a warning and load safe
   defaults instead of blocking Save. Loading does not rewrite saved files;
   failed saves preserve them, and read or allocation failures remain errors.
   When recovering an alarm, saving either section also replaces the other
   section with defaults. Verified replacements remain loadable after reboot.
+* Preserve explicit track outline settings when editing pads, and prevent
+  saving or importing with unavailable firmware appearance defaults.
+* Play the configured Long-Press Feedback sound for hardware button holds.
+  Preserve tap feedback and suppress feedback when an action already produces
+  audio.
+* Refresh cached portal JavaScript and styles after every firmware build, even
+  when the release version is unchanged. Share one timestamp-based build ID
+  across bundled and optional assets, while retaining immutable browser caching
+  for repeat visits. Unversioned or stale-ID requests are not cached; local
+  portal development keeps its existing reload behavior.
+* Defer full-frame display rotation when OTA becomes active while waiting for
+  DMA access. Release the DMA token without changing scanout ownership, then
+  redraw when rendering resumes after OTA ends.
+* Include HTTP/TLS error codes and internal RAM/PSRAM availability in Voice Notes
+  transport failure logs instead of suggesting only a connectivity problem.
+  Keep TLS allocation and retry behavior unchanged.
 
 ## [1.50.0] - 2026-11-21
 
