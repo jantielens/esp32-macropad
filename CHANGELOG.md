@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add CrowPanel Advanced 9-inch revision 1.2 support with a 1024 x 600
+  EK79007 display, GT911 touch, backlight control, speaker playback,
+  Wi-Fi and USB/BLE HID. Provide internal-storage and SD-primary targets.
+  See the [CrowPanel board reference](src/boards/crowpanel-9-advanced/README.md).
 * Add the binding-driven State icon widget to show one icon selected by exact
   numeric or text values. Configure up to 16 mappings with shared icon sizing
   and color; unavailable or unmatched values leave the icon region empty.
