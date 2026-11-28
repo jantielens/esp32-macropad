@@ -432,10 +432,15 @@ The PCM510xA path applies the shared Q15 gain table in `audio_gain.h` to each
 0 to unity at volume 100 and must not amplify above unity. Do not replace this
 with floating-point gain in the output path.
 
+The CrowPanel Advanced 9-inch revision 1.2 reuses this TX-only I2S path for
+its digital speaker amplifier, with 16-bit slots, no MCLK pin, and active-low
+amplifier control. Speaker output and mute have been verified on revision 1.2.
+
 ## I2S Frame Format
 
-PCM samples are 16-bit values carried in 32-bit I2S slots. These width fields
-describe different parts of the interface and must agree with that framing:
+PCM samples are 16-bit values. The default I2S frame uses 32-bit slots;
+direct digital amplifiers can select 16-bit slots. These width fields describe
+different parts of the interface and must agree with that framing:
 
 * `data_bit_width` describes the PCM value and DMA buffer format
 * `slot_bit_width` controls the BCK clocks per channel slot

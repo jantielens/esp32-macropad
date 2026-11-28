@@ -537,6 +537,11 @@ struct HwButtonDef {
 #define AUDIO_I2S_MCLK -1
 #endif
 
+// I2S output slot width for direct digital audio devices.
+#ifndef AUDIO_I2S_SLOT_BITS
+#define AUDIO_I2S_SLOT_BITS 32
+#endif
+
 // I2S bit clock pin.
 #ifndef AUDIO_I2S_BCLK
 #define AUDIO_I2S_BCLK -1
@@ -1261,6 +1266,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define DISPLAY_DRIVER_TAB5_DSI 16
 // Buffered reTerminal Sticky SSD1677/SSD2677 e-paper backend.
 #define DISPLAY_DRIVER_STICKY_EPAPER 17
+#define DISPLAY_DRIVER_EK79007_DSI 18
 
 // Use reTerminal E1003's controller firmware and reversed image-packing protocol.
 #ifndef IT8951_E1003_PROTOCOL
@@ -1291,6 +1297,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #if HAS_DISPLAY && (DISPLAY_DRIVER == DISPLAY_DRIVER_ST7703_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_ST7701_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_JD9165_DSI || \
+                    DISPLAY_DRIVER == DISPLAY_DRIVER_EK79007_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_TAB5_DSI)
 #define TELEMETRY_ALLOW_PSRAM_POOL_WALK 0
 #else

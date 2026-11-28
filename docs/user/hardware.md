@@ -30,6 +30,8 @@ complete circuit schematic. Verify the board revision before wiring accessories.
 | JC4880P433 with primary SD storage        | [`jc4880p433-sd`](../../src/boards/jc4880p433-sd/README.md)           |
 | Guition JC1060P470C                       | [`jc1060p470c`](../../src/boards/jc1060p470c/README.md)               |
 | JC1060P470C with primary SD storage       | [`jc1060p470c-sd`](../../src/boards/jc1060p470c-sd/README.md)         |
+| CrowPanel Advanced 9-inch revision 1.2    | [`crowpanel-9-advanced`](../../src/boards/crowpanel-9-advanced/README.md) |
+| CrowPanel Advanced 9-inch with primary SD storage | [`crowpanel-9-advanced-sd`](../../src/boards/crowpanel-9-advanced-sd/README.md) |
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B     | [`esp32-p4-lcd4b`](../../src/boards/esp32-p4-lcd4b/README.md)         |
 | LCD4B with primary SD storage             | [`esp32-p4-lcd4b-sd`](../../src/boards/esp32-p4-lcd4b-sd/README.md)   |
 | M5Stack StopWatch, round AMOLED           | [`m5stack-stopwatch`](../../src/boards/m5stack-stopwatch/README.md)   |

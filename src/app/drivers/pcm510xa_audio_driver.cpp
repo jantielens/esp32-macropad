@@ -18,8 +18,10 @@ bool PCM510xADriver::begin(uint32_t sample_rate) {
         end();
         return false;
     }
+#if AUDIO_I2S_MCLK >= 0
     pinMode(AUDIO_I2S_MCLK, OUTPUT);
     digitalWrite(AUDIO_I2S_MCLK, LOW);
+#endif
 
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan_cfg.auto_clear = true;
@@ -48,8 +50,12 @@ bool PCM510xADriver::begin(uint32_t sample_rate) {
             },
         },
     };
+#if AUDIO_I2S_SLOT_BITS == 32
     std_cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
     std_cfg.slot_cfg.ws_width = I2S_SLOT_BIT_WIDTH_32BIT;
+#elif AUDIO_I2S_SLOT_BITS != 16
+#error "Unsupported I2S slot width"
+#endif
 
     err = i2s_channel_init_std_mode(tx_handle, &std_cfg);
     if (err != ESP_OK) {
@@ -68,7 +74,7 @@ bool PCM510xADriver::begin(uint32_t sample_rate) {
     this->sample_rate = sample_rate;
     vTaskDelay(pdMS_TO_TICKS(kClockSettleMs));
     initialized = true;
-    LOGT(TAG, "PCM510xA: %u Hz, 16-bit data in 32-bit slots", sample_rate);
+    LOGT(TAG, "I2S output: %u Hz, 16-bit data in %d-bit slots", sample_rate, AUDIO_I2S_SLOT_BITS);
     return true;
 }
 

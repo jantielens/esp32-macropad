@@ -64,11 +64,17 @@ bool sd_storage_mount() {
 #endif
 
 #if SDMMC_LDO_CHANNEL >= 0
-    SD_MMC.setPowerChannel(SDMMC_LDO_CHANNEL);
+    if (!SD_MMC.setPowerChannel(SDMMC_LDO_CHANNEL)) {
+        LOGE(TAG, "SDMMC power channel configuration failed");
+        return false;
+    }
 #endif
 
 #if SDMMC_CLK_PIN >= 0
-    SD_MMC.setPins(SDMMC_CLK_PIN, SDMMC_CMD_PIN, SDMMC_D0_PIN);
+    if (!SD_MMC.setPins(SDMMC_CLK_PIN, SDMMC_CMD_PIN, SDMMC_D0_PIN)) {
+        LOGE(TAG, "SDMMC pin configuration failed");
+        return false;
+    }
 #endif
 
     if (!SD_MMC.begin("/sdcard", SDMMC_BUS_WIDTH == 1, false,

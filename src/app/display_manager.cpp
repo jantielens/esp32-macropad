@@ -36,6 +36,8 @@
 #include "drivers/st7701_dsi_driver.h"
 #elif DISPLAY_DRIVER == DISPLAY_DRIVER_JD9165_DSI
 #include "drivers/jd9165_dsi_driver.h"
+#elif DISPLAY_DRIVER == DISPLAY_DRIVER_EK79007_DSI
+#include "drivers/ek79007_dsi_driver.h"
 #elif DISPLAY_DRIVER == DISPLAY_DRIVER_TAB5_DSI
 #include "boards/m5stack-tab5/drivers/tab5_dsi_driver.h"
 #elif DISPLAY_DRIVER == DISPLAY_DRIVER_INKPLATE6FLICK
@@ -95,6 +97,8 @@ DisplayManager::DisplayManager(DeviceConfig* cfg)
 		driver = new ST7701_DSI_Driver();
 		#elif DISPLAY_DRIVER == DISPLAY_DRIVER_JD9165_DSI
 		driver = new JD9165_DSI_Driver();
+		#elif DISPLAY_DRIVER == DISPLAY_DRIVER_EK79007_DSI
+		driver = new EK79007_DSI_Driver();
 		#elif DISPLAY_DRIVER == DISPLAY_DRIVER_TAB5_DSI
 		driver = new Tab5DsiDriver();
 		#elif DISPLAY_DRIVER == DISPLAY_DRIVER_INKPLATE6FLICK

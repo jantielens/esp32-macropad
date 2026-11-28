@@ -27,6 +27,9 @@
 #elif DISPLAY_DRIVER == DISPLAY_DRIVER_JD9165_DSI
 #include "drivers/mipi_dsi_driver.cpp"
 #include "drivers/jd9165_dsi_driver.cpp"
+#elif DISPLAY_DRIVER == DISPLAY_DRIVER_EK79007_DSI
+#include "drivers/mipi_dsi_driver.cpp"
+#include "drivers/ek79007_dsi_driver.cpp"
 #elif DISPLAY_DRIVER == DISPLAY_DRIVER_TAB5_DSI
 #include "drivers/mipi_dsi_driver.cpp"
 #include "boards/m5stack-tab5/drivers/tab5_dsi_driver.cpp"
