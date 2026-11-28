@@ -965,7 +965,7 @@ static const WidgetType progress_widget_type{
 #endif
     progress_widget::show, progress_widget::hide, progress_widget::validate,
     &progress_widget::preview, nullptr, nullptr, nullptr, nullptr,
-    progress_widget::visit, nullptr, nullptr, false
+    progress_widget::visit, nullptr, nullptr, false, nullptr, nullptr, nullptr
 };
 static struct ProgressRegistration {
     ProgressRegistration() { widget_register(&progress_widget_type); }

@@ -111,7 +111,7 @@ ActionArgumentBlock* action_storage_parse(ActionStorage& storage,
         JsonVariantConst value = arguments[argument.name];
         if (value.is<JsonObjectConst>()) text_bytes += strlen(value["$template"].as<const char*>()) + 1;
         else if (action_argument_is_text(argument.type))
-            text_bytes += strlen(arguments.containsKey(argument.name)
+            text_bytes += strlen(!value.isUnbound()
                 ? value.as<const char*>() : argument.default_text) + 1;
     }
     ActionArgumentBlock* block = make_block(storage, operation.argument_count, text_bytes);
@@ -120,8 +120,8 @@ ActionArgumentBlock* action_storage_parse(ActionStorage& storage,
     size_t offset = sizeof(ActionArgumentBlock) + operation.argument_count * sizeof(ActionStoredArgument);
     for (uint8_t index = 0; index < operation.argument_count; ++index) {
         const ActionArgumentDef& argument = operation.arguments[index];
-        const bool present = arguments.containsKey(argument.name);
         JsonVariantConst value = arguments[argument.name];
+        const bool present = !value.isUnbound();
         stored[index].dynamic = value.is<JsonObjectConst>();
         if (stored[index].dynamic || action_argument_is_text(operation.arguments[index].type)) {
             const char* text = stored[index].dynamic

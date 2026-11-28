@@ -631,7 +631,8 @@ vm.runInContext(fs.readFileSync('src/app/web/portal_widget_gauge.js', 'utf8'), c
 context.PAD_FIRMWARE_DEFAULTS = {
     widget_series_color: '#123456', widget_series_color_2: '#234567',
     widget_series_color_3: '#345678', widget_series_color_4: '#456789',
-    widget_track_color: '#111111', widget_indicator_color: '#ffffff',
+    widget_track_color: '#111111', widget_track_outline_color: '#000000',
+    widget_track_outline_width: 0, widget_indicator_color: '#ffffff',
     widget_tick_color: '#808080', widget_zone_color: '#ff5722'
 };
 vm.runInContext('PAD_FIRMWARE_DEFAULTS = globalThis.PAD_FIRMWARE_DEFAULTS;', context);

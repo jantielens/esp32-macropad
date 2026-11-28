@@ -7,6 +7,9 @@
 #include "action_continuation.h"
 #include "timer_binding.h"
 #include "timer_engine.h"
+#include "appearance_profile.h"
+#define DEFAULT_WIDGET_TRACK_OUTLINE_COLOR APPEARANCE_WIDGET_TRACK_OUTLINE_COLOR
+#define DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH APPEARANCE_WIDGET_TRACK_OUTLINE_WIDTH
 #include "widgets/widget.h"
 
 static unsigned long g_now = 0;

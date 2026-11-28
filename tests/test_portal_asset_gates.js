@@ -203,7 +203,7 @@ try {
             ['function bindingValidateHomeConfig(', conditions.HAS_DISPLAY],
             ['function padButtonBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderToken(', conditions.HAS_DISPLAY],
-            ['function showBindingBuilder(', conditions.HAS_DISPLAY],
+            ['function expressionBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderFormatControlsHTML(', conditions.HAS_DISPLAY],
             ['const catalogBindingProvider=', conditions.HAS_DISPLAY],
             ['const mqttBindingProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
@@ -240,8 +240,10 @@ try {
         assert(!js.includes('portalStreamFetch'), 'Standalone microphone transport leaked into shared bundle');
         assert(!js.includes('init_bluetooth_fragment'), 'Standalone Bluetooth script leaked into shared bundle');
         if (!conditions.HAS_DISPLAY) assert(!js.includes('const padWidgetEditors='));
+        assert.equal(js.includes('extension_tick_interval_ms'),
+            !!(conditions.HAS_DISPLAY && conditions.HAS_NATIVE_EXTENSIONS), board + '/extension editor');
         if (board === 'reterminal-sticky-interactive' || overrides.includes('HAS_CAMERA=0')) {
-            for (const marker of ['widget_camera_scale', 'extension_tick_interval_ms', 'widget_waveform_sensor',
+            for (const marker of ['widget_camera_scale', 'widget_waveform_sensor',
                 'function actionEditorGamepadHTML(']) assert(!js.includes(marker), board + '/' + marker);
         }
         if (!conditions.HAS_MQTT) assert(!js.includes('function initMqttTriggers('));

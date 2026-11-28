@@ -157,6 +157,10 @@ TEST(cycle_pad_operation_defaults_and_validation) {
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
     document["args"]["excluded_pads"] = "0";
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
+    document["args"]["excluded_pads"] = nullptr;
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
+    document["args"].as<JsonObject>().remove("excluded_pads");
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
 }
 
 TEST(registered_identifiers_survive_storage) {

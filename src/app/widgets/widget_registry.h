@@ -87,10 +87,10 @@ struct WidgetType {
     const char* (*validatePadContext)(JsonObjectConst pad, const PadComposedContext& context);
     bool collectionBinding;
     void (*visitIconMetadata)(JsonObjectConst button, WidgetIconMetadataVisitor visitor,
-                              void* context) = nullptr;
-    uint32_t (*iconRenderKey)(JsonObjectConst pad, JsonObjectConst button, uint8_t slot) = nullptr;
+                              void* context);
+    uint32_t (*iconRenderKey)(JsonObjectConst pad, JsonObjectConst button, uint8_t slot);
     void (*attachIcons)(WidgetState* state, uint8_t page, bool overlay,
-                        uint8_t col, uint8_t row) = nullptr;
+                        uint8_t col, uint8_t row);
 };
 
 inline bool widget_owns_input(const WidgetType* type) {

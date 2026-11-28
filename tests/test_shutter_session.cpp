@@ -199,7 +199,7 @@ FsIndexedStore::FsIndexedStore(const char* base_path,
       _loaded(false),
       _needs_rebuild(false) {}
 
-bool FsIndexedStore::begin() { return true; }
+bool FsIndexedStore::begin(bool (*)()) { return true; }
 String FsIndexedStore::data_path(const char* id) const {
     String p = "/test/";
     p += (id ? id : "");

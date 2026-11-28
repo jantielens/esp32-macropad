@@ -144,6 +144,8 @@ void web_portal_send_json_chunked(AsyncWebServerRequest* request,
 #define PORTAL_PRIMARY_FRAGMENT "special-home"
 #define PORTAL_PRIMARY_LABEL "Special"
 #define PORTAL_PRIMARY_ICON ""
+#define PORTAL_ASSET_BUILD_ID "test-build"
+#define LOGE(...) ((void)0)
 #include "portal_nav_handler.inc"
 #define LOGI(...) ((void)0)
 
@@ -337,6 +339,7 @@ int main() {
     setup.id = "setup"; setup.category = "device";
     mode.id = "mode"; mode.category = "device";
     pads.id = "pad-editor"; pads.category = "pads";
+    pads.portal_script = "/pads.js"; pads.portal_style = "/pads.css";
     special.id = "special-home"; special.category = "special";
     nav_components = { setup, mode, pads, special };
     for (const bool transport_ap : { false, true }) {
@@ -363,6 +366,10 @@ int main() {
                     has_setup |= id == "setup";
                     has_mode |= id == "mode";
                     has_pads |= id == "pad-editor";
+                    if (id == "pad-editor") {
+                        assert(item["portal_script"].as<std::string>() == "/pads.js?v=test-build");
+                        assert(item["portal_style"].as<std::string>() == "/pads.css?v=test-build");
+                    }
                 }
             }
             assert(has_setup == restricted);

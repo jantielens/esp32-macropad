@@ -1411,7 +1411,7 @@ class PortalDevServerTest(unittest.TestCase):
         for path in (ROOT / "src/app/widgets").glob("*_widget.cpp"):
             source = path.read_text()
             match = re.search(r'static const WidgetPreview (\w+)_preview = \{([^}]+)\};', source)
-            if path.name in ("list_widget.cpp", "state_icon_widget.cpp"):
+            if path.name in ("list_widget.cpp", "progress_widget.cpp", "state_icon_widget.cpp"):
                 match = re.search(r'const WidgetPreview (preview)\{([^}]+)\};', source)
             if not match or match[1] == "camera_preview":
                 continue

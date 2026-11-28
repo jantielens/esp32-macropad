@@ -252,11 +252,11 @@ const char* action_operation_validate_json(JsonObjectConst action, bool validate
     }
     for (uint8_t index = 0; index < operation->argument_count; ++index) {
         const ActionArgumentDef& argument = operation->arguments[index];
-        if (!args.containsKey(argument.name)) {
+        JsonVariantConst value = args[argument.name];
+        if (value.isUnbound()) {
             if (argument.optional) continue;
             return "required operation argument missing";
         }
-        JsonVariantConst value = args[argument.name];
         if (value.is<JsonObjectConst>()) {
             JsonObjectConst dynamic = value.as<JsonObjectConst>();
             if (!argument.dynamic || dynamic.size() != 1 || !dynamic["$template"].is<const char*>())

@@ -1829,6 +1829,6 @@ TEST(GamepadWidgetRegistry, SupportsFullFeaturedBoards) {
         placeholder.name = "capacity_probe";
         widget_register(&placeholder);
     }
-    EXPECT_EQ(widget_count(), 20);
-    EXPECT_EQ(widget_at(19), &placeholders[19 - initial_count]);
+    EXPECT_EQ(widget_count(), 21);
+    EXPECT_EQ(widget_at(20), &placeholders[20 - initial_count]);
 }
