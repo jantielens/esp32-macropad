@@ -1090,6 +1090,15 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #error "HAS_PROGRESS_WIDGET requires HAS_DISPLAY."
 #endif
 
+// Enable the State icon widget and editor where PSRAM can retain mapping assets.
+#ifndef HAS_STATE_ICON_WIDGET
+#define HAS_STATE_ICON_WIDGET (HAS_DISPLAY && HAS_PSRAM)
+#endif
+
+#if HAS_STATE_ICON_WIDGET && (!HAS_DISPLAY || !HAS_PSRAM)
+#error "HAS_STATE_ICON_WIDGET requires HAS_DISPLAY and HAS_PSRAM."
+#endif
+
 // Wall-clock-aligned interval between passive pad binding refreshes; 0 keeps every LVGL-cycle refresh.
 #ifndef DISPLAY_BINDING_REFRESH_INTERVAL_MS
 #define DISPLAY_BINDING_REFRESH_INTERVAL_MS 0

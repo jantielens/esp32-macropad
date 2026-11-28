@@ -179,6 +179,7 @@ FLAG_SUBSYSTEMS = {
     "HAS_BATTERY_INFO": "Sensors / power",
     "HAS_FACE_WIDGET": "Widgets (HAS_DISPLAY)",
     "HAS_PROGRESS_WIDGET": "Widgets (HAS_DISPLAY)",
+    "HAS_STATE_ICON_WIDGET": "Widgets (HAS_DISPLAY)",
     "HAS_DISPLAY_DIAGNOSTICS": "Display / touch (HAS_DISPLAY / HAS_TOUCH)",
     "HAS_BACKLIGHT": "Display / touch (HAS_DISPLAY / HAS_TOUCH)",
     "HAS_BUILTIN_LED": "Sensors / power",

@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add the binding-driven State icon widget to show one icon selected by exact
+  numeric or text values. Configure up to 16 mappings with shared icon sizing
+  and color; unavailable or unmatched values leave the icon region empty.
+  Preserve ordinary button labels and actions, and use expressions to map
+  numeric ranges, such as Open-Meteo weather codes, to icon states.
+  See the [State icon guide](docs/user/widgets/state-icon.md).
 * Add optional automatic typing after a Voice Note is transcribed, using the
   existing keyboard connection without changing recording or processing.
   Add latest-transcript text and note ID bindings for preview and manual typing.

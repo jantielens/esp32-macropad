@@ -11,6 +11,7 @@
 #include "../log_manager.h"
 #include "../pad_binding.h"
 #include "../pad_overlay.h"
+#include "../pad_validate.h"
 #include "../swipe_actions.h"
 #include <new>
 #include <stdio.h>
@@ -469,6 +470,15 @@ void describe(JsonObject& out) {
 
 const WidgetPreview preview{"Option selector", "view_week"};
 
+void visit_icon_metadata(JsonObjectConst button, WidgetIconMetadataVisitor visitor, void* context) {
+    for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
+        char field[48];
+        if (index == 0) snprintf(field, sizeof(field), "widget_option_icon");
+        else snprintf(field, sizeof(field), "widget_option_icon_%u", index + 1);
+        if (button[field].is<JsonObjectConst>()) visitor(index + 1, button[field], context);
+    }
+}
+
 } // namespace option_selector_widget_impl
 
 static const WidgetType option_selector_widget_type{
@@ -482,7 +492,8 @@ static const WidgetType option_selector_widget_type{
     option_selector_widget_impl::show, option_selector_widget_impl::hide, option_selector_widget_impl::validate,
     &option_selector_widget_impl::preview, option_selector_widget_impl::cancel_input, option_selector_parse_config,
     option_selector_retain_config, option_selector_release_config, option_selector_visit_resources,
-    nullptr, nullptr, false
+    nullptr, nullptr, false, option_selector_widget_impl::visit_icon_metadata,
+    pad_option_icon_render_key, nullptr
 };
 static struct OptionSelectorRegistration {
     OptionSelectorRegistration() { widget_register(&option_selector_widget_type); }

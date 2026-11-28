@@ -1797,6 +1797,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             info = self._device_info()
             if info.get("psram_size", 0) > 0:
                 flags.add("HAS_PSRAM")
+                flags.add("HAS_STATE_ICON_WIDGET")
             flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID")
                          if info.get(gate.lower()) is True)
         if self._profile() == "jc3248w535":

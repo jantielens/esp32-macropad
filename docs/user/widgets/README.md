@@ -24,6 +24,7 @@ collapsing a section does not disable it.
 
 ## Visualize
 
+* [State icon](state-icon.md) for one icon matching an exact live value
 * [Progress](progress.md) for a value shown as ordered dots, blocks, or strips
 * [Face](#face) for an animated companion that reacts to emotion names
 * [Bar Chart](bar-chart.md) for one to four numeric sources

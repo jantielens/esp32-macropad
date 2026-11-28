@@ -71,7 +71,8 @@ uint32_t pad_icon_render_key(JsonObjectConst pad, JsonObjectConst button) {
     return hash ? hash : 1;
 }
 
-uint32_t pad_option_icon_render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot) {
+uint32_t pad_widget_icon_render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot,
+                                    unsigned size_pct, unsigned padding) {
     uint32_t hash = pad_icon_render_key(pad, button);
     const auto text = [&hash](const char* value) {
         do {
@@ -85,14 +86,28 @@ uint32_t pad_option_icon_render_key(JsonObjectConst pad, JsonObjectConst button,
         text(buffer);
     };
     number(slot);
-    number(button["widget_option_icon_size_pct"] | 0);
-    number(button["widget_option_icon_badge_padding"] | 0);
+    number(size_pct);
+    number(padding);
     number(button["group_size_pct"] | 0);
     number((button["label_center"] | "")[0] ? 1 : 0);
     number(button["icon"].is<JsonObjectConst>() ? 1 : 0);
     text(button["widget_position"] | "");
     text(button["icon_position"] | "");
     if (button["reserve_label_slots"] | false) text("reserve_label_slots");
+    return hash;
+}
+
+uint32_t pad_option_icon_render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot) {
+    uint32_t hash = pad_widget_icon_render_key(pad, button, slot,
+        button["widget_option_icon_size_pct"] | 0U, button["widget_option_icon_badge_padding"] | 0U);
+    const auto text = [&hash](const char* value) {
+        do { hash ^= (uint8_t)*value; hash *= 16777619u; } while (*value++);
+    };
+    const auto number = [&text](int value) {
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%d", value);
+        text(buffer);
+    };
     for (unsigned index = 0; index < 5; ++index) {
         char label[32], icon[32], weight[32];
         if (index == 0) {

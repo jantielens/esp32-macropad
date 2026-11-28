@@ -31,6 +31,8 @@
 #define ICON_MAX_PNG_SIZE       (512 * 1024)
 #define ICON_MAX_SOURCE_JSON_SIZE (704 * 1024)
 #define ICON_MAX_CATALOG_SOURCE_JSON_SIZE (64 * 1024)
+// Shared positional resource namespace; variable mapping widgets use up to 16 assets.
+#define ICON_MAX_WIDGET_SLOTS 16
 
 // Icon kind — affects LVGL rendering (recolor for mono icons)
 enum IconKind : uint8_t {

@@ -601,7 +601,7 @@ class PortalDevServerTest(unittest.TestCase):
         parser = WidgetParser()
         parser.feed(self.request("/api/section/pad-editor", raw=True)[1])
         widgets = portal_widgets(load_widgets(), {
-            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET",
+            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
             "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
@@ -1411,12 +1411,12 @@ class PortalDevServerTest(unittest.TestCase):
         for path in (ROOT / "src/app/widgets").glob("*_widget.cpp"):
             source = path.read_text()
             match = re.search(r'static const WidgetPreview (\w+)_preview = \{([^}]+)\};', source)
-            if path.name == "list_widget.cpp":
+            if path.name in ("list_widget.cpp", "state_icon_widget.cpp"):
                 match = re.search(r'const WidgetPreview (preview)\{([^}]+)\};', source)
             if not match or match[1] == "camera_preview":
                 continue
             values = json.loads("[" + match[2].replace("nullptr", "null") + "]")
-            widget_type = "list" if path.name == "list_widget.cpp" else match[1]
+            widget_type = path.stem.removesuffix("_widget") if match[1] == "preview" else match[1]
             expected = {"type": widget_type}
             expected.update({field: value for field, value in zip(fields, values) if value is not None})
             self.assertEqual(widgets.pop(widget_type), expected)

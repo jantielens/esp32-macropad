@@ -1265,6 +1265,25 @@ or e-paper ghosting. The animation profile does not reproduce physical panel
 presentation. Keep focused rendering tests and verify relevant behavior on
 hardware separately.
 
+### State Icon Widget Contract
+
+`state_icon` is gated by `HAS_STATE_ICON_WIDGET`, defaulting to display builds
+with PSRAM. Its reference-counted configuration keeps 1–16 mappings in one
+PSRAM-only allocation (<4 KiB at the cap); the cached descriptor array also uses
+PSRAM with no internal-RAM fallback. Each mapping has CSV exact matching values
+and existing icon metadata. Finite decimal values compare numerically; other
+strings ignore ASCII case. Empty, malformed, or overlapping values are rejected.
+
+`WidgetType.visitResources` visits every configured icon for cache/source
+retention. `visitIconMetadata` validates saved artifacts, `iconRenderKey` supplies
+the layout fingerprint, and `attachIcons` captures cached descriptors after
+creation. The LVGL tick resolves the checked binding and switches the source of
+one nonclickable image without loading or decoding files. Unavailable/unmatched
+values hide the image without collapsing the widget region. Source descriptors
+remain borrowed until pad objects are deleted and retired icon buffers collected.
+Resize notifications trigger scaling; unchanged matches and colors avoid
+redundant LVGL updates. Ordinary button labels and both gestures are unchanged.
+
 ### Toggle Switch Widget Contract
 
 `toggle` is opt-in on display builds and registered through the widget manifest.

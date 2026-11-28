@@ -354,11 +354,15 @@ function padButtonIconUses(button) {
     if (!button) return [];
     const uses = [];
     if (button.icon) uses.push({ icon: button.icon, slot: 0 });
-    if (button.widget_type === 'option_selector') {
-        for (let slot = 1; slot <= 5; slot++) {
-            const icon = button['widget_option_icon' + (slot === 1 ? '' : '_' + slot)];
-            if (icon) uses.push({ icon, slot });
-        }
+    // Structural enumeration also retains unsupported widget artwork on import/export.
+    for (const [key, value] of Object.entries(button)) {
+        if (!key.startsWith('widget_')) continue;
+        const scalar = key.match(/_icon(?:_(\d+))?$/);
+        if (scalar && value && typeof value === 'object' && !Array.isArray(value))
+            uses.push({ icon: value, slot: Number(scalar[1] || 1) });
+        if (Array.isArray(value)) value.forEach((row, index) => {
+            if (row && row.icon) uses.push({ icon: row.icon, slot: index + 1 });
+        });
     }
     return uses;
 }
@@ -397,6 +401,19 @@ function padDraftIconSourceReferences() {
     for (const button of [...(padState.mainButtons || []), ...(padState.overlayButtons || []),
         ...(padState.templateButtons || [])]) addButton(button);
     addButton(padState.btnClipboard);
+    // Invalid editor drafts and saved workspace forms still own their picked sources.
+    if (typeof padWidgetDraftIcons === 'function')
+        padWidgetDraftIcons().forEach(icon => addButton({ icon }));
+    if (typeof padWorkspace !== 'undefined' && padWorkspace) {
+        for (const form of padWorkspace.forms.values()) for (const field of form.values) {
+            if (!/^[{[]/.test(field.value || '')) continue;
+            try {
+                const value = JSON.parse(field.value);
+                if (Array.isArray(value)) addButton({ widget_resources: value });
+                else if (value && value.draft_source_id) addButton({ icon: value });
+            } catch (_) {}
+        }
+    }
     if (padState.padClipboard) {
         for (const button of [...(padState.padClipboard.buttons || []),
             ...(padState.padClipboard.overlay_buttons || [])]) addButton(button);
@@ -845,26 +862,13 @@ function padIconRenderKey(payload, button) {
     return (hash || 1).toString(16).padStart(8, '0');
 }
 
-function padOptionWeights(button) {
-    return Array.from({ length: 5 }, (_, index) => {
-        const suffix = index ? '_' + (index + 1) : '';
-        const hasContent = button['widget_option_label' + suffix] || button['widget_option_icon' + suffix];
-        return Number(button['widget_option_weight' + suffix] ?? (hasContent ? 1 : 0));
-    });
-}
-
-function padOptionIconRenderKey(payload, button, slot) {
+function padWidgetIconRenderKey(payload, button, slot, sizePercent, padding, extra = []) {
     let hash = parseInt(padIconRenderKey(payload, button), 16);
-    const values = [slot, button.widget_option_icon_size_pct ?? 0,
-        button.widget_option_icon_badge_padding ?? 0, button.group_size_pct ?? 0,
+    const values = [slot, sizePercent, padding, button.group_size_pct ?? 0,
         button.label_center ? 1 : 0, button.icon ? 1 : 0,
         button.widget_position ?? '', button.icon_position ?? ''];
     if (button.reserve_label_slots) values.push('reserve_label_slots');
-    values.push(...padOptionWeights(button));
-    if (Number(button.widget_option_inset ?? 4) !== 4)
-        values.push('inset', button.widget_option_inset);
-    if (Number(button.widget_option_height_pct ?? 100) !== 100)
-        values.push('height', button.widget_option_height_pct);
+    values.push(...extra);
     for (const value of values) {
         for (const byte of new TextEncoder().encode(String(value))) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
         hash = Math.imul(hash, 16777619) >>> 0;
@@ -1128,8 +1132,6 @@ async function padPreparePageSave(context) {
             let iconWidth = fullWidth;
             let iconHeight = fullHeight - (button.label_top ? labelHeight : 0) - (button.label_bottom ? labelHeight : 0);
             if (entry.slot) {
-                const weights = padOptionWeights(button);
-                const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
                 const contentPad = Math.min(50, Math.max(0, parseInt(
                     button.content_pad ?? layout.content_pad ?? padding, 10) || 0));
                 const border = Math.max(0, parseInt(button.border_width ?? layout.border_width ?? 1, 10) || 0);
@@ -1148,21 +1150,19 @@ async function padPreparePageSave(context) {
                     if (horizontal) iconWidth = widgetSize;
                     else iconHeight = widgetSize;
                 }
-                iconWidth = Math.ceil(iconWidth * weights[entry.slot - 1] / totalWeight);
-                iconHeight = Math.max(1, Math.floor(iconHeight * Number(button.widget_option_height_pct ?? 100) / 100));
-                const inset = Number(button.widget_option_inset ?? 4);
-                iconWidth -= 2 * Math.min(inset, Math.floor(Math.max(0, iconWidth - 1) / 2));
-                iconHeight -= 2 * Math.min(inset, Math.floor(Math.max(0, iconHeight - 1) / 2));
-                const badgePadding = Number(button.widget_option_icon_badge_padding) || 0;
-                const usable = Math.max(1, Math.min(iconWidth, iconHeight) - badgePadding * 2);
-                const scale = Number(button.widget_option_icon_size_pct) || 100;
-                iconWidth = iconHeight = Math.max(1, Math.floor(usable * scale / 100));
+                const editor = padWidgetEditor(button.widget_type);
+                if (editor && editor.icons && editor.icons.size) {
+                    const size = editor.icons.size(button, entry.slot, iconWidth, iconHeight);
+                    iconWidth = iconHeight = size;
+                }
             } else if (button.icon_scale_pct && Number(button.icon_scale_pct) > 0) {
                 iconWidth = Math.round(iconWidth * Number(button.icon_scale_pct) / 100);
                 iconHeight = Math.round(iconHeight * Number(button.icon_scale_pct) / 100);
             }
             const size = Math.max(1, Math.floor(Math.min(iconWidth, iconHeight, maxDimension)));
-            const renderKey = entry.slot ? padOptionIconRenderKey(targetPayload, button, entry.slot)
+            const editor = padWidgetEditor(button.widget_type);
+            const renderKey = entry.slot && editor && editor.icons && editor.icons.renderKey
+                ? editor.icons.renderKey(targetPayload, button, entry.slot)
                 : padIconRenderKey(targetPayload, button);
             const installed = artifacts[key];
             if (installed && installed.source_id === entry.lookupKey &&

@@ -1316,9 +1316,11 @@ foreach(sd 0 1)
   )
 endforeach()
 add_host_gtest(test_option_selector_config test_option_selector_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/state_icon_config.cpp)
 add_executable(test_option_selector_config_monochrome test_option_selector_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/state_icon_config.cpp)
 target_compile_features(test_option_selector_config_monochrome PRIVATE cxx_std_17)
 target_compile_options(test_option_selector_config_monochrome PRIVATE -Wall -Wextra -Werror)
 target_include_directories(test_option_selector_config_monochrome PRIVATE
@@ -1327,12 +1329,24 @@ target_link_libraries(test_option_selector_config_monochrome PRIVATE GTest::gtes
 gtest_discover_tests(test_option_selector_config_monochrome TEST_PREFIX "Monochrome.")
 foreach(option_selector_target test_option_selector_config test_option_selector_config_monochrome)
 target_include_directories(${option_selector_target} PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(${option_selector_target} PRIVATE TEST_HEAP_CAPS_ALLOCATOR=1)
+target_compile_definitions(${option_selector_target} PRIVATE TEST_HEAP_CAPS_ALLOCATOR=1 HAS_STATE_ICON_WIDGET=1)
 target_compile_options(${option_selector_target} PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
 endforeach()
 target_compile_definitions(test_option_selector_config_monochrome PRIVATE APPEARANCE_PROFILE=APPEARANCE_PROFILE_MONOCHROME)
+add_host_gtest(test_state_icon_widget test_state_icon_widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
+target_include_directories(test_state_icon_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_state_icon_widget PRIVATE HAS_STATE_ICON_WIDGET=1 HAS_MCP=1 TEST_HEAP_CAPS_ALLOCATOR=1)
+target_compile_options(test_state_icon_widget PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+target_link_libraries(test_state_icon_widget PRIVATE host_lvgl m)
 add_host_legacy_test(test_pad_overlay_input
     SOURCES test_pad_overlay_input.cpp
     INCLUDES ${HOST_LVGL_DIR}

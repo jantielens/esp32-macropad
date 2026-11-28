@@ -85,6 +85,7 @@ void option_selector_retain_config(uint8_t*) {}
 void option_selector_release_config(uint8_t*) {}
 const OptionSelectorConfig* option_selector_config(const uint8_t*) { return &g_selector_config; }
 void option_selector_visit_resources(const uint8_t*, WidgetResourceVisitor, void*) {}
+uint32_t pad_option_icon_render_key(JsonObjectConst, JsonObjectConst, uint8_t) { return 1; }
 bool binding_template_resolve(const char* value, char* output, size_t size) {
     if (!strncmp(value, "[pad:test_", 10)) {
         for (uint8_t i = 0; i < g_pad_binding_count; ++i) {

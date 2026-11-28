@@ -957,7 +957,7 @@ bool icon_store_key_valid(const char* key) {
         unsigned slot = 0;
         int suffix_length = 0;
         if (sscanf(key + consumed, "_opt_%u%n", &slot, &suffix_length) != 1 ||
-            key[consumed + suffix_length] || slot < 1 || slot > 5) return false;
+            key[consumed + suffix_length] || slot < 1 || slot > ICON_MAX_WIDGET_SLOTS) return false;
         icon_store_build_option_key((uint8_t)page, layer, (uint8_t)col, (uint8_t)row,
                                     (uint8_t)slot, canonical, sizeof(canonical));
     }

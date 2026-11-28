@@ -104,5 +104,7 @@ inline const char* pad_validate_icon_metadata(JsonObjectConst icon) {
 }
 uint32_t pad_icon_render_key(JsonObjectConst pad, JsonObjectConst button);
 uint32_t pad_option_icon_render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot);
+uint32_t pad_widget_icon_render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot,
+                                    unsigned size_pct, unsigned padding);
 
 #endif // HAS_DISPLAY

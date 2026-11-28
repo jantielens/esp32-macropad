@@ -14,7 +14,7 @@ try {
             'device_dialog.cpp', 'dialog_appearance.cpp', 'actions/notify_action.cpp', 'actions/confirm_action.cpp',
             'pad_binding.cpp', 'pad_resolve_request.cpp', 'data_stream.cpp', 'web_portal_pad.cpp',
             'widgets/bar_chart_widget.cpp', 'widgets/gauge_widget.cpp', 'widgets/sparkline_widget.cpp',
-            'widgets/face_widget.cpp', 'widgets/progress_widget.cpp'
+            'widgets/face_widget.cpp', 'widgets/progress_widget.cpp', 'widgets/state_icon_widget.cpp'
         ]) {
             const object = path.join(directory, 'module.o');
             execFileSync('c++', ['-std=c++17', '-c', 'src/app/' + module, '-o', object,
@@ -30,6 +30,12 @@ try {
         '-DHAS_PROGRESS_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
     assert.equal(execFileSync('nm', ['--defined-only', disabledProgressObject], {encoding: 'utf8'}).trim(), '',
         'Progress must emit no code or data when disabled on a display board');
+    const disabledStateObject = path.join(directory, 'state-icon-disabled.o');
+    execFileSync('c++', ['-std=c++17', '-c', 'src/app/widgets/state_icon_widget.cpp',
+        '-o', disabledStateObject, '-DBOARD_CONFIG_H', '-DHAS_DISPLAY=1',
+        '-DHAS_STATE_ICON_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
+    assert.equal(execFileSync('nm', ['--defined-only', disabledStateObject], {encoding: 'utf8'}).trim(), '',
+        'State icon must emit no code or data when disabled');
     for (const [flag, modules] of [
         ['HAS_EXTERNAL_DATA', ['external_data.cpp', 'external_data_config.cpp', 'ext_binding.cpp']],
         ['HAS_VOICE_NOTES', ['voice_notes.cpp', 'voice_notes_binding.cpp', 'voice_note_range.cpp', 'voice_notes_metadata.cpp',
@@ -76,6 +82,7 @@ try {
         ['esp32c3-withsensors', 'ESP32C3', false, ['HAS_BUTTON=1', 'HAS_MQTT=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_PROGRESS_WIDGET=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_STATE_ICON_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_FACE_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_EXTERNAL_DATA=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_BLE=0', 'HAS_BLE_HID=0']],
@@ -162,6 +169,9 @@ try {
         const progressEnabled = conditions['HAS_DISPLAY && HAS_PROGRESS_WIDGET'];
         assert.equal(pad.includes('id="pad-edit-progress-section"'), progressEnabled, board + '/progress editor');
         assert.equal(js.includes('widget_progress_stagger_ms'), progressEnabled, board + '/progress script');
+        const stateEnabled = conditions['HAS_DISPLAY && HAS_STATE_ICON_WIDGET'];
+        assert.equal(pad.includes('id="pad-edit-state-icon-section"'), stateEnabled, board + '/state icon editor');
+        assert.equal(js.includes('PAD_STATE_ICON_MAX_MAPPINGS'), stateEnabled, board + '/state icon script');
         for (const [gate, symbol] of [
             ['ALARM_ENABLED', 'portal_alarms_js_gz'],
             ['HAS_EXTERNAL_DATA', 'portal_external_data_js_gz'],

@@ -575,6 +575,15 @@ Widget editors register explicitly through
 through the bundle's `@widgets` marker; markup remains in the existing partials. Mousepad,
 Scrollpad, and Gamepad Joystick share the input-family owner module.
 
+Artwork-bearing widgets declare `icons.size` and `icons.renderKey` on their
+registered editor. The shared `padButtonIconUses()` enumerates positional widget
+icon fields and icon-bearing array rows, including inactive mappings and
+unsupported configuration retained during import/export. `padPreparePageSave()`
+owns source retention, template/dependent geometry, artifact comparisons and
+uploads; sizing hooks receive the shared widget-region bounds. State icon uses
+an array of `{values, icon}` rows rather than fixed option fields. All its editor
+assets and selector markup follow `HAS_DISPLAY && HAS_STATE_ICON_WIDGET`.
+
 To add a widget:
 
 1. Create its firmware implementation and local `REGISTER_WIDGET_*` registration.

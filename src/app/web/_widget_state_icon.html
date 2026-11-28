@@ -1,0 +1,24 @@
+<details class="editor-group" id="pad-edit-state-icon-section" style="display:none;" open>
+    <summary>State icon</summary>
+    <div class="editor-group-body">
+        <div class="form-group">
+            <label for="pad-edit-state-icon-source">Value source <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
+            <div class="binding-input-wrap"><input type="text" class="binding-mono" id="pad-edit-state-icon-source" maxlength="191" placeholder="[ha:light.desk]"></div>
+        </div>
+        <small class="state-icon-section-help">Match any listed value. Separate values with commas. Quote text containing commas; use doubled quotes to include a quote. Numbers compare numerically; text ignores case and surrounding whitespace.</small>
+        <div id="pad-edit-state-icon-mappings"></div>
+        <input type="hidden" id="pad-edit-state-icon-json">
+        <div class="state-icon-add-mapping">
+            <button type="button" class="btn btn-secondary" id="pad-edit-state-icon-add">Add mapping</button>
+            <small>Up to 16 mappings. Unavailable or unmatched values show no icon.</small>
+        </div>
+    </div>
+</details>
+<details class="editor-group" id="pad-edit-state-icon-appearance-section" style="display:none;">
+    <summary>State icon appearance</summary>
+    <div class="editor-group-body">
+        <small class="state-icon-section-help">Applies to every icon in this widget.</small>
+        <div class="form-group"><label for="pad-edit-state-icon-size">Icon size (%)</label><input type="number" id="pad-edit-state-icon-size" min="0" max="100" step="1" value="0"><small>0 fits the widget region. Use a smaller percentage to leave space around the icon.</small></div>
+        <div class="form-group"><label for="pad-edit-state-icon-color">Icon color <span class="fx-hint" onclick="showBindingHelp()">fx</span><button type="button" class="reset-hint material-symbols-outlined list-color-reset" id="pad-edit-state-icon-color-reset" title="Use automatic icon color" aria-label="Use automatic icon color" onclick="padSetBindableColor('pad-edit-state-icon-color', '')">restart_alt</button></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" class="bc-input" id="pad-edit-state-icon-color" maxlength="191" placeholder="Auto"></div><small>Monochrome icons inherit the button foreground unless overridden.</small></div>
+    </div>
+</details>
