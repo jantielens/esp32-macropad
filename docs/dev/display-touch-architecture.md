@@ -862,9 +862,14 @@ classDiagram
         JC1060P470C
         50 vendor init commands + timing config
     }
+    class EK79007_DSI_Driver {
+        CrowPanel Advanced 9-inch v1.2
+        Panel commands and timing config
+    }
     MipiDsiDriver <|-- ST7703_DSI_Driver
     MipiDsiDriver <|-- ST7701_DSI_Driver
     MipiDsiDriver <|-- JD9165_DSI_Driver
+    MipiDsiDriver <|-- EK79007_DSI_Driver
 ```
 
 **Base Class (`mipi_dsi_driver.h/cpp`):**
@@ -924,6 +929,9 @@ Key timing parameters that differ between panels:
 | `disable_lp` | `true` (continuous HS) | `false` (LP during blanking) | `true` (continuous HS) |
 
 The `disable_lp` flag controls whether the D-PHY drops to low-power signaling during blanking intervals. ST7703 needs continuous high-speed mode (measured at +6 fps there, and it eliminated visible flashes), while ST7701S expects LP signaling during blanking (setting `true` causes horizontal jitter). JD9165 is set to `true` for consistency with ST7703; hardware A/B on jc1060p470c measured it as FPS-neutral (25 fps either way on the benchmark screen) and it does **not** eliminate that panel's intermittent full-screen cyan frames — those are a separate PSRAM-bandwidth / DPI-underrun issue, not an LP↔HS ramp artifact.
+
+The CrowPanel revision 1.2 EK79007 uses a 51 MHz DPI clock and two 900 Mbps
+lanes. Its timing and LP blanking setting have been verified on revision 1.2.
 
 ### Selecting a Driver
 
