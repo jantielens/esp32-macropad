@@ -1814,6 +1814,28 @@ custom-path selection. External Data lists configured sources and accepts JSON
 paths or source statistics without evaluating them while typing. The Binding
 editor evaluates completed selections and committed display options, never search
 or path keystrokes; custom paths can be tested with its refresh icon.
+
+HA resolution registers temporary entity references with the live HA worker,
+not the metadata lookup client. The worker reconciles additions and removals
+through per-entity `subscribe_entities` and `unsubscribe_events` commands on
+its existing socket. Subscription changes do not advance the configuration
+revision, reconnect the socket, or clear unrelated saved snapshots. Preview-only
+references expire after 60 seconds; saved references retain ownership.
+The authenticated socket can remain open when the entity count reaches zero.
+
+One subscription command awaits acknowledgement at a time, with a 15-second
+timeout. IDs strictly increase for the connection lifetime; unsubscribe commands
+have their own IDs and identify the original subscription separately. Retiring
+slots remain tracked until acknowledgement, and events are matched against both
+the subscription ID and the current entry lifetime before reading or publishing
+a snapshot. Late results and retired events cannot populate reused entries.
+Configuration, Wi-Fi, and OTA transitions still close the owned socket.
+Transport failures, acknowledgement timeouts, and transient HA server errors
+use the existing 2-to-60-second exponential retry backoff. Authentication
+rejection and terminal protocol/frame/JSON errors wait for configuration to be
+reapplied; preview churn does not clear that block. Entity capacity and
+per-entity snapshot limits remain unchanged.
+
 The Button Builder acquires
 one cached sample on **Use value**, through `/api/pad/resolve`, to retain numeric
 scenario eligibility without fetching the external source.

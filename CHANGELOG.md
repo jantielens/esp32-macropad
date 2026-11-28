@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-27
+ms.date: 2026-11-28
 ms.topic: reference
 ---
 
@@ -107,6 +107,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Preserve saved-pad HA subscriptions and cached values when testing unsaved
+  bindings. Add and remove preview subscriptions on the existing connection,
+  expire preview-only references after 60 seconds, and reject late replies and
+  events from retired subscription lifetimes. Preserve authentication rejection,
+  memory limits, and bounded retry backoff.
+  See the [HA integration guide](docs/user/integrations/home-assistant.md#display-live-entity-state).
 * Prevent Voice Notes list polling from blocking boot on slow SD storage.
   Cache artifact availability and titles in the existing filesystem index,
   recover interrupted updates, and defer catalog preparation and automatic

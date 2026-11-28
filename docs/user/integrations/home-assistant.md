@@ -174,11 +174,18 @@ attribute sets can exceed these bounds even with few entities. Inspect the
 card's error before assuming a blank value is valid; verify the entity ID,
 token permissions, and local HTTP URL. The connection pauses during competing
 OTA activity and reconnects after transient network failures.
+Authentication rejection and terminal protocol/frame/JSON errors stop automatic
+retries until you reapply the HA configuration. Correct the reported problem
+before saving again; testing another binding does not reset these errors.
 
 References in all saved pads count toward the limit, including named bindings
-and nested expression bindings, not just the pad currently on screen. Preview
-references expire after 60 seconds unless referenced again. Resources are
-allocated only when HA is configured and an entity is referenced.
+and nested expression bindings, not just the pad currently on screen. Testing
+an unsaved HA binding adds its entity on the existing live connection without
+reconnecting saved-pad subscriptions or clearing their values. Preview
+references expire after 60 seconds unless referenced again; expiry unsubscribes
+only entities no longer owned by saved pads. An authenticated connection may
+remain open with no referenced entities. Resources are allocated only when HA
+is configured and an entity is referenced.
 
 This path needs neither MQTT Statestream nor discovery. Existing `[mqtt:...]`
 bindings, broker configuration, discovery, and remote controls are unchanged.
