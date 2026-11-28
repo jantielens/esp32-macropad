@@ -284,7 +284,7 @@ build_board() {
     fi
 
     # Always embed board name for runtime identification (used by firmware update UX).
-    # Use a string literal define: BUILD_BOARD_NAME="cyd-v2".
+    # Use a string literal define: BUILD_BOARD_NAME="jc3248w535".
     # Important: do NOT include backslashes in the final define value.
     local BOARD_NAME_DEFINE="-DBUILD_BOARD_NAME=\"$board_name\""
 

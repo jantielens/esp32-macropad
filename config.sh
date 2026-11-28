@@ -55,7 +55,6 @@ P4_LVGL_REVISION="cf22a42f1dc552160a2e48fde738cc8f31821827"
 #   ["esp32-nodisplay"]="esp32:esp32:esp32"                                       # Classic ESP32 dev module (no display)
 #   ["esp32c3_ota_1_9mb"]="esp32:esp32:nologo_esp32c3_super_mini:CDCOnBoot=cdc,PartitionScheme=ota_1_9mb"    # ESP32-C3 w/ custom partitions (example)
 #   ["esp32c6"]="esp32:esp32:dfrobot_firebeetle2_esp32c6:CDCOnBoot=cdc"           # ESP32-C6 (USB CDC)
-#   ["cyd-v2"]="esp32:esp32:esp32"                                                # CYD display v2 (same FQBN as classic ESP32)
 
 declare -A FQBN_TARGETS=(
     ["waveshare-7.8-interactive"]="esp32:esp32:um_feathers3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=cdc,PartitionScheme=ota_4mb_16MB_ext,PSRAM=enabled"

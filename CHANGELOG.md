@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Remove unused board configuration files and stale hardware references.
+  Active firmware targets and runtime behavior are unchanged.
+
 ## [1.51.0] - 2026-11-28
 
 ### Breaking changes

@@ -31,7 +31,7 @@ struct HwButtonDef {
 // The build system will automatically detect and include board-specific overrides.
 //
 // Example board-specific override:
-//   src/boards/cyd-v2/board_overrides.h
+//   src/boards/jc3248w535/board_overrides.h
 
 // ============================================================================
 // Phase 1: Load Board-Specific Overrides
@@ -843,7 +843,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Compile-time cap on the number of configurable MQTT triggers. Each trigger
 // consumes ~1.4 KB. Default 8 = 11.2 KB (allocated to PSRAM on supported boards
 // via config_psram_alloc(), with automatic SRAM fallback on boards without
-// PSRAM). Non-PSRAM boards (ESP32-C3 headless, CYD-v2) MUST override this lower
+// PSRAM). Non-PSRAM boards (ESP32-C3 headless) MUST override this lower
 // (recommended: 2-4) in their board_overrides.h to limit SRAM fallback cost.
 // Example override: #define MAX_MQTT_TRIGGERS 3
 #ifndef MAX_MQTT_TRIGGERS

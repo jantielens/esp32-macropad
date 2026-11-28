@@ -22,7 +22,7 @@ void XPT2046_Driver::init() {
 		lastSample = TouchSample{};
 		lastPressure = 0;
 		
-		// Configure SPI bus for touch controller (CYD uses separate VSPI bus)
+		// Configure the separate VSPI bus for the touch controller.
 		#if defined(TOUCH_MOSI) && defined(TOUCH_MISO) && defined(TOUCH_SCLK)
 		touchSPI = new SPIClass(VSPI);
 		touchSPI->begin(TOUCH_SCLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
