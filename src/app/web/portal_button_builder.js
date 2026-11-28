@@ -95,7 +95,7 @@ function bindingSourcePickerMount(session) {
         }
     };
     root.querySelector('[data-bb-settings]').onclick = () => {
-        if (session.bindingOnly) closeBindingBuilder();
+        if (session.onCandidate) expressionBuilderClose();
         else padButtonBuilderClose();
     };
     root.querySelector('[data-bb-confirm-value]').onclick = () => {
@@ -109,20 +109,12 @@ function bindingSourcePickerMount(session) {
     };
     root.querySelector('[data-bb-picked-change]').onclick = () => {
         padButtonBuilderStopLookup(session);
-        if (session.bindingOnly) {
-            root.querySelector('#binding-builder-title').textContent = 'Build a binding from...';
-            root.querySelector('[data-binding-insert]').hidden = true;
-        }
         padButtonBuilderStatus('', false, session);
         root.querySelector('[data-bb-retry]').hidden = true;
         root.querySelector('[data-bb-provider-picker]').hidden = false;
         root.querySelector('[data-bb-picked]').hidden = true;
         root.querySelector('[data-bb-source]').hidden = false;
         root.querySelector('[data-bb-catalog-search-panel]').hidden = false;
-        if (session.bindingOnly && session.provider.configureSelection) {
-            padButtonBuilderLookup(true, session.picked, session, true);
-            return;
-        }
         search.focus();
     };
     root.querySelector('[data-bb-continue]').onclick = () => {
@@ -151,9 +143,6 @@ function bindingSourcePickerSelect(session, candidate) {
     root.querySelector('[data-bb-picked-name]').textContent = candidate.displayName;
     root.querySelector('[data-bb-picked-name]').tabIndex = -1;
     root.querySelector('[data-bb-picked-id]').textContent = candidate.sourceId;
-    if (session.bindingOnly) {
-        root.querySelector('#binding-builder-title').textContent = 'Customize your binding';
-    }
     const modes = session.rawOnly ? ['raw'] : candidate.formatModes;
     root.querySelector('[data-bb-format]').innerHTML = bindingBuilderFormatControlsHTML({
         idPrefix: 'source-format', dataPrefix: 'source',
@@ -175,12 +164,6 @@ function bindingSourcePickerSelect(session, candidate) {
         root.querySelector('[data-source-raw-note]').hidden = true;
         const result = root.querySelector('[data-bb-picked-result]');
         const next = root.querySelector('[data-bb-continue]');
-        const insert = session.bindingOnly ? root.querySelector('[data-binding-insert]') : null;
-        if (insert) {
-            insert.disabled = true;
-            delete insert.dataset.bhInsert;
-        }
-        next.hidden = !!session.bindingOnly;
         try {
             const token = bindingSourceToken(candidate, selection, session.rawOnly);
             const sample = bindingSourceSample(candidate, selection, session.rawOnly);
@@ -190,17 +173,6 @@ function bindingSourcePickerSelect(session, candidate) {
                 '</span><output aria-live="polite">' +
                 _bhEsc(sample) + (candidate.sampleTruncated ? ' <small>(truncated)</small>' : '') +
                 '</output></div>';
-            if (session.bindingOnly) {
-                result.innerHTML = '<h3>Preview</h3>' + bindingBuilderResultHTML(token, sample, {
-                    insert: false, truncated: candidate.sampleTruncated,
-                    sampleLabel: 'Sample value' + (candidate.sampleIsExample ? ' (example)' :
-                        candidate.cached ? ' (cached)' : '')
-                });
-                insert.hidden = !_bindingHelp.target;
-                insert.disabled = false;
-                insert.dataset.bhInsert = token;
-            }
-            next.hidden = !!session.bindingOnly;
             next.disabled = false;
             padButtonBuilderStatus('', false, session);
         } catch (error) {
@@ -244,7 +216,6 @@ function bindingSourcePickerSelect(session, candidate) {
         values.append(label, use);
         root.querySelector('[data-bb-display]').before(values);
     }
-    root.querySelector('[data-bb-display]').open = !!session.bindingOnly;
     update();
     root.querySelector('[data-bb-picked-name]').focus({ preventScroll: true });
 }
@@ -696,7 +667,7 @@ async function padButtonBuilderLookup(exact, selected, session = padButtonBuilde
             padButtonBuilderStopLookup(session);
             if (catalogSearchPanel) catalogSearchPanel.hidden = false;
             padButtonBuilderLookup(false, undefined, session);
-        }, session.rawOnly);
+        }, session.rawOnly, { deferSample: !!session.onCandidate });
         session.controller = null;
         padButtonBuilderStatus('', false, session);
         return;
@@ -749,6 +720,10 @@ function padButtonBuilderAcceptCandidate(session, candidate, confirmed = false) 
     if (candidate.providerId !== session.provider.id || !candidate.sourceId || !candidate.displayName ||
         !candidate.capabilities?.display) {
         throw new Error('The source provider returned an invalid candidate.');
+    }
+    if (session.onCandidate) {
+        session.onCandidate(candidate);
+        return;
     }
     if (session.picker && !confirmed) {
         bindingSourcePickerSelect(session, candidate);

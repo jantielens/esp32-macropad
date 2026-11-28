@@ -10,6 +10,7 @@
 #include "action_parse.h"
 #include "action_registry.h"
 #include "action_catalog.h"
+#include "keyboard_layout.h"
 #include "mcp_pad_image_metadata.h"
 #include "action_validate.h"
 #include "binding_template.h"
@@ -24,9 +25,11 @@
 static VoiceNoteCommand record_command = VoiceNoteCommand::Start;
 static uint32_t record_token = 0;
 static bool record_accepted = true;
-bool voice_notes_command(VoiceNoteCommand command, uint32_t token) {
+static bool record_type_after_transcription = false;
+bool voice_notes_command(VoiceNoteCommand command, uint32_t token, bool type_after_transcription) {
     record_command = command;
     record_token = token;
+    record_type_after_transcription = type_after_transcription;
     return record_accepted;
 }
 static VoiceNotesProcessingStart processing_start_result = VoiceNotesProcessingStart::Accepted;
@@ -153,6 +156,10 @@ TEST(cycle_pad_operation_defaults_and_validation) {
     document["args"]["excluded_pads"] = "1,bad";
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
     document["args"]["excluded_pads"] = "0";
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
+    document["args"]["excluded_pads"] = nullptr;
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
+    document["args"].as<JsonObject>().remove("excluded_pads");
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
 }
 
@@ -365,6 +372,25 @@ TEST(key_operation_literal_and_template_boundaries) {
     templ.push_back('a');
     args["sequence"]["$template"] = templ.c_str();
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    document.clear();
+    document["op"] = "keyboard.type";
+    std::string text(KEYBOARD_TEXT_MAX_BYTES, 'a');
+    document["args"]["text"] = text.c_str();
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>()));
+    storage = {};
+    action = {};
+    {
+        ActionStorageScope scope(&storage);
+        action_parse(document.as<JsonObject>(), action);
+    }
+    output.clear();
+    action_to_json(action, output.to<JsonObject>());
+    ASSERT_TRUE(!storage.failed && text == output["args"]["text"].as<const char*>());
+    ASSERT_TRUE(!output["args"]["allow_controls"].as<bool>());
+    action_storage_clear(storage);
+    text.push_back('a');
+    document["args"]["text"] = text.c_str();
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()));
 #endif
 }
 
@@ -625,6 +651,41 @@ TEST(typed_operation_boundaries_and_capabilities) {
     ASSERT_TRUE(!action.type[0]);
 }
 
+TEST(voice_note_typing_option) {
+#if HAS_VOICE_NOTES
+    const ActionOperationDef* save = action_operation_find("voice_note.record.save");
+    const ActionOperationDef* toggle = action_operation_find("voice_note.record.toggle");
+    ASSERT_TRUE(save && toggle && save->argument_count == 1 && toggle->argument_count == 1);
+    for (const char* json : {
+            R"({"op":"voice_note.record.save","args":{}})",
+            R"({"op":"voice_note.record.toggle","args":{"type_after_transcription":true}})"}) {
+        JsonDocument document;
+        ASSERT_TRUE(!deserializeJson(document, json));
+        ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+        ActionStorage storage{};
+        ButtonAction action{};
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(document.as<JsonObject>(), action);
+        }
+        ASSERT_TRUE(!storage.failed);
+        JsonDocument serialized;
+        JsonObject output = serialized.to<JsonObject>();
+        action_to_json(action, output);
+        ASSERT_EQ(output["args"]["type_after_transcription"].as<bool>(),
+                  document["args"]["type_after_transcription"].as<bool>());
+        action_storage_clear(storage);
+    }
+    ActionResolvedArgument enabled[] = {{nullptr, 1, 0}};
+    ASSERT_EQ(save->dispatch(enabled, "test", 42), ACTION_PENDING);
+    ASSERT_EQ(record_command, VoiceNoteCommand::Save);
+    ASSERT_TRUE(record_type_after_transcription && record_token == 42);
+    record_accepted = false;
+    ASSERT_EQ(toggle->dispatch(enabled, "test", 43), ACTION_FAILED);
+    record_accepted = true;
+#endif
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !strcmp(argv[1], "--validate-operations")) {
         JsonDocument input;
@@ -663,6 +724,7 @@ int main(int argc, char** argv) {
     RUN(home_assistant_catalog_examples_are_valid);
     RUN(image_metadata_capabilities_and_fields);
     RUN(typed_operation_boundaries_and_capabilities);
+    RUN(voice_note_typing_option);
     printf("\n=== Results: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
 }

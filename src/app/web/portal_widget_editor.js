@@ -9,6 +9,11 @@ function padWidgetEditor(type) {
     return padWidgetEditors.get(type);
 }
 
+function padWidgetDraftIcons() {
+    return Array.from(padWidgetEditors.values()).flatMap(editor =>
+        editor.icons && editor.icons.draft ? editor.icons.draft() : []);
+}
+
 function padWidgetSelectType(select, type) {
     if (type && !Array.from(select.options).some(option => option.value === type)) {
         const option = document.createElement('option');

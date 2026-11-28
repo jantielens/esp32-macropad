@@ -1,0 +1,56 @@
+.state-icon-section-help {
+    display: block;
+    margin-bottom: 12px;
+}
+
+#pad-edit-state-icon-mappings > .editor-group {
+    margin-left: 0;
+}
+
+.state-icon-mapping-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: calc(100% - 18px);
+    vertical-align: middle;
+}
+
+.state-icon-mapping-heading > :first-child {
+    flex-shrink: 0;
+}
+
+.state-icon-mapping-values {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--portal-text-muted);
+    font-weight: normal;
+}
+
+.state-icon-mapping-preview {
+    display: flex;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+}
+
+.state-icon-mapping-preview .pad-cell-icon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+}
+
+.state-icon-mapping-heading .action-remove {
+    flex-shrink: 0;
+}
+
+.state-icon-add-mapping {
+    margin-top: 14px;
+}
+
+.state-icon-add-mapping > small {
+    display: block;
+    margin-top: 6px;
+}

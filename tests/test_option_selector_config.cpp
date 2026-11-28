@@ -1,4 +1,5 @@
 #include "widgets/option_selector_config.h"
+#include "widgets/state_icon_config.h"
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -43,6 +44,29 @@ TEST(OptionSelectorConfig, PsramFailureDoesNotFallBack) {
     fail_allocation = false;
     EXPECT_EQ(allocations, before);
     EXPECT_EQ(option_selector_config(data), nullptr);
+}
+
+TEST(OptionSelectorConfig, SelectedColorsUseProfileDefaultsAndHonorOverrides) {
+    StaticJsonDocument<512> doc;
+    uint8_t data[WIDGET_CONFIG_MAX_BYTES] = {};
+    ASSERT_TRUE(option_selector_parse_config(doc.as<JsonObject>(), data));
+    const auto* config = option_selector_config(data);
+    ASSERT_NE(config, nullptr);
+    EXPECT_STREQ(config->selected_foreground, "#FFFFFF");
+#if APPEARANCE_PROFILE == APPEARANCE_PROFILE_MONOCHROME
+    EXPECT_STREQ(config->selected_background, "#000000");
+#else
+    EXPECT_STREQ(config->selected_background, "#4CAF50");
+#endif
+    option_selector_release_config(data);
+    doc["widget_option_selected_fg_color"] = "#123456";
+    doc["widget_option_selected_bg_color"] = "#ABCDEF";
+    ASSERT_TRUE(option_selector_parse_config(doc.as<JsonObject>(), data));
+    config = option_selector_config(data);
+    ASSERT_NE(config, nullptr);
+    EXPECT_STREQ(config->selected_foreground, "#123456");
+    EXPECT_STREQ(config->selected_background, "#ABCDEF");
+    option_selector_release_config(data);
 }
 
 TEST(OptionSelectorConfig, CopiesRetainConfigurationUntilLastRelease) {
@@ -216,4 +240,79 @@ TEST(OptionSelectorConfig, VisitsBoundFieldsAndStableIconSlots) {
     EXPECT_TRUE(found.label);
     EXPECT_TRUE(found.icon);
     option_selector_release_config(data);
+}
+
+static JsonObject state_mapping(JsonDocument& doc, const char* values) {
+    JsonArray rows = doc["widget_state_icon_mappings"].as<JsonArray>();
+    if (rows.isNull()) rows = doc["widget_state_icon_mappings"].to<JsonArray>();
+    JsonObject row = rows.add<JsonObject>();
+    row["values"] = std::string(values);
+    row["icon"]["source_id"] = "s_0123456789abcdef01234567";
+    row["icon"]["kind"] = "mono";
+    row["icon"]["catalog_id"] = "material-symbols:fan";
+    return row;
+}
+
+TEST(StateIconConfig, CsvMatchingAndUnavailableHaveExactSemantics) {
+    JsonDocument doc;
+    state_mapping(doc, "1, on, \" red,green \", \"say \"\"Hello\"\"\"");
+    state_mapping(doc, "1e999, nan, 12px");
+    uint8_t data[WIDGET_CONFIG_MAX_BYTES] = {};
+    ASSERT_TRUE(state_icon_parse(doc.as<JsonObject>(), data));
+    const auto* config = state_icon_config(data);
+    for (const char* value : {"1.0", "+1e0", " ON ", "red,green", "SAY \"hello\""})
+        EXPECT_EQ(state_icon_match(config, value), 0) << value;
+    for (const char* value : {"1e999", "NAN", "12PX"})
+        EXPECT_EQ(state_icon_match(config, value), 1) << value;
+    for (const char* value : std::initializer_list<const char*>{nullptr, "", "unknown", "12", "infinity", "0x1", "unavailable"})
+        EXPECT_EQ(state_icon_match(config, value), -1);
+    state_icon_release(data);
+}
+
+TEST(StateIconConfig, RejectsMalformedEmptyAndOverlappingValues) {
+    JsonDocument doc;
+    JsonObject row = state_mapping(doc, "off");
+    for (const char* text : {"", " ", "on,", ",on", "on,,off", "\"\"", "\"  \"", "\"on", "o\"n",
+                            "\"on\"x", "1,1.0", "OFF,off", "\"1\",1e0"}) {
+        row["values"] = text;
+        EXPECT_NE(state_icon_validate(doc.as<JsonObjectConst>()), nullptr) << text;
+    }
+    row["values"] = "1";
+    state_mapping(doc, " 1.0 ");
+    EXPECT_NE(state_icon_validate(doc.as<JsonObjectConst>()), nullptr);
+    doc["widget_state_icon_mappings"][1]["values"] = "off";
+    EXPECT_EQ(state_icon_validate(doc.as<JsonObjectConst>()), nullptr);
+    row["values"] = std::string(192, 'x');
+    EXPECT_NE(state_icon_validate(doc.as<JsonObjectConst>()), nullptr);
+}
+
+TEST(StateIconConfig, AllSixteenResourcesRetainPsramUntilFinalRelease) {
+    JsonDocument doc;
+    for (unsigned i = 0; i < STATE_ICON_MAX_MAPPINGS; ++i) {
+        const std::string text = std::to_string(i);
+        state_mapping(doc, text.c_str());
+    }
+    uint8_t data[WIDGET_CONFIG_MAX_BYTES] = {};
+    ASSERT_TRUE(state_icon_parse(doc.as<JsonObject>(), data));
+    unsigned count = 0;
+    state_icon_visit(data, [](WidgetResourceKind kind, const char*, uint8_t slot, const char*, void* context) {
+        if (kind != WidgetResourceKind::Binding) { EXPECT_EQ(slot, ++*static_cast<unsigned*>(context)); }
+    }, &count);
+    EXPECT_EQ(count, 16U);
+    EXPECT_EQ(state_icon_match(state_icon_config(data), "15.0"), 15);
+    uint8_t copy[WIDGET_CONFIG_MAX_BYTES];
+    memcpy(copy, data, sizeof(copy));
+    state_icon_retain(copy);
+    const unsigned before = frees;
+    state_icon_release(data);
+    EXPECT_EQ(frees, before);
+    EXPECT_EQ(state_icon_match(state_icon_config(copy), "6"), 6);
+    state_icon_release(copy);
+    EXPECT_EQ(frees, before + 1);
+    fail_allocation = true;
+    EXPECT_FALSE(state_icon_parse(doc.as<JsonObject>(), data));
+    fail_allocation = false;
+    EXPECT_EQ(state_icon_config(data), nullptr);
+    state_mapping(doc, "extra");
+    EXPECT_NE(state_icon_validate(doc.as<JsonObjectConst>()), nullptr);
 }

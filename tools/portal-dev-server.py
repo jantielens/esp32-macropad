@@ -168,7 +168,7 @@ def reset_pad_fixtures(server, scenario="normal"):
     server.mock_voice_retry = False
     server.mock_voice_cooldown = False
     server.mock_recipe_catalog = json.loads((SCRIPT_DIR.parent / "docs/samples/recipe-catalog.json").read_text(encoding="utf-8"))
-    server.mock_alarms = {"action_format_version": 1, "lateness_minutes": 360, "1": {"enabled": False, "hour": 7, "minute": 0, "weekdays": 62,
+    server.mock_alarms = {"action_format_version": 1, "config_reset": False, "lateness_minutes": 360, "1": {"enabled": False, "hour": 7, "minute": 0, "weekdays": 62,
                                "snooze_minutes": 9, "auto_dismiss_minutes": 30,
                                "on_ring": [], "on_stop": []}}
     server.mock_alarm_status = {"active_id": 0, "state": "idle", "ready": True,
@@ -1255,7 +1255,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     data = merged
                 slot = data.get("1", {})
                 catalog = self._device_info(include_catalog=True)["catalog"]
-                if (set(data) != {"1", "lateness_minutes", "action_format_version"}
+                if (set(data) not in ({"1", "lateness_minutes", "action_format_version"},
+                                     {"1", "lateness_minutes", "action_format_version", "config_reset"})
+                    or ("config_reset" in data and type(data["config_reset"]) is not bool)
                     or type(data.get("action_format_version")) is not int or data["action_format_version"] != 1
                     or type(data.get("lateness_minutes")) is not int
                     or not 0 <= data["lateness_minutes"] <= 10080 or type(slot.get("enabled")) is not bool
@@ -1283,6 +1285,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                             if int(epoch) > MOCK_NOW_EPOCH:
                                 self.server.mock_alarm_status.update(once_epoch=int(epoch), once_local=local)
                                 break
+                data["config_reset"] = False
                 self.server.mock_alarms = data
                 self.server.mock_alarm_status["lateness_minutes"] = data["lateness_minutes"]
             elif path == "/api/component/alarms/snooze":
@@ -1429,6 +1432,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 if not isinstance(update, dict):
                     self._serve_json({"success": False, "message": "Configuration must be an object"}, 400)
                     return
+                if "keyboard_layout" in update and update["keyboard_layout"] not in (
+                    "us", "us-intl", "gb", "fr", "be", "de", "es", "it", "pt", "br",
+                    "se", "fi", "no", "dk", "ch-de", "ch-fr", "pl", "cz", "tr", "hu",
+                ):
+                    self._serve_json({"success": False, "message": "Invalid keyboard layout"}, 400)
+                    return
                 try:
                     parse_microphone_settings(update)
                 except ValueError:
@@ -1565,6 +1574,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self.server.mock_typography = {"default_font": self.server.mock_defaults.get("default_font", "@builtin"),
                                           "base_text_size": self.server.mock_defaults.get("base_text_size", 0)}
             self.server.mock_config["keyboard_active_transport"] = self.server.mock_config["keyboard_transport"]
+            self.server.mock_config["keyboard_active_layout"] = self.server.mock_config["keyboard_layout"]
             self.server.mock_config["keyboard_status"] = "disabled" if self.server.mock_config["keyboard_transport"] == "none" else "ready"
             self.server.mock_config["current_backlight_brightness"] = self.server.mock_config["backlight_brightness"]
             self.server.mock_config["current_audio_volume"] = self.server.mock_config.get("audio_volume", 70)
@@ -1749,6 +1759,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         replacements = {
             "{{PROJECT_DISPLAY_NAME}}": "ESP32 Macropad (Local Mock)",
             "{{FIRMWARE_VERSION}}": "dev-mock",
+            "{{PORTAL_ASSET_BUILD_ID}}": "dev-mock",
             "{{HEALTH_WIDGET}}": (APP_WEB_DIR / "_health_widget.html").read_text(encoding="utf-8"),
             "{{REBOOT_OVERLAY}}": (APP_WEB_DIR / "_reboot_overlay.html").read_text(encoding="utf-8"),
             "{{BINDING_HELP}}": (APP_WEB_DIR / "_binding_help.html").read_text(encoding="utf-8")
@@ -1782,10 +1793,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._profile() == "reterminal-sticky-interactive":
             flags = {"HAS_DISPLAY", "HAS_MQTT", "HAS_AUTO_SHUTDOWN"}
         if "HAS_DISPLAY" in flags:
-            flags.add("HAS_FACE_WIDGET")
+            flags.update(("HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET"))
             info = self._device_info()
             if info.get("psram_size", 0) > 0:
                 flags.add("HAS_PSRAM")
+                flags.add("HAS_STATE_ICON_WIDGET")
             flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID")
                          if info.get(gate.lower()) is True)
         if self._profile() == "jc3248w535":
@@ -1976,11 +1988,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     if enabled.get(action["type"], self._voice_notes_capable()
                                    if action["type"].startswith("vnote_") else True)
                 ]
-                if not info["has_sound_player"]:
-                    for action in info["catalog"]:
-                        if action["type"] == "sound_alert":
-                            action["operations"] = [op for op in action["operations"]
-                                                    if op["id"] != "audio.alert.mp3"]
+                for action in info["catalog"]:
+                    if action["type"] == "vnote_record" and not (info["has_usb_hid"] or info["has_ble_hid"]):
+                        for operation in action["operations"]:
+                            for argument in operation["arguments"]:
+                                if argument["name"] == "type_after_transcription":
+                                    argument["control"] = "hidden"
+                    if action["type"] == "sound_alert" and not info["has_sound_player"]:
+                        action["operations"] = [op for op in action["operations"]
+                                                if op["id"] != "audio.alert.mp3"]
                 info["widget_catalog"] = [
                     widget for widget in self.server.pad_fixture["widget_catalog"]
                     if widget.get("type") != "slider" or info["has_touch"]
@@ -2000,6 +2016,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "filesystem_used": 18, "filesystem_total": 100, "ip_address": "127.0.0.1",
                 "wifi_rssi": -42, "mqtt_connected": False, "mqtt_enabled": False,
                 "keyboard_transport": transport, "keyboard_status": "disabled" if transport == "none" else "ready",
+                "keyboard_layout": self.server.mock_config["keyboard_active_layout"],
+                "keyboard_output_status": "idle", "keyboard_completed_bytes": 0, "keyboard_total_bytes": 0,
                 "ble_status": "connected" if transport == "ble" else "disabled",
                 "ble_name": self.server.mock_config["device_name"] + " BLE",
                 "ble_bonded": transport == "ble", "ble_encrypted": transport == "ble"}
@@ -2112,6 +2130,8 @@ def main():
         **BTHOME_EVENT_DEFAULTS,
         "caps": {"ble": True, "mqtt": True, "ble_hid": True, "usb_hid": True},
         "keyboard_transport": "none",
+        "keyboard_layout": "us",
+        "keyboard_active_layout": "us",
         "keyboard_active_transport": "none",
         "keyboard_status": "disabled",
         "epaper_frame_rotation": 1,

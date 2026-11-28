@@ -70,6 +70,7 @@ bool voice_notes_enrichment_request(const VoiceNotesServiceConfig& config, const
             return false;
         }
         result.status = http.sendRequest("POST", bytes, length);
+        voice_notes_transport::log_transport_failure("Enrichment", result.status, client);
         heap_caps_free(bytes);
     }
     net_activity_mark(NET_CH_HTTP);
@@ -93,7 +94,9 @@ bool voice_notes_enrichment_request(const VoiceNotesServiceConfig& config, const
             result.error = "LLM service rejected this transcript";
         } else {
             result.outcome = VoiceNotesRequestOutcome::SharedFailure;
-            result.error = "LLM service request failed";
+            result.error = result.status < 0
+                ? "LLM transport failed; see serial TLS/memory diagnostics"
+                : "LLM service request failed";
         }
         return false;
     }

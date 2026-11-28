@@ -12,7 +12,6 @@
 #include "psram_json_allocator.h"
 #include "web_portal_json.h"
 #include "web_portal_state.h"
-#include "version.h"
 
 #include <ArduinoJson.h>
 
@@ -21,8 +20,8 @@ namespace {
 constexpr uint32_t kCameraConfigSaveTimeoutMs = 5000;
 constexpr size_t kCameraConfigMaxBodyBytes = 2048;
 constexpr size_t kCameraConfigResponseBytes = 2048;
-constexpr const char* kCameraPortalScript = "/portal-camera.js?v=" FIRMWARE_VERSION;
-constexpr const char* kCameraPortalStyle = "/portal-camera.css?v=" FIRMWARE_VERSION;
+constexpr const char* kCameraPortalScript = "/portal-camera.js";
+constexpr const char* kCameraPortalStyle = "/portal-camera.css";
 
 struct CameraConfigSaveRequest {
     bool update_capture_settings;
@@ -82,11 +81,13 @@ void camera_get_config(AsyncWebServerRequest* request) {
     (*doc)["last_motion"] = motion_status.has_last_motion ? motion_status.last_motion_epoch : 0;
 #if CAMERA_MOTION_ACTIONS_ENABLED
     JsonArray actions = doc->createNestedArray("actions");
-    if (!camera_motion_actions_to_json(actions)) {
+    bool config_reset = false;
+    if (!camera_motion_actions_to_json(actions, &config_reset)) {
         doc->remove("actions");
         (*doc)["actions_error"] = "Motion actions unavailable or incompatible; recreate the document";
     } else {
         (*doc)["action_format_version"] = 1;
+        (*doc)["config_reset"] = config_reset;
     }
 #endif
     JsonArray output_dimensions = doc->createNestedArray("output_dimensions");

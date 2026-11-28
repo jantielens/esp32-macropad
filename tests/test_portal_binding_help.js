@@ -3,9 +3,11 @@ const fs = require('fs');
 const vm = require('vm');
 
 const fixture = JSON.parse(fs.readFileSync('tools/mock-data/binding-docs.json', 'utf8'));
+const appearanceFixture = JSON.parse(fs.readFileSync('tools/mock-data/pad-editor.json', 'utf8'));
 const listeners = [];
 const context = {
     console,
+    PAD_FIRMWARE_DEFAULTS: appearanceFixture.firmware_defaults,
     TextEncoder,
     AbortController,
     DOMException,
@@ -298,25 +300,9 @@ const bindingField = Object.assign(field('Before selected after', 7, 15), {
 context.window.deviceConfig = haConfigured;
 helpElements['binding-field'] = bindingField;
 context.document.activeElement = bindingField;
-// The dialog boundary must preserve the target/selection and cancel acquisition.
-const mountPicker = context.bindingSourcePickerMount;
-const loadPickerConfig = context.padButtonBuilderLoadConfig;
-let mountedSession;
-let disposedPickers = 0;
-const dialogs = [];
-context.document.body = { appendChild(dialog) { dialogs.push(dialog); } };
-context.document.createElement = () => ({
-    controls: {}, setAttribute() {},
-    querySelector(selector) { return this.controls[selector] ||= {}; },
-    showModal() { this.open = true; },
-    close() { this.open = false; },
-    remove() { this.removed = true; }
-});
-context.bindingSourcePickerMount = session => {
-    mountedSession = session;
-    return () => { session.disposed = true; disposedPickers++; };
-};
-context.padButtonBuilderLoadConfig = () => {};
+const openEditor = context.expressionBuilderOpen;
+let editorTarget;
+context.expressionBuilderOpen = target => { editorTarget = target; };
 const menu = { hidden: false, style: {} };
 const menuTrigger = { setAttribute() {} };
 const toolsWrapper = {
@@ -337,28 +323,17 @@ listeners.find(listener => listener.type === 'click' && listener.capture).handle
     target: bindingItem, preventDefault() { preventedLabelFocus = true; }
 });
 assert.ok(preventedLabelFocus);
-assert.strictEqual(dialogs[0].open, true);
-assert.strictEqual(mountedSession.initialProvider, undefined);
-assert.strictEqual(vm.runInContext('_bindingHelp.targetFocused', context), true);
-assert.strictEqual(mountedSession.rawOnly, false);
-context.closeBindingBuilder();
-assert.strictEqual(disposedPickers, 1);
-assert.strictEqual(dialogs[0].removed, true);
+assert.strictEqual(editorTarget, bindingField, 'Binding tools open the combined editor for their own field');
 context.bindingAttachValidation(bindingField, { isWidgetBinding: true });
 listeners.find(listener => listener.type === 'click' && listener.capture).handler({
     target: bindingItem, preventDefault() {}
 });
-assert.strictEqual(mountedSession.rawOnly, true);
+assert.strictEqual(editorTarget, bindingField);
 context.bindingHelpInsertText(bindingField, '[ha:sensor.temperature]', true);
 assert.strictEqual(bindingField.value, 'Before [ha:sensor.temperature] after');
-context.closeBindingBuilder();
 vm.runInContext('_bindingHelp.target = null; _bindingHelp.pointer = null', context);
 context.window.deviceConfig = {};
-context.showBindingBuilder();
-assert.strictEqual(mountedSession.rawOnly, false);
-context.closeBindingBuilder();
-context.bindingSourcePickerMount = mountPicker;
-context.padButtonBuilderLoadConfig = loadPickerConfig;
+context.expressionBuilderOpen = openEditor;
 context.showBindingHelp();
 assert.strictEqual(vm.runInContext('_bindingHelp.view', context), 'guide:basics');
 assert.strictEqual(helpElements['binding-docs-search'].value, '');
@@ -395,14 +370,14 @@ delete context.testHelpSchemes;
     const fields = {
         '[data-ext-name]': {}, '#external-builder-kind': { value: '', options: [{ value: '' }, { value: '.@state' }] },
         '#external-builder-path': { value: '' }, '[data-ext-path-label]': {}, '[data-ext-path-help]': {},
-        '[data-ext-preview]': {}, '[data-ext-preview-label]': {}, '[data-ext-preview-value]': {},
-        '[data-ext-preview-status]': {}, '[data-ext-use]': {}, '[data-ext-change]': {}
+        '[data-ext-status]': {}, '[data-ext-use]': {}, '[data-ext-change]': {}
     };
     const root = { isConnected: true, querySelector: selector => fields[selector] };
     const requests = [];
     context.fetch = (url, options) => new Promise(resolve => requests.push({ resolve, options }));
     let selected;
-    const dispose = external.configureSelection(root, { source: 'weather' }, value => { selected = value; });
+    const dispose = external.configureSelection(root, { source: 'weather' }, value => { selected = value; },
+        undefined, undefined, undefined, true, { deferSample: true });
     assert.strictEqual(fields['[data-ext-path-help]'].hidden, false);
     fields['#external-builder-kind'].value = '.@state';
     fields['#external-builder-kind'].onchange();
@@ -412,83 +387,42 @@ delete context.testHelpSchemes;
     fields['#external-builder-kind'].onchange();
     assert.strictEqual(fields['[data-ext-path-label]'].hidden, false);
     assert.strictEqual(fields['[data-ext-path-help]'].hidden, false);
-    await new Promise(resolve => setTimeout(resolve, 350));
     fields['#external-builder-path'].value = 'current.temperature';
     fields['#external-builder-path'].oninput();
     await new Promise(resolve => setTimeout(resolve, 350));
-    assert.strictEqual(requests.length, 2);
-    requests[0].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: 'old' }, { value: 'old' }, { value: 'healthy' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview-status]'].textContent, 'Loading preview...');
-    assert.strictEqual(fields['[data-ext-preview]'].hidden, true);
-    requests[1].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: '21.3' }, { value: '21.3' }, { value: 'stale' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview]'].hidden, false);
-    assert.strictEqual(fields['[data-ext-preview-label]'].textContent, 'Preview (cached, stale)');
-    assert.strictEqual(fields['[data-ext-preview-value]'].textContent, '21.3');
+    assert.strictEqual(requests.length, 0, 'Choosing and editing a source never evaluates a draft');
     fields['[data-ext-use]'].onclick();
-    assert.strictEqual(selected.capabilities.numericWidget, true);
+    assert.strictEqual(selected.sample, undefined);
     assert.strictEqual(external.buildBinding(selected, { format: '%.1f C', fallback: 'No data' }),
         '[ext:weather;current.temperature;%.1f C|No data]');
     assert.throws(() => external.buildBinding(selected, { format: 'x'.repeat(24) }), /24 UTF-8/);
-    fields['#external-builder-path'].value = 'missing';
+    fields['#external-builder-path'].value = 'x'.repeat(48);
     fields['#external-builder-path'].oninput();
-    await new Promise(resolve => setTimeout(resolve, 350));
-    requests[2].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: '__ext_missing_a__' }, { value: '__ext_missing_b__' }, { value: 'healthy' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview]'].hidden, true);
-    assert.match(fields['[data-ext-preview-status]'].textContent, /No cached value/);
-    fields['[data-ext-use]'].onclick();
-    assert.strictEqual(selected.capabilities.numericWidget, false);
-    fields['#external-builder-path'].value = 'error';
-    fields['#external-builder-path'].oninput();
-    await new Promise(resolve => setTimeout(resolve, 350));
-    requests[3].resolve({ ok: false, status: 503 });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.match(fields['[data-ext-preview-status]'].textContent, /HTTP 503/);
-    assert.strictEqual(fields['[data-ext-use]'].disabled, false);
-    fields['#external-builder-path'].value = 'changing';
-    fields['#external-builder-path'].oninput();
-    await new Promise(resolve => setTimeout(resolve, 350));
-    requests[4].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: '21' }, { value: '22' }, { value: 'healthy' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.match(fields['[data-ext-preview-status]'].textContent, /changed during preview/);
+    assert.match(fields['[data-ext-status]'].textContent, /48 UTF-8/);
+    assert.strictEqual(fields['[data-ext-use]'].disabled, true);
     fields['#external-builder-kind'].value = '.@state';
     fields['#external-builder-kind'].onchange();
-    await new Promise(resolve => setTimeout(resolve, 350));
-    requests[5].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: 'stale' }, { value: 'stale' }, { value: 'stale' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview-label]'].textContent, 'Preview');
+    assert.strictEqual(fields['[data-ext-use]'].disabled, false);
     fields['[data-ext-use]'].onclick();
     assert.strictEqual(selected.cached, false);
-    fields['#external-builder-kind'].value = '.@next';
-    fields['#external-builder-kind'].onchange();
-    await new Promise(resolve => setTimeout(resolve, 350));
-    requests[6].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: '__ext_missing_a__' }, { value: '__ext_missing_b__' }, { value: 'healthy' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview-status]'].textContent, 'This statistic is not available yet.');
-    fields['#external-builder-kind'].value = '';
-    fields['#external-builder-path'].value = 'later';
-    fields['#external-builder-path'].oninput();
-    await new Promise(resolve => setTimeout(resolve, 350));
     dispose();
-    requests[7].resolve({ ok: true, json: async () => ({ resolved: [
-        { value: 'late' }, { value: 'late' }, { value: 'healthy' }
-    ] }) });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.strictEqual(fields['[data-ext-preview-status]'].textContent, 'Loading preview...');
+    selected = null;
+    fields['[data-ext-use]'].onclick();
+    assert.strictEqual(selected, null, 'A disposed source picker cannot insert a value');
+    const disposeButtonSource = external.configureSelection(root, { source: 'weather' },
+        value => { selected = value; }, 'pad_2');
+    fields['#external-builder-path'].value = 'temperature';
+    fields['#external-builder-path'].oninput();
+    assert.strictEqual(requests.length, 0, 'Button source acquisition also waits for confirmation');
+    const acquire = fields['[data-ext-use]'].onclick();
+    assert.strictEqual(requests.length, 1);
+    assert.strictEqual(JSON.parse(requests[0].options.body).screen, 'pad_2');
+    requests[0].resolve({ ok: true, json: async () => ({ resolved: [{ value: '0' }, { value: '0' }] }) });
+    await acquire;
+    assert.strictEqual(selected.sample, '0');
+    assert.strictEqual(selected.capabilities.numericWidget, true, 'Confirmed numeric samples retain widget choices');
+    assert.strictEqual(selected.capabilities.liveSampling, true);
+    disposeButtonSource();
     context.fetch = originalFetch;
     }
     const expressionLoad = (value, validationOptions) => context.expressionBuilderLoad(value, validationOptions);
@@ -586,19 +520,13 @@ delete context.testHelpSchemes;
     assert.strictEqual(context.expressionBuilderSnippet('unknown'), null);
 
     const originalPreviewGlobals = {
-        fetch: context.fetch, setTimeout: context.setTimeout, clearTimeout: context.clearTimeout,
-        padState: context.padState, padFindButton: context.padFindButton,
-        padColorNormalizeLiteral: context.padColorNormalizeLiteral
+        fetch: context.fetch, padState: context.padState, padFindButton: context.padFindButton,
+        padColorNormalizeLiteral: context.padColorNormalizeLiteral,
+        bindingSourcePickerMount: context.bindingSourcePickerMount,
+        padButtonBuilderLoadConfig: context.padButtonBuilderLoadConfig,
+        setTimeout: context.setTimeout, clearTimeout: context.clearTimeout
     };
-    const previewTimers = new Map();
     const previewRequests = [];
-    let nextPreviewTimer = 1;
-    context.setTimeout = (callback, delay) => {
-        const id = nextPreviewTimer++;
-        previewTimers.set(id, { callback, delay });
-        return id;
-    };
-    context.clearTimeout = id => previewTimers.delete(id);
     context.padState = { page: 3, selectedLayer: 0, editCol: 0, editRow: 0 };
     const previewButton = {};
     context.padFindButton = () => previewButton;
@@ -606,32 +534,181 @@ delete context.testHelpSchemes;
     const makePreviewSession = binding => {
         const output = { textContent: '', dataset: {} };
         const swatch = { hidden: true, style: {} };
+        const nodes = new Map();
         const dialog = {
             isConnected: true,
             querySelector(selector) {
-                return selector === '[data-expression-result]' ? output : swatch;
+                if (selector === '[data-expression-result]') return output;
+                if (selector === '[data-expression-result-swatch]') return swatch;
+                if (!nodes.has(selector)) nodes.set(selector, {
+                    dataset: {}, value: '', style: {}, attributes: {},
+                    setAttribute(name, value) { this.attributes[name] = value; },
+                    removeAttribute(name) { delete this.attributes[name]; },
+                    replaceChildren() {}, dispatchEvent() {}, focus() {}
+                });
+                return nodes.get(selector);
+            },
+            querySelectorAll(selector) {
+                if (selector === '.be-field-error') return [...nodes].filter(([key]) =>
+                    key.endsWith('-error')).map(([, node]) => node);
+                if (selector === '[aria-invalid]') return [...nodes.values()].filter(node =>
+                    node.attributes?.['aria-invalid']);
+                return [];
             }
         };
         const session = {
-            dialog, target: { isConnected: true }, supported: true,
-            context: context.expressionBuilderCaptureContext(), result: { valid: true, binding },
-            previewGeneration: 0, previewTimer: null, previewController: null, previewBinding: ''
+            dialog, target: { isConnected: true }, input: { value: binding, focus() {},
+                setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; } }, mode: 'syntax',
+            context: context.expressionBuilderCaptureContext(), result: { valid: true, binding, fieldValue: binding },
+            previewGeneration: 0, previewController: null, previewBinding: '', colorInput: { value: '' }
         };
         return { session, output, swatch };
     };
-    const runPreviewTimer = async () => {
-        const [id, timer] = previewTimers.entries().next().value || [];
-        assert.ok(timer, 'a valid expression schedules one preview');
-        previewTimers.delete(id);
-        assert.strictEqual(timer.delay, 250);
-        timer.callback();
-        await Promise.resolve();
-    };
-    const settlePreview = async () => {
-        await new Promise(resolve => setImmediate(resolve));
-    };
-    const previewResponse = (binding, value) => ({ ok: true, json: async () => ({ resolved: [{ binding, value }] }) });
+    const mixedValue = ' Kitchen: [ha:sensor.living_room_temperature] / [expr:1 + 2] ';
+    const mixedDraft = makePreviewSession(mixedValue).session;
+    context.bindingEditorLoadDraft(mixedDraft, mixedValue);
+    context.expressionBuilderRender(mixedDraft);
+    assert.strictEqual(mixedDraft.mode, 'syntax');
+    assert.strictEqual(mixedDraft.result.fieldValue, mixedValue, 'Mixed content is never replaced with an empty expression');
+    const formattedDraft = makePreviewSession('').session;
+    context.bindingEditorLoadDraft(formattedDraft, '[ha:sensor.living_room_temperature;;%.1f °C]');
+    assert.strictEqual(formattedDraft.mode, 'simple');
+    context.bindingEditorStartExpression(formattedDraft, 'calculate');
+    assert.strictEqual(formattedDraft.result.fieldValue, '[expr:[ha:sensor.living_room_temperature];%.1f °C]',
+        'Converting a value moves display formatting to the expression result, not its numeric operand');
+    const simpleDraft = makePreviewSession('').session;
+    context.bindingEditorLoadDraft(simpleDraft, ' [ha:sensor.living_room_temperature] ');
+    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-path-options]').open, false,
+        'The default state does not expose optional path controls');
+    for (const [name, value] of Object.entries({ mode: 'raw', decimals: 1, unit: '', fallback: 'Offline' })) {
+        simpleDraft.dialog.querySelector('#binding-editor-format-' + name).value = value;
+    }
+    simpleDraft.dialog.querySelector('#binding-editor-path').value = 'attributes.temperature';
+    context.bindingEditorSimpleUpdate(simpleDraft);
+    assert.strictEqual(simpleDraft.result.fieldValue, ' [ha:sensor.living_room_temperature;attributes.temperature|Offline] ');
+    context.bindingEditorLoadDraft(simpleDraft, simpleDraft.result.fieldValue);
+    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-path-options]').open, true,
+        'An existing attribute path remains visible when reopened');
+    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-simple-format] details').open, true,
+        'An existing fallback remains visible when reopened');
+    for (const value of ['[health:cpu;%ld]', '[ha:sensor.living_room_temperature;;%s °C]']) {
+        context.bindingEditorLoadDraft(simpleDraft, value);
+        assert.strictEqual(simpleDraft.mode, 'simple', 'Native integer and text formats can be reopened');
+    }
+    context.bindingEditorLoadDraft(simpleDraft, '[ha:sensor.living_room_temperature;;%05d]');
+    assert.strictEqual(simpleDraft.mode, 'syntax', 'Custom formats stay lossless instead of being normalized');
+
+    const reversible = makePreviewSession('').session;
+    reversible.initialValue = '[health:cpu]';
+    context.bindingEditorLoadDraft(reversible, reversible.initialValue);
+    context.expressionBuilderRender(reversible);
+    context.bindingEditorSwitchMode(reversible);
+    const exactExpression = ' \t[expr:1   + 2;%.3f °C]  ';
+    reversible.input.value = exactExpression;
+    reversible.untouched = false;
+    context.expressionBuilderRender(reversible);
+    context.bindingEditorSwitchMode(reversible);
+    assert.strictEqual(reversible.mode, 'expression');
+    assert.strictEqual(reversible.result.fieldValue, exactExpression,
+        'Returning to guided editing does not normalize syntax or replace the original conflict baseline');
+    assert.strictEqual(reversible.initialValue, '[health:cpu]');
+    context.bindingEditorSwitchMode(reversible);
+    reversible.input.value = 'CPU: [health:cpu]';
+    reversible.untouched = false;
+    context.expressionBuilderRender(reversible);
+    assert.strictEqual(reversible.dialog.querySelector('[data-editor-syntax]').disabled, true);
+    context.bindingEditorSwitchMode(reversible);
+    assert.strictEqual(reversible.mode, 'syntax', 'Mixed text cannot silently lose content through guided controls');
+    reversible.input.value = '';
+    context.expressionBuilderRender(reversible);
+    assert.strictEqual(reversible.dialog.querySelector('[data-editor-syntax]').disabled, false,
+        'An empty syntax draft can return to source selection');
+
+    const inline = makePreviewSession('1 + 2').session;
+    inline.mode = 'expression';
+    inline.dialog.querySelector('[data-expression-format]').checked = true;
+    inline.dialog.querySelector('[data-expression-decimals]').value = '1';
+    inline.dialog.querySelector('[data-expression-unit]').value = '[';
+    context.expressionBuilderRender(inline);
+    assert.match(inline.dialog.querySelector('#expression-builder-format-error').textContent, /suffix/);
+    assert.strictEqual(inline.dialog.querySelector('#expression-builder-unit').attributes['aria-invalid'], 'true');
+    assert.strictEqual(inline.dialog.querySelector('[data-expression-error]').textContent, '',
+        'A field error is shown inline, not duplicated in the distant generated-field panel');
+    inline.dialog.querySelector('[data-expression-unit]').value = '°C';
+    context.expressionBuilderRender(inline);
+    assert.strictEqual(inline.dialog.querySelector('#expression-builder-format-error').textContent, '');
+    assert.strictEqual(inline.dialog.querySelector('#expression-builder-unit').attributes['aria-invalid'], undefined);
+
+    const candidate = (id, unit, state = '21.37') => context.haButtonBuilderCandidate({
+        entity_id: id, state, unit,
+        paths: [{ path: 'attributes.friendly_name', value: 'Friendly ' + id },
+            { path: 'attributes.battery', value: '87' }]
+    }, 'Friendly ' + id);
+    const continuity = makePreviewSession('').session;
+    const continuityTemperature = candidate('sensor.temperature', '°C');
+    context.bindingEditorLoadDraft(continuity, ' \t[ha:sensor.temperature;;%.2f °C|Offline]  ', continuityTemperature);
+    context.bindingEditorSelectSource(continuity, candidate('sensor.outdoor_temperature', '°C'));
+    assert.strictEqual(continuity.result.fieldValue, ' \t[ha:sensor.outdoor_temperature;;%.2f °C|Offline]  ');
+    context.bindingEditorSelectSource(continuity, candidate('sensor.humidity', '%'));
+    assert.strictEqual(continuity.result.fieldValue, ' \t[ha:sensor.humidity;;%.2f|Offline]  ');
+    assert.match(continuity.dialog.querySelector('[data-editor-source-status]').textContent, /Unit cleared/);
+    context.bindingEditorSelectSource(continuity, candidate('light.kitchen', '', 'on'));
+    assert.strictEqual(continuity.result.fieldValue, ' \t[ha:light.kitchen|Offline]  ');
+    assert.match(continuity.dialog.querySelector('[data-editor-source-status]').textContent, /Display format reset/);
+    continuity.dialog.querySelector('#binding-editor-format-fallback').value = '[';
+    context.bindingEditorSimpleUpdate(continuity);
+    assert.strictEqual(continuity.dialog.querySelector('#binding-editor-format-fallback').attributes['aria-invalid'], 'true');
+    assert.match(continuity.dialog.querySelector('#binding-editor-format-fallback-error').textContent, /fallback/);
+    continuity.dialog.querySelector('#binding-editor-format-fallback').value = 'Offline';
+    context.bindingEditorSimpleUpdate(continuity);
+    assert.strictEqual(continuity.result.valid, true);
+    const previewResponse = (input, value) => ({ ok: true, json: async () => ({ resolved: [{ input, value }] }) });
     try {
+        const inspect = haButtonBuilderProvider.inspect;
+        const metadataRequests = [];
+        haButtonBuilderProvider.inspect = (reference, signal) => new Promise((resolve, reject) => {
+            metadataRequests.push({ reference, signal, resolve, reject });
+        });
+        try {
+            const metadata = makePreviewSession('').session;
+            context.bindingEditorLoadDraft(metadata, '[ha:sensor.temperature;;%.1f °C|Offline]');
+            context.testPreviewSession = metadata;
+            vm.runInContext('expressionBuilderSession = testPreviewSession', context);
+            const lookup = context.bindingEditorRestoreSourceDetails(metadata);
+            context.bindingEditorRestoreSourceDetails(metadata);
+            assert.strictEqual(metadataRequests.length, 1, 'Reopening metadata lookup is single-flight');
+            metadata.dialog.querySelector('#binding-editor-format-fallback').value = 'Changed while loading';
+            metadataRequests[0].resolve(continuityTemperature);
+            await lookup;
+            assert.strictEqual(metadata.dialog.querySelector('[data-editor-source-name]').textContent, 'Friendly sensor.temperature');
+            assert.match(metadata.dialog.querySelector('#binding-editor-paths').innerHTML, /attributes.battery/);
+            assert.strictEqual(metadata.dialog.querySelector('#binding-editor-format-fallback').value, 'Changed while loading');
+            await context.bindingEditorRestoreSourceDetails(metadata);
+            assert.strictEqual(metadataRequests.length, 1, 'Cached details do not trigger repeated lookups');
+            context.bindingEditorLoadDraft(metadata, '[ha:sensor.temperature]');
+            assert.match(metadata.dialog.querySelector('#binding-editor-paths').innerHTML, /attributes.battery/);
+
+            context.bindingEditorLoadDraft(metadata, '[ha:sensor.other]');
+            const obsolete = context.bindingEditorRestoreSourceDetails(metadata);
+            context.bindingEditorLoadDraft(metadata, '[health:cpu]');
+            assert.strictEqual(metadataRequests[1].signal.aborted, true);
+            metadataRequests[1].resolve(candidate('sensor.other', '%'));
+            await obsolete;
+            assert.strictEqual(metadata.dialog.querySelector('[data-editor-source-name]').textContent, 'cpu',
+                'Late metadata cannot replace another source');
+            await context.bindingEditorRestoreSourceDetails(metadata);
+            assert.strictEqual(metadataRequests.length, 2, 'Non-HA sources are not probed when reopened');
+
+            context.bindingEditorLoadDraft(metadata, '[ha:sensor.failed]');
+            const failure = context.bindingEditorRestoreSourceDetails(metadata);
+            metadataRequests[2].reject(new Error('Lookup unavailable'));
+            await failure;
+            assert.match(metadata.dialog.querySelector('[data-editor-source-status]').textContent, /Lookup unavailable/);
+            assert.strictEqual(metadata.dialog.querySelector('[data-editor-source-retry]').hidden, false);
+            assert.strictEqual(previewRequests.length, 0, 'Metadata restoration never evaluates a binding');
+        } finally {
+            haButtonBuilderProvider.inspect = inspect;
+        }
         context.fetch = (url, options) => {
             const request = { url, options };
             request.promise = new Promise(resolve => { request.resolve = resolve; });
@@ -639,72 +716,60 @@ delete context.testHelpSchemes;
             return request.promise;
         };
 
-        const invalidPreview = makePreviewSession('[expr:1]');
-        context.testPreviewSession = invalidPreview.session;
-        vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(invalidPreview.session, { valid: true, binding: '[expr:1]' });
-        assert.strictEqual(invalidPreview.output.dataset.state, 'resolving');
-        assert.strictEqual(previewTimers.size, 1);
-        context.expressionBuilderPreviewSchedule(invalidPreview.session, { valid: false, binding: '', error: 'invalid' });
-        assert.strictEqual(previewTimers.size, 0, 'invalid edits cancel a pending preview timer');
-        assert.strictEqual(invalidPreview.output.dataset.state, 'invalid');
-        assert.strictEqual(invalidPreview.output.textContent, 'Preview unavailable.');
-        assert.strictEqual(previewRequests.length, 0);
-        context.expressionBuilderPreviewSchedule(invalidPreview.session, expressionGenerate(' \n '));
-        assert.strictEqual(invalidPreview.output.dataset.state, 'empty');
-        assert.strictEqual(invalidPreview.output.textContent, 'Your result will appear here.');
-        assert.strictEqual(previewTimers.size, 0, 'blank input does not schedule a preview');
-        assert.strictEqual(previewRequests.length, 0);
-
         const orderedPreview = makePreviewSession('[expr:1]');
         context.testPreviewSession = orderedPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(orderedPreview.session, { valid: true, binding: '[expr:1]' });
-        await runPreviewTimer();
+        context.expressionBuilderRender(orderedPreview.session);
+        assert.strictEqual(previewRequests.length, 0, 'Opening and rendering never requests a device test');
+        const firstTest = context.expressionBuilderTest(orderedPreview.session);
+        context.expressionBuilderTest(orderedPreview.session);
+        assert.strictEqual(previewRequests.length, 1, 'Repeated clicks cannot overlap device tests');
         assert.strictEqual(previewRequests[0].url, '/api/pad/resolve');
         assert.deepStrictEqual(JSON.parse(previewRequests[0].options.body), {
             screen: 'pad_3', bindings: ['[expr:1]']
         });
-        orderedPreview.session.result = { valid: true, binding: '[expr:2]' };
-        context.expressionBuilderPreviewSchedule(orderedPreview.session, orderedPreview.session.result);
-        assert.strictEqual(previewRequests[0].options.signal.aborted, true);
-        await runPreviewTimer();
+        orderedPreview.session.input.value = '[expr:2]';
+        context.expressionBuilderRender(orderedPreview.session);
+        assert.strictEqual(previewRequests.length, 1, 'Typing does not request another test');
+        previewRequests[0].resolve(previewResponse('[expr:1]', 'stale result'));
+        await firstTest;
+        assert.notStrictEqual(orderedPreview.output.textContent, 'stale result', 'Edits reject late results');
+        const secondTest = context.expressionBuilderTest(orderedPreview.session);
         previewRequests[1].resolve(previewResponse('[expr:2]', 0));
-        await settlePreview();
+        await secondTest;
         assert.strictEqual(orderedPreview.output.textContent, '0', 'zero is a resolved preview value');
         assert.strictEqual(orderedPreview.output.dataset.state, 'resolved');
-        previewRequests[0].resolve(previewResponse('[expr:1]', 'stale result'));
-        await settlePreview();
-        assert.strictEqual(orderedPreview.output.textContent, '0', 'a late response cannot replace a newer edit');
+        orderedPreview.session.input.value = '[expr:3]';
+        context.expressionBuilderRender(orderedPreview.session);
+        assert.strictEqual(orderedPreview.output.textContent, '0', 'The previous result remains visible after edits');
+        assert.match(orderedPreview.session.dialog.querySelector('[data-editor-test-status]').textContent, /Draft changed/);
         assert.strictEqual(orderedPreview.session.result.valid, true, 'preview state does not affect Apply validity');
 
         const closedPreview = makePreviewSession('[expr:6]');
         context.testPreviewSession = closedPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(closedPreview.session, closedPreview.session.result);
-        await runPreviewTimer();
+        const closedTest = context.expressionBuilderTest(closedPreview.session);
         context.expressionBuilderPreviewDispose(closedPreview.session);
         assert.strictEqual(previewRequests[2].options.signal.aborted, true);
         const reopenedPreview = makePreviewSession('[expr:6]');
         context.testPreviewSession = reopenedPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
         previewRequests[2].resolve(previewResponse('[expr:6]', 'old session result'));
-        await settlePreview();
-        assert.strictEqual(closedPreview.output.textContent, 'Resolving...', 'a closed session ignores late results');
+        await closedTest;
+        assert.strictEqual(closedPreview.output.textContent, 'Testing...', 'a closed session ignores late results');
         assert.strictEqual(reopenedPreview.output.textContent, '', 'reopening starts with a clean result');
 
         const changedContextPreview = makePreviewSession('[expr:8]');
         context.testPreviewSession = changedContextPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(changedContextPreview.session, changedContextPreview.session.result);
-        await runPreviewTimer();
+        const changedTest = context.expressionBuilderTest(changedContextPreview.session);
         assert.deepStrictEqual(JSON.parse(previewRequests[3].options.body), {
             screen: 'pad_3', bindings: ['[expr:8]']
         });
         context.padState.page = 4;
         previewRequests[3].resolve(previewResponse('[expr:8]', 'wrong pad result'));
-        await settlePreview();
-        assert.strictEqual(changedContextPreview.output.textContent, 'Resolving...',
+        await changedTest;
+        assert.strictEqual(changedContextPreview.output.textContent, 'Testing...',
             'a response cannot publish after the captured pad context changes');
         context.padState.page = 3;
         context.expressionBuilderPreviewDispose(changedContextPreview.session);
@@ -712,30 +777,27 @@ delete context.testHelpSchemes;
         const emptyPreview = makePreviewSession('[expr:2]');
         context.testPreviewSession = emptyPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(emptyPreview.session, emptyPreview.session.result);
-        await runPreviewTimer();
+        const emptyTest = context.expressionBuilderTest(emptyPreview.session);
         previewRequests[4].resolve(previewResponse('[expr:2]', ''));
-        await settlePreview();
+        await emptyTest;
         assert.strictEqual(emptyPreview.output.textContent, '(empty)');
         assert.strictEqual(emptyPreview.output.dataset.state, 'resolved');
 
         const unavailablePreview = makePreviewSession('[expr:3]');
         context.testPreviewSession = unavailablePreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(unavailablePreview.session, unavailablePreview.session.result);
-        await runPreviewTimer();
+        const unavailableTest = context.expressionBuilderTest(unavailablePreview.session);
         previewRequests[5].resolve(previewResponse('[expr:3]', '---'));
-        await settlePreview();
+        await unavailableTest;
         assert.strictEqual(unavailablePreview.output.dataset.state, 'unavailable');
         assert.strictEqual(unavailablePreview.session.result.valid, true);
 
         const colorPreview = makePreviewSession('[expr:4]');
         context.testPreviewSession = colorPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
-        context.expressionBuilderPreviewSchedule(colorPreview.session, colorPreview.session.result);
-        await runPreviewTimer();
+        const colorTest = context.expressionBuilderTest(colorPreview.session);
         previewRequests[6].resolve(previewResponse('[expr:4]', '#0aF'));
-        await settlePreview();
+        await colorTest;
         assert.strictEqual(colorPreview.output.textContent, '#0aF');
         assert.strictEqual(colorPreview.swatch.style.backgroundColor, '#00AAFF');
         assert.strictEqual(colorPreview.swatch.hidden, false);
@@ -744,27 +806,147 @@ delete context.testHelpSchemes;
         context.testPreviewSession = failedPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
         context.fetch = async () => ({ ok: false });
-        context.expressionBuilderPreviewSchedule(failedPreview.session, failedPreview.session.result);
-        await runPreviewTimer();
-        await settlePreview();
+        await context.expressionBuilderTest(failedPreview.session);
         assert.strictEqual(failedPreview.output.dataset.state, 'failed');
 
         const malformedPreview = makePreviewSession('[expr:7]');
         context.testPreviewSession = malformedPreview.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
         context.fetch = async () => ({ ok: true, json: async () => ({ resolved: [{ binding: '[expr:7]' }] }) });
-        context.expressionBuilderPreviewSchedule(malformedPreview.session, malformedPreview.session.result);
-        await runPreviewTimer();
-        await settlePreview();
+        await context.expressionBuilderTest(malformedPreview.session);
         assert.strictEqual(malformedPreview.output.dataset.state, 'failed');
+        context.fetch = async () => previewResponse('[expr:7]', 'ERR:expr');
+        await context.expressionBuilderTest(malformedPreview.session);
+        assert.strictEqual(malformedPreview.output.dataset.state, 'failed', 'Resolver errors are not successful live values');
+        assert.strictEqual(malformedPreview.output.textContent, 'ERR:expr');
+        assert.strictEqual(malformedPreview.session.result.valid, true, 'Device failures do not block locally valid syntax');
+        const resetPreview = makePreviewSession('[expr:9]').session;
+        resetPreview.target.value = resetPreview.initialValue = '[expr:9]';
+        context.testPreviewSession = resetPreview;
+        vm.runInContext('expressionBuilderSession = testPreviewSession', context);
+        let finishResetTest;
+        context.fetch = () => new Promise(resolve => { finishResetTest = resolve; });
+        const pendingResetTest = context.expressionBuilderTest(resetPreview);
+        const resetController = resetPreview.previewController;
+        resetPreview.dialog.querySelector('[data-expression-format]').checked = true;
+        resetPreview.dialog.querySelector('[data-expression-unit]').value = '%';
+        let pickerDisposed = false;
+        resetPreview.pickerSession = { dispose() { pickerDisposed = true; } };
+        let sourceLoads = 0;
+        let newPickerDisposed = false;
+        context.bindingSourcePickerMount = () => () => { newPickerDisposed = true; };
+        context.padButtonBuilderLoadConfig = () => { sourceLoads++; };
+        context.bindingEditorReset(resetPreview);
+        assert.strictEqual(pickerDisposed, true);
+        assert.ok(resetPreview.pickerSession, 'Starting over opens source selection directly');
+        assert.strictEqual(sourceLoads, 1);
+        assert.strictEqual(resetController.signal.aborted, true);
+        assert.strictEqual(resetPreview.mode, 'welcome');
+        assert.strictEqual(resetPreview.result.valid, false);
+        assert.strictEqual(resetPreview.result.fieldValue, '');
+        assert.strictEqual(resetPreview.target.value, '[expr:9]', 'Starting over does not change the original field');
+        assert.strictEqual(resetPreview.initialValue, '[expr:9]', 'The original field conflict guard survives reset');
+        assert.strictEqual(resetPreview.dialog.querySelector('[data-expression-format]').checked, false);
+        assert.strictEqual(resetPreview.dialog.querySelector('[data-expression-unit]').value, '');
+        finishResetTest(previewResponse('[expr:9]', 'late result'));
+        await pendingResetTest;
+        assert.strictEqual(resetPreview.dialog.querySelector('[data-editor-test-status]').textContent, '');
+        assert.strictEqual(resetPreview.dialog.querySelector('[data-expression-result]').textContent, 'Not tested');
+        context.bindingEditorStartExpression(resetPreview, 'condition');
+        assert.strictEqual(newPickerDisposed, true, 'Starting logic releases the active source browser');
+        assert.strictEqual(resetPreview.pickerSession, null);
+        assert.strictEqual(resetPreview.mode, 'expression');
+        assert.strictEqual(resetPreview.dialog.querySelector('[data-editor-logic]').open, false);
+        assert.match(resetPreview.input.value, /value > 20/);
+        const invalid = makePreviewSession('[expr:1 +]');
+        context.testPreviewSession = invalid.session;
+        vm.runInContext('expressionBuilderSession = testPreviewSession', context);
+        const requestsBeforeInvalid = previewRequests.length;
+        await context.expressionBuilderTest(invalid.session);
+        assert.strictEqual(previewRequests.length, requestsBeforeInvalid, 'Invalid syntax is never sent to the device');
+        assert.strictEqual(invalid.session.result.valid, false);
+
+        const autoTimers = new Map();
+        let nextTimer = 0;
+        context.setTimeout = (callback, delay) => {
+            const id = ++nextTimer;
+            autoTimers.set(id, { callback, delay });
+            return id;
+        };
+        context.clearTimeout = id => autoTimers.delete(id);
+        const runAutoTimer = () => {
+            const timer = [...autoTimers].find(([, task]) => task.delay < 1000);
+            assert.ok(timer, 'A committed change schedules one short settling delay');
+            autoTimers.delete(timer[0]);
+            return timer[1].callback();
+        };
+        const autoRequests = [];
+        context.fetch = (url, options) => new Promise(resolve => {
+            autoRequests.push({ binding: JSON.parse(options.body).bindings[0], resolve });
+        });
+        const automatic = makePreviewSession('[expr:10]');
+        context.testPreviewSession = automatic.session;
+        vm.runInContext('expressionBuilderSession = testPreviewSession', context);
+        const commit = value => {
+            automatic.session.input.value = value;
+            context.expressionBuilderRender(automatic.session);
+            context.bindingEditorQueueTest(automatic.session);
+        };
+        commit('[expr:10]');
+        commit('[expr:11]');
+        commit('[expr:12]');
+        assert.strictEqual(autoRequests.length, 0, 'Rapid commits settle before evaluating');
+        const firstAutoTest = runAutoTimer();
+        assert.deepStrictEqual(autoRequests.map(request => request.binding), ['[expr:12]']);
+        commit('[expr:13]');
+        runAutoTimer();
+        commit('[expr:14]');
+        runAutoTimer();
+        assert.strictEqual(autoRequests.length, 1, 'Committed changes never overlap an in-flight test');
+        autoRequests[0].resolve(previewResponse('[expr:12]', 'old result'));
+        await firstAutoTest;
+        assert.deepStrictEqual(autoRequests.map(request => request.binding), ['[expr:12]', '[expr:14]'],
+            'Only the latest committed draft follows an in-flight test');
+        assert.notStrictEqual(automatic.output.textContent, 'old result');
+        autoRequests[1].resolve(previewResponse('[expr:14]', 'latest result'));
+        await new Promise(setImmediate);
+        assert.strictEqual(automatic.output.textContent, 'latest result');
+        commit('[expr:14]');
+        assert.strictEqual(autoTimers.size, 0, 'An unchanged tested draft is not tested again automatically');
+
+        commit('[expr:15]');
+        const failedAutoTest = runAutoTimer();
+        autoRequests[2].resolve({ ok: false, status: 503 });
+        await failedAutoTest;
+        commit('[expr:15]');
+        assert.strictEqual(autoTimers.size, 0, 'Failed automatic tests require an explicit retry');
+        assert.strictEqual(automatic.output.dataset.state, 'failed');
+        commit('[expr:16]');
+        automatic.session.input.value = '[expr:17]';
+        context.expressionBuilderRender(automatic.session);
+        assert.strictEqual(autoTimers.size, 0, 'Typing cancels a queued test instead of testing an uncommitted draft');
+        commit('[expr:1 +]');
+        assert.strictEqual(autoTimers.size, 0, 'Invalid drafts are never queued');
+        commit('[expr:18]');
+        context.padState.page = 4;
+        runAutoTimer();
+        context.padState.page = 3;
+        assert.strictEqual(autoRequests.length, 3, 'A queued test cannot run in a different pad context');
+        commit('[expr:19]');
+        const cancelledTimer = [...autoTimers.values()][0].callback;
+        context.expressionBuilderPreviewDispose(automatic.session);
+        cancelledTimer();
+        assert.strictEqual(autoTimers.size, 0);
+        assert.strictEqual(autoRequests.length, 3, 'Disposing the editor invalidates queued callbacks');
     } finally {
-        previewTimers.clear();
         context.fetch = originalPreviewGlobals.fetch;
-        context.setTimeout = originalPreviewGlobals.setTimeout;
-        context.clearTimeout = originalPreviewGlobals.clearTimeout;
         context.padState = originalPreviewGlobals.padState;
         context.padFindButton = originalPreviewGlobals.padFindButton;
         context.padColorNormalizeLiteral = originalPreviewGlobals.padColorNormalizeLiteral;
+        context.bindingSourcePickerMount = originalPreviewGlobals.bindingSourcePickerMount;
+        context.padButtonBuilderLoadConfig = originalPreviewGlobals.padButtonBuilderLoadConfig;
+        context.setTimeout = originalPreviewGlobals.setTimeout;
+        context.clearTimeout = originalPreviewGlobals.clearTimeout;
         vm.runInContext('expressionBuilderSession = null; delete testPreviewSession', context);
     }
 
@@ -780,6 +962,25 @@ delete context.testHelpSchemes;
     const gaugeBuilder = builders.find(builder => builder.id === 'gauge');
     const historyBuilder = builders.find(builder => builder.id === 'history');
     const iconHistoryBuilder = builders.find(builder => builder.id === 'icon_history');
+    context.PAD_FIRMWARE_DEFAULTS = { ...appearanceFixture.firmware_defaults, ...appearanceFixture.epaper_firmware_defaults };
+    for (let index = 0; index < 3; index++) {
+        assert.strictEqual(historyBuilder.sourceFields({ candidate: { formatModes: [], unit: '' } }, index)
+            .find(field => field.name === 'color').default, '#000000');
+    }
+    assert.strictEqual(iconHistoryBuilder.fields().find(field => field.name === 'color').default, '#000000');
+    const epaperControl = haButtonBuilderProvider.controlFields({
+        capabilities: { control: true }, reference: { detail: { entity_id: 'light.kitchen' } }
+    });
+    assert.strictEqual(epaperControl.find(field => field.name === 'on').default, '#000000');
+    assert.strictEqual(epaperControl.find(field => field.name === 'off').default, '#000000');
+    const epaperCandidate = { capabilities: { control: true }, reference: { detail: { entity_id: 'light.kitchen' } } };
+    assert.strictEqual(haButtonBuilderProvider.buildControl(epaperCandidate,
+        { icon: 'lightbulb', on: '#000000', off: '#000000' }).fg_color,
+        '[expr:[ha:light.kitchen]=="on"?"#000000":"#000000"|#000000]');
+    context.PAD_FIRMWARE_DEFAULTS.ha_unavailable_color = undefined;
+    assert.throws(() => haButtonBuilderProvider.buildControl(epaperCandidate,
+        { icon: 'lightbulb', on: '#000000', off: '#000000' }), /appearance defaults are unavailable/);
+    context.PAD_FIRMWARE_DEFAULTS = appearanceFixture.firmware_defaults;
     const temperature = { entity_id: 'sensor.living_room_temperature', state: '21.37', unit: '\u00b0C', paths: [] };
     const light = { entity_id: 'light.kitchen', state: 'on', unit: '', paths: [] };
     const makeCandidate = (detail, name = 'Living room') => context.haButtonBuilderCandidate(detail, name);
@@ -1165,7 +1366,7 @@ delete context.testHelpSchemes;
     barSession.draft.options.unit = '[invalid]';
     assert.throws(() => context.padButtonBuilderBuild(barSession), /delimiters/);
 
-    context.PAD_FIRMWARE_DEFAULTS = { widget_series_color: '#4CAF50' };
+    context.PAD_FIRMWARE_DEFAULTS = appearanceFixture.firmware_defaults;
     context.deviceInfoCache = { widget_catalog: [{ type: 'gauge' }] };
     assert.strictEqual(gaugeBuilder.available(makeDraft(temperature)), true);
     for (const detail of [light, { ...temperature, state: 'unavailable' },
@@ -1985,27 +2186,6 @@ delete context.testHelpSchemes;
         'Searchable sources do not need an extra confirmation button');
     assert.strictEqual(pickerRoot.querySelector('[data-bb-catalog-search-panel]').hidden, false);
     assert.deepStrictEqual(providerInputs.map(input => input.checked), [true, false, false]);
-    const bindingSession = { dialog: pickerRoot, bindingOnly: true };
-    const integerCandidate = catalogButtons.prepare(catalogReference('health', 'cpu'));
-    pickerRoot.querySelector('#source-format-mode').value = 'integer';
-    pickerRoot.querySelector('#source-format-decimals').value = '1';
-    pickerRoot.querySelector('#source-format-unit').value = '%';
-    pickerRoot.querySelector('#source-format-fallback').value = '';
-    context.testTarget = bindingField;
-    vm.runInContext('_bindingHelp.target = testTarget', context);
-    context.bindingSourcePickerSelect(bindingSession, integerCandidate);
-    const bindingInsert = pickerRoot.querySelector('[data-binding-insert]');
-    assert.strictEqual(bindingInsert.dataset.bhInsert, '[health:cpu;%ld] %');
-    assert.strictEqual(bindingInsert.disabled, false);
-    assert.strictEqual(pickerRoot.querySelector('[data-bb-display]').open, true);
-    pickerRoot.querySelector('#source-format-unit').value = '[invalid]';
-    pickerRoot.querySelector('[data-bb-format]').oninput();
-    assert.strictEqual(bindingInsert.disabled, true, 'Invalid edits cannot insert the previous valid token');
-    assert.strictEqual(bindingInsert.dataset.bhInsert, undefined);
-    pickerRoot.querySelector('#source-format-unit').value = '%';
-    pickerRoot.querySelector('[data-bb-format]').oninput();
-    assert.strictEqual(bindingInsert.disabled, false);
-    vm.runInContext('_bindingHelp.target = null', context);
     const configuredSources = { ...haConfigured, caps: { ha_live: true, mqtt: true }, mqtt_host: 'broker' };
     assert.deepStrictEqual(Array.from(context.bindingSourceProviders(configuredSources), item => item.id).sort(),
         ['catalog', 'ha', 'mqtt']);
@@ -2025,18 +2205,18 @@ delete context.testHelpSchemes;
     assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#ha-discovery');
     context.padButtonBuilderChooseProvider('mqtt', pickerSession, false);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#mqtt');
-    const closeBinding = context.closeBindingBuilder;
+    const closeBinding = context.expressionBuilderClose;
     const closeButton = context.padButtonBuilderClose;
     let settingsClosedBuilder = '';
-    context.closeBindingBuilder = () => { settingsClosedBuilder = 'binding'; };
+    context.expressionBuilderClose = () => { settingsClosedBuilder = 'binding'; };
     context.padButtonBuilderClose = () => { settingsClosedBuilder = 'button'; };
-    context.bindingSourcePickerMount({ dialog: pickerRoot, bindingOnly: true });
+    context.bindingSourcePickerMount({ dialog: pickerRoot, bindingOnly: true, onCandidate() {} });
     pickerRoot.querySelector('[data-bb-settings]').onclick();
     assert.strictEqual(settingsClosedBuilder, 'binding');
     context.bindingSourcePickerMount({ dialog: pickerRoot, bindingOnly: false });
     pickerRoot.querySelector('[data-bb-settings]').onclick();
     assert.strictEqual(settingsClosedBuilder, 'button');
-    context.closeBindingBuilder = closeBinding;
+    context.expressionBuilderClose = closeBinding;
     context.padButtonBuilderClose = closeButton;
     context.padButtonBuilderStopLookup(pickerSession);
     pickerSession.disposed = true;

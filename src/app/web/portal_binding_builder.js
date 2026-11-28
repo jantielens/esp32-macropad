@@ -107,7 +107,6 @@ function bindingSourcePickerHTML() {
         </section>
     </div>`;
 }
-
 function bindingSourceSelection(candidate) {
     const numeric = ['integer', 'number'].includes(candidate.valueKind) ||
         bindingBuilderIsNumeric(candidate.sample);
@@ -194,30 +193,38 @@ function bindingBuilderSample(value, mode, decimals, suffix) {
 function bindingBuilderFormatControlsHTML(options) {
     const {
         idPrefix, dataPrefix, mode, decimals, unit, fallback, formatModes, extraFields = '',
-        rawNote = 'Use As received for numeric widget inputs.'
+        rawNote = 'Use As received for numeric widget inputs.', inlineValidation = false
     } = options;
     const esc = _bhEsc;
+    const describedBy = name => inlineValidation ? ' aria-describedby="' + idPrefix + '-' + name + '-error"' : '';
+    const errorSlot = name => inlineValidation ? '<span class="be-field-error" id="' + idPrefix + '-' +
+        name + '-error" role="alert"></span>' : '';
     const modes = formatModes.map(([value, label]) =>
         '<option value="' + value + '"' + (value === mode ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
     const numberAvailable = formatModes.some(([value]) => value === 'number');
     return '<div class="binding-builder-fields">' + extraFields +
         '<label for="' + idPrefix + '-mode" data-' + dataPrefix + '-format-choice>Display as<select id="' +
-        idPrefix + '-mode" class="form-control">' + modes + '</select></label>' +
+        idPrefix + '-mode" class="form-control"' + describedBy('format') + '>' + modes + '</select></label>' +
         '<label for="' + idPrefix + '-decimals" data-' + dataPrefix + '-number' + (numberAvailable ? '' : ' hidden') +
-        '>Decimal places<select id="' + idPrefix + '-decimals" class="form-control">' +
+        '>Decimal places<select id="' + idPrefix + '-decimals" class="form-control"' + describedBy('format') + '>' +
         [0, 1, 2, 3, 4, 5, 6].map(n => '<option' + (n === Number(decimals) ? ' selected' : '') + '>' + n + '</option>').join('') +
         '</select></label>' +
         '<label for="' + idPrefix + '-unit" data-' + dataPrefix + '-formatted' + (mode === 'raw' ? ' hidden' : '') +
         '>Unit (optional)<input id="' + idPrefix + '-unit" class="form-control" type="text" maxlength="60" ' +
-        'placeholder="e.g. \u00b0C or %" value="' + esc(unit) + '"></label></div>' +
+        'placeholder="e.g. \u00b0C or %" value="' + esc(unit) + '"' + describedBy('format') + '></label></div>' +
+        (inlineValidation ? '<div class="be-field-feedback">' : '') + errorSlot('format') +
         '<p class="binding-builder-note" data-' + dataPrefix + '-raw-note' + (mode === 'raw' ? '' : ' hidden') + '>' +
         esc(rawNote) + '</p>' +
         '<p class="binding-builder-note" data-' + dataPrefix + '-formatted' + (mode === 'raw' ? ' hidden' : '') +
         '>Unit spacing is automatic. Adding a unit does not convert the value.</p>' +
+        (inlineValidation ? '</div>' : '') +
         '<details class="binding-builder-options"><summary>When unavailable (optional)</summary>' +
         '<label for="' + idPrefix + '-fallback">Show this instead<input id="' + idPrefix +
         '-fallback" class="form-control" type="text" placeholder="Default: ---" maxlength="80" value="' +
-        esc(fallback) + '"></label><p class="binding-builder-note">Used when the value is unavailable. Leave empty for ---.</p></details>';
+        esc(fallback) + '"' + describedBy('fallback') + '></label>' +
+        (inlineValidation ? '<div class="be-field-feedback">' : '') + errorSlot('fallback') +
+        '<p class="binding-builder-note">Used when the value is unavailable. Leave empty for ---.</p>' +
+        (inlineValidation ? '</div>' : '') + '</details>';
 }
 
 function bindingBuilderResultHTML(token, sample, options = {}) {
@@ -238,54 +245,4 @@ function bindingBuilderResultHTML(token, sample, options = {}) {
 function bindingBuilderErrorHTML(message) {
     return '<p class="binding-builder-status" data-kind="error" role="alert">' +
         _bhEsc(message || 'Could not build this binding. Retry or enter it manually.') + '</p>';
-}
-
-let bindingBuilderSession = null;
-
-function showBindingBuilder(id) {
-    if (bindingBuilderSession) return;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'pad-button-builder portal-form binding-builder-dialog';
-    dialog.setAttribute('aria-labelledby', 'binding-builder-title');
-    dialog.innerHTML = `<header><h2 id="binding-builder-title">Build a binding from...</h2>
-        <button type="button" class="btn btn-sm" data-binding-close aria-label="Close Binding Builder">&#215;</button></header>
-        <div class="pad-button-builder-body">${bindingSourcePickerHTML()}</div>
-        <footer><span>Changes this field only. Save your changes in the editor.</span><div>
-            <button type="button" class="btn btn-secondary" data-binding-cancel>Cancel</button>
-            <button type="button" class="btn btn-primary" data-binding-insert disabled hidden>Insert binding</button>
-        </div></footer>`;
-    if (!_bindingHelp.target) _bindingHelp.opener = document.activeElement;
-    document.body.appendChild(dialog);
-    const session = {
-        dialog, initialProvider: id || undefined,
-        rawOnly: bindingValidationOptions.get(_bindingHelp.target)?.isWidgetBinding === true,
-        page: undefined, controller: null, timer: null, bindingOnly: true
-    };
-    bindingBuilderSession = session;
-    session.dispose = bindingSourcePickerMount(session);
-    dialog.querySelector('[data-binding-close]').onclick = closeBindingBuilder;
-    dialog.querySelector('[data-binding-cancel]').onclick = closeBindingBuilder;
-    dialog.oncancel = event => { event.preventDefault(); closeBindingBuilder(); };
-    dialog.onkeydown = event => {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            closeBindingBuilder();
-        }
-    };
-    dialog.showModal();
-    padButtonBuilderLoadConfig(session);
-}
-
-function closeBindingBuilder() {
-    const session = bindingBuilderSession;
-    if (!session) return;
-    session.dispose();
-    session.dialog.close();
-    session.dialog.remove();
-    bindingBuilderSession = null;
-    const restore = _bindingHelp.target || _bindingHelp.opener;
-    _bindingHelp.target = null;
-    _bindingHelp.opener = null;
-    if (restore?.isConnected) restore.focus();
 }

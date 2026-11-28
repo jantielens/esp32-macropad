@@ -174,11 +174,18 @@ attribute sets can exceed these bounds even with few entities. Inspect the
 card's error before assuming a blank value is valid; verify the entity ID,
 token permissions, and local HTTP URL. The connection pauses during competing
 OTA activity and reconnects after transient network failures.
+Authentication rejection and terminal protocol/frame/JSON errors stop automatic
+retries until you reapply the HA configuration. Correct the reported problem
+before saving again; testing another binding does not reset these errors.
 
 References in all saved pads count toward the limit, including named bindings
-and nested expression bindings, not just the pad currently on screen. Preview
-references expire after 60 seconds unless referenced again. Resources are
-allocated only when HA is configured and an entity is referenced.
+and nested expression bindings, not just the pad currently on screen. Testing
+an unsaved HA binding adds its entity on the existing live connection without
+reconnecting saved-pad subscriptions or clearing their values. Preview
+references expire after 60 seconds unless referenced again; expiry unsubscribes
+only entities no longer owned by saved pads. An authenticated connection may
+remain open with no referenced entities. Resources are allocated only when HA
+is configured and an entity is referenced.
 
 This path needs neither MQTT Statestream nor discovery. Existing `[mqtt:...]`
 bindings, broker configuration, discovery, and remote controls are unchanged.
@@ -190,39 +197,43 @@ history. For historical data, use Sparkline backfill below.
 ## Build an HA binding
 
 The portal's [shared binding workflow](../pads/bindings.md#build-a-token-from-a-source)
-includes a **Home Assistant** source in the Binding Builder.
-HA lookup generates a token without saving a pad or subscribing to additional
-live entities. Both builders use the value acquired during lookup for their
-preview; there is no separate device-preview action.
+includes a **Home Assistant** source in the Binding editor.
+Browsing HA lookup results does not subscribe to additional live entities.
+Selecting a value or listed attribute in the Binding editor tests the draft
+against live data automatically, as do committed formatting and fallback changes.
+Use the refresh icon (**Test on device**) to test again or test a custom path.
+Typing and applying do not request a device test.
 
-The wand button beside **fx** on bindable fields opens a fresh Binding Builder.
-Choose **Home Assistant** to look up an entity and insert into that field.
+Open **Binding tools > Edit binding...**. Empty fields open in source selection;
+for an existing binding, choose **Change source**. Choose **Home Assistant**
+to look up an entity.
 The source picker explains missing setup; unsupported integrations are hidden.
 An **idle** live-binding status is normal when no entities are subscribed.
 Lookup works independently; saved pads and temporary previews subscribe
 automatically when they reference HA entities.
 
-1. Choose the wand button beside the bindable field you want to fill, then
-   select **Home Assistant**.
+1. Open the Binding editor for the field you want to fill, then select
+   **Home Assistant** in source selection.
 2. Type at least three characters of an entity ID or
    friendly name and select a match. Search shows up to 20 matches; keep typing
    to narrow the list. Alternatively, enter an exact ID and press Enter.
-3. State is selected by default. Expand **Change value** to select an attribute
-   or enter a custom dotted path. Use **Display options** to change the
-   suggested presentation, unit text, or unavailable-value fallback.
-   The entity's reported unit is suggested for its state, not its attributes.
+3. State is selected by default. Expand **Attribute or path** and use
+   **Value / attribute path** to select an attribute or enter a custom dotted
+   path. Choose **Display as** to change
+   formatting and unit text, or expand **When unavailable** for fallback text.
    Widget data bindings and other raw-value widget fields, such as gauge limits,
    automatically omit formatting and units.
    For display text, choose **Number** with 0 to 6 decimal places, or **Text**.
    Edit **Unit (optional)**;
    spacing is automatic. Expand **When unavailable** to set fallback text.
-4. Check **Sample value** and the generated binding.
-   Use **Insert binding** to fill the originating field, or **Copy binding**
-   when authoring elsewhere. Save your changes using the editor's normal Save control.
+4. Check **Field value** and the automatic test result. Use the refresh icon
+   (**Test on device**) to test again.
+   The test can start a temporary live subscription; test again after the
+   source becomes available if needed. Choose **Apply**, then save your changes
+   using the editor's normal Save control.
 
-The **fx** entry opens Binding Reference on **Basics** each time; the wand
-opens a new builder. Close either dialog before using the other field control.
-Use **Edit value** to select a different source. Selecting an entity fetches its
+The field's Binding tools menu also opens **Binding Reference**.
+Use **Change source** to select a different source. Selecting an entity fetches its
 details automatically; a failed lookup offers Retry. Manual binding entry and
 the `ha` syntax reference remain available without a successful lookup.
 

@@ -80,6 +80,9 @@ results mean the artifact was saved, not merely that HTTP returned 200.
 Recording/update interruptions are expected INFO events. Transient service
 failures are WARN events; capture and persistence failures remain ERROR events.
 Do not log audio, transcripts, titles, summaries, credentials, or service payloads.
+Negative Voice Notes HTTP transport results also report the TLS error code and
+description, plus current internal/PSRAM free and largest-block sizes after the
+failure. These snapshots are not the allocation-time values in `[ALLOC-FAIL]`.
 
 NVS initialization stages, individual brightness/rotation values, GT911 reset
 steps, and cached RSSI are targeted details under `Config`, `Main`, `GT911`,

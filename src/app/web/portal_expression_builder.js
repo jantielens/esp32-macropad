@@ -163,7 +163,9 @@ function expressionBuilderGenerate(expression, formatting = {}, byteLimit = 191,
                 bindingBuilderUnitSuffix(String(formatting.unit || '')));
         }
     } catch (error) {
-        return { valid: false, binding: '', bytes: 0, body, error: error.message };
+        const decimals = Number(formatting.decimals);
+        return { valid: false, binding: '', bytes: 0, body, error: error.message,
+            errorField: !Number.isInteger(decimals) || decimals < 0 || decimals > 6 ? 'decimals' : 'unit' };
     }
     const binding = '[expr:' + body + (format ? ';' + format : '') + ']';
     const fieldValue = (surrounding.prefix || '') + binding + (surrounding.suffix || '');
@@ -195,59 +197,105 @@ let expressionBuilderSession = null;
 function expressionBuilderDialogHTML() {
     const functions = EXPRESSION_BUILDER_FUNCTIONS.map(item =>
         '<option value="' + _bhEsc(item.label) + '">' + _bhEsc(item.label) + '</option>').join('');
-    return `<header><h2 id="expression-builder-title">Expression builder</h2>
-        <button type="button" class="btn btn-sm" data-expression-close aria-label="Close Expression Builder">&#215;</button></header>
-        <div class="pad-button-builder-body">
-            <div data-expression-unsupported hidden>
-                <p data-expression-load-error role="status"></p>
-                <button type="button" class="btn btn-secondary" data-expression-start>Start new expression</button>
-            </div>
-            <div class="expression-builder-tools">
+    return `<header class="binding-dialog-header"><div class="be-title"><h2 id="expression-builder-title">Binding editor</h2><span data-editor-target></span></div>
+        <button type="button" class="binding-dialog-close" data-expression-close aria-label="Close Binding editor">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+        </button></header>
+        <div class="pad-button-builder-body be-layout">
+          <div class="be-workspace">
+            <section data-editor-picker hidden>
+                <div class="be-section-heading"><h3 tabindex="-1" data-editor-picker-heading>Choose a value</h3>
+                    <button type="button" class="binding-docs-link" data-editor-picker-back>Back to draft</button></div>
+                <div data-editor-picker-root></div>
+            </section>
+            <section data-editor-simple hidden>
+                <div class="be-section-heading"><h3 data-editor-source-name></h3>
+                    <button type="button" class="binding-docs-link" data-editor-change>Change source</button></div>
+                <code class="be-source-id" data-editor-source-id></code>
+                <div class="be-source-details"><span data-editor-source-status role="status"></span>
+                    <button type="button" class="binding-docs-link" data-editor-source-retry hidden>Retry details</button></div>
+                <details class="be-path-options" data-editor-path-options>
+                    <summary>Attribute or path</summary>
+                    <label class="be-path" for="binding-editor-path">Value / attribute path
+                        <input id="binding-editor-path" class="form-control" list="binding-editor-paths" placeholder="State (default)" aria-describedby="binding-editor-path-error">
+                        <datalist id="binding-editor-paths"></datalist>
+                        <span class="be-field-error" id="binding-editor-path-error" role="alert"></span>
+                    </label>
+                </details>
+                <div class="be-simple-format" data-editor-simple-format></div>
+            </section>
+            <section data-editor-code hidden>
+              <div class="be-section-heading"><label for="expression-builder-input" data-editor-input-label>Expression</label>
+                <button type="button" class="binding-docs-link" data-expression-reference>Binding reference</button></div>
+              <div class="expression-builder-tools">
                 <select class="form-select expression-builder-function" data-expression-function aria-label="Insert function">
                     <option value="" selected>Insert function</option>${functions}
                 </select>
-                <button type="button" class="btn btn-secondary" data-expression-binding data-expression-insert>Insert binding</button>
+                <button type="button" class="btn btn-secondary" data-expression-binding data-expression-insert>Insert value</button>
                 <button type="button" class="btn btn-secondary" data-expression-color data-expression-insert>Insert color</button>
-                <button type="button" class="btn btn-outline-secondary expression-builder-reference" data-expression-reference title="Binding Reference" aria-label="Open Binding Reference">?</button>
-            </div>
-            <label for="expression-builder-input">Expression</label>
-            <textarea class="form-control expression-builder-input" id="expression-builder-input" rows="7" spellcheck="false" aria-describedby="expression-builder-error"></textarea>
-            <div class="expression-builder-format-row">
+              </div>
+            <textarea class="form-control expression-builder-input" id="expression-builder-input" rows="7" spellcheck="false" aria-describedby="expression-builder-input-error"></textarea>
+            <div class="be-field-error" id="expression-builder-input-error" role="alert"></div>
+            <div class="expression-builder-format-row" data-editor-expression-format>
                 <label class="expression-builder-format-toggle" for="expression-builder-format">
                     <input type="checkbox" id="expression-builder-format" data-expression-format aria-controls="expression-builder-format-controls">
                     Numeric formatting
                 </label>
                 <div class="expression-builder-format-controls" id="expression-builder-format-controls" hidden>
                     <label class="expression-builder-format-control" for="expression-builder-decimals">Decimals
-                        <select class="form-select" id="expression-builder-decimals" data-expression-decimals aria-describedby="expression-builder-format-hint" disabled>
+                        <select class="form-select" id="expression-builder-decimals" data-expression-decimals aria-describedby="expression-builder-format-error expression-builder-format-hint" disabled>
                             <option>0</option><option selected>1</option><option>2</option><option>3</option>
                             <option>4</option><option>5</option><option>6</option>
                         </select>
                     </label>
                     <label class="expression-builder-format-control" for="expression-builder-unit">Unit suffix
-                        <input class="form-control" type="text" id="expression-builder-unit" maxlength="60" data-expression-unit aria-describedby="expression-builder-format-hint" disabled>
+                        <input class="form-control" type="text" id="expression-builder-unit" maxlength="60" data-expression-unit aria-describedby="expression-builder-format-error expression-builder-format-hint" disabled>
                     </label>
-                    <small class="expression-builder-format-hint" id="expression-builder-format-hint">Conditional units: return a number to show the formatted value and unit, or <code>""</code> to show nothing.</small>
+                    <div class="be-field-feedback">
+                        <span class="be-field-error" id="expression-builder-format-error" role="alert"></span>
+                        <small class="expression-builder-format-hint" id="expression-builder-format-hint">Conditional units: return a number to show the formatted value and unit, or <code>""</code> to show nothing.</small>
+                    </div>
                 </div>
             </div>
-            <section class="expression-builder-generated" data-expression-field-section aria-label="Resulting field value">
-                <span class="binding-builder-code-label">Resulting field value</span>
+            </section>
+            <div class="be-advanced" data-editor-advanced>
+              <details class="be-logic" data-editor-logic>
+                <summary data-editor-logic-label>Add logic...</summary>
+                <div class="be-starters">
+                    <button type="button" data-editor-starter="calculate">Calculation <small>Convert or combine values</small></button>
+                    <button type="button" data-editor-starter="condition">If / then / else <small>Choose between two results</small></button>
+                    <button type="button" data-editor-starter="threshold">Thresholds <small>Choose text or colors by range</small></button>
+                </div>
+              </details>
+              <button type="button" class="binding-docs-link" data-editor-syntax>Edit syntax</button>
+            </div>
+          </div>
+          <aside class="be-inspector">
+            <section class="expression-builder-generated" data-expression-field-section aria-label="Field value">
+                <div class="be-section-heading"><span class="be-step">Field value</span></div>
                 <pre><code data-expression-field-output></code></pre>
-                <div class="expression-builder-validation" data-expression-error role="alert"></div>
+                <div id="expression-builder-error" class="expression-builder-validation" data-expression-error role="alert"></div>
                 <span class="expression-builder-bytes" data-expression-bytes>0 / 191 bytes</span>
             </section>
-            <section class="expression-builder-result" data-expression-result-section aria-label="Result">
-                <span>Result</span>
+            <section class="expression-builder-result" data-expression-result-section aria-label="Test result">
+                <div class="be-section-heading"><span class="be-step">Test result</span>
+                    <button type="button" class="btn btn-secondary btn-sm be-test-refresh" data-editor-test title="Test on device" aria-label="Test on device">
+                        <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                    </button></div>
                 <div class="expression-builder-result-value">
                     <span class="expression-builder-result-swatch" data-expression-result-swatch aria-hidden="true" hidden></span>
                     <output data-expression-result aria-live="polite"></output>
                 </div>
+                <p class="be-test-status" data-editor-test-status role="status"></p>
             </section>
+          </aside>
             <input type="text" data-expression-color-staging maxlength="191" data-allow-bindings="false" hidden tabindex="-1" aria-hidden="true">
         </div>
-        <footer><span>Changes this field only. Save your changes in the editor.</span><div>
+        <footer><button type="button" class="binding-docs-link" data-editor-reset>Start over</button><div>
             <button type="button" class="btn btn-secondary" data-expression-cancel>Cancel</button>
-            <button type="button" class="btn btn-primary" data-expression-apply disabled>Replace field</button>
+            <button type="button" class="btn btn-primary" data-expression-apply disabled>Apply</button>
         </div></footer>`;
 }
 
@@ -259,6 +307,7 @@ function expressionBuilderCaptureSelection(session) {
 }
 
 function expressionBuilderInsertSnippet(session, snippet) {
+    session.untouched = false;
     const range = session.selection || { start: session.input.selectionStart, end: session.input.selectionEnd };
     const value = session.input.value;
     session.input.value = value.slice(0, range.start) + snippet.text + value.slice(range.end);
@@ -273,41 +322,109 @@ function expressionBuilderRender(session) {
     const formatToggle = session.dialog.querySelector('[data-expression-format]');
     const validationOptions = bindingValidationOptions.get(session.target) || {};
     const rawOnly = validationOptions.isWidgetBinding === true;
-    const byteLimit = Math.min(session.target.maxLength > 0 ? session.target.maxLength : 191, 191);
-    session.input.disabled = !session.supported;
-    session.dialog.querySelector('[data-expression-function]').disabled = !session.supported;
-    session.dialog.querySelectorAll('[data-expression-insert]').forEach(button => button.disabled = !session.supported);
-    session.dialog.querySelector('[data-expression-unsupported]').hidden = session.supported;
-    session.dialog.querySelector('[data-expression-load-error]').textContent = session.loadError;
-    const preserving = !!(session.prefix || session.suffix);
-    session.dialog.querySelector('[data-expression-apply]').textContent =
-        preserving ? 'Replace expression' : 'Replace field';
+    const byteLimit = session.target.maxLength > 0 ? session.target.maxLength : 191;
+    for (const mode of ['simple', 'code']) {
+        session.dialog.querySelector('[data-editor-' + mode + ']').hidden = !!session.pickerSession ||
+            (mode === 'code' ? !['expression', 'syntax'].includes(session.mode) : session.mode !== mode);
+    }
+    session.dialog.querySelector('[data-editor-picker]').hidden = !session.pickerSession;
+    session.dialog.querySelector('[data-editor-picker-back]').hidden = session.mode === 'welcome';
+    session.dialog.querySelector('[data-editor-expression-format]').hidden = session.mode !== 'expression';
+    session.dialog.querySelector('[data-expression-function]').hidden = session.mode !== 'expression';
+    session.dialog.querySelector('[data-editor-input-label]').textContent =
+        session.mode === 'syntax' ? 'Complete field value' : 'Expression';
+    session.input.placeholder = session.mode === 'syntax'
+        ? 'Text, bindings, or expressions' : 'Enter a calculation or insert a value';
+    session.dialog.querySelector('[data-editor-logic]').hidden = session.mode === 'syntax' ||
+        (!!session.pickerSession && session.mode !== 'welcome');
+    session.dialog.querySelector('[data-editor-logic-label]').textContent =
+        session.mode === 'expression' ? 'Expression templates' : 'Add logic...';
+    const syntaxButton = session.dialog.querySelector('[data-editor-syntax]');
+    syntaxButton.textContent = session.mode === 'syntax' ? 'Back to guided editing' : 'Edit syntax';
     const enabled = formatToggle.checked && !rawOnly;
-    formatToggle.disabled = rawOnly || !session.supported;
+    formatToggle.disabled = rawOnly;
     const decimals = session.dialog.querySelector('[data-expression-decimals]');
     const unit = session.dialog.querySelector('[data-expression-unit]');
-    session.dialog.querySelector('#expression-builder-format-controls').hidden = !enabled || !session.supported;
-    decimals.disabled = unit.disabled = !enabled || !session.supported;
-    const result = session.supported
+    session.dialog.querySelector('#expression-builder-format-controls').hidden = !enabled;
+    decimals.disabled = unit.disabled = !enabled;
+    let result = session.mode === 'expression'
         ? expressionBuilderGenerate(session.input.value, {
             enabled, decimals: decimals.value, unit: unit.value
         }, byteLimit, validationOptions, session)
-        : { valid: false, binding: '', bytes: 0, error: '' };
+        : bindingEditorValidate(session.mode === 'syntax' ? session.input.value : session.draft, byteLimit, validationOptions);
+    // Keep an untouched draft byte-for-byte, including whitespace and unfamiliar syntax.
+    if (session.untouched) result = bindingEditorValidate(session.draft, byteLimit, validationOptions);
+    if (session.draftError) result = { ...result, valid: false, error: session.draftError,
+        errorField: session.draftErrorField };
     if (session.guardError) {
         result.valid = false;
         result.error = session.guardError;
     }
-    session.dialog.querySelector('[data-expression-field-section]').hidden = !session.supported;
-    session.dialog.querySelector('[data-expression-result-section]').hidden = !session.supported;
+    const guided = session.mode === 'syntax' ? bindingEditorParseDraft(session.input.value, validationOptions) : null;
+    syntaxButton.disabled = session.mode === 'syntax'
+        ? !guided || (!result.valid && guided.mode !== 'welcome') || !!session.pickerSession
+        : !!session.draftError || (session.mode === 'expression' && !result.fieldValue);
+    syntaxButton.title = session.mode === 'syntax' && !guided
+        ? 'This field uses syntax that cannot be represented by the guided controls.' : '';
+    session.dialog.querySelector('.be-inspector').hidden = !result.fieldValue && !result.error;
     session.dialog.querySelector('[data-expression-field-output]').textContent =
-        result.fieldValue || (result.error ? 'Cannot generate binding.' : 'Enter an expression to generate a binding.');
+        result.fieldValue || '';
     const error = session.dialog.querySelector('[data-expression-error]');
-    error.textContent = result.error || '';
-    error.hidden = !result.error;
+    const inlineError = bindingEditorRenderErrors(session, result);
+    error.textContent = inlineError ? '' : result.error || '';
+    error.style.visibility = result.error && !inlineError ? 'visible' : 'hidden';
     session.dialog.querySelector('[data-expression-bytes]').textContent = result.bytes + ' / ' + byteLimit + ' bytes';
-    session.dialog.querySelector('[data-expression-apply]').disabled = !result.valid;
+    session.dialog.querySelector('[data-expression-apply]').disabled = !result.valid || !!session.pickerSession;
     session.result = result;
-    expressionBuilderPreviewSchedule(session, result);
+    if (session.autoTestBinding && (!result.valid || result.fieldValue !== session.autoTestBinding || session.pickerSession)) {
+        bindingEditorCancelAutoTest(session);
+    }
+    session.dialog.querySelector('[data-editor-test]').disabled = !result.valid || !!session.previewController ||
+        !!session.pickerSession;
+    const status = session.dialog.querySelector('[data-editor-test-status]');
+    if (session.autoTestBinding) {
+        status.textContent = 'Test queued...';
+        status.dataset.state = '';
+    } else if (session.testedDraft !== undefined && session.testedDraft !== result.fieldValue) {
+        status.textContent = 'Draft changed. Test again to update this result.';
+        status.dataset.state = 'stale';
+    } else {
+        status.textContent = session.testStatus || '';
+        status.dataset.state = '';
+    }
+}
+
+function bindingEditorValidate(value, byteLimit, options = {}) {
+    const fieldValue = String(value || '');
+    const bytes = new TextEncoder().encode(fieldValue).length;
+    const validation = validateBinding(fieldValue, options);
+    const error = bytes > byteLimit ? 'The field value exceeds ' + byteLimit + ' UTF-8 bytes.' :
+        !validation.valid ? validation.errors[0].message : '';
+    return { fieldValue, binding: fieldValue, bytes, valid: !!fieldValue.trim() && !error, error };
+}
+
+function bindingEditorRenderErrors(session, result) {
+    const root = session.dialog;
+    root.querySelectorAll('.be-field-error').forEach(node => { node.textContent = ''; });
+    root.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'));
+    if (!result.error || session.guardError || session.pickerSession) return false;
+    const field = result.errorField || (session.mode === 'simple' ? 'format' : 'input');
+    let control;
+    let error;
+    if (session.mode === 'simple') {
+        control = field === 'path' ? '#binding-editor-path' : '#binding-editor-format-' + field;
+        const group = ['path', 'fallback'].includes(field) ? field : 'format';
+        error = group === 'path' ? '#binding-editor-path-error' : '#binding-editor-format-' + group + '-error';
+    } else {
+        control = '#expression-builder-' + field;
+        error = field === 'input' ? '#expression-builder-input-error' : '#expression-builder-format-error';
+    }
+    const message = root.querySelector(error);
+    if (!message) return false;
+    message.textContent = result.error;
+    root.querySelector(control)?.setAttribute('aria-invalid', 'true');
+    if (field === 'fallback') root.querySelector('[data-editor-simple-format] details').open = true;
+    return true;
 }
 
 function expressionBuilderPreviewSet(session, state, value) {
@@ -315,9 +432,8 @@ function expressionBuilderPreviewSet(session, state, value) {
     const swatch = session.dialog.querySelector('[data-expression-result-swatch]');
     output.dataset.state = state;
     output.textContent = value === undefined
-        ? ({ empty: 'Your result will appear here.',
-            invalid: 'Preview unavailable.',
-            resolving: 'Resolving...', unavailable: 'No preview available.', failed: 'Preview request failed.' }[state] || '')
+        ? ({ empty: 'Not tested',
+            resolving: 'Testing...', unavailable: 'Value unavailable.', failed: 'Device test failed.' }[state] || '')
         : value === '' ? '(empty)' : String(value);
     swatch.hidden = true;
     swatch.style.backgroundColor = '';
@@ -331,82 +447,115 @@ function expressionBuilderPreviewSet(session, state, value) {
 }
 
 function expressionBuilderPreviewCancel(session) {
-    if (session.previewTimer != null) clearTimeout(session.previewTimer);
-    session.previewTimer = null;
     if (session.previewController) session.previewController.abort();
     session.previewController = null;
 }
 
 function expressionBuilderPreviewDispose(session) {
+    bindingEditorCancelAutoTest(session);
     expressionBuilderPreviewCancel(session);
     session.previewGeneration++;
     session.previewBinding = '';
 }
 
+function bindingEditorCancelAutoTest(session) {
+    clearTimeout(session.autoTestTimer);
+    session.autoTestTimer = null;
+    session.autoTestBinding = '';
+}
+
+function bindingEditorQueueTest(session) {
+    bindingEditorCancelAutoTest(session);
+    expressionBuilderRender(session);
+    if (!session.result.valid || session.pickerSession || session.testedDraft === session.result.fieldValue) return;
+    session.autoTestBinding = session.result.fieldValue;
+    session.autoTestTimer = setTimeout(() => {
+        session.autoTestTimer = null;
+        return bindingEditorRunQueuedTest(session);
+    }, 300);
+    expressionBuilderRender(session);
+}
+
+function bindingEditorRunQueuedTest(session) {
+    if (session.autoTestTimer || session.previewController || !session.autoTestBinding) return;
+    const binding = session.autoTestBinding;
+    bindingEditorCancelAutoTest(session);
+    if (expressionBuilderSession !== session || !session.dialog.isConnected || !session.target.isConnected ||
+        !expressionBuilderContextMatches(session) || session.pickerSession || !session.result.valid ||
+        session.result.fieldValue !== binding || session.testedDraft === binding) return;
+    return expressionBuilderTest(session);
+}
+
 function expressionBuilderPreviewIsCurrent(session, generation, binding) {
     return expressionBuilderSession === session && session.previewGeneration === generation &&
         session.previewBinding === binding && session.result?.valid === true &&
-        session.result.binding === binding && session.dialog.isConnected && session.target.isConnected &&
+        session.result.fieldValue === binding && session.dialog.isConnected && session.target.isConnected &&
         expressionBuilderContextMatches(session);
 }
 
-function expressionBuilderPreviewSchedule(session, result) {
-    expressionBuilderPreviewCancel(session);
-    const generation = (session.previewGeneration || 0) + 1;
-    session.previewGeneration = generation;
-    session.previewBinding = result.valid ? result.binding : '';
-    if (!session.supported || !result.valid) {
-        expressionBuilderPreviewSet(session, session.supported && result.body === '' ? 'empty' : 'invalid');
-        return;
-    }
+async function expressionBuilderTest(session) {
+    if (session.previewController) return;
+    bindingEditorCancelAutoTest(session);
+    expressionBuilderRender(session);
+    const result = session.result;
+    if (!result.valid || session.pickerSession) return;
+    const generation = ++session.previewGeneration;
+    session.previewBinding = result.binding;
     const page = session.context ? session.context.page :
         typeof padState !== 'undefined' ? padState.page : null;
-    if (page == null) {
-        expressionBuilderPreviewSet(session, 'failed');
-        return;
-    }
-    const binding = result.binding;
-    const screen = 'pad_' + page;
+    const binding = result.fieldValue;
+    session.testedDraft = result.fieldValue;
+    session.testStatus = '';
     expressionBuilderPreviewSet(session, 'resolving');
-    session.previewTimer = setTimeout(() => {
-        session.previewTimer = null;
-        if (!expressionBuilderPreviewIsCurrent(session, generation, binding)) return;
-        const controller = new AbortController();
-        session.previewController = controller;
-        Promise.resolve().then(() => fetch('/api/pad/resolve', {
+    const controller = new AbortController();
+    session.previewController = controller;
+    expressionBuilderRender(session);
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+        const response = await fetch('/api/pad/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ screen, bindings: [binding] }),
+            body: JSON.stringify({ ...(page == null ? {} : { screen: 'pad_' + page }), bindings: [binding] }),
             signal: controller.signal
-        })).then(response => {
-            if (!response || !response.ok) throw new Error('Preview request failed.');
-            return response.json();
-        }).then(payload => {
-            if (!expressionBuilderPreviewIsCurrent(session, generation, binding)) return;
-            if (!payload || !Array.isArray(payload.resolved)) throw new Error('Malformed preview response.');
-            const entry = payload.resolved[0];
-            if (!entry) {
-                expressionBuilderPreviewSet(session, 'unavailable');
-                return;
-            }
-            if (entry.binding !== undefined && entry.binding !== binding) throw new Error('Mismatched preview response.');
-            if (!Object.prototype.hasOwnProperty.call(entry, 'value')) throw new Error('Missing preview value.');
-            if (entry.value == null || entry.value === '---') {
-                expressionBuilderPreviewSet(session, 'unavailable');
-                return;
-            }
-            if (!['string', 'number', 'boolean'].includes(typeof entry.value)) {
-                throw new Error('Malformed preview value.');
-            }
-            expressionBuilderPreviewSet(session, 'resolved', entry.value);
-        }).catch(error => {
-            if (error?.name !== 'AbortError' && expressionBuilderPreviewIsCurrent(session, generation, binding)) {
-                expressionBuilderPreviewSet(session, 'failed');
-            }
-        }).finally(() => {
-            if (session.previewController === controller) session.previewController = null;
         });
-    }, 250);
+        if (!response?.ok) throw new Error('Device test failed (HTTP ' + response?.status + ').');
+        const payload = await response.json();
+        if (!expressionBuilderPreviewIsCurrent(session, generation, binding)) return;
+        if (!payload || !Array.isArray(payload.resolved) || payload.resolved.length !== 1)
+            throw new Error('Malformed test response.');
+        const entry = payload.resolved[0];
+        if (!entry || (entry.input !== undefined && entry.input !== binding) ||
+            (entry.binding !== undefined && entry.binding !== binding))
+            throw new Error('Mismatched test response.');
+        if (!Object.prototype.hasOwnProperty.call(entry, 'value')) throw new Error('Missing test value.');
+        if (entry.value == null || entry.value === '---') {
+            expressionBuilderPreviewSet(session, 'unavailable');
+            session.testStatus = 'The source may be starting or unavailable. Test again when it is ready.';
+            return;
+        }
+        if (!['string', 'number', 'boolean'].includes(typeof entry.value)) {
+            throw new Error('Malformed test value.');
+        }
+        if (typeof entry.value === 'string' && entry.value.startsWith('ERR:')) {
+            expressionBuilderPreviewSet(session, 'failed', entry.value);
+            session.testStatus = 'The device could not evaluate this binding. Check its syntax and source values.';
+            return;
+        }
+        expressionBuilderPreviewSet(session, 'resolved', entry.value);
+        session.testStatus = '';
+    } catch (error) {
+        if (expressionBuilderPreviewIsCurrent(session, generation, binding)) {
+            expressionBuilderPreviewSet(session, 'failed');
+            session.testStatus = error.name === 'AbortError' ? 'Device test timed out. Try again.' : error.message;
+        }
+    } finally {
+        clearTimeout(timeout);
+        if (session.previewController === controller) session.previewController = null;
+        if (expressionBuilderSession === session) {
+            expressionBuilderRender(session);
+            bindingEditorRunQueuedTest(session);
+        }
+    }
 }
 
 function expressionBuilderCaptureContext() {
@@ -432,13 +581,355 @@ function expressionBuilderOpenBindingPicker(session) {
         expressionBuilderClose();
         return;
     }
+    bindingEditorStopSourceLookup(session);
     expressionBuilderCaptureSelection(session);
-    bindingValidationOptions.set(session.input, { isWidgetBinding: true });
-    _bindingHelp.target = session.input;
-    _bindingHelp.targetFocused = true;
-    _bindingHelp.opener = session.input;
-    _bindingHelp.pointer = null;
-    showBindingBuilder();
+    const root = session.dialog.querySelector('[data-editor-picker-root]');
+    root.innerHTML = bindingSourcePickerHTML();
+    const picker = {
+        dialog: root, page: session.context?.page, bindingOnly: true,
+        rawOnly: true, controller: null, timer: null,
+        onCandidate(candidate) {
+            bindingEditorClosePicker(session);
+            if (session.mode === 'expression' || session.mode === 'syntax') {
+                const token = padButtonBuilderProvider(candidate).buildBinding(candidate, { mode: 'raw', format: '', fallback: '',
+                    isWidgetBinding: bindingValidationOptions.get(session.target)?.isWidgetBinding === true });
+                expressionBuilderInsertText(session, token);
+            } else {
+                bindingEditorSelectSource(session, candidate);
+                session.dialog.querySelector('[data-editor-change]').focus();
+            }
+            bindingEditorQueueTest(session);
+        }
+    };
+    session.pickerSession = picker;
+    picker.dispose = bindingSourcePickerMount(picker);
+    expressionBuilderRender(session);
+    padButtonBuilderLoadConfig(picker);
+}
+
+function bindingEditorClosePicker(session) {
+    session.pickerSession?.dispose();
+    session.pickerSession = null;
+    session.dialog.querySelector('[data-editor-picker-root]').replaceChildren();
+    expressionBuilderRender(session);
+}
+
+function bindingEditorReset(session) {
+    if (session.pickerSession) bindingEditorClosePicker(session);
+    expressionBuilderPreviewDispose(session);
+    delete session.testedDraft;
+    session.testStatus = '';
+    session.untouched = false;
+    session.selection = { start: 0, end: 0 };
+    session.dialog.querySelector('[data-expression-format]').checked = false;
+    const decimals = session.dialog.querySelector('[data-expression-decimals]');
+    decimals.value = '1';
+    session.dialog.querySelector('[data-expression-unit]').value = '';
+    session.colorInput.value = '';
+    bindingEditorLoadDraft(session, '');
+    expressionBuilderPreviewSet(session, 'empty');
+    expressionBuilderRender(session);
+    decimals.dispatchEvent(new Event('change', { bubbles: true }));
+    session.dialog.querySelector('.be-workspace').scrollTop = 0;
+    session.dialog.querySelector('.be-layout').scrollTop = 0;
+    session.dialog.querySelector('[data-editor-logic]').open = false;
+    expressionBuilderOpenBindingPicker(session);
+    session.dialog.querySelector('[data-editor-picker-heading]').focus();
+}
+
+function bindingEditorParseDraft(value, validationOptions = {}) {
+    if (!value.trim()) return { mode: 'welcome' };
+    const tokens = bindingTokenize(value);
+    const single = tokens.length === 1 && tokens[0].raw === value.trim() && !tokens[0].unclosed;
+    const token = tokens[0];
+    if (!single) return null;
+    if (token.scheme === 'expr') {
+        const loaded = expressionBuilderLoad(value, validationOptions);
+        return loaded.supported ? { mode: 'expression', loaded } : null;
+    } else {
+        const scheme = _bindingGetScheme(token.scheme);
+        const outer = bindingSplitFallback(token.params);
+        const params = bindingSplitParams(outer.params);
+        const format = scheme?.format_param >= 0 ? params[scheme.format_param] || '' : '';
+        const metadata = (scheme?.authoring?.keys || []).find(item =>
+            bindingHelpKeyMatches(item.key, params[0] || ''));
+        const numeric = format ? expressionBuilderDecodeFormat(format) : null;
+        const text = format.startsWith('%s') ? expressionBuilderDecodeFormat(format.replace(/^%s/, '%.1f')) : null;
+        const restored = numeric ? { ...numeric, mode: 'number' } :
+            text ? { ...text, mode: 'text' } :
+            format && metadata?.integer_format === format ? { mode: 'integer', decimals: 0, unit: '' } : null;
+        // Unfamiliar formats stay in exact syntax editing instead of being normalized.
+        if (scheme && (!format || restored)) {
+            return { mode: 'simple', simple: { scheme, params, metadata,
+                prefix: value.slice(0, token.start), suffix: value.slice(token.end),
+                selection: { mode: restored?.mode || 'raw', decimals: restored?.decimals ?? 1,
+                    unit: restored?.unit || '', fallback: outer.fallback || '' } } };
+        }
+    }
+    return null;
+}
+
+function bindingEditorLoadDraft(session, value, candidate) {
+    bindingEditorStopSourceLookup(session);
+    session.draft = value;
+    session.draftError = '';
+    session.draftErrorField = '';
+    session.simple = null;
+    session.prefix = session.suffix = '';
+    session.input.value = value;
+    const parsed = bindingEditorParseDraft(value, bindingValidationOptions.get(session.target) || {});
+    session.mode = parsed?.mode || (!value.trim() ? 'welcome' : 'syntax');
+    session.dialog.querySelector('[data-editor-source-status]').textContent = '';
+    session.dialog.querySelector('[data-editor-source-retry]').hidden = true;
+    if (parsed?.mode === 'expression') {
+        const loaded = parsed.loaded;
+        session.input.value = loaded.expression;
+        session.prefix = loaded.prefix || '';
+        session.suffix = loaded.suffix || '';
+        session.dialog.querySelector('[data-expression-format]').checked = loaded.formatting.enabled;
+        session.dialog.querySelector('[data-expression-decimals]').value = loaded.formatting.decimals;
+        session.dialog.querySelector('[data-expression-unit]').value = loaded.formatting.unit;
+    } else if (parsed?.mode === 'simple') {
+        session.simple = parsed.simple;
+        const { scheme, params, metadata, selection } = session.simple;
+        session.sourceCandidates ||= new Map();
+        const key = scheme.name + ':' + params[0];
+        candidate ||= session.sourceCandidates.get(key);
+        bindingEditorSetSourceMetadata(session, candidate);
+        const path = session.dialog.querySelector('#binding-editor-path');
+        session.simple.pathIndex = ['ha', 'mqtt', 'ext'].includes(scheme.name) ? 1 : -1;
+        const pathOptions = session.dialog.querySelector('[data-editor-path-options]');
+        pathOptions.hidden = session.simple.pathIndex < 0;
+        pathOptions.open = session.simple.pathIndex >= 0 && !!params[1];
+        path.maxLength = scheme.name === 'ext' ? 47 : 127;
+        path.placeholder = scheme.name === 'ha' ? 'State (default)' :
+            scheme.name === 'ext' ? 'JSON root (default)' : 'Payload (default)';
+        path.value = params[1] || '';
+        const rawOnly = bindingValidationOptions.get(session.target)?.isWidgetBinding === true ||
+            scheme.format_param < 0;
+        const modes = rawOnly ? ['raw'] : [...new Set([
+            ...(candidate?.formatModes || metadata?.formats || ['raw', 'number', 'text']),
+            selection.mode
+        ])];
+        const labels = { raw: 'As received', number: 'Number', integer: 'Whole number', text: 'Text' };
+        session.dialog.querySelector('[data-editor-simple-format]').innerHTML = bindingBuilderFormatControlsHTML({
+            idPrefix: 'binding-editor-format', dataPrefix: 'editor', inlineValidation: true,
+            ...selection,
+            formatModes: modes.map(mode => [mode, labels[mode]])
+        });
+        session.simple.formatModes = modes;
+        session.dialog.querySelector('[data-editor-number]').hidden = selection.mode !== 'number' || rawOnly;
+        session.dialog.querySelectorAll('[data-editor-formatted]').forEach(node => {
+            node.hidden = rawOnly || selection.mode === 'raw';
+        });
+        session.dialog.querySelector('[data-editor-raw-note]').hidden = true;
+        session.dialog.querySelector('[data-editor-format-choice]').hidden =
+            modes.length === 1 && modes[0] === 'raw';
+        session.dialog.querySelector('[data-editor-simple-format] details').open = !!selection.fallback;
+    }
+}
+
+function bindingEditorSetSourceMetadata(session, candidate) {
+    const { scheme, params } = session.simple;
+    session.simple.candidate = candidate;
+    if (candidate) session.sourceCandidates.set(scheme.name + ':' + params[0], candidate);
+    const name = candidate?.displayName || params[0] || scheme.name;
+    const providerName = padButtonBuilderProviderName(candidate?.providerId || scheme.name) || scheme.name;
+    session.dialog.querySelector('[data-editor-source-name]').textContent = name;
+    session.dialog.querySelector('[data-editor-source-id]').textContent =
+        providerName + (name === params[0] ? '' : ' / ' + params[0]);
+    session.dialog.querySelector('#binding-editor-paths').innerHTML = (candidate?.fields || [])
+        .map(field => '<option value="' + _bhEsc(field.path) + '">' + _bhEsc(field.displayName) + '</option>').join('');
+}
+
+function bindingEditorStopSourceLookup(session) {
+    session.metadataController?.abort();
+    session.metadataController = null;
+}
+
+async function bindingEditorRestoreSourceDetails(session) {
+    const simple = session.simple;
+    if (session.mode !== 'simple' || simple.scheme.name !== 'ha' || simple.candidate || session.metadataController) return;
+    const provider = BUTTON_BUILDER_PROVIDERS.find(item => item.id === 'ha');
+    if (!provider) return;
+    const controller = new AbortController();
+    session.metadataController = controller;
+    const status = session.dialog.querySelector('[data-editor-source-status]');
+    const retry = session.dialog.querySelector('[data-editor-source-retry]');
+    status.textContent = 'Loading source details...';
+    retry.hidden = true;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
+    const current = () => expressionBuilderSession === session && session.simple === simple &&
+        session.mode === 'simple' && session.metadataController === controller &&
+        session.target.isConnected && expressionBuilderContextMatches(session);
+    try {
+        const candidate = await provider.inspect({ entity_id: simple.params[0] }, controller.signal);
+        if (!current() || controller.signal.aborted) return;
+        bindingEditorSetSourceMetadata(session, candidate);
+        status.textContent = '';
+    } catch (error) {
+        if (!current()) return;
+        status.textContent = (timedOut ? 'Source details lookup timed out.' : error.message) +
+            ' You can still edit the binding.';
+        retry.hidden = false;
+    } finally {
+        clearTimeout(timeout);
+        if (session.metadataController === controller) session.metadataController = null;
+    }
+}
+
+function bindingEditorSelectSource(session, candidate) {
+    const previous = session.simple;
+    const token = padButtonBuilderProvider(candidate).buildBinding(candidate, { mode: 'raw', format: '', fallback: '',
+        isWidgetBinding: bindingValidationOptions.get(session.target)?.isWidgetBinding === true });
+    session.untouched = false;
+    bindingEditorLoadDraft(session, token, candidate);
+    if (previous && session.simple) {
+        session.simple.prefix = previous.prefix;
+        session.simple.suffix = previous.suffix;
+        const selection = previous.selection;
+        const sameSource = previous.scheme.name === session.simple.scheme.name &&
+            previous.params[0] === session.simple.params[0] &&
+            (previous.pathIndex < 0 || (previous.params[previous.pathIndex] || '') ===
+                (session.simple.params[session.simple.pathIndex] || ''));
+        const previousState = previous.pathIndex < 0 || ['', '.', 'state'].includes(previous.params[previous.pathIndex] || '');
+        const sameUnit = typeof candidate.unit === 'string' &&
+            ((previousState && previous.candidate?.unit === candidate.unit) || selection.unit.trim() === candidate.unit);
+        const mode = session.simple.formatModes.includes(selection.mode) ? selection.mode : 'raw';
+        const unit = mode !== 'raw' && (sameSource || sameUnit) ? selection.unit : '';
+        for (const [key, value] of Object.entries({ mode, decimals: selection.decimals, unit, fallback: selection.fallback })) {
+            session.dialog.querySelector('#binding-editor-format-' + key).value = value;
+        }
+        bindingEditorSimpleUpdate(session);
+        session.dialog.querySelector('[data-editor-simple-format] details').open = !!selection.fallback;
+        session.dialog.querySelector('[data-editor-source-status]').textContent = [
+            mode !== selection.mode ? 'Display format reset: the new source does not support it.' : '',
+            selection.unit && !unit ? 'Unit cleared: the new source has a different or unknown unit.' : ''
+        ].filter(Boolean).join(' ');
+    }
+    expressionBuilderRender(session);
+}
+
+function bindingEditorSwitchMode(session) {
+    bindingEditorCancelAutoTest(session);
+    if (session.mode === 'syntax') {
+        const parsed = bindingEditorParseDraft(session.input.value, bindingValidationOptions.get(session.target) || {});
+        if (!parsed || (!session.result.valid && parsed.mode !== 'welcome')) return;
+        const value = session.input.value;
+        bindingEditorLoadDraft(session, value);
+        session.untouched = true;
+        expressionBuilderRender(session);
+        if (session.mode === 'welcome') {
+            expressionBuilderOpenBindingPicker(session);
+            session.dialog.querySelector('[data-editor-picker-heading]').focus();
+        } else {
+            bindingEditorRestoreSourceDetails(session);
+            session.dialog.querySelector(session.mode === 'simple' ? '[data-editor-change]' : '#expression-builder-input').focus();
+        }
+    } else {
+        bindingEditorStopSourceLookup(session);
+        if (session.pickerSession) bindingEditorClosePicker(session);
+        session.input.value = session.result.fieldValue || '';
+        session.mode = 'syntax';
+        session.draftError = '';
+        expressionBuilderRender(session);
+        session.input.focus();
+    }
+}
+
+function padButtonBuilderProviderName(id) {
+    return BUTTON_BUILDER_PROVIDERS.find(provider => provider.id === id)?.name || '';
+}
+
+function bindingEditorSimpleUpdate(session) {
+    session.untouched = false;
+    session.draftError = '';
+    session.draftErrorField = '';
+    const root = session.dialog;
+    const { scheme, params, pathIndex, prefix, suffix } = session.simple;
+    const selection = session.simple.selection;
+    for (const key of ['mode', 'decimals', 'unit', 'fallback']) {
+        selection[key] = root.querySelector('#binding-editor-format-' + key).value;
+    }
+    root.querySelector('[data-editor-number]').hidden = selection.mode !== 'number';
+    root.querySelectorAll('[data-editor-formatted]').forEach(node => {
+        node.hidden = selection.mode === 'raw';
+    });
+    let errorField = 'path';
+    try {
+        const next = params.slice();
+        const catalogFormat = pathIndex < 0 && !!session.simple.metadata;
+        if (pathIndex >= 0) next[pathIndex] = root.querySelector('#binding-editor-path').value;
+        if (pathIndex >= 0 && /[;[\]|]/.test(next[pathIndex])) throw new Error('The path cannot contain binding delimiters.');
+        if (pathIndex >= 0 &&
+            new TextEncoder().encode(next[pathIndex]).length > root.querySelector('#binding-editor-path').maxLength) {
+            throw new Error('The path exceeds the supported UTF-8 byte limit.');
+        }
+        errorField = selection.mode === 'number' && (!Number.isInteger(Number(selection.decimals)) ||
+            Number(selection.decimals) < 0 || Number(selection.decimals) > 6) ? 'decimals' : 'unit';
+        if (scheme.format_param >= 0) {
+            while (next.length <= scheme.format_param) next.push('');
+            next[scheme.format_param] = selection.mode === 'integer' ? session.simple.metadata.integer_format :
+                bindingBuilderFormat(selection.mode, Number(selection.decimals),
+                    selection.mode === 'raw' || catalogFormat ? '' : bindingBuilderUnitSuffix(selection.unit));
+            if (['mqtt', 'ext'].includes(scheme.name) &&
+                new TextEncoder().encode(next[scheme.format_param]).length >= 24) {
+                throw new Error('The format must be shorter than 24 UTF-8 bytes.');
+            }
+        }
+        if (selection.mode !== 'raw' && /[;[\]|]/.test(selection.unit))
+            throw new Error('The unit cannot contain binding delimiters.');
+        errorField = 'fallback';
+        if (/[;[\]|]/.test(selection.fallback)) throw new Error('The fallback cannot contain binding delimiters.');
+        while (next.length > scheme.min_params && next[next.length - 1] === '') next.pop();
+        session.draft = prefix + '[' + scheme.name + ':' + next.join(';') +
+            (selection.fallback ? '|' + selection.fallback : '') + ']' +
+            (selection.mode === 'integer' || (catalogFormat && selection.mode !== 'raw')
+                ? bindingBuilderUnitSuffix(selection.unit) : '') + suffix;
+    } catch (error) {
+        session.draftError = error.message;
+        session.draftErrorField = errorField;
+    }
+    expressionBuilderRender(session);
+}
+
+function bindingEditorStartExpression(session, kind) {
+    bindingEditorStopSourceLookup(session);
+    if (session.pickerSession) bindingEditorClosePicker(session);
+    session.dialog.querySelector('[data-editor-logic]').open = false;
+    const current = session.mode === 'expression' ? session.input.value :
+        session.simple ? bindingEditorRawSource(session) : '';
+    session.untouched = false;
+    session.mode = 'expression';
+    session.prefix = session.suffix = '';
+    session.draftError = '';
+    const operand = current || 'value';
+    session.input.value = kind === 'condition' ? operand + ' > 20\n  ? "Warm"\n  : "Cool"' :
+        kind === 'threshold' ? 'threshold(' + operand + ', "Low", 20, "High")' :
+        current ? current : 'value * 1.8 + 32';
+    expressionBuilderRender(session);
+    session.input.focus();
+    const start = current ? session.input.value.length : session.input.value.indexOf('value');
+    session.input.setSelectionRange(start, current ? start : start + 5);
+    expressionBuilderCaptureSelection(session);
+}
+
+function bindingEditorRawSource(session) {
+    const tokens = bindingTokenize(session.draft);
+    const token = tokens[0];
+    const outer = bindingSplitFallback(token.params);
+    const params = bindingSplitParams(outer.params);
+    const scheme = session.simple.scheme;
+    if (scheme.format_param >= 0 && params.length > scheme.format_param) params[scheme.format_param] = '';
+    while (params.length > scheme.min_params && params[params.length - 1] === '') params.pop();
+    // Display formatting belongs on the expression result, not its numeric operand.
+    const selection = session.simple.selection;
+    session.dialog.querySelector('[data-expression-format]').checked = selection.mode === 'number';
+    session.dialog.querySelector('[data-expression-decimals]').value = selection.decimals;
+    session.dialog.querySelector('[data-expression-unit]').value = selection.unit;
+    return '[' + scheme.name + ':' + params.join(';') +
+        (outer.fallback ? '|' + outer.fallback : '') + ']';
 }
 
 function expressionBuilderOpenColorPicker(session) {
@@ -454,6 +945,7 @@ function expressionBuilderOpenColorPicker(session) {
 }
 
 function expressionBuilderInsertText(session, text) {
+    session.untouched = false;
     const range = session.selection || { start: session.input.selectionStart, end: session.input.selectionEnd };
     const value = session.input.value;
     session.input.value = value.slice(0, range.start) + text + value.slice(range.end);
@@ -485,40 +977,55 @@ function expressionBuilderApply(session) {
 
 function expressionBuilderOpen(target, opener) {
     if (expressionBuilderSession || !expressionBuilderEligible(target) || !target.isConnected) return;
-    const validationOptions = bindingValidationOptions.get(target) || {};
-    const loaded = expressionBuilderLoad(target.value, validationOptions);
     const dialog = document.createElement('dialog');
-    dialog.className = 'pad-button-builder portal-form expression-builder-dialog';
+    dialog.className = 'pad-button-builder portal-form expression-builder-dialog binding-editor-dialog binding-dialog';
     dialog.setAttribute('aria-labelledby', 'expression-builder-title');
     dialog.innerHTML = expressionBuilderDialogHTML();
     document.body.appendChild(dialog);
     const session = {
         dialog, target, opener: opener || document.activeElement,
-        initialValue: target.value, supported: loaded.supported,
-        loadError: loaded.supported ? '' : 'Cannot edit the existing field value. ' + loaded.error +
-            ' Start a new expression to replace the entire field, or cancel to keep it. The original value is unchanged until you choose Replace field.',
-        prefix: loaded.prefix || '', suffix: loaded.suffix || '',
+        initialValue: target.value, untouched: true,
         input: dialog.querySelector('#expression-builder-input'),
         selection: { start: 0, end: 0 }, context: expressionBuilderCaptureContext(),
         colorInput: dialog.querySelector('[data-expression-color-staging]'), guardError: '',
-        previewGeneration: 0, previewTimer: null, previewController: null, previewBinding: ''
+        previewGeneration: 0, previewController: null, previewBinding: ''
     };
     expressionBuilderSession = session;
-    session.input.value = loaded.supported ? loaded.expression : '';
-    session.input.disabled = !loaded.supported;
-    dialog.querySelector('[data-expression-format]').checked = loaded.formatting.enabled;
-    dialog.querySelector('[data-expression-decimals]').value = loaded.formatting.decimals;
-    dialog.querySelector('[data-expression-unit]').value = loaded.formatting.unit;
+    const label = target.labels?.[0];
+    dialog.querySelector('[data-editor-target]').textContent = label?.querySelector('.binding-field-title')?.textContent ||
+        label?.childNodes[0]?.textContent?.trim() || 'Edit field';
+    bindingEditorLoadDraft(session, target.value);
+    expressionBuilderPreviewSet(session, 'empty');
     expressionBuilderRender(session);
     const close = () => expressionBuilderClose();
     dialog.querySelector('[data-expression-close]').addEventListener('click', close);
     dialog.querySelector('[data-expression-cancel]').addEventListener('click', close);
     dialog.querySelector('[data-expression-apply]').addEventListener('click', () => expressionBuilderApply(session));
-    dialog.querySelector('[data-expression-start]').addEventListener('click', () => {
-        session.supported = true;
-        expressionBuilderRender(session);
-        session.input.focus();
+    dialog.querySelector('[data-editor-test]').onclick = () => expressionBuilderTest(session);
+    dialog.querySelector('[data-editor-reset]').onclick = () => bindingEditorReset(session);
+    dialog.querySelector('[data-editor-change]').onclick = () => expressionBuilderOpenBindingPicker(session);
+    dialog.querySelector('[data-editor-picker-back]').onclick = () => {
+        bindingEditorClosePicker(session);
+        bindingEditorRestoreSourceDetails(session);
+        dialog.querySelector(session.mode === 'simple' ? '[data-editor-change]' : '#expression-builder-input').focus();
+    };
+    dialog.querySelectorAll('[data-editor-starter]').forEach(button => {
+        button.onclick = () => bindingEditorStartExpression(session, button.dataset.editorStarter);
     });
+    dialog.querySelector('[data-editor-syntax]').onclick = () => bindingEditorSwitchMode(session);
+    dialog.querySelector('[data-editor-source-retry]').onclick = () => bindingEditorRestoreSourceDetails(session);
+    dialog.querySelector('[data-editor-simple-format]').oninput = () => bindingEditorSimpleUpdate(session);
+    dialog.querySelector('[data-editor-simple-format]').onchange = () => {
+        bindingEditorSimpleUpdate(session);
+        bindingEditorQueueTest(session);
+    };
+    dialog.querySelector('#binding-editor-path').oninput = () => bindingEditorSimpleUpdate(session);
+    dialog.querySelector('#binding-editor-path').onchange = event => {
+        bindingEditorSimpleUpdate(session);
+        const path = event.target.value;
+        if (!path || Array.from(dialog.querySelector('#binding-editor-paths').options)
+            .some(option => option.value === path)) bindingEditorQueueTest(session);
+    };
     dialog.querySelector('[data-expression-binding]').addEventListener('click', () => expressionBuilderOpenBindingPicker(session));
     dialog.querySelector('[data-expression-color]').addEventListener('click', () => expressionBuilderOpenColorPicker(session));
     dialog.querySelector('[data-expression-reference]').addEventListener('click', () => {
@@ -527,6 +1034,7 @@ function expressionBuilderOpen(target, opener) {
             session.dialog.showModal();
             session.dialog.querySelector('[data-expression-reference]').focus();
         };
+        bindingEditorCancelAutoTest(session);
         session.dialog.close();
         if (typeof showBindingHelp !== 'function' || !showBindingHelp(resume)) resume();
     });
@@ -553,6 +1061,7 @@ function expressionBuilderOpen(target, opener) {
         }
         if (event.target === session.input) expressionBuilderCaptureSelection(session);
         if (event.target.matches('[data-expression-format], [data-expression-decimals], [data-expression-unit], #expression-builder-input')) {
+            session.untouched = false;
             expressionBuilderRender(session);
         }
     });
@@ -562,12 +1071,15 @@ function expressionBuilderOpen(target, opener) {
             event.target.value = '';
             if (snippet) expressionBuilderInsertSnippet(session, snippet);
         } else if (event.target.matches('[data-expression-format], [data-expression-decimals], [data-expression-unit]')) {
+            session.untouched = false;
             expressionBuilderRender(session);
+            if (session.mode === 'expression') bindingEditorQueueTest(session);
         }
     });
     dialog.showModal();
-    if (loaded.supported) session.input.focus();
-    else dialog.querySelector('[data-expression-cancel]').focus();
+    if (session.mode === 'welcome') expressionBuilderOpenBindingPicker(session);
+    else dialog.querySelector(session.mode === 'simple' ? '[data-editor-change]' : '#expression-builder-input').focus();
+    bindingEditorRestoreSourceDetails(session);
     session.observer = new MutationObserver(() => {
         if (!session.target.isConnected || !expressionBuilderContextMatches(session)) expressionBuilderClose();
     });
@@ -580,12 +1092,11 @@ function expressionBuilderClose() {
     const session = expressionBuilderSession;
     if (!session) return;
     expressionBuilderPreviewDispose(session);
+    bindingEditorStopSourceLookup(session);
+    session.pickerSession?.dispose();
     if (session.observer) session.observer.disconnect();
     if (typeof _cpPopover !== 'undefined' && _cpPopover && _cpPopover.target === session.colorInput) {
         padColorPopoverClose();
-    }
-    if (document.querySelector('.binding-builder-dialog[open]') && typeof closeBindingBuilder === 'function') {
-        closeBindingBuilder();
     }
     if (bindingValidationOptions.has(session.input)) bindingValidationOptions.delete(session.input);
     if (_bindingHelp.target === session.input) {

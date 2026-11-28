@@ -53,6 +53,8 @@ function(add_host_gtest target)
     gtest_discover_tests(${target})
 endfunction()
 
+add_host_gtest(test_calculator ${PROJECT_SOURCE_DIR}/tests/test_calculator.cpp)
+
 function(add_host_legacy_test target)
     cmake_parse_arguments(ARG "" "" "SOURCES;DEFINITIONS;INCLUDES;LIBRARIES;OPTIONS;PREINCLUDE" ${ARGN})
     add_executable(${target} ${ARG_SOURCES})
@@ -82,6 +84,10 @@ function(add_host_legacy_test target)
     list(FIND ARG_SOURCES "${PROJECT_SOURCE_DIR}/src/app/time_service.cpp" time_index)
     if(NOT expr_index EQUAL -1 AND time_index EQUAL -1)
         target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp)
+    endif()
+    list(FIND ARG_SOURCES "${PROJECT_SOURCE_DIR}/src/app/key_sequence.cpp" key_sequence_index)
+    if(NOT key_sequence_index EQUAL -1)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/app/keyboard_layout.cpp)
     endif()
     target_compile_features(${target} PRIVATE cxx_std_17)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror ${ARG_OPTIONS})
@@ -208,7 +214,7 @@ foreach(voice_notes 0 1)
     set(sticky_hardware_board reterminal-sticky-interactive-sd)
   endif()
   add_host_legacy_test(${sticky_hardware_target}
-    SOURCES test_sticky_hardware.cpp ${PROJECT_SOURCE_DIR}/src/app/board_hardware.cpp
+    SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp
         ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
@@ -219,7 +225,7 @@ foreach(voice_notes 0 1)
 )
 endforeach()
 add_host_legacy_test(test_sticky_hardware_sd
-    SOURCES test_sticky_hardware.cpp ${PROJECT_SOURCE_DIR}/src/app/board_hardware.cpp
+    SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/sticky_driver_test_overrides ${HOST_ARDUINOJSON_DIR}
@@ -406,6 +412,11 @@ target_compile_definitions(host_lvgl PUBLIC LV_CONF_SKIP=1 LV_USE_OS=0 LV_USE_LO
     LV_TINY_TTF_CACHE_GLYPH_CNT=16 LV_TINY_TTF_CACHE_KERNING_CNT=16
     LV_FONT_MONTSERRAT_12=1 LV_FONT_MONTSERRAT_18=1 LV_FONT_MONTSERRAT_24=1
     LV_FONT_MONTSERRAT_32=1 LV_FONT_MONTSERRAT_36=1)
+add_host_gtest(test_native_extension_ui_events test_native_extension_ui_events.cpp)
+target_link_libraries(test_native_extension_ui_events PRIVATE host_lvgl)
+add_host_gtest(test_calculator_ui test_calculator_ui.cpp
+    ${PROJECT_SOURCE_DIR}/extensions/calculator/calculator.cpp)
+target_link_libraries(test_calculator_ui PRIVATE host_lvgl)
 target_link_libraries(test_sticky_epaper_driver PRIVATE host_lvgl)
 target_link_libraries(test_sticky_epaper_driver_diagnostics PRIVATE host_lvgl)
 add_host_legacy_test(test_runtime_ttf_oom
@@ -614,6 +625,9 @@ endforeach()
 add_host_gtest(test_fill_draw test_fill_draw.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp stubs.cpp)
 target_include_directories(test_fill_draw BEFORE PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_fill_draw PRIVATE
+    LVGL_CACHE_PATTERNS=1 LVGL_PATTERN_CACHE_BYTES=262144
+    LVGL_PATTERN_CACHE_RESERVE=2097152 TEST_PATTERN_CACHE_ALLOCATOR=1)
 target_compile_options(test_fill_draw PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
 target_link_libraries(test_fill_draw PRIVATE host_lvgl m)
@@ -649,6 +663,30 @@ foreach(animations 0 1 2)
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
     target_link_libraries(test_face_widget_${animations} PRIVATE host_lvgl m)
 endforeach()
+
+foreach(profile 0 1 2)
+    if(profile EQUAL 0)
+        set(progress_target test_progress_widget)
+    else()
+        set(progress_target test_progress_widget_${profile})
+    endif()
+    add_host_gtest(${progress_target} test_progress_widget.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
+    target_include_directories(${progress_target} PRIVATE ${HOST_ARDUINOJSON_DIR})
+    target_compile_definitions(${progress_target} PRIVATE HAS_MCP=1
+        DISPLAY_DISABLE_ANIMATIONS=$<STREQUAL:${profile},1>
+        HAS_LVGL_EPAPER=$<STREQUAL:${profile},2> EPAPER_RENDER_MODE_BW=0)
+    target_compile_options(${progress_target} PRIVATE -Wno-deprecated-declarations
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+    target_link_libraries(${progress_target} PRIVATE host_lvgl m)
+    target_link_options(${progress_target} PRIVATE "-Wl,--wrap=lv_malloc_core")
+endforeach()
+add_test(NAME test_progress_widget COMMAND test_progress_widget)
 
 add_host_legacy_test(test_ota_activity
     SOURCES test_ota_activity.cpp ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
@@ -1079,7 +1117,8 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
         target_compile_options(test_runtime_variable_actions_${runtime_profile} PRIVATE -ffunction-sections -fdata-sections)
         # Preserve the voice-note enqueue fake; synchronous MCP dispatch uses the real bridge.
         target_link_options(test_runtime_variable_actions_${runtime_profile} PRIVATE
-            -Wl,--wrap=_Z19loop_bridge_enqueuePFvPKvPbPcmES0_m)
+            -Wl,--wrap=_Z19loop_bridge_enqueuePFvPKvPbPcmES0_m
+            -Wl,--wrap=_Z23loop_bridge_is_consumerv)
     endif()
     if(runtime_profile STREQUAL "shutter" OR runtime_profile STREQUAL "relay")
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE HAS_FILESYSTEM=1)
@@ -1277,12 +1316,37 @@ foreach(sd 0 1)
   )
 endforeach()
 add_host_gtest(test_option_selector_config test_option_selector_config.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp)
-target_include_directories(test_option_selector_config PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_option_selector_config PRIVATE TEST_HEAP_CAPS_ALLOCATOR=1)
-target_compile_options(test_option_selector_config PRIVATE -Wno-deprecated-declarations
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/state_icon_config.cpp)
+add_executable(test_option_selector_config_monochrome test_option_selector_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/state_icon_config.cpp)
+target_compile_features(test_option_selector_config_monochrome PRIVATE cxx_std_17)
+target_compile_options(test_option_selector_config_monochrome PRIVATE -Wall -Wextra -Werror)
+target_include_directories(test_option_selector_config_monochrome PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(test_option_selector_config_monochrome PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_option_selector_config_monochrome TEST_PREFIX "Monochrome.")
+foreach(option_selector_target test_option_selector_config test_option_selector_config_monochrome)
+target_include_directories(${option_selector_target} PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(${option_selector_target} PRIVATE TEST_HEAP_CAPS_ALLOCATOR=1 HAS_STATE_ICON_WIDGET=1)
+target_compile_options(${option_selector_target} PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+endforeach()
+target_compile_definitions(test_option_selector_config_monochrome PRIVATE APPEARANCE_PROFILE=APPEARANCE_PROFILE_MONOCHROME)
+add_host_gtest(test_state_icon_widget test_state_icon_widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
+target_include_directories(test_state_icon_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_state_icon_widget PRIVATE HAS_STATE_ICON_WIDGET=1 HAS_MCP=1 TEST_HEAP_CAPS_ALLOCATOR=1)
+target_compile_options(test_state_icon_widget PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+target_link_libraries(test_state_icon_widget PRIVATE host_lvgl m)
 add_host_legacy_test(test_pad_overlay_input
     SOURCES test_pad_overlay_input.cpp
     INCLUDES ${HOST_LVGL_DIR}
@@ -1588,6 +1652,7 @@ add_host_command_test(test_widget_schema python3 ${PROJECT_SOURCE_DIR}/tools/lin
 add_host_command_test(test_gauge_caption_cache python3 ${PROJECT_SOURCE_DIR}/tests/test_gauge_caption_cache.py)
 add_host_legacy_test(test_display_perf SOURCES test_display_perf.cpp DEFINITIONS HAS_DISPLAY_DIAGNOSTICS=0)
 add_host_legacy_test(test_display_perf_diagnostics SOURCES test_display_perf.cpp DEFINITIONS HAS_DISPLAY_DIAGNOSTICS=1)
+add_host_legacy_test(test_mipi_frame_fence SOURCES test_mipi_frame_fence.cpp LIBRARIES host_lvgl m)
 add_host_command_test(test_pad_refresh_schedule python3 ${PROJECT_SOURCE_DIR}/tests/test_pad_refresh_schedule.py)
 add_host_command_test(test_portal_info_preparation python3 ${PROJECT_SOURCE_DIR}/tests/test_portal_info_preparation.py)
 add_host_command_test(test_portal_dev_server python3 ${PROJECT_SOURCE_DIR}/tests/test_portal_dev_server.py)
@@ -1604,7 +1669,7 @@ foreach(script
     test_portal_pad_import.js test_portal_pad_dirty.js test_portal_recipes.js
     test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_pad_preview.js test_portal_startup.js
     test_portal_logs.js test_portal_screensaver.js test_portal_pad_colors.js test_portal_voice_notes.js test_portal_live_microphone.js
-    test_portal_binding_help.js test_portal_asset_gates.js
+    test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js
     test_portal_extension_upload.js
 )
     get_filename_component(name ${script} NAME_WE)
@@ -1692,7 +1757,7 @@ set(FS_INDEXED_STORE_TEST_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/voice_wav.cpp
     ${PROJECT_SOURCE_DIR}/src/app/voice_notes_metadata.cpp
 )
-foreach(storage_profile IN ITEMS flash sd)
+foreach(storage_profile IN ITEMS flash sd no_hid)
     set(voice_notes_target test_voice_notes)
     set(voice_notes_storage_definitions USE_SD_STORAGE=0)
     set(voice_notes_activity_source)
@@ -1700,10 +1765,14 @@ foreach(storage_profile IN ITEMS flash sd)
         set(voice_notes_target test_voice_notes_sd)
         set(voice_notes_storage_definitions USE_SD_STORAGE=1 HAS_AUTO_SHUTDOWN=1 OTA_ACTIVITY_HOST_TEST)
         set(voice_notes_activity_source ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp)
+    elseif(storage_profile STREQUAL "no_hid")
+        set(voice_notes_target test_voice_notes_no_hid)
+        list(APPEND voice_notes_storage_definitions HAS_BLE_HID=0)
     endif()
 add_host_legacy_test(${voice_notes_target}
     SOURCES test_voice_notes.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/voice_notes_detail.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes_loaded.cpp
         ${PROJECT_SOURCE_DIR}/src/app/loaded_data.cpp
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
@@ -1713,6 +1782,7 @@ add_host_legacy_test(${voice_notes_target}
         ${PROJECT_SOURCE_DIR}/src/app/voice_wav.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes_metadata.cpp
         ${PROJECT_SOURCE_DIR}/src/app/voice_notes_processing.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp
         ${voice_notes_activity_source}
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/audio_input_overrides
         ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides

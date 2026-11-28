@@ -575,6 +575,15 @@ Widget editors register explicitly through
 through the bundle's `@widgets` marker; markup remains in the existing partials. Mousepad,
 Scrollpad, and Gamepad Joystick share the input-family owner module.
 
+Artwork-bearing widgets declare `icons.size` and `icons.renderKey` on their
+registered editor. The shared `padButtonIconUses()` enumerates positional widget
+icon fields and icon-bearing array rows, including inactive mappings and
+unsupported configuration retained during import/export. `padPreparePageSave()`
+owns source retention, template/dependent geometry, artifact comparisons and
+uploads; sizing hooks receive the shared widget-region bounds. State icon uses
+an array of `{values, icon}` rows rather than fixed option fields. All its editor
+assets and selector markup follow `HAS_DISPLAY && HAS_STATE_ICON_WIDGET`.
+
 To add a widget:
 
 1. Create its firmware implementation and local `REGISTER_WIDGET_*` registration.
@@ -729,11 +738,29 @@ invalidate static backgrounds.
 
 The image-library list is cached for the mounted editor, with concurrent loads
 sharing one request. Explicit Refresh bypasses settled cached data; failures
-remain retryable, and disposal clears the cache. Live binding previews resolve
-on selection, explicit refresh, or changes to the active binding inputs, not
-unrelated inspector edits. Selection cancels pending edit-triggered refreshes
-before issuing its immediate resolve. Existing stale-selection guards still
-apply to asynchronous results.
+remain retryable, and disposal clears the cache. The combined Binding editor
+owns device tests through `POST /api/pad/resolve`; neither the button
+inspector nor named binding rows resolve values automatically. Local validation
+continues while typing. Complete value/known-attribute selections and committed
+formatting/fallback changes schedule a test after a short settling delay.
+Only the latest eligible draft is queued behind an in-flight request; typing
+invalidates queued work. Unchanged tested drafts are not retested automatically,
+including failed tests. The refresh icon explicitly retests the current draft.
+Tests reject stale draft/context responses and never retry automatically.
+Applying changes the originating field only. Source selection shares the Button
+Builder's provider picker without opening another modal. Unsupported guided syntax
+remains intact in complete-field syntax editing. One shared draft parser gates the return to
+guided editing; switching modes preserves exact draft text until another edit.
+Inline error slots reserve space near controls and associate errors through
+`aria-describedby` and `aria-invalid`.
+
+Source changes retain supported formatting and fallback options. Units survive
+only for the same value or compatible known source units; resets are explained.
+Reopening an HA binding uses the existing provider details lookup to restore its
+name and attribute suggestions, never `/api/pad/resolve`. The dialog caches those
+details, cancels obsolete lookups, rejects late responses, and offers an explicit
+retry on failure. Metadata arrival does not replace in-progress field edits.
+Other providers are not probed automatically when reopening a binding.
 
 The workspace owns raw drafts, dirty tracking, tab/error presentation, and
 fragment disposal. A successful save reloads canonical configuration while
@@ -778,11 +805,11 @@ from the default. Essential groups and ancestors of open groups start open.
 Draft and post-save disclosure
 restoration override these initial choices; refresh never reapplies the rule.
 Gauge, Bar Chart, and Sparkline source color fields declare optional `preview(resolved)`
-callbacks. Shared loading and live binding previews invoke these callbacks;
+callbacks. Shared loading and local field changes invoke these callbacks;
 owners choose the source group and use `padWidgetSetGroupColor()` to set
-`--pad-source-color`. Literal edits update immediately. Binding colors reuse
-the guarded preview results, with the source's firmware palette default while
-unresolved or invalid. Bar Chart uses its base color, not its pattern color.
+`--pad-source-color`. Literal edits update immediately. Binding colors use
+the source's firmware palette default rather than requesting live values.
+Bar Chart uses its base color, not its pattern color.
 The accent remains visible when collapsed and does not change disclosure state.
 Gauge does not hide dependent fields or
 reset settings when a feature is off. Only the selected supported editor builds
@@ -1022,7 +1049,7 @@ every component in that custom section to the same category ID.
   - Pad selection and naming: Left rail for up to 16 pads with optional custom names (max 31 chars). Labels retain the `Pad X: Name` format whether selected or not; no legacy selection dropdown is needed.
   - **Grid preview**: Configuration overview with consistent widget type markers for local and inherited buttons. Unlabeled widgets show larger symbols and names when space allows; directional symbols follow widget axis settings. Click a button to open its editor
   - **Main and Overlay layers**: The segmented selector edits one layer through the shared grid and inspector. Overlay previews Main dimmed, permits matching coordinates, and keeps selections, drafts, and validation errors layer-qualified. Shared pad settings are read-only in Overlay. Both layers share the grid and the device-reported `max_pad_buttons` limit.
-  - Button inspector: Content, Actions, and Appearance tabs retain the complete label, widget, icon, image, confirmation, and appearance forms. Actions and Appearance expose controls without duplicate same-named accordions. Compact action summaries expand into registry-driven editors. The Pad Bindings tab has no duplicate inner heading; each binding groups its name, expression, live preview, and delete control inside one bordered row.
+  - Button inspector: Content, Actions, and Appearance tabs retain the complete label, widget, icon, image, confirmation, and appearance forms. Actions and Appearance expose controls without duplicate same-named accordions. Compact action summaries expand into registry-driven editors. The Pad Bindings tab has no duplicate inner heading; each binding groups its name, expression, Binding tools, and delete control inside one bordered row.
   - Bar-chart Content: Data sources groups each bar's binding, caption, and color/fill. Scale and Layout & style (including Animation) follow, then optional Gridlines and Target groups. Optional bars use fixed collapsed defaults, including when configured or paired. Disabled gridlines and empty targets retain editable styling and validation. Drafts preserve manual disclosure; field IDs and persisted configuration keys are unchanged.
   - Gauge Content: Data sources groups each ring's binding, label, and color, followed by pair controls with rings 2/4 explicitly identified as negative. Scale and Arc & track (including Animation and the existing shared outline controls) precede Needle, Tick marks, and Target. Core groups and ring 1 open on load; optional rings and feature groups start collapsed regardless of configured values. Needle off, tick count 0, and an empty target retain editable styling and validation. Drafts preserve manual disclosure. Angular units, limits, defaults, IDs, and load/build mappings remain unchanged.
   - Background image: One collapsible frame contains unframed Local Image and Camera Feed or Remote Image disclosures plus their shared Scale control. Source visibility follows image-library and remote-fetch capabilities; the frame opens when an image source or letterbox setting is configured.
@@ -1792,21 +1819,49 @@ The binding and button builders share `bindingSourcePickerHTML`, the picker
 session lifecycle, and selected-value display options. On-device bindings and HA
 search after three characters; MQTT explicitly reads one exact topic and
 offers clickable scalar fields. HA defaults to state and permits attribute or
-custom-path selection. External Data lists configured sources and previews JSON
-paths or source statistics via `/api/pad/resolve`, without fetching the source.
+custom-path selection. External Data lists configured sources and accepts JSON
+paths or source statistics without evaluating them while typing. The Binding
+editor evaluates completed selections and committed display options, never search
+or path keystrokes; custom paths can be tested with its refresh icon.
+
+HA resolution registers temporary entity references with the live HA worker,
+not the metadata lookup client. The worker reconciles additions and removals
+through per-entity `subscribe_entities` and `unsubscribe_events` commands on
+its existing socket. Subscription changes do not advance the configuration
+revision, reconnect the socket, or clear unrelated saved snapshots. Preview-only
+references expire after 60 seconds; saved references retain ownership.
+The authenticated socket can remain open when the entity count reaches zero.
+
+One subscription command awaits acknowledgement at a time, with a 15-second
+timeout. IDs strictly increase for the connection lifetime; unsubscribe commands
+have their own IDs and identify the original subscription separately. Retiring
+slots remain tracked until acknowledgement, and events are matched against both
+the subscription ID and the current entry lifetime before reading or publishing
+a snapshot. Late results and retired events cannot populate reused entries.
+Configuration, Wi-Fi, and OTA transitions still close the owned socket.
+Transport failures, acknowledgement timeouts, and transient HA server errors
+use the existing 2-to-60-second exponential retry backoff. Authentication
+rejection and terminal protocol/frame/JSON errors wait for configuration to be
+reapplied; preview churn does not clear that block. Entity capacity and
+per-entity snapshot limits remain unchanged.
+
+The Button Builder acquires
+one cached sample on **Use value**, through `/api/pad/resolve`, to retain numeric
+scenario eligibility without fetching the external source.
 Its provider is loaded from the `HAS_EXTERNAL_DATA`-gated component asset.
 Display options travel with the selected candidate; button scenarios apply them
 to labels, never to raw numeric widget inputs.
-Only missing required catalog parameters interrupt direct selection in either
-builder. Binding Builder's **Edit value** opens the catalog parameter form for
-optional changes, including expressions and named pad bindings.
+Only missing required catalog parameters interrupt direct selection.
+The Binding editor supports exact syntax editing for other catalog parameters,
+including named pad bindings.
 Guided device selection uses declared `example_value` or reference-row samples,
 without calling `/api/pad/resolve`. Samples carry `sampleIsExample` and are shown
 as **Sample value (example)**, never as current readings. Numeric scenarios
 require explicit capability metadata plus a complete, finite, non-truncated
 sample; a declared example can supply that sample but cannot grant capabilities.
-Numeric display defaults to `number`, or `integer` for integer-only resolvers,
-when those modes are declared. An empty `integer_format` means the resolver
+The Button Builder defaults numeric display to `number`, or `integer` for
+integer-only resolvers, when those modes are declared. The Binding editor starts
+new selections as received. An empty `integer_format` means the resolver
 already emits whole numbers and receives no formatting parameter. Raw-only
 numeric values retain their native output; duration syntax is not printf syntax.
 Explicit display choices are preserved. Authoring kinds are `integer`, `number`,
@@ -1818,15 +1873,15 @@ Completeness is enforced across the core and device-class host profiles.
 HA/MQTT lookup values, computed expressions, named pad bindings, and arbitrary
 custom free-form formats do not have fixed local samples.
 
-The compact wand control opens a native modal Binding Builder
-(`portal_binding_builder.js`) using the Button Builder dialog shell, selected
-source summary, customization/preview columns, and Cancel/Insert footer.
-Both dialogs use `portal-form` for shared input styles, plus shared design-grid
-and preview-panel classes. Generated binding text, sample provenance, and Copy
-remain visible during binding customization. Samples are declared examples, the
-first value acquired during HA/MQTT selection, or the External Data preview.
-Widget targets restrict display options.
-Close disposes the picker and pending acquisition work before restoring focus.
+Each bindable field's Binding tools menu opens one native modal Binding editor
+(`portal_expression_builder.js`). It embeds the shared picker from
+`portal_binding_builder.js` and `portal_button_builder.js`, then offers simple
+formatting, expression authoring, or complete-field syntax. The exact generated
+field, UTF-8 byte budget, and **Test on device** refresh icon remain together.
+Mixed text and unsupported guided formats open intact in syntax mode.
+Widget targets restrict display options. **Apply** changes only the originating
+field; **Cancel** leaves it untouched. Close disposes the picker and pending
+acquisition work before restoring focus.
 
 The separate Binding Reference dialog (`portal_binding_help.js`, markup in `_binding_help.html`) lists
 guides and the registered schemes by category, searches scheme names, keys,
@@ -1836,9 +1891,9 @@ the dialog, inserting at the cursor when that field had focus and appending
 otherwise. Host profile tests require every registered scheme to document all
 parameters and keys and validate every example; the portal dev server serves
 `tools/mock-data/binding-docs.json`, generated from the full host profile and
-checked by `test_binding_docs_fixture`. The field's `fx` control opens this
-reference. Neither dialog links to the other; the reference contains no builder
-navigation or builder-launch actions.
+checked by `test_binding_docs_fixture`. The field's Binding tools menu opens this
+reference, and the Binding editor can temporarily open it before returning to
+the draft. The reference contains no builder navigation or builder-launch actions.
 
 On `HAS_USB_HID` builds, the health key list includes `usb_status` for
 `[health:usb_status]`: `disabled`, `ready`, `connected`, `suspended`, or `error`.
@@ -2049,9 +2104,10 @@ notification and keeps the draft unsaved. Current-format validation failures
 and newer or invalid versions remain blocked; recovery never writes a file
 until the user saves.
 
-The five shared action configuration hosts (swipes, boot actions, hardware
-buttons, MQTT triggers, and timer expiry) recover unsupported saved documents
-in their firmware loaders. After successful JSON decoding, a configuration
+The action configuration hosts (swipes, boot actions, hardware buttons, MQTT
+triggers, timer expiry, camera motion, shutter session hooks, and darkroom relay
+slots) recover unsupported saved documents in their firmware loaders.
+After successful JSON decoding, a configuration
 validation failure clears the whole host configuration in memory, including
 MQTT topics and filters, without writing storage. Hardware button identities
 still come from the board. Allocation, storage, and JSON decoding failures
@@ -2059,6 +2115,11 @@ remain errors. GET responses include read-only `config_reset` metadata; when
 true, the portal shows a bubble notification and permits editing and saving.
 A successful save clears the flag. POST validation stays strict; omit this
 read-only flag from submitted configuration.
+Alarm snapshots use the same warning-and-save recovery with generation-aware
+selection; see the [persistent alarm component](#persistent-alarm-component).
+Camera motion GET includes `config_reset` alongside its actions; when actions
+are unreadable or cannot be allocated, `actions_error` keeps their editors
+unavailable while permitting saves of motion settings without actions.
 
 Action selectors opt into the shared dropdown's searchable mode with
 `data-search-placeholder`. The original select remains the source of truth
@@ -2281,6 +2342,11 @@ not report a PSRAM largest-block value on those boards.
   must not be added to cycle time. Both display fields are API-only, are `null`
   before stats are available or without a display, and report zeros during
   screen-saver rendering suspension.
+  When `HAS_DISPLAY_DIAGNOSTICS` is enabled, render samples also include
+  `flush_wait_calls`, `flush_wait_us`, `flush_wait_peak_us`,
+  `render_flush_wait_us`, and `render_non_flush_us`. Flush and wait timing can
+  include driver synchronization and is not necessarily pure CPU rendering.
+  Detailed diagnostics are off on every configured board.
 - `ble_status`: compact user-facing BLE status with values `disabled`, `ready`, `pairing`, `connected`, or `error`
 - `ble_state`: detailed BLE status with values `disabled`, `idle`, `advertising`, `pairing`, `connecting`, `claimed`, `secured`, or `error`
 - `ble_name`: configured device name plus ` BLE`; present when the BLE keyboard is initialized
@@ -2321,9 +2387,12 @@ not report a PSRAM largest-block value on those boards.
 - `sleep_refresh_*`: periodic screen-saver refresh attempts and completion.
   An attempt without a later completion indicates the main loop blocked while
   refreshing the sleeping display.
-- `async_flush_*`: MIPI-DSI asynchronous DMA2D flush state. A growing
+- `async_flush_*`: MIPI-DSI legacy partial-rendering DMA2D flush state.
+  Synchronous coherent framebuffer presentation does not contribute to these
+  counters. A growing
   `async_flush_started_age_ms` while `async_flush_in_flight` is `true`
-  indicates a completion callback did not arrive.
+  indicates a completion callback did not arrive. Detailed diagnostics also add
+  completed-count, total, last, and peak transfer durations in microseconds.
 
 #### `GET /api/health/history`
 
@@ -2369,8 +2438,11 @@ The Alarm fragment uses the shared action editor with strict
 is authenticated and gated with the component.
 Hash routing loads only the selected component's advertised assets and waits
 before fragment initialization, including on direct links. Home visits do not
-fetch the alarm script. Persisted forbidden hook types remain disabled and
-must be replaced or removed before saving.
+fetch the alarm script. Incompatible persisted action formats or hook actions
+load disabled defaults with empty hooks and read-only `config_reset: true`
+metadata. Both fragments show a warning and keep Save enabled. Saving either
+section replaces the incompatible configuration, using defaults for the other
+section. Allocation failures still make configuration unavailable.
 
 Synchronous dispatch uses `ActionTypeDef.display_lock_required` to protect UI
 work; its conservative default is `true`. Home Assistant service dispatch sets
@@ -2380,13 +2452,16 @@ The alarm manager does not hold a display lock around its hook list.
 
 | Method | Endpoint | Contract |
 |--------|----------|----------|
-| GET | `/api/component/alarms/config` | Device-wide lateness setting and normalized ID-keyed definition |
+| GET | `/api/component/alarms/config` | Device-wide lateness setting, normalized ID-keyed definition, and read-only `config_reset` |
 | POST | `/api/component/alarms/config` | Validated, durable full replacement; maximum 8192 bytes |
 | GET | `/api/component/alarms/status` | Configuration values, state/readiness/failures, one-shot target, next occurrence/countdowns, queue acknowledgement |
 | POST | `/api/component/alarms/snooze` | Queue snooze for a ringing session |
 | POST | `/api/component/alarms/cancel` | Queue cancellation without disabling the schedule |
 
 Phase 3 accepts exactly slot `1` and a device-wide lateness setting:
+
+GET also returns boolean `config_reset` metadata. Full replacements may omit
+it; a supplied boolean is ignored and cannot request a reset.
 
 ```json
 {
@@ -2484,6 +2559,12 @@ migration from earlier development snapshots. The inactive file is written,
 flushed, closed, and re-read before becoming active. A failed config save does
 not apply changes. An invalid newer snapshot falls back to the valid older one
 and reports degraded storage; two invalid snapshots leave the default disabled.
+If the newest checksum-valid snapshot has incompatible actions, defaults are
+applied in memory without changing either file. Its generation and active slot
+are retained so an explicit save, even of unchanged defaults, writes a newer
+verified replacement to the other slot. Older incompatible snapshots do not
+invalidate a newer compatible replacement on reboot. `config_reset` clears
+only after successful persistence and is not stored in the snapshot.
 
 One-shots persist a fixed epoch when enabled settings are saved. Without synced
 time they persist an unresolved target and resolve it once time is ready and OTA
@@ -2721,6 +2802,20 @@ timezone and alarm session.
 
 Keyboard builds expose `keyboard_transport` (saved preference),
 `keyboard_active_transport` (running backend), and `keyboard_status`.
+`keyboard_layout` is the saved host layout ID: `us`, `us-intl`, `gb`, `fr`,
+`be`, `de`, `es`, `it`, `pt`, `br`, `se`, `fi`, `no`, `dk`, `ch-de`, `ch-fr`,
+`pl`, `cz`, `tr`, or `hu`.
+`keyboard_active_layout` reports the running layout. Layout defaults to US,
+is persisted in NVS, and applies after reboot to both USB and BLE. Changing it
+does not migrate macros or add compatibility warnings.
+Names, IDs, and character mappings share one read-only catalog in
+`keyboard_layout.cpp`. All layouts use the same bounded one/two-stroke lookup
+and inherit verified US-equivalent ASCII entries. Mapping tables require no
+heap allocations. References use the corresponding XKB basic PC variants,
+except `us-intl` uses `us(intl)`, `br` uses `br(abnt2)`, `fi` uses `fi(classic)`,
+`ch-de` uses `ch(basic)`, and `ch-fr` uses `ch(fr)`. Dead-key recipes use
+the XKB `C.UTF-8` compose reference. The built-in catalog has no custom-layout
+configuration path.
 `caps.usb_hid` and `caps.ble_hid` describe compiled support, not host connection.
 All keyboard builds default to Off (`none`) and persist selection. The selector
 offers Off plus compiled transports, including on single-backend boards.
@@ -2741,6 +2836,16 @@ Invalid or unsupported values return 400; a transport change
 while busy returns 409, before configuration mutation. Saving does not switch
 the running stack: fragment saves use `no_reboot=1` and the existing reboot hint.
 The old `ble_enabled` toggle is removed; no migration is provided.
+
+`POST /api/config` validates `keyboard_layout` before configuration mutation;
+invalid or unsupported values return 400. The existing HID fragment saves
+transport and layout together.
+
+The health response
+includes `keyboard_layout`, `keyboard_output_status`, `keyboard_completed_bytes`,
+and `keyboard_total_bytes`. Output states are `idle`, `running`, `completed`,
+`cancelled`, `disconnected`, `ota`, `timeout`, and `report_failed`.
+Counters describe executed source bytes, not host insertion confirmation.
 
 `keyboard_hid.cpp` owns a single atomically published request and polls the
 shared `key_sequence_executor.cpp` from the main loop. USB and BLE only deliver
@@ -2769,11 +2874,22 @@ The shared macro workspace is allocated on the first accepted request, not at
 boot or connection time. PSRAM workspaces are retained for reuse until reboot;
 internal-only workspaces are freed when the request completes or aborts, before
 request ownership is released. The workspace holds the
-pending sequence and the executor's owned source and parsed steps; only active
+executor's single owned source and parsed macro steps; only active
 request metadata remains in static internal RAM. Boards with PSRAM allocate the
 workspace there; boards without PSRAM use internal RAM. Allocation failure
 rejects the request without leaving the keyboard busy, and does not fall back
 to internal RAM when PSRAM is present. Off allocates no macro workspace.
+Source and parsed steps are cleared after completion or rejection, even when
+the allocation is retained. `keyboard.type` snapshots and prevalidates at most
+2,048 UTF-8 bytes, then emits at most two strokes per character incrementally.
+It does not build a per-character report array. Its stroke-count-derived
+deadline also overrides that request's continuation watchdog, retaining a
+five-minute ceiling. `keyboard.send` keeps its 255-byte limit and 60-second
+deadline. Both validate supported quoted/literal text before output.
+`keyboard.cancel` requests cancellation through an atomic epoch;
+the loop owns release reports and continuation completion.
+See the [HID user guide](../user/integrations/keyboard-mouse-gamepad.md) for
+layout variants, character support, controls, and caller-managed chunking.
 
 Native USB requires `HAS_USB_HID`, `USBMode=default`, and `CDCOnBoot=default`.
 Arduino `Serial` provides UART0 logging at 115200 baud; no explicit CDC instance
@@ -2793,18 +2909,21 @@ rejects key actions, and reports `keyboard_status: "disabled"`. Independent BLE
 telemetry and BTHome button events remain available. Ending HID reports cannot remove its descriptors,
 so this change also requires reboot. Windows may retain disconnected entries.
 USB is compiled for `jc1060p470c`, `jc1060p470c-sd`, `jc4880p433`,
-`jc4880p433-sd`, `jc3248w535`, `jc3636w518`, `jc3636w518-sd`, and `esp32-p4-lcd4b`.
+`jc4880p433-sd`, `jc3248w535`, `jc3636w518`, `jc3636w518-sd-usb`,
+`esp32-p4-lcd4b`, and `esp32-p4-lcd4b-sd`.
 JC3248W535 disables BLE HID and uses native TinyUSB without a CDC console;
 serial diagnostics use UART0 at 115200 baud. Native USB flashing requires
 download mode when no runtime serial port is available.
-Both JC3636W518 variants explicitly disable `HAS_BLE` and `HAS_BLE_HID` and
-use TinyUSB with application-managed CDC instead of hardware CDC.
+JC3636W518's internal-storage target remains USB-only. The SD targets select
+no HID, USB, or BLE; all disable independent
+`HAS_BLE` telemetry. The BLE variant uses the core backend, and all retain the
+same native TinyUSB FQBN with no runtime CDC console.
 The other JC4880 variants and LCD4B Voice
 explicitly disable inherited USB HID support and keep their existing serial
 build options. Only `jc1060p470c-sd` has hardware validation so far; the other
 targets still require connector/power checks and host testing. Compiled USB
-support retains TinyUSB's static internal RAM and starts CDC even when keyboard
-output is Off. Review the core VID/PID distribution policy before release;
+support retains TinyUSB's static internal RAM even when keyboard
+output is Off, but does not start the USB runtime. Review the core VID/PID distribution policy before release;
 no custom IDs are assigned.
 
 The Mousepad widget is registered only with `HAS_DISPLAY && HAS_TOUCH &&
@@ -3567,7 +3686,10 @@ The `voice-notes` component and its fragment and script require
 
 * `GET /api/component/voice-notes/list` returns indexed note metadata,
   `has_transcript`, `has_enrichment`, `title`, and `enrichment_error`, without
-  transcript or summary text.
+  transcript or summary text. Ready-catalog requests use cached metadata only;
+  they never load or rebuild the index or probe artifact files. Preparation,
+  recovery, or a busy catalog returns a retryable `503`. The fragment shares
+  in-flight list requests and retries failures at five-second intervals.
 * `GET /api/component/voice-notes/status` returns recording and service attempt
   snapshots, setup status, backend, cached total/free capacity, and a
   `processing` object. Its `state` is `idle`, `waiting`, `running`, or
@@ -3580,6 +3702,12 @@ The `voice-notes` component and its fragment and script require
   saved transcript and enrichment, or `null` for missing results. An
   `enrichment_error` reports an unreadable saved enrichment.
   An enrichment summary may be an empty string; the title remains nonblank.
+  Detail loading runs on a dedicated internal-stack storage worker, not
+  AsyncTCP. Only one detail request is admitted at a time, including its
+  response lifetime. Additional requests, interrupted loads, or a load exceeding
+  30 seconds return retryable `503` errors. Response polling does not wait on
+  catalog locks or perform storage I/O. Disconnecting cancels the worker's own
+  operation at its next safe checkpoint and releases its note reader.
 * `POST /api/component/voice-notes/process?id=<id>` accepts missing work with
   HTTP `202`, or returns `200` with `unchanged` if both results exist.
   `retranscribe` replaces only a transcript and `regenerate` replaces only a
@@ -3597,6 +3725,13 @@ can browse the directory and read its files. Generic Storage deletion does not
 coordinate with the recorder or update its index. Manual firmware upload and
 factory reset return a retryable `409` while recorder cancellation is pending,
 or `503` if it cannot stop safely.
+
+The recorder worker prepares and, when needed, reconciles the existing
+`FsIndexedStore` after normal runtime initialization. Artifact saves persist a
+dirty schema marker before changing files, update indexed artifact availability
+and title metadata, then mark the index clean. Interrupted saves are reconciled
+before cached metadata becomes available again. Automatic discovery uses the
+cached index on catalog/configuration changes, not periodic artifact probes.
 
 Feature-gated `/api/config` fields are `voice_notes_auto_process` and, for each
 of `transcription` and `llm`, `voice_notes_<service>_endpoint`,
@@ -3944,7 +4079,7 @@ All pad-and-button-defaults endpoints require `HAS_DISPLAY` and are gated by Bas
 Returns saved device-level pad and button overrides and the board-selected firmware defaults.
 
 - **Response:** JSON object with explicitly saved fields and a read-only `firmware_defaults` object. Possible override fields: `default_pad_bg_color`, `button_spacing_px`, `pixel_shift_distance_px`, `pad_inset_top_px`, `pad_inset_right_px`, `pad_inset_bottom_px`, `pad_inset_left_px`, `bg_color`, `bg_opacity`, `fg_color`, `icon_color`, `icon_badge_padding`, `icon_badge_color`, `border_color`, `border_width`, `corner_radius`, `content_pad`, `label_top_style`, `label_center_style`, `label_bottom_style`, `button_shadow_enabled`, `button_shadow_type`, `button_shadow_color_mode`, `button_shadow_color`, `button_shadow_darken_pct`, `button_shadow_offset_x_px`, `button_shadow_offset_y_px`, and `button_shadow_drop_blur_px`.
-- `firmware_defaults` contains the board's appearance, layout, and shadow defaults plus widget palette fields: `widget_series_color` (and `_2`, `_3`, `_4`), `widget_track_color`, `widget_indicator_color`, `widget_tick_color`, `widget_zone_color`, `widget_reference_color`, `widget_table_bg_color`, `widget_table_fg_color`, and `widget_table_header_color`.
+- `firmware_defaults` contains the board's appearance, layout, and shadow defaults plus widget palette fields: `widget_series_color` (and `_2`, `_3`, `_4`), `widget_track_color`, `widget_track_outline_width`, `widget_track_outline_color`, `widget_option_selected_fg_color`, `widget_option_selected_bg_color`, `widget_indicator_color`, `widget_tick_color`, `widget_zone_color`, `widget_reference_color`, `widget_table_bg_color`, `widget_table_fg_color`, and `widget_table_header_color`. The Home Assistant button builder uses `ha_on_color`, `ha_off_color`, and `ha_unavailable_color`.
 - Typography overrides are `default_font` (`@builtin` or a valid uploaded ID) and `base_text_size` (`0` for Automatic, or an integer from 1 to 65535). Defaults are `@builtin` and `0`. Unavailable IDs remain saved and fall back to bitmap text.
 - Read-only `typography_status` contains `active_font`, `active_base_text_size`, `board_medium_size`, `ttf_supported`, and `reboot_required`. It describes the boot snapshot, not whether every requested font instance loaded successfully.
 - With no saved file, the response contains `firmware_defaults` and `typography_status`. Missing overrides inherit firmware defaults; explicit values including `0` and `false` remain authoritative.
@@ -4471,7 +4606,9 @@ Resolve `[scheme:params]` binding tokens against the device's **live** data and 
 - Assets served with `Content-Encoding: gzip` header
 - Browser automatically decompresses (transparent to user)
 - Shell and fragment HTML use `Cache-Control: no-store`, so a portal reload always discovers the firmware's current asset URLs.
-- JavaScript and CSS asset URLs include the firmware version, for example `/portal.js?v=1.28.0`, and use `Cache-Control: public, max-age=31536000, immutable`. Each released firmware version therefore loads current portal assets while repeat visits retain browser caching.
+- JavaScript and CSS asset URLs include a timestamp-based build ID, for example `/portal.js?v=1795298400123456789`. The asset generator creates one ID per invocation and shares it between the rendered shell and component URLs emitted by `/api/portal/nav`. Component definitions supply paths without query strings.
+- Requests carrying the current build ID use `Cache-Control: public, max-age=31536000, immutable`, including optional scripts. Repeat visits can reuse cached assets without contacting the device. Every rebuild changes the URLs, even when the release version and source are unchanged. Unversioned or stale-ID asset requests still receive the current content, but use `no-store` to avoid caching it under the wrong key.
+- The local portal development server keeps `no-cache` and its fixed `dev-mock` identifier. Reloading retrieves current source assets without a firmware build.
 
 ### Concurrent Request Throttling
 

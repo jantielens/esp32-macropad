@@ -8,6 +8,7 @@ class Element {
         this.options = [];
         this.style = {};
         this.classList = { toggle() {} };
+        this.listeners = {};
     }
 
     setAttribute() {}
@@ -15,6 +16,10 @@ class Element {
     appendChild(child) {
         this.options.push(child);
     }
+    append(...children) { children.forEach(child => this.appendChild(child)); }
+    replaceChildren() { this.options = []; }
+    addEventListener(event, handler) { this.listeners[event] = handler; }
+    focus() {}
 }
 
 function response(ok = true, json = {}) {
@@ -75,6 +80,8 @@ function loadPortal(context) {
     for (const file of [
         'src/app/web/portal_widget_editor.js',
         'src/app/web/portal_widget_gauge.js',
+        'src/app/web/portal_widget_option_selector.js',
+        'src/app/web/portal_widget_state_icon.js',
         'src/app/web/portal_pad_icons.js',
         'src/app/web/portal_pad_editor.js',
         'src/app/web/portal_pad_io.js',
@@ -88,6 +95,7 @@ function setPadState(context, page, pad) {
     vm.runInContext([
         'padState.page = ' + page + ';',
         'padState.rawJson = null;',
+        'padState.appearanceDefaultsReady = true;',
         'padState.cols = __pad.cols;',
         'padState.rows = __pad.rows;',
         'padState.buttons = __pad.buttons.map(function(button) { return Object.assign({}, button); });',
@@ -174,6 +182,10 @@ async function setupPadTest(options = {}) {
             if (id === 'timer.adjust') return { id, arguments: [
                 { name: 'timer', type: 'integer', min: 1, max: 4, dynamic: true },
                 { name: 'seconds', type: 'integer', min: -86400, max: 86400, dynamic: true },
+            ] };
+            if (id === 'device.shutdown') return { id, arguments: [
+                { name: 'message', type: 'string', max_length: 191, allow_empty: true, optional: true, default: '' },
+                { name: 'delay_ms', type: 'integer', min: 0, max: 30000, optional: true, default: 0 },
             ] };
             return null;
         },
@@ -418,6 +430,12 @@ async function testClearPad() {
     await testDeviceExportDefaults();
     await testClearPad();
     const success = await setupPadTest();
+    for (const args of [{}, { message: 'Powered off' }, { delay_ms: 5000 },
+        { message: '', delay_ms: 0 }]) {
+        assert.doesNotThrow(() => success.context.padCheckImportedActionFormat({
+            action_format_version: 1, buttons: [{ actions: [{ op: 'device.shutdown', args }] }],
+        }));
+    }
     for (const invalid of [
         { action_format_version: 2, buttons: [] },
         { buttons: [{ actions: [{ op: 'screen.open', args: { target: 'pad_0' } }] }] },
@@ -430,6 +448,9 @@ async function testClearPad() {
         { action_format_version: 1, buttons: [{ actions: [{ op: 'screen.open', args: { target: { $template: '[invalid' } } }] }] },
         { action_format_version: 1, buttons: [{ actions: [{ op: 'screen.open', args: { target: '' } }] }] },
         { action_format_version: 1, buttons: [{ actions: [{ op: 'timer.adjust', args: { timer: 1.5, seconds: 1 } }] }] },
+        { action_format_version: 1, buttons: [{ actions: [{ op: 'device.shutdown', args: { message: null } }] }] },
+        { action_format_version: 1, buttons: [{ actions: [{ op: 'device.shutdown', args: { delay_ms: -1 } }] }] },
+        { action_format_version: 1, buttons: [{ actions: [{ op: 'device.shutdown', args: { delay_ms: 30001 } }] }] },
     ]) {
         assert.throws(() => success.context.padCheckImportedActionFormat(
             Object.assign({ cols: 1, rows: 1 }, invalid)));
@@ -443,6 +464,10 @@ async function testClearPad() {
     const importPad = async pad => success.context.padImportPad({
         target: { files: [{ text: async () => JSON.stringify(pad) }], value: 'pad.json' },
     });
+    vm.runInContext('padState.appearanceDefaultsReady = false;', success.context);
+    await importPad({ cols: 1, rows: 1, buttons: [] });
+    assert(success.messages.some(message => message.type === 'error' && message.message.includes('Reload pad and button defaults')));
+    vm.runInContext('padState.appearanceDefaultsReady = true;', success.context);
     await importPad({ cols: 10, rows: 10, bg_image_path: '/images/background.png', buttons: [{ col: 9, row: 9 }] });
     assert(success.messages.some(message => message.type === 'success' && message.message.includes('Pad imported')));
     assert.strictEqual(vm.runInContext('padState.cols', success.context), 10);
@@ -685,12 +710,33 @@ async function testClearPad() {
         return originalResponse;
     };
     const regenerationStart = success.requests.length;
+    const defaultsStages = [];
+    let defaultsYields = 0;
+    success.context.portalOperation = {
+        async run(options, action) {
+            return action({
+                stage: (message, completed, total) => defaultsStages.push({ message, completed, total }),
+                async yield() { ++defaultsYields; },
+            });
+        }
+    };
     await success.context.padSaveButtonDefaults();
     const regenerationRequests = success.requests.slice(regenerationStart);
     assert.strictEqual(regenerationRequests.filter(request => request.kind === 'pad-save').length, 2);
     assert.strictEqual(regenerationRequests.filter(request => request.kind === 'icon-install').length, 2);
     assert.deepStrictEqual(success.renderedSizes.slice(-2), [86, 86],
         'Updated default padding must size parent and inherited child variants');
+    for (const page of [1, 2]) {
+        const prefix = 'Pad ' + page + ' (' + page + ' of 2): ';
+        assert(defaultsStages.some(stage => stage.message === prefix + 'Preparing artwork'));
+        assert(defaultsStages.some(stage => stage.message === prefix + 'Uploading button images' &&
+            stage.completed === 1 && stage.total === 1));
+        assert(defaultsStages.some(stage => stage.message === prefix + 'Saving configuration'));
+    }
+    assert(defaultsYields > 0, 'Artwork preparation must yield so progress can paint');
+    assert.deepStrictEqual(defaultsStages.pop(), {
+        message: 'Finishing pad updates', completed: 2, total: 2
+    });
 
     const concurrent = await setupPadTest({ keepEditor: true });
     vm.runInContext('padState.loadError = null;', concurrent.context);
@@ -775,6 +821,76 @@ async function testClearPad() {
         .map(request => new URL(request.url, 'http://localhost').searchParams.get('keys').split(','));
     assert.deepStrictEqual(batches.map(batch => batch.length), [1, 1, 1, 1, 1]);
     assert(batches.flat().includes('pad_0_main_0_0_opt_5'));
+
+    const stateEditor = reuse.context.padWidgetEditor('state_icon');
+    const stateButton = {
+        col: 0, row: 0, widget_type: 'state_icon', widget_data_binding: '[ha:light.desk]',
+        label_top: 'Desk', actions: [{ type: 'test' }], lp_actions: [{ type: 'test-long' }],
+        widget_state_icon_mappings: Array.from({ length: 16 }, (_, index) => ({
+            values: String(index), icon: { ...reusePayload.buttons[0].icon }
+        }))
+    };
+    const statePayload = { cols: 1, rows: 1, buttons: [stateButton] };
+    assert.strictEqual(reuse.context.padButtonIconUses(stateButton).length, 16);
+    for (const input of ['1,1.0', 'on,ON', 'on,', '"broken', '"x"x', 'a"b', '""']) {
+        assert.throws(() => reuse.context.padStateIconValidateMappings([
+            { values: input, icon: stateButton.widget_state_icon_mappings[0].icon }
+        ]));
+    }
+    assert.deepStrictEqual(Array.from(reuse.context.padStateIconValues('1, "red,green", "say ""Hi"""')),
+        ['n:1', 's:red,green', 's:say "hi"']);
+    assert.throws(() => reuse.context.padStateIconValidateMappings([
+        { values: '1', icon: stateButton.widget_state_icon_mappings[0].icon },
+        { values: '"1.0"', icon: stateButton.widget_state_icon_mappings[0].icon }
+    ]), /overlap/);
+    stateEditor.load(stateButton);
+    const stateDraft = {};
+    stateEditor.build(stateDraft);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(stateDraft.widget_state_icon_mappings)),
+        stateButton.widget_state_icon_mappings, 'Editor load/build preserves every icon metadata row');
+    const stateJson = reuse.context.document.getElementById('pad-edit-state-icon-json');
+    stateJson.value = JSON.stringify([{ values: '', icon: { kind: 'color', draft_source_id: 'unfinished' } }]);
+    stateEditor.refresh();
+    assert.strictEqual(reuse.context.document.getElementById('pad-edit-state-icon-values-0').value, '',
+        'Restoring an unfinished workspace snapshot restores dynamic rows');
+    reuse.context.padWorkspace = { forms: new Map([['other-button', { values: [{
+        value: JSON.stringify([{ values: '', icon: { kind: 'color', draft_source_id: 'snapshot' } }])
+    }] }]]) };
+    const draftReferences = reuse.context.padDraftIconSourceReferences();
+    assert(draftReferences.has('unfinished') && draftReferences.has('snapshot'),
+        'Invalid current mappings and other button snapshots retain local image sources');
+    reuse.context.padWorkspace = null;
+    stateEditor.load(stateButton);
+    assert.strictEqual(stateEditor.icons.renderKey(
+        { cols: 3, rows: 2, column_widths_px: [0, 40, 0] },
+        { col: 1, row: 0, col_span: 2, widget_type: 'state_icon',
+            widget_state_icon_size_pct: 75 }, 16), 'f26139a0',
+        'State icon artifact fingerprint matches the native vector');
+    const clipboard = reuse.context.padStripPosition(stateButton);
+    clipboard.widget_state_icon_mappings[6].values = 'changed';
+    assert.strictEqual(stateButton.widget_state_icon_mappings[6].values, '6', 'Clipboard owns its deep copy');
+    const statePrepared = await reuse.context.padPreparePageSave({ page: 0, payload: statePayload, iconLayout: {} });
+    assert.strictEqual(statePrepared.variants.length, 16, 'Inactive mappings past slot five are prepared');
+    assert(statePrepared.variants.some(variant => variant.key.endsWith('_opt_16')));
+    const stateArtifacts = Object.fromEntries(statePrepared.variants.map(variant => [variant.key, {
+        source_id: sourceId(1), kind: 1, width: 86, height: 86, render_key: variant.renderKey
+    }]));
+    const stateFetch = reuse.context.fetch;
+    reuse.context.fetch = async (url, options) => url.startsWith('/api/icons/installed?keys=')
+        ? response(true, { artifacts: stateArtifacts }) : stateFetch(url, options);
+    const stateRenders = reuse.renderedSizes.length;
+    const stateReused = await reuse.context.padPreparePageSave({ page: 0, payload: statePayload, iconLayout: {} });
+    assert.strictEqual(stateReused.variants.length, 0);
+    assert.strictEqual(reuse.renderedSizes.length, stateRenders, 'Unchanged mapping art is reused');
+    stateButton.widget_state_icon_mappings[6].values = 'new-exact-value';
+    assert.strictEqual((await reuse.context.padPreparePageSave({ page: 0, payload: statePayload, iconLayout: {} })).variants.length, 0,
+        'Changing only matching values must not regenerate artwork');
+    stateButton.widget_state_icon_size_pct = 75;
+    assert.strictEqual((await reuse.context.padPreparePageSave({ page: 0, payload: statePayload, iconLayout: {} })).variants.length, 16,
+        'Layout changes regenerate all mappings');
+    reuse.context.fetch = stateFetch;
+    const stateSources = await reuse.context.padCollectExportIconSources([{ page: 0, payload: statePayload }], [0], 2);
+    assert.deepStrictEqual(Object.keys(stateSources), [sourceId(1)]);
 
     const optionSizing = async (overrides, expected) => {
         const button = {

@@ -42,7 +42,7 @@ async function saveFragmentConfig(requiresReboot, fieldNames, validateFields) {
         'mcp_enabled', 'mcp_control_enabled', 'mcp_authoring_enabled',
         // @portal-endif
         // @portal-if HAS_USB_HID || HAS_BLE_HID
-        'keyboard_transport',
+        'keyboard_transport', 'keyboard_layout',
         // @portal-endif
         // @portal-if HAS_AUDIO
         'audio_volume', 'audio_idle_mute', 'audio_wake_delay_ms', 'tap_beep', 'lp_beep',
@@ -140,8 +140,9 @@ async function saveFragmentConfig(requiresReboot, fieldNames, validateFields) {
                 window.deviceConfig.display_rotation = Number(config.display_rotation);
             }
             // @portal-if HAS_USB_HID || HAS_BLE_HID
-            if (config.keyboard_transport !== undefined && window.deviceConfig) {
-                window.deviceConfig.keyboard_transport = config.keyboard_transport;
+            if (window.deviceConfig && (config.keyboard_transport !== undefined || config.keyboard_layout !== undefined)) {
+                if (config.keyboard_transport !== undefined) window.deviceConfig.keyboard_transport = config.keyboard_transport;
+                if (config.keyboard_layout !== undefined) window.deviceConfig.keyboard_layout = config.keyboard_layout;
                 updateKeyboardTransportSetting();
             }
             // @portal-endif
@@ -1130,9 +1131,18 @@ window.init_pad_editor_fragment = function () {
 // ============================================================================
 
 window.init_button_defaults_fragment = function () {
-    if (typeof padLoadButtonDefaultsFromDevice === 'function') padLoadButtonDefaultsFromDevice();
     if (typeof bindingInitStaticInputs === 'function') bindingInitStaticInputs();
     var btn = document.getElementById('btn-defaults-save-btn');
+    if (btn) btn.disabled = true;
+    if (typeof padLoadButtonDefaultsFromDevice === 'function') {
+        padLoadButtonDefaultsFromDevice().then(function () {
+            if (btn) btn.disabled = false;
+        }).catch(function (error) {
+            showMessage(error.message + '. Reopen this section to retry.', 'error');
+        });
+    } else {
+        showMessage('Pad and button defaults are unavailable. Reopen this section to retry.', 'error');
+    }
     if (btn) btn.addEventListener('click', function () {
         if (typeof padSaveButtonDefaults === 'function') padSaveButtonDefaults();
     });

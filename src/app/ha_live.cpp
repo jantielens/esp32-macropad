@@ -26,20 +26,10 @@ static constexpr const char* TAG = "HALive";
 static constexpr size_t MESSAGE_BYTES = 15 * 1024;
 static constexpr size_t JSON_BYTES = 64 * 1024;
 static constexpr uint32_t STACK_BYTES = 8192;
-static constexpr uint32_t PREVIEW_MS = 60000;
 static_assert(WEBSOCKETS_MAX_DATA_SIZE == MESSAGE_BYTES, "Review WebSockets frame limit");
 
-struct HaEntry {
-    char entity[HA_LIVE_ENTITY_BYTES] = {};
-    char snapshot[HA_LIVE_SNAPSHOT_BYTES] = {};
-    uint32_t preview_until = 0;
-    bool saved = false;
-    bool available = false;
-};
-
 struct HaRuntime {
-    HaEntry entries[HA_LIVE_MAX_ENTITIES];
-    char entities[HA_LIVE_MAX_ENTITIES][HA_LIVE_ENTITY_BYTES] = {};
+    HaLiveEntry entries[HA_LIVE_MAX_ENTITIES];
     char message[MESSAGE_BYTES + 1] = {};
     HaLiveMessage frame{message, MESSAGE_BYTES};
     char snapshot[HA_LIVE_SNAPSHOT_BYTES] = {};
@@ -54,7 +44,7 @@ struct HaRuntime {
     const char* failure = nullptr;
     bool terminal = false;
     unsigned phase = 0;
-    bool subscribed[HA_LIVE_MAX_ENTITIES] = {};
+    HaLiveSubscriptions subscriptions;
 };
 
 static StaticSemaphore_t g_mutex_storage;
@@ -179,11 +169,10 @@ static void ensure_entity(const char* entity, bool saved) {
              unsigned(sizeof(HaRuntime)), unsigned(HA_LIVE_MAX_ENTITIES),
              unsigned(HA_LIVE_SNAPSHOT_BYTES), unsigned(JSON_BYTES), unsigned(STACK_BYTES));
     }
-    HaEntry* empty = nullptr;
+    HaLiveEntry* empty = nullptr;
     for (auto& entry : g_runtime->entries) {
         if (strcmp(entry.entity, entity) == 0) {
-            if (saved) { entry.saved = true; entry.preview_until = 0; }
-            else if (!entry.saved) entry.preview_until = millis() + PREVIEW_MS;
+            entry.reference(saved, millis());
             return;
         }
         if (!entry.entity[0] && !empty) empty = &entry;
@@ -195,12 +184,12 @@ static void ensure_entity(const char* entity, bool saved) {
         return;
     }
     strlcpy(empty->entity, entity, sizeof(empty->entity));
-    empty->saved = saved;
-    empty->preview_until = saved ? 0 : millis() + PREVIEW_MS;
+    ++empty->generation;
+    empty->saved = false;
+    empty->reference(saved, millis());
     empty->available = false;
     empty->snapshot[0] = '\0';
     ++g_status.entity_count;
-    ++g_revision;
 }
 
 bool ha_live_read(const char* entity, char* snapshot, size_t size) {
@@ -224,10 +213,12 @@ static void collect_source(const char* source, void*) {
 }
 
 static bool checkpoint(HaRuntime& runtime) {
-    if (ota_activity_is_active() || ota_activity_epoch() != runtime.epoch ||
-        WiFi.status() != WL_CONNECTED) return false;
+    const uint32_t epoch = ota_activity_epoch();
+    const bool ota_active = ota_activity_is_active();
+    const bool wifi_connected = WiFi.status() == WL_CONNECTED;
     HaLock lock;
-    return runtime.revision == g_revision;
+    return ha_live_context_current(runtime.revision, g_revision, runtime.epoch,
+                                   epoch, ota_active, wifi_connected);
 }
 
 static void fail(HaRuntime& runtime, const char* error, bool terminal) {
@@ -273,37 +264,71 @@ static bool send(HaRuntime& runtime, JsonDocument& document) {
     return ok;
 }
 
-static void apply_event(HaRuntime& runtime, JsonObjectConst event) {
+static void apply_event(HaRuntime& runtime, uint32_t id, JsonObjectConst event) {
     JsonDocument state(&runtime.allocator);
-    for (size_t i = 0; i < HA_LIVE_MAX_ENTITIES; ++i) {
-        const char* entity = runtime.entities[i];
-        if (!entity[0]) continue;
-        bool affected = !event["a"][entity].isUnbound() || !event["c"][entity].isUnbound();
-        for (auto removed : event["r"].as<JsonArrayConst>()) if (removed == entity) affected = true;
-        if (!affected) continue;
-        {
-            HaLock lock;
-            if (g_revision != runtime.revision) return;
-            strlcpy(runtime.snapshot, runtime.entries[i].snapshot, sizeof(runtime.snapshot));
+    char entity[HA_LIVE_ENTITY_BYTES];
+    size_t i;
+    {
+        HaLock lock;
+        if (g_revision != runtime.revision) return;
+        i = runtime.subscriptions.event_slot(id, runtime.entries);
+        if (i == HA_LIVE_MAX_ENTITIES) return;
+        strlcpy(entity, runtime.entries[i].entity, sizeof(entity));
+        strlcpy(runtime.snapshot, runtime.entries[i].snapshot, sizeof(runtime.snapshot));
+    }
+    bool affected = !event["a"][entity].isUnbound() || !event["c"][entity].isUnbound();
+    for (auto removed : event["r"].as<JsonArrayConst>()) if (removed == entity) affected = true;
+    if (!affected) return;
+    const char* error = nullptr;
+    if (runtime.snapshot[0] && deserializeJson(state, static_cast<const char*>(runtime.snapshot)))
+        error = "HA cached JSON invalid";
+    if (!error) error = ha_live_apply_state(state, event, entity);
+    if (!error && measureJson(state) >= HA_LIVE_SNAPSHOT_BYTES) error = "HA entity snapshot exceeds 2047 bytes";
+    if (!error && state.overflowed()) error = "HA JSON budget exceeded";
+    if (!error) serializeJson(state, runtime.snapshot, sizeof(runtime.snapshot));
+    {
+        HaLock lock;
+        if (g_revision != runtime.revision ||
+            runtime.subscriptions.event_slot(id, runtime.entries) != i) return;
+        auto& entry = runtime.entries[i];
+        entry.available = !error && ha_live_state_available(state.as<JsonVariantConst>());
+        if (error) entry.snapshot[0] = '\0';
+        else strlcpy(entry.snapshot, runtime.snapshot, sizeof(entry.snapshot));
+        if (error) g_status.last_error = error;
+    }
+    if (error) LOGW(TAG, "%s: %s", entity, error);
+}
+
+static void reconcile_subscriptions(HaRuntime& runtime) {
+    if (runtime.phase < 2 || runtime.failure) return;
+    HaLiveCommand command;
+    char entity[HA_LIVE_ENTITY_BYTES] = {};
+    const char* error;
+    {
+        HaLock lock;
+        if (runtime.revision != g_revision) return;
+        runtime.count = g_status.entity_count;
+        error = runtime.subscriptions.next(runtime.entries, millis(), command);
+        if (command.id && !command.subscription)
+            strlcpy(entity, runtime.entries[command.slot].entity, sizeof(entity));
+    }
+    if (error) { fail(runtime, error, false); return; }
+    if (command.id) {
+        JsonDocument request(&runtime.allocator);
+        request["id"] = command.id;
+        if (command.subscription) {
+            request["type"] = "unsubscribe_events";
+            request["subscription"] = command.subscription;
+        } else {
+            // Per-entity subscriptions bound the initial snapshot frame size.
+            request["type"] = "subscribe_entities";
+            request["entity_ids"].to<JsonArray>().add(entity);
         }
-        state.clear();
-        const char* error = nullptr;
-        if (runtime.snapshot[0] && deserializeJson(state, static_cast<const char*>(runtime.snapshot)))
-            error = "HA cached JSON invalid";
-        if (!error) error = ha_live_apply_state(state, event, entity);
-        if (!error && measureJson(state) >= HA_LIVE_SNAPSHOT_BYTES) error = "HA entity snapshot exceeds 2047 bytes";
-        if (!error && state.overflowed()) error = "HA JSON budget exceeded";
-        if (!error) serializeJson(state, runtime.snapshot, sizeof(runtime.snapshot));
-        {
-            HaLock lock;
-            if (g_revision != runtime.revision) return;
-            auto& entry = runtime.entries[i];
-            entry.available = !error && ha_live_state_available(state.as<JsonVariantConst>());
-            if (error) entry.snapshot[0] = '\0';
-            else strlcpy(entry.snapshot, runtime.snapshot, sizeof(entry.snapshot));
-            if (error) g_status.last_error = error;
-        }
-        if (error) LOGW(TAG, "%s: %s", entity, error);
+        send(runtime, request);
+    } else if (!runtime.subscriptions.pending.id && runtime.phase == 2) {
+        runtime.phase = 3;
+        set_status("connected", "", runtime.revision);
+        LOGI(TAG, "Connected entities=%u revision=%lu", unsigned(runtime.count), (unsigned long)runtime.revision);
     }
 }
 
@@ -329,42 +354,34 @@ static void process_message(HaRuntime& runtime) {
     } else if (!strcmp(type, "auth_ok") && runtime.phase == 1) {
         runtime.phase = 2;
         set_status("subscribing", "", runtime.revision);
-        // Separate subscriptions bound initial-snapshot size per entity rather
-        // than depending on HA fitting all 64 snapshots into one frame.
-        for (size_t i = 0; i < HA_LIVE_MAX_ENTITIES; ++i) {
-            if (!runtime.entities[i][0]) continue;
-            JsonDocument subscription(&runtime.allocator);
-            subscription["id"] = i + 1;
-            subscription["type"] = "subscribe_entities";
-            subscription["entity_ids"].to<JsonArray>().add(runtime.entities[i]);
-            if (!send(runtime, subscription)) break;
-            taskYIELD();
-        }
     } else if (!strcmp(type, "auth_invalid")) {
         fail(runtime, "HA authentication rejected; update token", true);
     } else if (!strcmp(type, "result")) {
-        const unsigned id = document["id"] | 0U;
-        if (!id || id > HA_LIVE_MAX_ENTITIES || !runtime.entities[id - 1][0] ||
-            !document["success"].is<bool>() || !document["success"].as<bool>()) {
-            fail(runtime, "HA subscription rejected", true);
+        const uint32_t id = document["id"].is<uint32_t>() ? document["id"].as<uint32_t>() : 0;
+        if (runtime.phase < 2) {
+            fail(runtime, "HA invalid subscription result", true);
             return;
         }
-        runtime.subscribed[id - 1] = true;
-        size_t active = 0;
-        for (bool subscribed : runtime.subscribed) if (subscribed) ++active;
-        if (active == runtime.count) {
-            runtime.phase = 3;
-            set_status("connected", "", runtime.revision);
-            LOGI(TAG, "Connected entities=%u revision=%lu", unsigned(active), (unsigned long)runtime.revision);
+        const bool retired = runtime.subscriptions.issued(id) && !runtime.subscriptions.awaiting(id);
+        if (retired)
+            LOGT(TAG, "Ignoring retired HA result id=%lu", (unsigned long)id);
+        else if (document["success"].is<bool>() && !document["success"].as<bool>()) {
+            const char* code = document["error"]["code"] | "";
+            LOGW(TAG, "HA %s rejected id=%lu code=%s",
+                 runtime.subscriptions.pending.subscription ? "unsubscribe" : "subscribe",
+                 (unsigned long)id, code);
         }
+        bool terminal;
+        if (const char* result_error = runtime.subscriptions.result(document.as<JsonObjectConst>(), terminal))
+            fail(runtime, result_error, terminal);
     } else if (!strcmp(type, "event")) {
-        const unsigned id = document["id"] | 0U;
-        if (!id || id > HA_LIVE_MAX_ENTITIES || !runtime.entities[id - 1][0] ||
+        const uint32_t id = document["id"].is<uint32_t>() ? document["id"].as<uint32_t>() : 0;
+        if (runtime.phase < 2 || !runtime.subscriptions.issued(id) ||
             !document["event"].is<JsonObjectConst>()) {
             fail(runtime, "HA invalid subscription event", true);
             return;
         }
-        apply_event(runtime, document["event"].as<JsonObjectConst>());
+        apply_event(runtime, id, document["event"].as<JsonObjectConst>());
     } else fail(runtime, "Unexpected HA protocol message", true);
 }
 
@@ -400,11 +417,7 @@ static void worker(void* argument) {
             strlcpy(runtime.host, g_host, sizeof(runtime.host));
             strlcpy(runtime.token, g_token, sizeof(runtime.token));
             runtime.port = g_port;
-            runtime.count = 0;
-            for (size_t i = 0; i < HA_LIVE_MAX_ENTITIES; ++i) {
-                strlcpy(runtime.entities[i], runtime.entries[i].entity, HA_LIVE_ENTITY_BYTES);
-                if (runtime.entities[i][0]) ++runtime.count;
-            }
+            runtime.count = g_status.entity_count;
         }
         if (!runtime.count || !runtime.host[0] || !runtime.token[0] ||
             blocked_revision == runtime.revision) {
@@ -422,7 +435,7 @@ static void worker(void* argument) {
         runtime.phase = 0;
         runtime.frame.fragmented = false;
         runtime.frame.size = 0;
-        memset(runtime.subscribed, 0, sizeof(runtime.subscribed));
+        runtime.subscriptions.reset();
         runtime.epoch = ota_activity_epoch();
         {
             HaLock lock;
@@ -443,12 +456,13 @@ static void worker(void* argument) {
             else if (!socket.start()) fail(runtime, "HA TCP connection failed", false);
             while (!runtime.failure) {
                 if (!checkpoint(runtime)) { fail(runtime, "Configuration/network/OTA transition", false); break; }
-                if ((runtime.phase != 3 && uint32_t(millis() - started) > 15000) ||
+                if ((runtime.phase < 2 && uint32_t(millis() - started) > 15000) ||
                     (runtime.frame.fragmented && uint32_t(millis() - runtime.fragment_ms) > 15000)) {
                     fail(runtime, "HA handshake/fragment timeout", false);
                     break;
                 }
                 socket.loop();
+                reconcile_subscriptions(runtime);
                 if (uint32_t(millis() - last_report) >= 300000) {
                     LOGT(TAG, "entities=%u max_message=%u JSON_peak=%u stack_free_min=%u int_free=%u psram_free=%u",
                          unsigned(runtime.count), unsigned(runtime.largest_message), unsigned(runtime.allocator.peak),
@@ -461,17 +475,17 @@ static void worker(void* argument) {
             }
         }
         runtime.socket = nullptr;
-        bool subscriptions_changed;
+        bool configuration_changed;
         {
             HaLock lock;
-            subscriptions_changed = runtime.revision != g_revision;
+            configuration_changed = runtime.revision != g_revision;
             for (auto& entry : runtime.entries) entry.available = false;
         }
         const bool expected_transition = !runtime.terminal &&
             !strcmp(runtime.failure, "Configuration/network/OTA transition") &&
-            (subscriptions_changed || ota_activity_is_active() || ota_activity_epoch() != runtime.epoch);
+            (configuration_changed || ota_activity_is_active() || ota_activity_epoch() != runtime.epoch);
         if (expected_transition) LOGT(TAG, "%s", runtime.failure);
-        else LOGW(TAG, "%s%s", runtime.failure, runtime.terminal ? "; waiting for configuration/subscription change" : "");
+        else LOGW(TAG, "%s%s", runtime.failure, runtime.terminal ? "; waiting for configuration change" : "");
         set_status(runtime.terminal ? "error" : "retrying", runtime.failure, runtime.revision);
         if (runtime.terminal) blocked_revision = runtime.revision;
         else {
@@ -503,24 +517,10 @@ void ha_live_tick() {
     if (!g_runtime) return;
     {
         HaLock lock;
-        bool removed = false;
         for (auto& entry : g_runtime->entries) {
-            if (!entry.entity[0] || entry.saved ||
-                (entry.preview_until && int32_t(entry.preview_until - millis()) > 0)) continue;
-            entry.entity[0] = '\0';
-            entry.snapshot[0] = '\0';
-            entry.preview_until = 0;
-            entry.available = false;
-            entry.saved = false;
-            --g_status.entity_count;
-            ++g_revision;
-            removed = true;
+            if (entry.expire(millis())) --g_status.entity_count;
         }
-        config_revision = removed ? ~g_revision : g_revision;
-        if (!g_status.entity_count && g_status.configured && g_host[0]) {
-            g_status.state = "idle";
-            g_status.connected = false;
-        }
+        config_revision = g_revision;
     }
     if (!g_task) {
         if (!rtos_create_task_psram_stack(worker, "ha_live", STACK_BYTES, g_runtime, 1, &g_task, nullptr)) {

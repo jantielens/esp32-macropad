@@ -24,13 +24,10 @@ const externalDataBuilderProvider = {
         };
     },
     requiresParameters: () => true,
-    configureSelection(root, reference, onUse, screen, selected, onChange) {
+    configureSelection(root, reference, onUse, screen, selected, onChange, rawOnly, { deferSample = false } = {}) {
         let disposed = false;
-        let timer = null;
         let controller = null;
         let generation = 0;
-        let sample;
-        let acquisitionState = 'pending';
         const initialPath = selected?.reference.path || '';
         root.innerHTML = '<button type="button" class="binding-docs-link" data-ext-change>Change source</button>' +
             '<p>Source: <strong data-ext-name></strong></p>' +
@@ -42,129 +39,111 @@ const externalDataBuilderProvider = {
             '<label data-ext-path-label for="external-builder-path">JSON path<input id="external-builder-path" ' +
             'class="form-control" maxlength="47" placeholder="current.temperature"></label>' +
             '<p class="binding-builder-note" data-ext-path-help>Leave the path empty for the JSON root. Use dots for nested keys and array indices.</p>' +
-            '<div role="status" aria-live="polite"><div class="binding-builder-sample" data-ext-preview hidden>' +
-            '<span data-ext-preview-label>Preview (cached)</span><output data-ext-preview-value></output></div>' +
-            '<p class="binding-builder-note" data-ext-preview-status></p></div>' +
+            '<p class="binding-builder-note" data-ext-status role="status"></p>' +
+            '<p class="binding-builder-note">' + (deferSample
+                ? 'Choose the path here. Test the resulting binding in the Binding editor.'
+                : 'Use value reads one cached source sample to offer suitable button types. Typing does not read values.') + '</p>' +
             '<button type="button" class="btn btn-primary" data-ext-use>Use value</button>';
         root.querySelector('[data-ext-name]').textContent = reference.source;
         const kind = root.querySelector('#external-builder-kind');
         const path = root.querySelector('#external-builder-path');
-        const preview = root.querySelector('[data-ext-preview]');
-        const previewLabel = root.querySelector('[data-ext-preview-label]');
-        const previewValue = root.querySelector('[data-ext-preview-value]');
-        const previewStatus = root.querySelector('[data-ext-preview-status]');
+        const status = root.querySelector('[data-ext-status]');
         const use = root.querySelector('[data-ext-use]');
         if ([...kind.options].some(option => option.value && option.value === initialPath)) kind.value = initialPath;
         else path.value = initialPath;
         const currentPath = () => kind.value || path.value.trim();
-        function showStatus(message) {
-            preview.hidden = true;
-            previewStatus.hidden = false;
-            previewStatus.textContent = message;
-        }
         function token() {
             const value = currentPath();
             if (new TextEncoder().encode(value).length >= 48) throw new Error('The path must be shorter than 48 UTF-8 bytes.');
             return bindingBuilderToken('ext', reference.source, value, '', '__ext_missing_a__');
         }
         function update() {
-            clearTimeout(timer);
+            generation++;
             controller?.abort();
             controller = null;
-            const current = ++generation;
-            sample = undefined;
-            acquisitionState = 'pending';
             root.querySelector('[data-ext-path-label]').hidden = !!kind.value;
             root.querySelector('[data-ext-path-help]').hidden = !!kind.value;
-            let binding;
             try {
-                binding = token();
+                token();
             } catch (error) {
-                showStatus(error.message);
+                status.textContent = error.message;
                 use.disabled = true;
                 return;
             }
-            use.disabled = true;
-            showStatus('Loading preview...');
-            timer = setTimeout(async () => {
-                const request = new AbortController();
-                controller = request;
-                let timedOut = false;
-                const timeout = setTimeout(() => { timedOut = true; request.abort(); }, 15000);
-                try {
+            status.textContent = '';
+            use.disabled = false;
+        }
+        kind.onchange = update;
+        path.oninput = update;
+        root.querySelector('[data-ext-change]').onclick = onChange;
+        use.onclick = async () => {
+            if (disposed || controller) return;
+            const value = currentPath();
+            const current = generation;
+            let sample;
+            let acquisitionState = 'not_required';
+            const request = new AbortController();
+            controller = request;
+            let timeout;
+            try {
+                token();
+                if (!deferSample) {
+                    use.disabled = true;
+                    status.textContent = 'Reading source sample...';
+                    timeout = setTimeout(() => request.abort(), 15000);
                     const response = await fetch('/api/pad/resolve', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             screen: screen || (typeof padState !== 'undefined' && padState.page != null
                                 ? 'pad_' + padState.page : 'pad_0'),
-                            bindings: [binding,
-                                bindingBuilderToken('ext', reference.source, currentPath(), '', '__ext_missing_b__'),
-                                bindingBuilderToken('ext', reference.source, '.@state', '', '__ext_state_missing__')]
+                            bindings: [token(), bindingBuilderToken('ext', reference.source, value, '', '__ext_missing_b__')]
                         }),
                         signal: request.signal
                     });
-                    if (!response.ok) throw new Error('Preview request failed (HTTP ' + response.status + ').');
+                    if (!response.ok) throw new Error('Source sample request failed (HTTP ' + response.status + ').');
                     const result = await response.json();
-                    if (!Array.isArray(result.resolved) || result.resolved.length !== 3 ||
-                        result.resolved.some(entry => typeof entry.value !== 'string')) {
-                        throw new Error('Invalid preview response.');
+                    if (disposed || current !== generation) return;
+                    if (!Array.isArray(result.resolved) || result.resolved.length !== 2 ||
+                        result.resolved.some(entry => typeof entry?.value !== 'string')) {
+                        throw new Error('Invalid source sample response.');
                     }
-                    if (disposed || current !== generation || !root.isConnected) return;
-                    use.disabled = false;
-                    const value = result.resolved[0].value;
-                    const statistic = currentPath().startsWith('.@');
-                    if (value === '__ext_missing_a__' && result.resolved[1].value === '__ext_missing_b__') {
+                    const first = result.resolved[0].value;
+                    const second = result.resolved[1].value;
+                    if (first === '__ext_missing_a__' && second === '__ext_missing_b__') {
                         acquisitionState = 'unavailable';
-                        showStatus(statistic ? 'This statistic is not available yet.' :
-                            'No cached value is available for this path.');
-                    } else if (value !== result.resolved[1].value) {
-                        acquisitionState = 'error';
-                        showStatus('The value changed during preview. Change the path or selection to retry.');
+                    } else if (first !== second) {
+                        throw new Error('The source value changed while reading. Choose Use value again.');
                     } else {
+                        sample = first;
                         acquisitionState = 'received';
-                        sample = value;
-                        previewLabel.textContent = statistic ? 'Preview' : result.resolved[2].value === 'stale'
-                            ? 'Preview (cached, stale)' : 'Preview (cached)';
-                        previewValue.textContent = value === '' ? '(empty)' : value;
-                        previewStatus.hidden = true;
-                        preview.hidden = false;
                     }
-                } catch (error) {
-                    if (disposed || current !== generation || !root.isConnected ||
-                        (error.name === 'AbortError' && !timedOut)) return;
-                    acquisitionState = 'error';
-                    use.disabled = false;
-                    showStatus(timedOut ? 'Preview request timed out.' :
-                        error.message || 'Preview request failed.');
-                } finally {
-                    clearTimeout(timeout);
-                    if (controller === request) controller = null;
                 }
-            }, 300);
-        }
-        kind.onchange = update;
-        path.oninput = update;
-        root.querySelector('[data-ext-change]').onclick = onChange;
-        use.onclick = () => {
-            const value = currentPath();
-            const truncated = sample !== undefined && new TextEncoder().encode(sample).length >= 127;
-            const numeric = acquisitionState === 'received' && !truncated && bindingBuilderIsNumeric(sample);
-            onUse({
-                providerId: 'external',
-                sourceId: reference.source + (value ? ';' + value : ''),
-                displayName: value ? reference.source + ': ' + value : reference.source,
-                reference: { ...reference, path: value },
-                acquisitionState, sample, sampleTruncated: truncated, cached: !value.startsWith('.@'),
-                formatModes: ['raw', 'number', 'text'],
-                limits: { tokenBytes: 191, labelBytes: 191, formatBytes: 23, pathBytes: 47, sampleBytes: 127 },
-                capabilities: { display: true, numericWidget: numeric, liveSampling: numeric }
-            });
+                const truncated = sample !== undefined && new TextEncoder().encode(sample).length >= 127;
+                const numeric = acquisitionState === 'received' && !truncated && bindingBuilderIsNumeric(sample);
+                onUse({
+                    providerId: 'external',
+                    sourceId: reference.source + (value ? ';' + value : ''),
+                    displayName: value ? reference.source + ': ' + value : reference.source,
+                    reference: { ...reference, path: value },
+                    acquisitionState, sample, sampleTruncated: truncated, cached: !value.startsWith('.@'),
+                    formatModes: ['raw', 'number', 'text'],
+                    limits: { tokenBytes: 191, labelBytes: 191, formatBytes: 23, pathBytes: 47, sampleBytes: 127 },
+                    capabilities: { display: true, numericWidget: numeric, liveSampling: numeric }
+                });
+            } catch (error) {
+                if (!disposed && current === generation) {
+                    status.textContent = error.name === 'AbortError' ? 'Source sample request timed out. Try again.' : error.message;
+                }
+            } finally {
+                clearTimeout(timeout);
+                if (controller === request) controller = null;
+                if (!disposed && current === generation) use.disabled = false;
+            }
         };
         update();
         return () => {
             disposed = true;
             generation++;
-            clearTimeout(timer);
             controller?.abort();
         };
     },

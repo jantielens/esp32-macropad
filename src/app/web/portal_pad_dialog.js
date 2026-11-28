@@ -89,7 +89,6 @@ function padDialogOpen(col, row) {
     // @portal-if HAS_IMAGE_LIBRARY
     padDialogSelectionGeneration++;
     // @portal-endif
-    padPvHide();
     if (typeof padWorkspaceBeforeSelect === 'function') padWorkspaceBeforeSelect(col, row);
     padState.editCol = col;
     padState.editRow = row;
@@ -246,8 +245,7 @@ function padDialogOpen(col, row) {
 
     if (typeof padRefreshMaxlenWarning === 'function') padRefreshMaxlenWarning();
 
-    // Mount + prefetch the in-context live-value preview affordances.
-    if (typeof padPvOnOpen === 'function') padPvOnOpen();
+    padDialogMountLocalPreviews();
 }
 
 function padDialogRefreshFieldErrors(error) {
@@ -544,209 +542,22 @@ function padDialogClear() {
     padRenderGrid({}); // Reconcile positions without rebuilding unchanged previews.
 }
 
-// --- Live binding preview (in-context) -------------------------------------
-// Each bindable field (labels, colors, state, primary data binding) that holds
-// a binding shows its live resolved value inline in the field's label. Values resolve
-// via POST /api/pad/resolve on dialog open and refresh (debounced) as bindings
-// are edited; click a value to force a fresh reading. Color values also show a
-// swatch. Resolves VALUES only (not a pixel render); reads fields from the form.
-
-var PAD_PV_FIELDS = [
-    { id: 'pad-edit-label-top',           kind: 'text',  field: 'label_top' },
-    { id: 'pad-edit-label-center',        kind: 'text',  field: 'label_center' },
-    { id: 'pad-edit-label-bottom',        kind: 'text',  field: 'label_bottom' },
-    { id: 'pad-edit-bg-color',            kind: 'color', field: 'bg_color' },
-    { id: 'pad-edit-fg-color',            kind: 'color', field: 'fg_color' },
-    { id: 'pad-edit-icon-color',          kind: 'color', field: 'icon_color' },
-    { id: 'pad-edit-icon-badge-color',    kind: 'color', field: 'icon_badge_color' },
-    { id: 'pad-edit-border-color',        kind: 'color', field: 'border_color' },
-    { id: 'pad-edit-border-width',        kind: 'text',  field: 'border_width' },
-    { id: 'pad-edit-corner-radius',       kind: 'text',  field: 'corner_radius' },
-    { id: 'pad-edit-btn-state',           kind: 'text',  field: 'btn_state' }
-];
-var padPvTimer = null;  // debounce for edit-triggered refresh
-let padPvGeneration = 0;
-
-function padPvRequestGuard() {
-    const generation = padPvGeneration;
-    const overlay = document.getElementById('pad-edit-overlay');
-    const page = padState.page;
-    const layer = padState.selectedLayer;
-    const col = padState.editCol;
-    const row = padState.editRow;
-    return () => generation === padPvGeneration && document.getElementById('pad-edit-overlay') === overlay &&
-        page === padState.page && layer === padState.selectedLayer && col === padState.editCol && row === padState.editRow;
-}
-
 function padPreviewEsc(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function padPvFieldDef(id) {
-    return padPvFields().find(field => field.id === id) || null;
-}
-
-function padPvFields() {
+function padDialogLocalPreviewField(id) {
     const editor = padWidgetEditor(document.getElementById('pad-edit-widget-type').value);
-    return PAD_PV_FIELDS.concat(editor ? editor.fields.filter(field => field.binding).map(field => ({
-        id: field.id, field: field.key, kind: field.kind === 'color' ? 'color' : 'text', preview: field.preview
-    })).concat(editor.previewFields || [], editor.track && editor.track.outline ? [{
-        id: 'pad-edit-track-outline-color', field: 'widget_track_outline_color', kind: 'color'
-    }] : []) : []);
+    const field = editor && editor.fields.concat(editor.previewFields || []).find(field => field.id === id);
+    if (field?.preview) field.preview();
 }
 
-function padPvFieldValue(id) {
-    var f = padPvFieldDef(id);
-    if (f && f.kind === 'color') return padGetBindableColor(id);
-    var el = document.getElementById(id);
-    return el ? el.value.trim() : '';
+function padDialogMountLocalPreviews() {
+    const overlay = document.getElementById('pad-edit-overlay');
+    if (!overlay || overlay._localPreviewsHooked) return;
+    overlay._localPreviewsHooked = true;
+    const refresh = event => padDialogLocalPreviewField(event.target.id);
+    overlay.addEventListener('input', refresh);
+    overlay.addEventListener('change', refresh);
 }
-
-function padPvIsBinding(v) { return !!v && v.indexOf('[') !== -1; }
-
-function padPvHex(v) {
-    var s = String(v == null ? '' : v).trim();
-    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : null;
-}
-
-// A value counts as "not resolved yet" when it is empty or a placeholder. A
-// just-subscribed MQTT topic resolves to EMPTY (not '---') until its (retained)
-// message arrives, so both must trigger the delayed retry.
-function padPvUnresolved(v) {
-    var s = String(v == null ? '' : v).trim();
-    return s === '' || s.indexOf('---') !== -1;
-}
-
-function padPvAnchor(id) {
-    var el = document.getElementById(id);
-    if (!el) return null;
-    var label = el.labels && el.labels[0];
-    if (!label && el.closest) label = el.closest('.bindable-color')?.parentElement.querySelector('label');
-    return label && (label.querySelector('.binding-field-header') || label);
-}
-
-// Create the inline value chip for each field once (idempotent), and hook a
-// debounced refresh so values track edits.
-function padPvMount() {
-    padPvFields().forEach(function (f) {
-        var anchor = padPvAnchor(f.id);
-        if (!anchor || document.querySelector('.pad-pv-val[data-pv="' + f.id + '"]')) return;
-        var chip = document.createElement('span');
-        chip.className = 'pad-pv-val';
-        chip.setAttribute('data-pv', f.id);
-        chip.style.display = 'none';
-        chip.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); padPvRefreshField(f.id); });
-        anchor.appendChild(chip);
-    });
-    var overlay = document.getElementById('pad-edit-overlay');
-    const bindings = () => JSON.stringify(padPvFields().map(field => [field.id, padPvFieldValue(field.id)])
-        .filter(([, value]) => padPvIsBinding(value)));
-    if (overlay) overlay._pvBindings = bindings();
-    if (overlay && !overlay._pvHooked) {
-        overlay._pvHooked = true;
-        var refresh = function (event) {
-            const field = padPvFieldDef(event.target.id);
-            if (field && field.preview) field.preview();
-            if (field && !padPvIsBinding(padPvFieldValue(field.id))) padPvSetChip(field.id);
-            const signature = bindings();
-            if (signature === overlay._pvBindings) return;
-            overlay._pvBindings = signature;
-            if (padPvTimer) clearTimeout(padPvTimer);
-            padPvTimer = setTimeout(padPvRefreshAll, 350);
-        };
-        overlay.addEventListener('input', refresh);
-        overlay.addEventListener('change', refresh);
-    }
-}
-
-// Render one chip. state 'loading' shows a spinner-ish ellipsis; hidden when the
-// field holds no binding.
-function padPvSetChip(id, value, state) {
-    const field = padPvFieldDef(id);
-    if (field && field.preview) field.preview(state === 'loading' ? undefined : value);
-    var chip = document.querySelector('.pad-pv-val[data-pv="' + id + '"]');
-    if (!chip) return;
-    if (!padPvIsBinding(padPvFieldValue(id))) { chip.style.display = 'none'; chip.title = ''; return; }
-    chip.style.display = 'inline-flex';
-    if (state === 'loading') {
-        chip.innerHTML = '<span class="pad-pv-arrow">\u2192</span><span class="pad-pv-text pad-pv-muted">\u2026</span>';
-        chip.title = 'Resolving\u2026';
-        return;
-    }
-    var shown = (value === '' || value == null) ? '(empty)' : String(value);
-    var muted = shown.indexOf('---') !== -1 ? ' pad-pv-muted' : '';
-    var hex = padPvHex(value);
-    var inner = '<span class="pad-pv-arrow">\u2192</span>';
-    if (hex) inner += '<span class="pad-pv-swatch" style="background:' + padPreviewEsc(hex) + ';"></span>';
-    inner += '<span class="pad-pv-text' + muted + '">' + padPreviewEsc(shown) + '</span>';
-    chip.innerHTML = inner;
-    chip.title = shown + ' \u2014 click to refresh';
-}
-
-// Resolve one field (used on click for a fresh reading). A single delayed retry
-// covers a just-subscribed MQTT topic whose (retained) message arrives shortly
-// after the first resolve.
-function padPvRefreshField(id, retriesLeft) {
-    const current = padPvRequestGuard();
-    var val = padPvFieldValue(id);
-    if (!padPvIsBinding(val)) { padPvSetChip(id); return; }
-    var rl = (retriesLeft === undefined) ? 2 : retriesLeft;
-    padPvSetChip(id, null, 'loading');
-    fetch('/api/pad/resolve', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ screen: 'pad_' + padState.page, bindings: [val] })
-    }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-          if (!current() || padPvFieldValue(id) !== val) return;
-          var v = (j && j.resolved && j.resolved[0]) ? j.resolved[0].value : '---';
-          padPvSetChip(id, v);
-          if (padPvUnresolved(v) && rl > 0)
-              setTimeout(function () { if (current() && padPvFieldValue(id) === val) padPvRefreshField(id, rl - 1); }, 1000);
-      })
-    .catch(function () { if (current() && padPvFieldValue(id) === val) padPvSetChip(id, '---'); });
-}
-
-// Batch-resolve all bound fields in one request (dialog open + debounced edits).
-async function padPvRefreshAll(retriesLeft) {
-    const current = padPvRequestGuard();
-    padPvMount();
-    const rl = (retriesLeft === undefined) ? 2 : retriesLeft;
-    const bindings = [];
-    padPvFields().forEach(function (f) {
-        const value = padPvFieldValue(f.id);
-        if (padPvIsBinding(value)) { bindings.push({ id: f.id, value }); padPvSetChip(f.id, null, 'loading'); }
-        else padPvSetChip(f.id);
-    });
-    let anyUnresolved = false;
-    // Keep requests and resolved input/value pairs within the device's JSON limits.
-    for (let offset = 0; offset < bindings.length; offset += 8) {
-        const batch = bindings.slice(offset, offset + 8);
-        let result;
-        try {
-            const response = await fetch('/api/pad/resolve', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ screen: 'pad_' + padState.page, bindings: batch.map(entry => entry.value) })
-            });
-            result = response.ok ? await response.json() : null;
-        } catch {
-            if (!current()) return;
-            batch.forEach(entry => {
-                if (padPvFieldValue(entry.id) === entry.value) padPvSetChip(entry.id, '---');
-            });
-            continue;
-        }
-        if (!current()) return;
-        batch.forEach((entry, index) => {
-            if (padPvFieldValue(entry.id) !== entry.value) return;
-            const value = result && result.resolved && result.resolved[index] ?
-                result.resolved[index].value : '---';
-            padPvSetChip(entry.id, value);
-            if (padPvUnresolved(value)) anyUnresolved = true;
-        });
-    }
-    if (anyUnresolved && rl > 0) setTimeout(function () { if (current()) padPvRefreshAll(rl - 1); }, 1000);
-}
-
-function padPvOnOpen() { clearTimeout(padPvTimer); padPvRefreshAll(); }
-function padPvHide() { padPvGeneration++; clearTimeout(padPvTimer); }

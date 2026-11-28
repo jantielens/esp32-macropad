@@ -33,6 +33,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_NAME="esp32-macropad"
 PROJECT_DISPLAY_NAME="ESP32 Macropad"
 
+# Upstream LVGL revision with ESP-IDF 5.x PPA compatibility for P4 targets.
+P4_LVGL_REVISION="cf22a42f1dc552160a2e48fde738cc8f31821827"
+
 # Board configuration (FQBN - Fully Qualified Board Name)
 # Define target boards as an associative array: ["board-name"]="FQBN"
 # - Board name is the key (used for directories, script arguments, CI/CD matrix)
@@ -60,12 +63,16 @@ declare -A FQBN_TARGETS=(
     ["esp32-4848S040"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,CDCOnBoot=default" # ESP32-S3-4848S040 (480x480 ST7701 RGB + GT911 touch; 16MB + OPI PSRAM; hardware UART)
     ["jc3248w535"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-S3 JC3248W535 (16MB + OPI PSRAM)
     ["jc3636w518"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-S3 JC3636W518 (16MB + OPI PSRAM)
-    ["jc3636w518-sd"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-S3 JC3636W518 SDMMC primary-storage variant
+    ["jc3636w518-sd"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # SD-primary, no HID
+    ["jc3636w518-sd-usb"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # SD-primary, USB HID
+    ["jc3636w518-sd-ble"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=default,CDCOnBoot=default" # SD-primary, BLE HID
     ["m5stack-stopwatch"]="esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=ota_4mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-S3R8, CO5300 round AMOLED, native USB serial; no HID in the bring-up build
     ["jc4827w543c"]="esp32:esp32:esp32s3:FlashSize=4M,PSRAM=opi,PartitionScheme=huge_app,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-S3 GUITION JC4827W543C (480x272 NV3041A QSPI + GT911 touch; 4MB + 8MB OPI PSRAM; no OTA)
     ["esp32-p4-lcd4b"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 Waveshare WIFI6-Touch-LCD-4B (720x720 MIPI-DSI + GT911 touch; 32MB + 32MB PSRAM; constrained to 16MB for extension XIP)
     ["esp32-p4-lcd4b-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 LCD4B SDMMC primary-storage variant
     ["esp32-p4-lcd4b-voice"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext" # ESP32-P4 LCD4B Azure Voice Assistant variant; constrained to 16MB for extension XIP
+    ["crowpanel-9-advanced"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
+    ["crowpanel-9-advanced-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
     ["m5stack-tab5"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc"
     ["m5stack-tab5-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc"
     ["jc4880p433"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 GUITION JC4880P433 (480x800 MIPI-DSI ST7701 + GT911 touch; 16MB + 32MB PSRAM)
@@ -83,8 +90,8 @@ declare -A FQBN_TARGETS=(
     ["inkplate6flick-interactive"]="Inkplate_Boards:esp32:Inkplate6Flick:PartitionScheme=huge_app_ext" # Inkplate 6FLICK interactive LVGL firmware (3.5625MB no-OTA app, 280KB SPIFFS, one 32KB native Extension slot).
     ["reterminal-e1003-frame"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,PartitionScheme=ota_8mb_32MB,CDCOnBoot=default" # Seeed reTerminal E1003 (ESP32-S3, 10.3" 1404x1872 16-level grayscale IT8951 e-paper; 32MB flash + 8MB OPI PSRAM). Serial is a CH340 USB-UART bridge on UART0 (GPIO43/44), NOT native USB — use CDCOnBoot=default, no USBMode=hwcdc, or Serial.print blocks on the disconnected USB-CDC FIFO and the device appears to hang.
     ["reterminal-e1003-interactive"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,PartitionScheme=ota_8mb_e1003_ext_32MB,CDCOnBoot=default" # Seeed reTerminal E1003 interactive LVGL firmware (GT911 touch, IT8951 grayscale/B-W e-paper; 32MB flash + 8MB OPI PSRAM). Serial is a CH340 USB-UART bridge on UART0 (GPIO43/44), NOT native USB — use CDCOnBoot=default, no USBMode=hwcdc.
-    ["reterminal-sticky-interactive"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_32MB,CDCOnBoot=default" # CH343P UART0 bridge (GPIO43/44), not native USB CDC.
-    ["reterminal-sticky-interactive-sd"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_32MB,CDCOnBoot=default" # Sticky SD-primary variant, same flash layout.
+    ["reterminal-sticky-interactive"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_e1003_ext_32MB,CDCOnBoot=default" # CH343P UART0 bridge (GPIO43/44), not native USB CDC.
+    ["reterminal-sticky-interactive-sd"]="esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_e1003_ext_32MB,CDCOnBoot=default" # Sticky SD-primary variant, same flash layout.
 )
 
 # Default board (used when only one board is configured)

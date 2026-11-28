@@ -38,6 +38,7 @@ class PortalDevServerTest(unittest.TestCase):
             "ha_url": "http://ha.example.test", "ha_token_set": True,
             "backlight_brightness": 80, "current_backlight_brightness": 80,
             "audio_volume": 70, "current_audio_volume": 70, "keyboard_transport": "none",
+            "keyboard_layout": "us", "keyboard_active_layout": "us",
             "keyboard_active_transport": "none", "device_name": "Mock",
             "wifi_failure_mode": "ap", "ap_password": "",
         }
@@ -82,6 +83,8 @@ class PortalDevServerTest(unittest.TestCase):
         status, shell = self.request("/", raw=True)
         self.assertEqual(status, 200)
         self.assertNotIn("{{", shell)
+        self.assertIn('/portal.js?v=dev-mock', shell)
+        self.assertIn('/portal-all.css?v=dev-mock', shell)
         self.assertEqual(shell.count('id="binding-help-overlay"'), 1)
         headless_shell = self.request("/?profile=reterminal-e1003-frame", raw=True)[1]
         self.assertNotIn('id="binding-help-overlay"', headless_shell)
@@ -95,6 +98,14 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertIn("Data binding", fragment)
         self.assertNotIn("pad-slider-preview", fragment)
         self.assertNotIn('id="binding-help-overlay"', fragment)
+
+    def test_asset_cache_policy(self):
+        for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
+                     "/portal-live-microphone.js?v=dev-mock", "/api/section/welcome"):
+            with urlopen(self.base + path, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache")
+                response.read()
 
     def test_power_savings_capability_and_round_trip(self):
         profile = "reterminal-sticky-interactive"
@@ -248,10 +259,19 @@ class PortalDevServerTest(unittest.TestCase):
                 self.assertEqual(any(scheme["name"] == "voice_note" for scheme in schemes), enabled)
                 if enabled:
                     voice = next(scheme for scheme in schemes if scheme["name"] == "voice_note")
-                    self.assertTrue({"loaded.transcript", "loaded.summary", "loaded.title"} <= set(voice["keys"]))
+                    self.assertTrue({"loaded.transcript", "loaded.summary", "loaded.title",
+                                     "latest_transcript.text", "latest_transcript.id"} <= set(voice["keys"]))
             catalog = self.request("/api/info?catalog=1", profile=selected)[1]["catalog"]
             for action_type in ("vnote_record", "vnote_process", "vnote_load", "vnote_delete"):
                 self.assertEqual(any(action["type"] == action_type for action in catalog), enabled)
+            if enabled:
+                recording = next(action for action in catalog if action["type"] == "vnote_record")
+                for operation in recording["operations"]:
+                    if operation["id"] in ("voice_note.record.save", "voice_note.record.toggle"):
+                        option = operation["arguments"][0]
+                        self.assertEqual(option["control"],
+                                         "hidden" if selected == "reterminal-sticky-interactive-sd" else "checkbox")
+                        self.assertFalse(option["default"])
             sources = self.request("/api/info?catalog=1", profile=selected)[1]["list_sources"]
             self.assertEqual(any(source["token"] == "[voice_note:recent_notes]" for source in sources), enabled)
             for path in ("/portal-voice-notes.js", "/api/section/voice-notes",
@@ -581,7 +601,8 @@ class PortalDevServerTest(unittest.TestCase):
         parser = WidgetParser()
         parser.feed(self.request("/api/section/pad-editor", raw=True)[1])
         widgets = portal_widgets(load_widgets(), {
-            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
+            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
+            "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "Duplicate mounted control IDs")
@@ -835,6 +856,22 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(current["1"]["snooze_minutes"], 4)
         self.assertEqual(self.request("/api/component/alarms/schedule", "POST", {**schedule, "on_ring": []})[0], 400)
         self.assertEqual(self.request("/api/component/alarms/behavior", "POST", {**behavior, "enabled": False})[0], 400)
+
+    def test_alarm_reset_sections(self):
+        for section, body in (
+            ("schedule", {"enabled": False, "hour": 7, "minute": 0, "weekdays": 0}),
+            ("behavior", {"action_format_version": 1, "lateness_minutes": 360, "snooze_minutes": 9,
+                          "auto_dismiss_minutes": 30, "on_ring": [], "on_stop": []}),
+        ):
+            with self.subTest(section=section):
+                self.server.mock_alarms["config_reset"] = True
+                self.assertTrue(self.request("/api/component/alarms/config")[1]["config_reset"])
+                self.server.scenario = "save-error"
+                self.assertEqual(self.request(f"/api/component/alarms/{section}", "POST", body)[0], 503)
+                self.assertTrue(self.request("/api/component/alarms/config")[1]["config_reset"])
+                self.server.scenario = ""
+                self.assertEqual(self.request(f"/api/component/alarms/{section}", "POST", body)[0], 200)
+                self.assertFalse(self.request("/api/component/alarms/config")[1]["config_reset"])
 
     def test_alarm_authoring_metadata(self):
         catalog = self.request("/api/info?catalog=1")[1]["catalog"]
@@ -1374,16 +1411,30 @@ class PortalDevServerTest(unittest.TestCase):
         for path in (ROOT / "src/app/widgets").glob("*_widget.cpp"):
             source = path.read_text()
             match = re.search(r'static const WidgetPreview (\w+)_preview = \{([^}]+)\};', source)
-            if path.name == "list_widget.cpp":
+            if path.name in ("list_widget.cpp", "progress_widget.cpp", "state_icon_widget.cpp"):
                 match = re.search(r'const WidgetPreview (preview)\{([^}]+)\};', source)
             if not match or match[1] == "camera_preview":
                 continue
             values = json.loads("[" + match[2].replace("nullptr", "null") + "]")
-            widget_type = "list" if path.name == "list_widget.cpp" else match[1]
+            widget_type = path.stem.removesuffix("_widget") if match[1] == "preview" else match[1]
             expected = {"type": widget_type}
             expected.update({field: value for field, value in zip(fields, values) if value is not None})
             self.assertEqual(widgets.pop(widget_type), expected)
         self.assertEqual(widgets, {})
+
+    def test_keyboard_layout_configuration(self):
+        self.server.mock_config["bluetooth_tx_power_dbm"] = 9
+        for layout in ("be", "us-intl", "hu"):
+            self.assertEqual(self.request("/api/config", "POST", {"keyboard_layout": layout})[0], 200)
+            config = self.request("/api/config")[1]
+            self.assertEqual(config["keyboard_layout"], layout)
+            self.assertEqual(config["keyboard_active_layout"], "us")
+        for invalid in ("unknown", 2, None):
+            self.assertEqual(self.request("/api/config", "POST", {"keyboard_layout": invalid})[0], 400)
+        self.assertEqual(self.request("/api/reboot", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/health")[1]["keyboard_layout"], "hu")
+        self.server.mock_config["keyboard_layout"] = "us"
+        self.server.mock_config["keyboard_active_layout"] = "us"
 
     def test_action_catalog_capability_projection(self):
         cases = (
@@ -1393,9 +1444,9 @@ class PortalDevServerTest(unittest.TestCase):
             ("crowpanel-4.2-interactive", {"alarm", "display_refresh"},
              {"alarm_tone", "key", "image_next", "vnote_record"}),
             ("reterminal-sticky-interactive", {"alarm", "alarm_tone", "display_refresh", "bthome"},
-             {"alarm_mp3", "key", "image_next", "vnote_record"}),
+             {"alarm_mp3", "key", "image_next", "vnote_record", "ble_pair"}),
             ("reterminal-sticky-interactive-sd", {"vnote_record", "vnote_load", "display_refresh"},
-             {"alarm_mp3", "key", "camera_capture"}),
+             {"alarm_mp3", "key", "camera_capture", "ble_pair"}),
         )
         for profile, present, absent in cases:
             with self.subTest(profile=profile):
@@ -1408,6 +1459,10 @@ class PortalDevServerTest(unittest.TestCase):
                     self.assertEqual(any(op["id"] == "audio.alert.mp3" for op in sound["operations"]),
                                      info["has_sound_player"])
                 self.assertEqual(info["has_alarm"], "alarm" in types)
+                if profile.startswith("reterminal-sticky-interactive"):
+                    caps = self.request("/api/config", profile=profile)[1]["caps"]
+                    for capability in ("ble", "ble_hid", "usb_hid"):
+                        self.assertEqual(caps[capability], info["has_" + capability])
 
     def test_alarm_typed_hook_validation(self):
         config = self.request("/api/component/alarms/config")[1]

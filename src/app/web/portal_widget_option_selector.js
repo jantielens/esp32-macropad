@@ -51,8 +51,8 @@
         fields.filter(field => field.kind === 'color').forEach(field => {
             const colorInput = document.getElementById(field.id);
             let fallback = track;
-            if (field.key === 'widget_option_selected_fg_color') fallback = PAD_FIRMWARE_DEFAULTS.widget_indicator_color;
-            else if (field.key === 'widget_option_selected_bg_color') fallback = PAD_FIRMWARE_DEFAULTS.widget_series_color;
+            if (field.key === 'widget_option_selected_fg_color') fallback = PAD_FIRMWARE_DEFAULTS.widget_option_selected_fg_color;
+            else if (field.key === 'widget_option_selected_bg_color') fallback = PAD_FIRMWARE_DEFAULTS.widget_option_selected_bg_color;
             else if (/^widget_option_fg_color(?:_\d+)?$/.test(field.key)) fallback = foreground;
             else if (/^widget_option_bg_color(?:_\d+)?$/.test(field.key)) fallback = background;
             colorInput.dataset.colorFallback = padColorValue(fallback);
@@ -69,6 +69,20 @@
             { id: 'pad-edit-option-layout-section', tab: 'Content' },
             { id: 'pad-edit-option-action-note', tab: 'Actions' }],
         fields,
+        icons: {
+            draft: () => Array.from({ length: 5 }, (_, index) => readIcon(index + 1)).filter(Boolean),
+            renderKey: padOptionIconRenderKey,
+            size(button, slot, width, height) {
+                const weights = padOptionWeights(button);
+                width = Math.ceil(width * weights[slot - 1] / weights.reduce((sum, weight) => sum + weight, 0));
+                height = Math.max(1, Math.floor(height * Number(button.widget_option_height_pct ?? 100) / 100));
+                const inset = Number(button.widget_option_inset ?? 4);
+                width -= 2 * Math.min(inset, Math.floor(Math.max(0, width - 1) / 2));
+                height -= 2 * Math.min(inset, Math.floor(Math.max(0, height - 1) / 2));
+                const usable = Math.max(1, Math.min(width, height) - (Number(button.widget_option_icon_badge_padding) || 0) * 2);
+                return Math.max(1, Math.floor(usable * (Number(button.widget_option_icon_size_pct) || 100) / 100));
+            }
+        },
         disclosureSettings: Array.from({ length: 5 }, (_, index) => ({
             group: id(index + 1, 'section'), key: key(index + 1, 'icon')
         })),
@@ -194,3 +208,19 @@
         }
     });
 })();
+
+function padOptionWeights(button) {
+    return Array.from({ length: 5 }, (_, index) => {
+        const suffix = index ? '_' + (index + 1) : '';
+        const hasContent = button['widget_option_label' + suffix] || button['widget_option_icon' + suffix];
+        return Number(button['widget_option_weight' + suffix] ?? (hasContent ? 1 : 0));
+    });
+}
+
+function padOptionIconRenderKey(payload, button, slot) {
+    const extra = padOptionWeights(button);
+    if (Number(button.widget_option_inset ?? 4) !== 4) extra.push('inset', button.widget_option_inset);
+    if (Number(button.widget_option_height_pct ?? 100) !== 100) extra.push('height', button.widget_option_height_pct);
+    return padWidgetIconRenderKey(payload, button, slot,
+        button.widget_option_icon_size_pct ?? 0, button.widget_option_icon_badge_padding ?? 0, extra);
+}

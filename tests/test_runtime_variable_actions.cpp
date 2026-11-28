@@ -424,6 +424,20 @@ bool keyboard_hid_request_sequence(const char* sequence, uint32_t token) {
 }
 bool keyboard_hid_is_busy() { return hid_keyboard_busy; }
 KeyboardTransport keyboard_hid_transport() { return hid_transport; }
+static std::string hid_text;
+static std::string hid_text_source;
+static bool hid_controls = false;
+static BindingResolverStatus resolve_hid_text(const char*, char* out, size_t capacity) {
+    return strlcpy(out, hid_text_source.c_str(), capacity) < capacity
+        ? BINDING_RESOLVER_RESOLVED : BINDING_RESOLVER_UNAVAILABLE;
+}
+bool keyboard_hid_request_text(const char* text, uint32_t token, bool allow_controls) {
+    hid_text = text;
+    hid_controls = allow_controls;
+    hid_keyboard_token = token;
+    return hid_keyboard_accepted;
+}
+void keyboard_hid_cancel() {}
 
 static bool hid_mouse_accepted = true;
 static unsigned hid_mouse_calls = 0;
@@ -533,12 +547,15 @@ DeviceConfig device_config = {};
 static bool save_level_allowed = true;
 static unsigned save_brightness_requests = 0;
 static unsigned save_volume_requests = 0;
-bool config_manager_save_current_brightness(DeviceConfig* config) {
+static uint8_t saved_level = 0;
+bool config_manager_save_brightness(DeviceConfig* config, uint8_t value) {
     ++save_brightness_requests;
+    saved_level = value;
     return config == &device_config && save_level_allowed;
 }
-bool config_manager_save_current_volume(DeviceConfig* config) {
+bool config_manager_save_volume(DeviceConfig* config, uint8_t value) {
     ++save_volume_requests;
+    saved_level = value;
     return config == &device_config && save_level_allowed;
 }
 static uint8_t test_brightness = 50;
@@ -754,6 +771,31 @@ static bool hid_operation_boundaries() {
     ok = ok && run_navigation_sequence(keyboard, "c", ACTION_FAILED) && hid_keyboard_calls == 3;
     hid_keyboard_accepted = true;
     ok = ok && run_navigation_sequence(keyboard, nullptr, ACTION_FAILED) && hid_keyboard_calls == 3;
+
+    binding_template_register("longtext", resolve_hid_text, nullptr,
+        {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true});
+    const char* type_text = R"({"op":"keyboard.type","args":{"text":{"$template":"[longtext:x]"}}})";
+    std::string long_text(KEYBOARD_TEXT_MAX_BYTES, 'a');
+    hid_text_source = long_text;
+    ok = ok && run_hid_pending(type_text, nullptr, hid_keyboard_token, true) &&
+        hid_text == long_text && !hid_controls;
+    long_text.push_back('b');
+    hid_text_source = long_text;
+    ok = ok && run_navigation_sequence(type_text, nullptr, ACTION_FAILED) &&
+        hid_text.size() == KEYBOARD_TEXT_MAX_BYTES;
+    std::string composite;
+    for (unsigned i = 0; i < 16; ++i) composite += "[var:x]";
+    composite += std::string(16, 'a');
+    runtime_variable_set("x", std::string(127, 'a').c_str());
+    JsonDocument composed;
+    composed["op"] = "keyboard.type";
+    composed["args"]["text"]["$template"] = composite;
+    std::string composed_json;
+    serializeJson(composed, composed_json);
+    ok = ok && run_hid_pending(composed_json.c_str(), nullptr, hid_keyboard_token, true) &&
+        hid_text == std::string(KEYBOARD_TEXT_MAX_BYTES, 'a');
+    runtime_variable_set("x", "");
+    hid_text_source.clear();
 
     const char* mouse = R"({"op":"mouse.click","args":{"button":{"$template":"[event:value]"}}})";
     ok = ok && run_navigation_sequence(mouse, "right", ACTION_COMPLETE) &&
@@ -1691,7 +1733,7 @@ static bool accept_record = true;
 static VoiceNoteCommand recorded_command = VoiceNoteCommand::Toggle;
 static uint32_t recorded_token = 0;
 static VoiceNotesProcessingStart processing_result = VoiceNotesProcessingStart::Accepted;
-bool voice_notes_command(VoiceNoteCommand command, uint32_t token) {
+bool voice_notes_command(VoiceNoteCommand command, uint32_t token, bool) {
     recorded_command = command;
     recorded_token = token;
     return accept_record;
@@ -1712,10 +1754,13 @@ alignas(uint32_t) static unsigned char delete_job[LOOP_BRIDGE_CTX_BYTES];
 static char deleted_note[17] = {};
 static VoiceNoteFileStatus delete_result = VoiceNoteFileStatus::Ready;
 static bool bridge_reject = false;
+static bool bridge_consumer = false;
 #if TEST_SPECIALIZED_MCP_BRIDGE
 extern "C" LoopBridgeResult __wrap__Z19loop_bridge_enqueuePFvPKvPbPcmES0_m(LoopBridgeExec exec, const void* context, size_t size);
+extern "C" bool __wrap__Z23loop_bridge_is_consumerv() { return bridge_consumer; }
 LoopBridgeResult __wrap__Z19loop_bridge_enqueuePFvPKvPbPcmES0_m(LoopBridgeExec exec, const void* context, size_t size) {
 #else
+bool loop_bridge_is_consumer() { return bridge_consumer; }
 LoopBridgeResult loop_bridge_enqueue(LoopBridgeExec exec, const void* context, size_t size) {
 #endif
     if (!exec || (!context && size) || size > sizeof(delete_job)) return LOOP_BRIDGE_INVALID;
@@ -1731,8 +1776,6 @@ static bool system_and_saved_level_operations() {
         {"device.restart", &reboot_requests},
         {"display.sleep", &sleep_requests},
         {"display.wake", &wake_requests},
-        {"display.brightness.save", &save_brightness_requests},
-        {"audio.volume.save", &save_volume_requests}
     };
     for (const Case& test : cases) {
         JsonDocument input;
@@ -1747,11 +1790,59 @@ static bool system_and_saved_level_operations() {
         const unsigned before = *test.calls;
         bool ok = !storage.failed && !action_operation_validate_json(input.as<JsonObjectConst>()) &&
             action_dispatch(action, "system") == ACTION_COMPLETE && *test.calls == before + 1;
-        if (test.calls == &save_brightness_requests || test.calls == &save_volume_requests) {
-            save_level_allowed = false;
-            ok = ok && action_dispatch(action, "system") == ACTION_FAILED && *test.calls == before + 2;
-            save_level_allowed = true;
+        action_storage_clear(storage);
+        if (!ok) return false;
+    }
+    const Case saved_levels[] = {
+        {"display.brightness.save", &save_brightness_requests},
+        {"audio.volume.save", &save_volume_requests},
+    };
+    for (const Case& test : saved_levels) {
+        JsonDocument input;
+        input[0]["op"] = test.op;
+        input[0]["args"].to<JsonObject>();
+        input[1]["op"] = "test.wide";
+        input[1]["args"]["target"] = "suffix";
+        input[1]["args"]["number"] = 1;
+        input[1]["args"]["enabled"] = true;
+        ActionStorage storage = {};
+        ButtonAction actions[2] = {};
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(input[0].as<JsonObject>(), actions[0]);
+            action_parse(input[1].as<JsonObject>(), actions[1]);
         }
+        test_brightness = test_volume = 37;
+        const unsigned before = *test.calls;
+        const unsigned before_suffix = wide_calls;
+        bool ok = !storage.failed &&
+            action_list_dispatch_result(actions, 2, "save", ACTION_CONTINUATION_OWNER_LVGL, true) == ACTION_PENDING &&
+            *test.calls == before && wide_calls == before_suffix && delete_exec;
+        test_brightness = test_volume = 75;
+        bool completed = false;
+        if (ok) delete_exec(delete_job, &completed, nullptr, 0);
+        action_list_dispatch_continuation(ACTION_CONTINUATION_OWNER_LVGL);
+        ok = ok && completed && *test.calls == before + 1 && saved_level == 37 &&
+            wide_calls == before_suffix + 1;
+
+        save_level_allowed = false;
+        ok = ok && action_list_dispatch_result(actions, 2, "save", ACTION_CONTINUATION_OWNER_LVGL, true) == ACTION_PENDING;
+        completed = true;
+        if (ok) delete_exec(delete_job, &completed, nullptr, 0);
+        action_list_dispatch_continuation(ACTION_CONTINUATION_OWNER_LVGL);
+        save_level_allowed = true;
+        ok = ok && !completed && *test.calls == before + 2 && wide_calls == before_suffix + 1;
+
+        bridge_reject = true;
+        ok = ok && action_list_dispatch_result(actions, 2, "save", ACTION_CONTINUATION_OWNER_LVGL, true) == ACTION_FAILED &&
+            *test.calls == before + 2 && wide_calls == before_suffix + 1;
+        bridge_reject = false;
+        bridge_consumer = true;
+        bridge_reject = true;
+        ok = ok && action_list_dispatch_result(actions, 2, "save", ACTION_CONTINUATION_OWNER_LOOP, true) == ACTION_COMPLETE &&
+            *test.calls == before + 3 && saved_level == 75 && wide_calls == before_suffix + 2;
+        bridge_reject = false;
+        bridge_consumer = false;
         action_storage_clear(storage);
         if (!ok) return false;
     }
@@ -2501,9 +2592,13 @@ static bool stopwatch_operation_boundaries() {
     return true;
 }
 #else
-bool sticky_request_shutdown(uint32_t token) {
+static std::string board_shutdown_message;
+static uint32_t board_shutdown_delay = 0;
+bool sticky_request_shutdown(uint32_t token, const char* message, uint32_t delay_ms) {
     if (!board_request_accepted) return false;
     board_shutdown_token = token;
+    board_shutdown_message = message;
+    board_shutdown_delay = delay_ms;
     return true;
 }
 #endif
@@ -2538,6 +2633,40 @@ static bool board_shutdown_operation() {
         board_shutdown_token && action_continuation_complete(board_shutdown_token, false);
     action_list_dispatch_continuation();
     ok = ok && get_equals("shutdown_after", "before");
+#if TEST_STICKY_OPERATIONS
+    ok = ok && board_shutdown_message.empty() && board_shutdown_delay == 0;
+    action_storage_clear(storage);
+    input["args"]["message"] = "Powered off";
+    input["args"]["delay_ms"] = 5000;
+    {
+        ActionStorageScope scope(&storage);
+        action_parse(input.as<JsonObject>(), actions[0]);
+    }
+    JsonDocument saved;
+    action_to_json(actions[0], saved.to<JsonObject>());
+    ok = ok && !storage.failed && saved["args"]["message"] == "Powered off" &&
+        saved["args"]["delay_ms"] == 5000 &&
+        action_list_dispatch_result(actions, 1, "shutdown") == ACTION_PENDING &&
+        board_shutdown_message == "Powered off" && board_shutdown_delay == 5000;
+    action_continuation_release(board_shutdown_token);
+    for (int delay : {-1, 30001}) {
+        input["args"]["delay_ms"] = delay;
+        ok = ok && action_operation_validate_json(input.as<JsonObjectConst>());
+    }
+    input["args"]["delay_ms"] = nullptr;
+    ok = ok && action_operation_validate_json(input.as<JsonObjectConst>());
+    input["args"].remove("delay_ms");
+    ok = ok && !action_operation_validate_json(input.as<JsonObjectConst>());
+    action_storage_clear(storage);
+    {
+        ActionStorageScope scope(&storage);
+        action_parse(input.as<JsonObject>(), actions[0]);
+    }
+    ok = ok && !storage.failed &&
+        action_list_dispatch_result(actions, 1, "shutdown") == ACTION_PENDING &&
+        board_shutdown_message == "Powered off" && board_shutdown_delay == 0;
+    action_continuation_release(board_shutdown_token);
+#endif
     action_storage_clear(storage);
     return ok;
 }
@@ -2640,8 +2769,11 @@ bool storage_test_fail_open = false;
 size_t storage_test_write_limit = SIZE_MAX;
 FakeLittleFS LittleFS;
 static bool shutter_write_failure = false;
+static bool config_alloc_failure = false;
 void storage_publish_usage(bool) {}
-void* config_psram_alloc(size_t bytes, const char*) { return std::calloc(1, bytes); }
+void* config_psram_alloc(size_t bytes, const char*) {
+    return config_alloc_failure ? nullptr : std::calloc(1, bytes);
+}
 bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) {
     if (shutter_write_failure) return false;
     storage_test_files[path] = std::string(reinterpret_cast<const char*>(data), length);
@@ -2727,15 +2859,43 @@ static bool relay_host_operations() {
     const char* path = "/config/relay_actions.json";
     storage_test_files[path] = R"({"enlarger_on":{"type":"shelly"}})";
     relay_controller_init();
-    relay_load_config();
     std::string serialized;
-    bool ok = relay_test_worker && !relay_get_config_json(serialized);
+    storage_test_fail_open = true;
+    relay_load_config();
+    bool ok = !relay_get_config_json(serialized);
+    storage_test_fail_open = false;
+    config_alloc_failure = true;
+    relay_load_config();
+    ok = ok && !relay_get_config_json(serialized);
+    config_alloc_failure = false;
+    relay_load_config();
+    JsonDocument reset;
+    ok = ok && relay_test_worker && relay_get_config_json(serialized) &&
+        !deserializeJson(reset, serialized) && reset["config_reset"] == true &&
+        reset["enlarger_on"].size() == 0 && storage_test_files[path] == R"({"enlarger_on":{"type":"shelly"}})";
+    const char* incompatible = R"({"action_format_version":1,
+        "enlarger_on":{"op":"variable.set","args":{"name":"example","value":"valid"}},
+        "enlarger_off":{"op":"missing.operation","args":{}}})";
+    storage_test_files[path] = incompatible;
+    relay_load_config();
+    ok = ok && relay_get_config_json(serialized) && !deserializeJson(reset, serialized) &&
+        reset["config_reset"] == true && reset["enlarger_on"].size() == 0 &&
+        reset["enlarger_off"].size() == 0 && storage_test_files[path] == incompatible;
+    const std::string legacy = storage_test_files[path];
     const char* config = R"({"action_format_version":1,
         "enlarger_on":{"op":"shelly.relay.set","args":{"host":{"$template":"[var:relay_host]"},"relay":0,"enabled":false}},
         "enlarger_off":{},
         "safelight_on":{},
         "safelight_off":{"op":"shelly.relay.set","args":{"host":"safe.local","relay":1,"enabled":true}}})";
+    shutter_write_failure = true;
+    ok = ok && !relay_save_config_from_json(reinterpret_cast<const uint8_t*>(config), strlen(config)) &&
+        storage_test_files[path] == legacy && relay_get_config_json(serialized) &&
+        !deserializeJson(reset, serialized) && reset["config_reset"] == true;
+    shutter_write_failure = false;
     ok = ok && relay_save_config_from_json(reinterpret_cast<const uint8_t*>(config), strlen(config));
+    relay_load_config();
+    ok = ok && relay_get_config_json(serialized) && !deserializeJson(reset, serialized) &&
+        reset["config_reset"] == false && reset["enlarger_on"]["op"] == "shelly.relay.set";
     const std::string saved = storage_test_files[path];
     shutter_write_failure = true;
     ok = ok && !relay_save_config_from_json(reinterpret_cast<const uint8_t*>(config), strlen(config)) &&
@@ -3414,11 +3574,41 @@ static bool shutter_session_hook_storage() {
     const char* path = "/config/shutter_session_actions.json";
     const char* legacy = R"({"save_start_actions":[{"type":"notify"}],"save_complete_actions":[]})";
     storage_test_files[path] = legacy;
-    shutter_session_actions_init();
     std::string serialized;
-    if (shutter_session_actions_to_json(serialized) || storage_test_files[path] != legacy) return false;
+    config_alloc_failure = true;
+    shutter_session_actions_init();
+    const bool allocation_unavailable = !shutter_session_actions_to_json(serialized);
+    config_alloc_failure = false;
+    if (!allocation_unavailable) return false;
+    storage_test_fail_open = true;
+    shutter_session_actions_init();
+    const bool read_unavailable = !shutter_session_actions_to_json(serialized);
+    storage_test_fail_open = false;
+    if (!read_unavailable) return false;
+    shutter_session_actions_init();
+    JsonDocument reset;
+    if (!shutter_session_actions_to_json(serialized) || deserializeJson(reset, serialized) ||
+        reset["config_reset"] != true || reset["save_start_actions"].size() != 0 ||
+        reset["save_complete_actions"].size() != 0 || storage_test_files[path] != legacy) return false;
+    const char* incompatible = R"({"action_format_version":1,
+        "save_start_actions":[{"op":"shutter.alignment.start","args":{}}],
+        "save_complete_actions":[{"op":"missing.operation","args":{}}]})";
+    storage_test_files[path] = incompatible;
+    shutter_session_actions_init();
+    if (!shutter_session_actions_to_json(serialized) || deserializeJson(reset, serialized) ||
+        reset["config_reset"] != true || reset["save_start_actions"].size() != 0 ||
+        reset["save_complete_actions"].size() != 0 || storage_test_files[path] != incompatible) return false;
     const char* valid = R"({"action_format_version":1,"save_start_actions":[{"op":"test.number","args":{"value":{"$template":"[var:number]"}}}],"save_complete_actions":[{"op":"shutter.alignment.start","args":{}}]})";
+    shutter_write_failure = true;
+    const bool failed_save = shutter_session_actions_save_raw(reinterpret_cast<const uint8_t*>(valid), strlen(valid));
+    shutter_write_failure = false;
+    if (failed_save || storage_test_files[path] != incompatible ||
+        !shutter_session_actions_to_json(serialized) || deserializeJson(reset, serialized) ||
+        reset["config_reset"] != true) return false;
     if (!shutter_session_actions_save_raw(reinterpret_cast<const uint8_t*>(valid), strlen(valid))) return false;
+    shutter_session_actions_init();
+    if (!shutter_session_actions_to_json(serialized) || deserializeJson(reset, serialized) ||
+        reset["config_reset"] != false) return false;
     if (!shutter_session_actions_to_json(serialized) || serialized.find("[var:number]") == std::string::npos)
         return false;
     const char* full = R"({"action_format_version":1,"save_start_actions":[{"op":"test.number","args":{"value":1}},{"op":"test.number","args":{"value":2}},{"op":"test.number","args":{"value":3}}],"save_complete_actions":[{"op":"shutter.alignment.start","args":{}},{"op":"shutter.alignment.stop","args":{}},{"op":"shutter.recalibrate","args":{}}]})";

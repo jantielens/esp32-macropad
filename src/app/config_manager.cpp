@@ -131,6 +131,7 @@
 #endif
 #if HAS_BLE_HID || HAS_USB_HID
 #define KEY_KEYBOARD_TRANSPORT "kbd_transport"
+#define KEY_KEYBOARD_LAYOUT "kbd_layout"
 #endif
 #if HAS_BLE_HID
 #define KEY_BLE_OWNER      "ble_owner"
@@ -201,18 +202,25 @@ static bool save_current_level(DeviceConfig *config, const char* key, uint8_t va
 #endif
 
 #if HAS_DISPLAY
-bool config_manager_save_current_brightness(DeviceConfig *config) {
+bool config_manager_save_brightness(DeviceConfig *config, uint8_t brightness) {
 		if (!config) return false;
-		const uint8_t brightness = screen_saver_manager_get_brightness();
 		if (brightness < MIN_USER_BRIGHTNESS) return false;
 		return save_current_level(config, KEY_BACKLIGHT_BRIGHTNESS, brightness, &config->backlight_brightness);
+}
+
+bool config_manager_save_current_brightness(DeviceConfig *config) {
+		return config_manager_save_brightness(config, screen_saver_manager_get_brightness());
 }
 #endif
 
 #if HAS_AUDIO
-bool config_manager_save_current_volume(DeviceConfig *config) {
+bool config_manager_save_volume(DeviceConfig *config, uint8_t volume) {
 		if (!config) return false;
-		return save_current_level(config, KEY_AUDIO_VOLUME, audio_get_volume(), &config->audio_volume);
+		return save_current_level(config, KEY_AUDIO_VOLUME, volume, &config->audio_volume);
+}
+
+bool config_manager_save_current_volume(DeviceConfig *config) {
+		return config_manager_save_volume(config, audio_get_volume());
 }
 #endif
 
@@ -419,6 +427,7 @@ bool config_manager_load(DeviceConfig *config) {
 
 		#if HAS_BLE_HID || HAS_USB_HID
 		config->keyboard_transport = keyboard_transport_default(HAS_BLE_HID, HAS_USB_HID);
+		config->keyboard_layout = KeyboardLayout::Us;
 		#endif
 
 		#if HAS_AUDIO
@@ -658,6 +667,13 @@ bool config_manager_load(DeviceConfig *config) {
 		config->keyboard_transport = keyboard_transport_resolve(
 			static_cast<KeyboardTransport>(preferences.getUChar(KEY_KEYBOARD_TRANSPORT,
 				static_cast<uint8_t>(config->keyboard_transport))), HAS_BLE_HID, HAS_USB_HID);
+		const uint8_t stored_layout = preferences.getUChar(KEY_KEYBOARD_LAYOUT, 0);
+		if (!keyboard_layout_name(static_cast<KeyboardLayout>(stored_layout))) {
+			LOGW("Config", "Invalid stored keyboard layout; using US");
+			config->keyboard_layout = KeyboardLayout::Us;
+		} else {
+			config->keyboard_layout = static_cast<KeyboardLayout>(stored_layout);
+		}
 		#endif
 
 		#if HAS_AUDIO
@@ -970,6 +986,7 @@ static bool save_config_locked(const DeviceConfig *config) {
 
 		#if HAS_BLE_HID || HAS_USB_HID
 		writes_ok = save_UChar(KEY_KEYBOARD_TRANSPORT, static_cast<uint8_t>(config->keyboard_transport)) && writes_ok;
+		writes_ok = save_UChar(KEY_KEYBOARD_LAYOUT, static_cast<uint8_t>(config->keyboard_layout)) && writes_ok;
 		#endif
 
 		#if HAS_AUDIO
@@ -1403,6 +1420,7 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 
 #if HAS_BLE_HID || HAS_USB_HID
 		LOGI("Config", "Keyboard transport: %s", keyboard_transport_name(config->keyboard_transport));
+		LOGI("Config", "Host keyboard layout: %s", keyboard_layout_name(config->keyboard_layout));
 #endif
 
 #if HAS_AUDIO

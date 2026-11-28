@@ -10,11 +10,11 @@ formatting and fallbacks control its presentation.
 
 ## Insert and verify a token
 
-A binding is `[scheme:parameters]`. Fields marked **fx** support the schemes
-reported by the running device. The compact wand button opens the Binding
-Builder; **fx** opens the separate Binding Reference. Color fields show these
-controls only inside the color dialog; click the swatch to open it. Open fx, search its
-reference, then Copy/Insert. Mix tokens and ordinary text in labels:
+A binding is `[scheme:parameters]`. Open a field's **Binding tools** menu and
+choose **Edit binding...** to use the combined Binding editor, or **Binding
+Reference** for the schemes reported by the running device. Color fields keep
+their binding controls inside the color dialog. Mix tokens and ordinary text
+in labels:
 
 ```text
 Solar [mqtt:home/solar;power;%.0f] W
@@ -32,9 +32,10 @@ generic structural checks are not a substitute for device save validation.
 
 ## Build a token from a source
 
-Choose the wand button beside the field you want to fill. In the Binding
-Builder, choose **On-device bindings**, **Home Assistant**, or **MQTT**.
-They share the same source picker and display options.
+Open **Edit binding...**. Empty fields open directly in source selection.
+For an existing simple binding, choose **Change source** instead.
+Sources include **On-device bindings**,
+**Home Assistant**, **MQTT**, and configured **External Data**.
 Select a source using the options above the search or topic
 input. Unconfigured integrations are muted and marked **Setup needed**;
 select one to see its configuration link. Integrations unsupported by the
@@ -57,28 +58,34 @@ firmware are hidden. Local device values do not need an integration configured.
   examples without reading the device. Complete catalog values go straight to
   customization; only missing required parameters need **Continue**.
 
-After selection, the picker shows **Sample value**. Device examples are marked
-**(example)**; HA and MQTT use the value acquired during selection. Examples
-are illustrative, not current readings, and are never saved as runtime data.
-**Display options** contains supported formatting, unit text, and
-**When unavailable**. Numeric values default to **Number**, or **Whole number**
-for integer-only bindings where supported. Values with fixed numeric output
-or duration-specific syntax retain their supported native formatting.
-Other values use **As received**. **Insert binding** fills the
-originating field; **Copy binding** copies the exact generated text shown in
-the preview. **Edit value** returns to source selection or the selected catalog
-parameters. Raw-value widget fields omit display formatting and units.
+After selection, choose **Display as**, decimal places, a display-only unit,
+and **When unavailable** where supported. New simple values start **As received**.
+Changing source keeps compatible formatting, decimal places, and fallback text.
+Units are retained for the same value or matching known source units; otherwise
+they are cleared with an explanation. Unsupported display formats return to
+**As received**.
+Raw-value widget fields omit display formatting and units. Source browsing may
+read entity details or inspect an MQTT message; it does not test the draft.
+Reopening an HA binding restores its friendly name and attribute suggestions
+through a details lookup, without evaluating it. Details are cached for the open
+dialog. A failed lookup offers **Retry details** and does not prevent editing.
 
-For expressions, named pad bindings, or other advanced syntax, search the scheme
-in **On-device bindings** or enter a complete token. Complete or edit its
-registered parameters, then choose **Continue** to customize and preview the
-binding. Use **Edit value** to adjust optional catalog parameters later.
-Both builders use declared samples or the HA/MQTT value acquired during source
-selection, without an extra device-preview request. The Button Builder shows the
-sample while you customize the button. When no sample is available,
-you can still copy or insert a valid binding. Parameter inputs do not infer types
-or units from a sample. Check named pad bindings in the button editor using saved
-definitions, not unsaved edits.
+Expand **Attribute or path** to use an attribute or custom path instead of
+the default value. An existing path opens this option automatically.
+Expand **Add logic...** and choose a calculation, condition, or threshold
+to extend a simple value into an [expression](expressions.md).
+These templates are also available before choosing a source.
+**Insert value** browses another source within
+the same dialog and inserts it at the current selection.
+Once there is a draft, **Field value** shows its exact text and byte budget.
+Use **Edit syntax** for mixed text, multiple tokens, custom formats, or fallbacks
+that the guided controls cannot represent. Such existing values open directly
+in syntax editing and remain unchanged until you edit them.
+**Back to guided editing** returns to the simple or expression controls when they
+can represent the current syntax. Otherwise it remains disabled; no text is
+discarded or reformatted by switching modes.
+Validation errors appear beside the relevant input. Correct them before
+applying; device-test failures remain separate from local syntax errors.
 
 MQTT units start empty and are display text, not conversion. Inspection can
 expose up to 2,047 payload bytes, but a selected MQTT value must fit the
@@ -90,10 +97,11 @@ Closing or changing the source releases temporary inspection; abandoned handles
 expire after 30 seconds. A subscribe request being accepted is not proof the
 broker acknowledged it.
 
-The reference and builder are independent dialogs: close one and use the other
-field control to open the other. **Cancel**, the close button, and Escape leave
-the field unchanged. **Insert binding** updates the field, but you still need
-to save through the editor. The reference and manual input remain available.
+**Cancel**, the close button, and Escape leave the field unchanged.
+**Start over** clears the dialog's draft, formatting, fallback, and test result
+and returns to source selection without changing the originating field.
+**Apply** updates the originating field, but you still need to save through
+the editor. A successful device test is not required to apply valid syntax.
 To create labels and a widget
 together instead, use the
 [Button Builder](editing.md#create-a-button-from-a-source). It creates only an
@@ -105,16 +113,20 @@ history starts collecting while the device runs, not from an invented backfill.
 
 ## Preview and save
 
-In the button editor, a bindable field shows its resolved value below the input
-or color control when it contains a token. Colors can show a resolved swatch.
-Long results are shortened to fit; hover over a result or focus it with the keyboard to read the
-full value. Click a result, or press Enter or Space while it is focused, to
-request a fresh reading. Preview returns current values, not final rendered
-pixels.
+Device testing is available only in the Binding editor. Selecting a value or a
+listed attribute tests the complete draft automatically. Formatting and fallback
+changes also test once committed, such as when you leave a text field.
+Use the refresh icon (**Test on device**) to test again or test handwritten syntax.
+Typing, opening the dialog, and **Apply** do not request evaluation.
+The button inspector and pad binding definitions have no automatic live previews.
 
-For text and numeric fields, fx and the wand button stay visible
-together. In narrow fields, these controls move below the field name rather than
-splitting across lines. Color fields keep their shortcuts inside the color dialog.
+After an edit, the previous result stays visible but is marked **Draft changed**.
+Handwritten expressions and custom paths need the refresh icon to test the new
+value. Unavailable data and failed requests are separate
+from syntax errors. A first test can establish an HA or MQTT subscription before
+data arrives; wait for the source, then test again. There are no automatic retries.
+Rapid committed changes are combined, and only one test runs at a time.
+Testing returns values, not final rendered pixels.
 
 Pad-local named bindings use device pad context for previews; save changes to
 those definitions first. Then Save Pad and inspect the actual display.

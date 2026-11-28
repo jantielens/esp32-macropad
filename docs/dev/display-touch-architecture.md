@@ -35,22 +35,35 @@ The display and touch subsystem is built on four main pillars:
 - **XPT2046_Touchscreen** - Resistive touch support
 - **FreeRTOS** - Task-based continuous rendering
 
-LVGL drawing currently uses the software renderer on ESP32-P4 as well as other
-targets (`LV_USE_PPA=0`). LVGL 9.5.0 aligns intermediate-buffer addresses but
-not their sizes to PPA cache-line requirements. Pattern fills amplify rejected
-PPA operations into a serial error storm and severe rendering stalls. This
-temporary mitigation leaves pattern rendering unchanged and may reduce P4
-drawing performance. The MIPI-DSI driver's separate PPA rotation path retains
-its aligned buffers and remains enabled.
+Non-P4 targets use LVGL 9.6.0; P4 builds select the upstream revision pinned in
+`config.sh`. The P4 LVGL PPA drawing backend is enabled independently of the
+MIPI-DSI driver's PPA rotation path. Set `LVGL_USE_PPA` to false in a board
+override to use software drawing instead. One software draw unit remains enabled
+for operations the PPA backend does not support. The candidate requires
+patterned-button and bar-track checks, rounded clipping, partial redraws,
+repeated pad navigation, and a hardware soak test.
 
-LVGL is pinned to 9.6.0 with PPA disabled. This release fixes buffer-size
-alignment, but its PPA cache code uses an API absent from Arduino-ESP32
-3.3.12's ESP-IDF 5.5.5. Re-enabling LVGL PPA
-requires patterned-button and bar-track checks, rounded clipping, partial
-redraws, repeated pad navigation, and a hardware soak test. The software-rendering
-mitigation builds for `jc1060p470c-sd` and passed an initial user hardware check.
-The LVGL allocator includes its SoC capability header directly so disabling PPA
-does not disable PSRAM-first allocation or exhaust internal DMA-capable memory.
+P4 partial rendering requests two draw buffers, preferring PSRAM: 80 rows on
+LCD4B and JC4880, 160 rows on Tab5, and 80 logical rows on JC1060. Tab5's
+enlarged strip buffer does not fall back to internal RAM if allocation fails.
+P4 MIPI-DSI profiles use direct framebuffer swapping instead, as described in
+the MIPI-DSI section. The strip profiles remain the independent rollback path.
+
+Patterned fills can reuse A8 masks on P4 and the configured S3 LCD/AMOLED
+boards. Cache state, draw-buffer descriptors, and pixel storage use PSRAM-only
+allocations with an aggregate cap of 2 MiB on P4 or 256 KiB on S3. Allocation
+charges include alignment and a conservative allocator-overhead allowance.
+Each admission also checks for at least 8 MiB free PSRAM on P4 or 2 MiB on S3.
+When admission fails, the original uncached drawing path remains active; the
+same geometry is not retried until it changes. Set `LVGL_CACHE_PATTERNS` to
+false in a board override to disable this cache independently of PPA drawing.
+
+LVGL still uses its existing PSRAM-first allocator for ordinary draw tasks and
+transient image-decoder state; that allocator can fall back to internal RAM.
+The cache budget does not measure those transient allocations or SDK control
+objects. The pinned LVGL A8 decoder also does not handle every transient
+allocation failure safely. Hardware memory-pressure checks are required before
+considering these profiles validated.
 
 ## Architecture Layers
 
@@ -176,12 +189,43 @@ Before taking that shutdown reservation, the inactivity policy wakes display
 sleep and shows a non-expiring **Powered off automatically** notification.
 The dialog's generation identifies the owned notice; its interaction request
 sequence is acknowledged only after a successful physical presentation, or
-when the same pixels are already on the panel. Failed refreshes retain the
-request through retry. The policy reserves a continuation while polling without
-blocking the Arduino loop and proceeds without the notice after 60 seconds.
+when the same pixels are already on the panel. After acknowledgement,
+automatic shutdown allows one second of settling. The board-owned
+`sticky_prepare_shutdown_notice()` then holds the existing display lock while
+checking the owned notification and requesting a final full-refresh interaction
+through `DisplayManager`. The dialog API has no waveform or shutdown option.
+Sticky applies the rendered frame's `full_refresh` flag at commit, after its
+pixels have reached the drawing buffer. Even unchanged pixels require that
+requested full waveform. Failed refreshes retain the request through retry.
+After successful physical completion, the driver holds presentation until
+power-off: later LVGL frames cannot partially update the retained image.
+Only then does shutdown reserve OTA activity. Cancellation or failure releases
+the presentation hold.
+The policy reserves a continuation while polling without
+blocking the Arduino loop and proceeds without the notice after 60 seconds
+only if it was never presented. An unfinished final refresh cancels shutdown
+instead of removing power with an unconfirmed retained image.
 The hardware shutdown retains its own continuation watchdog. New activity, power
 changes, or competing OTA/configuration work cancel preparation. Failed
 shutdown clears only the policy's own notification, not a replacement dialog.
+
+Manual Sticky shutdown optionally accepts a persistent message and a bounded
+non-blocking delay. A single atomic admission flag reserves that board request;
+resolved message text is copied before publishing its token to the main loop.
+Manual and automatic shutdown share the board's final-presentation helper. The
+optional `BOARD_AUTO_SHUTDOWN_PREPARE(generation)` and
+`BOARD_AUTO_SHUTDOWN_CANCEL(generation)` hooks select that preparation and cleanup
+policy; boards without the hooks keep the ordinary notification path. The shared
+inactivity policy still owns presentation polling, settling, and cancellation.
+Message creation and the delay run before acquiring OTA activity, allowing both
+button feedback to run. After the owned notification is presented and the
+configured minimum delay from notification creation has elapsed, this path
+requests and holds the final full refresh. Pending presentation never acquires the activity
+gate; the existing 60-second preparation timeout fails shutdown and clears
+only its owned notice. Audio completion is not tracked separately. An
+empty message and zero delay retain immediate activity admission. Before
+power-off, the existing activity gate still protects writes and the recorder
+cancellation and active-presentation checks still apply.
 
 GT911 uses Wire1 SDA3/SCL2 at 400 kHz after touch power has settled for 250 ms.
 Wire0 remains on SDA1/SCL0 for later sensor adapters. The board-gated
@@ -413,8 +457,8 @@ Tab5 board initialization holds the backlight off, releases the expander-owned
 LCD reset as an input with pull-up, and identifies the ST touch firmware over
 shared I2C. Version 1 selects ST7121 DSI timing and version 3 selects ST7123;
 unknown versions leave the display and touch unavailable. The older
-ILI9881C/GT911 hardware is not supported. The DSI driver uses the existing
-PSRAM framebuffer and asynchronous rendering path; panel command payloads
+ILI9881C/GT911 hardware is not supported. The DSI driver uses PSRAM
+framebuffers; panel command payloads
 remain in flash. The display and touch adapters and licensed panel command
 table live in `src/boards/m5stack-tab5/drivers/`, shared with the SD variant;
 the MIPI DSI base remains central. The ST touch driver reads bounded 7-byte contact records and
@@ -685,18 +729,9 @@ The `configureLVGL()` method allows drivers to customize LVGL behavior without m
 - **Custom DPI** - For panels with non-standard pixel density
 - **DMA2D async flush** - Register completion callback for hardware-accelerated framebuffer copy (e.g., ESP32-P4)
 
-**Example: MIPI-DSI Base Class DMA2D Callback Registration**
-
-The `MipiDsiDriver` base class registers the DMA2D completion callback so that LVGL knows when the draw buffer can be recycled after hardware-accelerated framebuffer copy. Panel subclasses (ST7703, ST7701) inherit this automatically.
-
-```cpp
-void MipiDsiDriver::configureLVGL(lv_display_t* disp, uint8_t rotation) {
-    lvglDisplay = disp;
-    esp_lcd_dpi_panel_event_callbacks_t cbs = {};
-    cbs.on_color_trans_done = onColorTransDone;
-    ESP_ERROR_CHECK(esp_lcd_dpi_panel_register_event_callbacks(panel_handle, &cbs, disp));
-}
-```
+The MIPI-DSI base class registers the DMA2D completion callback for partial
+rendering and the frame-completion callback for coherent presentation. Panel
+subclasses inherit this selection.
 
 **Example: TFT_eSPI Hardware Rotation (Default)**
 ```cpp
@@ -724,9 +759,9 @@ void DisplayManager::initLVGL() {
     lv_display_set_flush_cb(display, DisplayManager::flushCallback);
     lv_display_set_user_data(display, this);
     
-    // Allocate aligned draw buffer(s)
-    buf = (uint8_t*)heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, buf_size_bytes, ...);
-    lv_display_set_buffers(display, buf, buf2, buf_size_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    if (!driver->configureDrawBuffers(display)) {
+        // Allocate aligned draw buffers and configure partial rendering.
+    }
     
     // Call driver's LVGL configuration hook
     driver->configureLVGL(display, (DISPLAY_ROTATION + config->display_rotation) & 3);
@@ -858,9 +893,14 @@ classDiagram
         JC1060P470C
         50 vendor init commands + timing config
     }
+    class EK79007_DSI_Driver {
+        CrowPanel Advanced 9-inch v1.2
+        Panel commands and timing config
+    }
     MipiDsiDriver <|-- ST7703_DSI_Driver
     MipiDsiDriver <|-- ST7701_DSI_Driver
     MipiDsiDriver <|-- JD9165_DSI_Driver
+    MipiDsiDriver <|-- EK79007_DSI_Driver
 ```
 
 **Base Class (`mipi_dsi_driver.h/cpp`):**
@@ -869,6 +909,36 @@ classDiagram
 - LDO channel 3 (2500 mV) for MIPI PHY power
 - Backlight PWM with configurable duty mapping
 - Defines `MipiDsiTimingConfig` struct for per-panel timing parameters
+
+`LVGL_DSI_FRAME_SWAP` enables coherent presentation in all configured P4
+MIPI-DSI families. At native rotation, LVGL renders dirty areas into the
+inactive of two panel-owned PSRAM framebuffers and copies previously changed
+regions between them. At other rotations, LVGL renders dirty areas into one
+full logical PSRAM framebuffer. After the last dirty area, PPA rotates the
+whole logical frame into the inactive panel buffer. The driver checks cache
+transitions and waits for PPA completion before submission. This adds one
+RGB565 frame in PSRAM for rotated displays and no tile rotation buffer.
+
+After acquiring DMA arbitration, rotated presentation rechecks OTA activity
+before cache maintenance or PPA submission. If OTA is active, it releases the
+DMA token, cancels the unsubmitted frame without changing scanout ownership,
+and queues a full invalidation outside the flush callback. Rendering retries
+when the display task resumes after OTA ends.
+
+The driver submits the entire panel framebuffer before reusing the old scanout.
+It waits for one frame-complete event when the presenting task is pinned to the
+observed DMA interrupt core. The ESP-IDF interrupt remains on its allocation
+core, so that ISR cannot overlap submission on the same core. Otherwise,
+including unknown affinity or conflicting core observations, it waits for two
+events to account for an interrupt that selected the old buffer before
+submission. This depends on ESP-IDF 5.5.5 selecting and restarting DMA before
+the completion callback; revalidate that ordering after an SDK upgrade. A
+timeout aborts rather than reusing an unsafe buffer. Both panel buffers are
+blanked during sleep and the full display is invalidated after blanking.
+ESP-IDF 5.5.5 does not support PPA SRM with external buffers when flash
+encryption is enabled.
+Set the flag to `false` in the board override to restore partial rendering
+independently of PPA drawing and caching; that path can tear.
 
 **Subclass Override Points:**
 ```cpp
@@ -890,6 +960,9 @@ Key timing parameters that differ between panels:
 | `disable_lp` | `true` (continuous HS) | `false` (LP during blanking) | `true` (continuous HS) |
 
 The `disable_lp` flag controls whether the D-PHY drops to low-power signaling during blanking intervals. ST7703 needs continuous high-speed mode (measured at +6 fps there, and it eliminated visible flashes), while ST7701S expects LP signaling during blanking (setting `true` causes horizontal jitter). JD9165 is set to `true` for consistency with ST7703; hardware A/B on jc1060p470c measured it as FPS-neutral (25 fps either way on the benchmark screen) and it does **not** eliminate that panel's intermittent full-screen cyan frames — those are a separate PSRAM-bandwidth / DPI-underrun issue, not an LP↔HS ramp artifact.
+
+The CrowPanel revision 1.2 EK79007 uses a 51 MHz DPI clock and two 900 Mbps
+lanes. Its timing and LP blanking setting have been verified on revision 1.2.
 
 ### Selecting a Driver
 
@@ -1073,6 +1146,29 @@ shared label or icon objects. Gauge and Bar Chart use the same geometry calculat
 for creation and resizing. Unchanged dimensions skip geometry work, and Gauge
 repositions existing tick objects rather than recreating them.
 
+Progress uses one passive custom-drawn object. It resolves its source, range,
+count, and used color bindings on the LVGL task, and visits secondary binding
+resources for subscription discovery. Its traversal and optional animation
+arrays use the LVGL allocator, which prefers PSRAM and can fall back to
+internal RAM. Count or region changes rebuild the field and snap to the current
+value; hiding or destroying it releases animation state. E-paper and disabled
+animations do not allocate per-unit motion records.
+
+`HAS_PROGRESS_WIDGET` defaults to `HAS_DISPLAY` and can be disabled in a board
+override. The widget manifest gates both the native implementation and portal
+editor with this flag.
+
+On the jc1060p470c-sd target, Progress uses 608 bytes of the existing
+per-button configuration area and 96 bytes of runtime state. Traversal uses
+2 bytes per unit; animation adds 24 bytes per unit after the first animated
+change and retains it while the widget remains visible. Building the order
+temporarily adds 12 bytes per unit, released before motion is allocated.
+At 366 units this is 9,516 bytes for traversal plus motion,
+excluding allocator overhead; at the provisional 1,024-unit limit it is 26,624
+bytes. These allocations can fall back to internal RAM per widget, so multiple
+large widgets can exceed the available heap. Host timings and compilation do
+not establish physical-panel performance.
+
 When a region changes, `touch_manager_cancel_object_input()` cancels only its
 captured HID contacts and its active LVGL pointer gesture. Canceled contact IDs
 remain reserved until lift; the affected LVGL pointer waits for release. Other
@@ -1176,6 +1272,25 @@ and data. They do not measure device FPS, internal RAM, panel refresh latency,
 or e-paper ghosting. The animation profile does not reproduce physical panel
 presentation. Keep focused rendering tests and verify relevant behavior on
 hardware separately.
+
+### State Icon Widget Contract
+
+`state_icon` is gated by `HAS_STATE_ICON_WIDGET`, defaulting to display builds
+with PSRAM. Its reference-counted configuration keeps 1–16 mappings in one
+PSRAM-only allocation (<4 KiB at the cap); the cached descriptor array also uses
+PSRAM with no internal-RAM fallback. Each mapping has CSV exact matching values
+and existing icon metadata. Finite decimal values compare numerically; other
+strings ignore ASCII case. Empty, malformed, or overlapping values are rejected.
+
+`WidgetType.visitResources` visits every configured icon for cache/source
+retention. `visitIconMetadata` validates saved artifacts, `iconRenderKey` supplies
+the layout fingerprint, and `attachIcons` captures cached descriptors after
+creation. The LVGL tick resolves the checked binding and switches the source of
+one nonclickable image without loading or decoding files. Unavailable/unmatched
+values hide the image without collapsing the widget region. Source descriptors
+remain borrowed until pad objects are deleted and retired icon buffers collected.
+Resize notifications trigger scaling; unchanged matches and colors avoid
+redundant LVGL updates. Ordinary button labels and both gestures are unchanged.
 
 ### Toggle Switch Widget Contract
 

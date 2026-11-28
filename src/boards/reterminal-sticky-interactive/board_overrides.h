@@ -8,6 +8,10 @@
 #define HAS_AUTO_SHUTDOWN true
 // Reuse the board's checked hardware power-off request.
 #define BOARD_AUTO_SHUTDOWN_REQUEST(token) sticky_request_shutdown(token)
+// Keep final presentation and cancellation with the board shutdown policy.
+#define BOARD_AUTO_SHUTDOWN_PREPARE(generation) sticky_prepare_shutdown_notice(generation)
+// Resume display presentation if automatic shutdown is cancelled or fails.
+#define BOARD_AUTO_SHUTDOWN_CANCEL(generation) sticky_cancel_shutdown_notice(generation)
 // Optional power-latch hook called before the rest of application setup.
 #define BOARD_EARLY_POWER_INIT sticky_early_power_init
 // Board readiness prerequisite for the selected display driver.
@@ -16,9 +20,6 @@
 #define BOARD_TOUCH_PREPARE sticky_hardware_ready
 
 #define HAS_DISPLAY true
-#ifndef HAS_DISPLAY_DIAGNOSTICS
-#define HAS_DISPLAY_DIAGNOSTICS true
-#endif
 #define HAS_TOUCH true
 #define HAS_EPAPER_PANEL true
 #define HAS_LVGL_EPAPER true
@@ -41,7 +42,7 @@
 // Prefer PSRAM for medium-sized ordinary allocations alongside Wi-Fi and BLE.
 #define MALLOC_PSRAM_THRESHOLD_BYTES 128
 #define HAS_USB_HID false
-#define HAS_NATIVE_EXTENSIONS false
+#define HAS_NATIVE_EXTENSIONS true
 #define HAS_IMAGE_FETCH false
 #define HAS_IMAGE_LIBRARY false
 #define HAS_AUDIO true
@@ -109,23 +110,6 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[NUM_HW_BUTTONS] = {
 #endif
 
 #define LVGL_THEME_DARK_MODE false
-#define DEFAULT_PAD_BG_COLOR "#FFFFFF"
-#define DEFAULT_BUTTON_BG_COLOR "#FFFFFF"
-#define DEFAULT_BUTTON_FG_COLOR "#000000"
-#define DEFAULT_BUTTON_BORDER_WIDTH "1"
-#define DEFAULT_BUTTON_CORNER_RADIUS "0"
+#define APPEARANCE_PROFILE APPEARANCE_PROFILE_MONOCHROME
 #define DEFAULT_PIXEL_SHIFT_DISTANCE 0
-#define DEFAULT_BUTTON_SHADOW_ENABLED false
-#define DEFAULT_WIDGET_SERIES_COLOR "#000000"
-#define DEFAULT_WIDGET_SERIES_COLOR_2 "#555555"
-#define DEFAULT_WIDGET_SERIES_COLOR_3 "#888888"
-#define DEFAULT_WIDGET_SERIES_COLOR_4 "#AAAAAA"
-#define DEFAULT_WIDGET_TRACK_COLOR "#DDDDDD"
-#define DEFAULT_WIDGET_INDICATOR_COLOR "#000000"
-#define DEFAULT_WIDGET_TICK_COLOR "#555555"
-#define DEFAULT_WIDGET_ZONE_COLOR "#888888"
-#define DEFAULT_WIDGET_REFERENCE_COLOR "#555555"
-#define DEFAULT_WIDGET_TABLE_BG_COLOR "#FFFFFF"
-#define DEFAULT_WIDGET_TABLE_FG_COLOR "#000000"
-#define DEFAULT_WIDGET_TABLE_HEADER_COLOR "#000000"
 #define CONFIG_DEFAULT_PORTAL_IDLE_SECONDS 300

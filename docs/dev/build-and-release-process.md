@@ -154,15 +154,18 @@ Conventions:
 
 The `reterminal-sticky-interactive` target uses the existing
 `macropad` class and
-`esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_32MB,CDCOnBoot=default`.
+`esp32:esp32:esp32s3:FlashSize=32M,PSRAM=opi,FlashMode=qio,PartitionScheme=ota_8mb_e1003_ext_32MB,CDCOnBoot=default`.
 Build only this target with `./build.sh reterminal-sticky-interactive`.
-It reuses `partitions/partitions_ota_8mb_32MB.csv` without installer changes:
-two 8 MiB OTA application slots and internal filesystem storage, with no native
-Extension region. Logging/flashing use the CH343P UART0 bridge on GPIO43/44.
+It reuses `partitions/partitions_ota_8mb_e1003_ext_32MB.csv`: two 8 MiB OTA
+application slots, a 15.625 MiB internal filesystem, and three native Extension
+slots. Logging/flashing use the CH343P UART0 bridge on GPIO43/44.
 The `reterminal-sticky-interactive-sd` variant uses the same FQBN and layout,
 with SD-primary file storage. Build it with
 `./build.sh reterminal-sticky-interactive-sd`. Both use the NimBLE broadcast
-profile; only the SD variant advertises SD storage.
+profile; only the SD variant advertises SD storage. Install custom partition
+schemes before building on an existing development machine. The partition
+change requires a full USB flash; back up and erase an old internal filesystem
+before switching layouts.
 See [Sticky hardware acceptance limits](../../src/boards/reterminal-sticky-interactive/README.md).
 
 The `waveshare-7.8-interactive` target uses
@@ -195,6 +198,10 @@ The build system automatically applies project branding during compilation:
 4. Asset and branding headers (`web_assets.h`, `project_branding.h`) are generated
    in `build/<board>/web-assets/`, first on the compiler include path. The asset
    header rejects a mismatched feature configuration at compile time.
+   `portal_asset_version.h` carries a timestamp-based `PORTAL_ASSET_BUILD_ID`
+   generated once per asset-generation invocation. The shell and component asset
+   URLs share this ID, so unchanged development rebuilds also invalidate browser
+   caches without changing the release version or computing a hash on the device.
 5. A detectable GitHub `remote.origin.url` supplies `repo_slug_config.h` in the
    same output directory, for GitHub Pages links. A missing slug produces a
    diagnostic and empty owner/name strings, as before.
@@ -207,13 +214,17 @@ preserving its other compiler flags. Shared action descriptors use default
 member initializers with aggregate initialization, and execution context uses
 C++17 inline variables. C compilation and other platforms retain their defaults.
 
+P4 builds use the isolated LVGL revision described in
+[library management](library-management.md#installed-libraries). The resolved
+FQBN selects this dependency for every P4 target.
+
 Firmware builds require Node.js 18 or newer and npm for JavaScript minification.
 The asset generator installs the pinned Terser dependency with `npm ci --prefix tools`
 when it is missing. For an offline build, run that command beforehand. The version
 and dependency graph are recorded in `tools/package.json` and `tools/package-lock.json`.
 Terser compresses code and mangles local names, but preserves top-level names and
 properties used by HTML handlers and dynamically loaded portal scripts.
-`web-assets/portal-assets.json` records resolved predicates and compressed array
+`web-assets/portal-assets.json` records the build ID, resolved predicates, and compressed array
 sizes for inspection. These sizes describe embedded asset payloads, not measured
 whole-firmware flash savings. See the
 [ownership convention](web-portal.md#feature-ownership-and-selection).
@@ -332,20 +343,25 @@ hardware validation.
 
 ### Malloc PSRAM Preference
 
-`MALLOC_PSRAM_THRESHOLD_BYTES` defaults to `512` for classic ESP32 and ESP32-S3
-targets when `HAS_PSRAM` is enabled, including Inkplate builds. Other targets
-and boards without PSRAM default to `0`, which leaves the SDK allocation policy
-unchanged. Board overrides can select another threshold or opt out with `0`.
+`MALLOC_PSRAM_THRESHOLD_BYTES` defaults to `512` for all boards.
+Explicit board overrides remain in effect and can select another threshold
+or opt out with `0`, which leaves the SDK allocation policy unchanged.
 At the beginning of `setup()`, before subsystem initialization, firmware applies
 the preference through `heap_caps_malloc_extmem_enable()` only when PSRAM is
-compiled in and `psramFound()` confirms it is available.
+compiled in and `psramFound()` confirms it is available. Boards without usable
+PSRAM retain the SDK allocation policy.
 
 Ordinary allocations larger than the selected threshold prefer PSRAM; allocations
 at or below it prefer internal RAM. Sticky overrides the threshold to 128 bytes.
+The LCD4B family (standard, SD-primary, and Voice Assistant) overrides it to
+512 bytes to preserve internal DMA headroom for the Wi-Fi SDIO transport.
 The allocator can fall back to the other pool.
 Explicit capability allocations, including DMA-specific buffers, and task-stack
 policy are unchanged. The preference does not move existing allocations,
 including those made before `setup()`.
+
+The bundled SDK allocates mbedTLS memory explicitly in internal RAM, so this
+ordinary-allocation threshold does not redirect TLS buffers to PSRAM.
 
 ### Build Directory Layout
 
@@ -408,31 +424,36 @@ The build system supports optional board-specific configuration using compile-ti
 
 #### Appearance Defaults
 
-Boards can override `DEFAULT_*` appearance macros in `board_overrides.h`.
-Boards without overrides retain the LCD palette and 4 px pixel shift distance.
-Use literal `#RRGGBB` strings for colors; button border width, corner radius,
-and content padding are pixel-count strings. Layout distances are integers.
+Appearance profiles in `src/app/appearance_profile.h` select defaults at compile
+time. Boards use the LCD profile unless they select the monochrome profile in
+`board_overrides.h`. Individual `DEFAULT_*` macros and boot appearance defaults
+can also be overridden there; board overrides take precedence over the profile.
+Saved settings take precedence at runtime. Profiles do not add a runtime palette
+selector or retain multiple palettes in memory.
+
+Use literal `#RRGGBB` strings for color overrides and integer RGB values for
+dialog, visual alert, and boot colors. Button border width, corner radius, and
+content padding are pixel-count strings. Layout distances are integers.
 
 ```cpp
-#define DEFAULT_PAD_BG_COLOR "#FFFFFF"
-#define DEFAULT_BUTTON_BG_COLOR "#FFFFFF"
-#define DEFAULT_BUTTON_FG_COLOR "#000000"
-#define DEFAULT_BUTTON_BORDER_WIDTH "1"
+#define APPEARANCE_PROFILE APPEARANCE_PROFILE_MONOCHROME
 #define DEFAULT_PIXEL_SHIFT_DISTANCE 0
-#define DEFAULT_WIDGET_SERIES_COLOR "#000000"
-#define DEFAULT_WIDGET_INDICATOR_COLOR "#000000"
+#define DEFAULT_BUTTON_BORDER_WIDTH "2"
 ```
 
-The [flag reference](../compile-time-flags.md) lists all pad, button, shadow,
+The [flag reference](../compile-time-flags.md) lists pad, button, shadow,
 layout, and widget palette macros. Gauge, bar chart, and sparkline series share
 four series colors; tracks, ticks, indicators, zones, reference lines, and table
-colors have separate roles. These defaults apply to missing configuration and
-unresolved color bindings. Explicit saved appearance fields take precedence.
+colors have separate roles. The profile header also defines overridable dialog,
+visual alert, System Info, Home Assistant builder, and Option Selector selected
+foreground and background defaults. Track outlines have independent color and
+width defaults. These defaults apply to missing configuration and unresolved
+color bindings. Explicit saved appearance fields take precedence.
 
-CrowPanel and Inkplate interactive targets use monochrome defaults. E1003
-interactive uses grayscale series colors. All three select a light LVGL theme
-and disable pixel shifting by default. `LVGL_THEME_DARK_MODE` controls the LVGL
-theme separately from pad and widget appearance.
+Interactive e-paper boards select monochrome defaults and disable pixel shifting.
+Their button borders and gauge/bar track outlines default to 2 px. The LCD
+profile retains distinct preset colors, including the third System Info gauge.
+`LVGL_THEME_DARK_MODE` controls the LVGL theme separately from appearance.
 
 **Board-Specific Overrides** (Optional): Create `src/boards/[board-name]/board_overrides.h`:
 
@@ -646,7 +667,7 @@ update cannot install the new layout. See the
 
 ### ESP32-S3 4 MiB OTA Layout
 
-`esp32-4848S040`, `jc3248w535`, `jc3636w518`, `jc3636w518-sd`,
+`esp32-4848S040`, `jc3248w535`, `jc3636w518`, all `jc3636w518-sd` variants,
 `m5stack-stopwatch`, and `waveshare-7.8-interactive` use
 `ota_4mb_16MB_ext` to provide firmware headroom while retaining two 4 MiB OTA
 slots. The 16 MiB layout also provides 256 KiB for native Extensions and
@@ -675,6 +696,30 @@ available after the new layout is installed. The `jc3636w518-sd` variant uses
 the SD card for primary file storage; this migration does not repartition
 the SD card, but native Extensions still reside in internal flash and must
 be backed up and restored.
+
+### JC3636W518 SD HID comparisons
+
+`jc3636w518-sd` excludes HID. `jc3636w518-sd-usb` and `jc3636w518-sd-ble`
+compile USB and BLE respectively.
+Each is a real target discovered from `config.sh` by CI, releases, and the
+installer. Build one with `./build.sh <target>`; the three targets retain
+identical FQBN options, partition layout, storage wiring, and non-HID features.
+The internal-storage `jc3636w518` target remains USB-only.
+
+All three SD variants set `MALLOC_PSRAM_THRESHOLD_BYTES=128`, reusing Sticky's
+ordinary-allocation preference instead of the shared ESP32-S3 512-byte default.
+This affects ordinary allocations larger than 128 bytes, with allocator
+fallback; it does not move static variables, task stacks, or explicitly
+internal/DMA-capable buffers. BLE HID uses the core backend because
+NimBLE-Arduino HID is not supported.
+
+Compare application size and retained static/executable RAM across the three
+builds. Runtime free internal heap, largest free block, and minimum free heap
+need hardware measurements with HID Off, initialized, connected, and under
+Wi-Fi/display/SD/input load. A common 128-byte threshold isolates HID
+differences but does not measure the threshold's own benefit against 512.
+The [board memory measurements](../../src/boards/jc3636w518-sd/README.md#hid-memory-measurements)
+include the withdrawn combined build for comparison, not as a supported target.
 
 ### reTerminal E1003 Interactive Extensions
 

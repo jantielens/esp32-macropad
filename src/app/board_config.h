@@ -44,6 +44,12 @@ struct HwButtonDef {
 #include "board_overrides.h"
 #endif
 
+// Select the LCD appearance unless the board chooses another profile.
+#ifndef APPEARANCE_PROFILE
+#define APPEARANCE_PROFILE APPEARANCE_PROFILE_LCD
+#endif
+#include "appearance_profile.h"
+
 // BLE implementation; existing boards retain the bundled Arduino core backend.
 #ifndef BLE_BACKEND
 #define BLE_BACKEND BLE_BACKEND_ARDUINO_CORE
@@ -78,13 +84,9 @@ struct HwButtonDef {
 #error "NimBLE-Arduino broadcast profile requires HAS_PSRAM; use the core backend otherwise"
 #endif
 
-// Ordinary malloc PSRAM preference threshold; ESP32/S3 with PSRAM use 512 bytes, 0 preserves SDK policy.
+// Ordinary malloc PSRAM preference threshold in bytes; 0 preserves SDK policy.
 #ifndef MALLOC_PSRAM_THRESHOLD_BYTES
-#if HAS_PSRAM && (defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S3))
 #define MALLOC_PSRAM_THRESHOLD_BYTES 512
-#else
-#define MALLOC_PSRAM_THRESHOLD_BYTES 0
-#endif
 #endif
 
 // ============================================================================
@@ -220,7 +222,7 @@ struct HwButtonDef {
 
 // Enable BLE HID keyboard support.
 #ifndef HAS_BLE_HID
-#define HAS_BLE_HID true
+#define HAS_BLE_HID false
 #endif
 
 // Enable native USB HID keyboard, consumer-control, mouse, and gamepad output.
@@ -533,6 +535,11 @@ struct HwButtonDef {
 // I2S master clock pin.
 #ifndef AUDIO_I2S_MCLK
 #define AUDIO_I2S_MCLK -1
+#endif
+
+// I2S output slot width for direct digital audio devices.
+#ifndef AUDIO_I2S_SLOT_BITS
+#define AUDIO_I2S_SLOT_BITS 32
 #endif
 
 // I2S bit clock pin.
@@ -1079,6 +1086,24 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #error "HAS_FACE_WIDGET requires HAS_DISPLAY."
 #endif
 
+// Enable the Progress widget and its portal editor on display-equipped boards.
+#ifndef HAS_PROGRESS_WIDGET
+#define HAS_PROGRESS_WIDGET HAS_DISPLAY
+#endif
+
+#if HAS_PROGRESS_WIDGET && !HAS_DISPLAY
+#error "HAS_PROGRESS_WIDGET requires HAS_DISPLAY."
+#endif
+
+// Enable the State icon widget and editor where PSRAM can retain mapping assets.
+#ifndef HAS_STATE_ICON_WIDGET
+#define HAS_STATE_ICON_WIDGET (HAS_DISPLAY && HAS_PSRAM)
+#endif
+
+#if HAS_STATE_ICON_WIDGET && (!HAS_DISPLAY || !HAS_PSRAM)
+#error "HAS_STATE_ICON_WIDGET requires HAS_DISPLAY and HAS_PSRAM."
+#endif
+
 // Wall-clock-aligned interval between passive pad binding refreshes; 0 keeps every LVGL-cycle refresh.
 #ifndef DISPLAY_BINDING_REFRESH_INTERVAL_MS
 #define DISPLAY_BINDING_REFRESH_INTERVAL_MS 0
@@ -1153,19 +1178,13 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #ifndef BOOT_APPEARANCE_DEFAULT_FONT_SIZE
 #define BOOT_APPEARANCE_DEFAULT_FONT_SIZE 0
 #endif
+// Default boot screen background, as an integer RGB color.
 #ifndef BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB
-#if HAS_LVGL_EPAPER
-#define BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB 0xFFFFFF
-#else
-#define BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB 0x000000
+#define BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB APPEARANCE_BOOT_BACKGROUND_RGB
 #endif
-#endif
+// Default boot screen text, as an integer RGB color.
 #ifndef BOOT_APPEARANCE_DEFAULT_TEXT_RGB
-#if HAS_LVGL_EPAPER
-#define BOOT_APPEARANCE_DEFAULT_TEXT_RGB 0x000000
-#else
-#define BOOT_APPEARANCE_DEFAULT_TEXT_RGB 0x646464
-#endif
+#define BOOT_APPEARANCE_DEFAULT_TEXT_RGB APPEARANCE_BOOT_TEXT_RGB
 #endif
 
 // Enable onboard camera hardware support.
@@ -1247,6 +1266,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define DISPLAY_DRIVER_TAB5_DSI 16
 // Buffered reTerminal Sticky SSD1677/SSD2677 e-paper backend.
 #define DISPLAY_DRIVER_STICKY_EPAPER 17
+#define DISPLAY_DRIVER_EK79007_DSI 18
 
 // Use reTerminal E1003's controller firmware and reversed image-packing protocol.
 #ifndef IT8951_E1003_PROTOCOL
@@ -1266,12 +1286,18 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define DISPLAY_DRIVER DISPLAY_DRIVER_TFT_ESPI  // Default to TFT_eSPI
 #endif
 
+// Use coherent framebuffer presentation for MIPI-DSI rendering.
+#ifndef LVGL_DSI_FRAME_SWAP
+#define LVGL_DSI_FRAME_SWAP false
+#endif
+
 // MIPI-DSI panels continuously DMA-scan a PSRAM framebuffer. A PSRAM heap
 // free-list walk can starve that scan and produce a visible blue frame.
 #ifndef TELEMETRY_ALLOW_PSRAM_POOL_WALK
 #if HAS_DISPLAY && (DISPLAY_DRIVER == DISPLAY_DRIVER_ST7703_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_ST7701_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_JD9165_DSI || \
+                    DISPLAY_DRIVER == DISPLAY_DRIVER_EK79007_DSI || \
                     DISPLAY_DRIVER == DISPLAY_DRIVER_TAB5_DSI)
 #define TELEMETRY_ALLOW_PSRAM_POOL_WALK 0
 #else
@@ -1420,6 +1446,46 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // ============================================================================
 // LVGL Configuration
 // ============================================================================
+// Enable the LVGL PPA drawing backend on P4; independent of driver rotation.
+#ifndef LVGL_USE_PPA
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && HAS_DISPLAY
+#define LVGL_USE_PPA true
+#else
+#define LVGL_USE_PPA false
+#endif
+#endif
+
+// Cache reusable pattern masks in bounded PSRAM on selected display boards.
+#ifndef LVGL_CACHE_PATTERNS
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && HAS_DISPLAY && HAS_PSRAM
+#define LVGL_CACHE_PATTERNS true
+#else
+#define LVGL_CACHE_PATTERNS false
+#endif
+#endif
+
+#if LVGL_CACHE_PATTERNS && (!HAS_DISPLAY || !HAS_PSRAM || HAS_EPAPER_PANEL)
+#error "LVGL_CACHE_PATTERNS requires a PSRAM-backed non-e-paper display"
+#endif
+
+// Aggregate pattern-cache allocation budget, including metadata and alignment.
+#ifndef LVGL_PATTERN_CACHE_BYTES
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#define LVGL_PATTERN_CACHE_BYTES (2 * 1024 * 1024)
+#else
+#define LVGL_PATTERN_CACHE_BYTES (256 * 1024)
+#endif
+#endif
+
+// Free PSRAM retained when admitting an optional pattern-cache allocation.
+#ifndef LVGL_PATTERN_CACHE_RESERVE
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#define LVGL_PATTERN_CACHE_RESERVE (8 * 1024 * 1024)
+#else
+#define LVGL_PATTERN_CACHE_RESERVE (2 * 1024 * 1024)
+#endif
+#endif
+
 // LVGL draw buffer size in pixels (larger = faster, more RAM).
 #ifndef LVGL_BUFFER_SIZE
 #define LVGL_BUFFER_SIZE (DISPLAY_WIDTH * 10)  // 10 lines buffer
@@ -1462,27 +1528,27 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 
 // Default pad background, as a literal #RRGGBB color.
 #ifndef DEFAULT_PAD_BG_COLOR
-#define DEFAULT_PAD_BG_COLOR "#000000"
+#define DEFAULT_PAD_BG_COLOR APPEARANCE_PAD_BG_COLOR
 #endif
 // Default button background, as a literal #RRGGBB color.
 #ifndef DEFAULT_BUTTON_BG_COLOR
-#define DEFAULT_BUTTON_BG_COLOR "#333333"
+#define DEFAULT_BUTTON_BG_COLOR APPEARANCE_BUTTON_BG_COLOR
 #endif
 // Default button text and icon color, as a literal #RRGGBB color.
 #ifndef DEFAULT_BUTTON_FG_COLOR
-#define DEFAULT_BUTTON_FG_COLOR "#FFFFFF"
+#define DEFAULT_BUTTON_FG_COLOR APPEARANCE_BUTTON_FG_COLOR
 #endif
 // Default button border, as a literal #RRGGBB color.
 #ifndef DEFAULT_BUTTON_BORDER_COLOR
-#define DEFAULT_BUTTON_BORDER_COLOR "#000000"
+#define DEFAULT_BUTTON_BORDER_COLOR APPEARANCE_BUTTON_BORDER_COLOR
 #endif
 // Default button border width, as a pixel-count string.
 #ifndef DEFAULT_BUTTON_BORDER_WIDTH
-#define DEFAULT_BUTTON_BORDER_WIDTH "0"
+#define DEFAULT_BUTTON_BORDER_WIDTH APPEARANCE_BUTTON_BORDER_WIDTH
 #endif
 // Default button corner radius, as a pixel-count string.
 #ifndef DEFAULT_BUTTON_CORNER_RADIUS
-#define DEFAULT_BUTTON_CORNER_RADIUS "8"
+#define DEFAULT_BUTTON_CORNER_RADIUS APPEARANCE_BUTTON_CORNER_RADIUS
 #endif
 // Default button content padding, as a pixel-count string.
 #ifndef DEFAULT_BUTTON_CONTENT_PAD
@@ -1526,7 +1592,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #endif
 // Default fixed shadow color, as a literal #RRGGBB color.
 #ifndef DEFAULT_BUTTON_SHADOW_COLOR
-#define DEFAULT_BUTTON_SHADOW_COLOR "#101010"
+#define DEFAULT_BUTTON_SHADOW_COLOR APPEARANCE_BUTTON_SHADOW_COLOR
 #endif
 // Default percentage used to darken a background-following shadow.
 #ifndef DEFAULT_BUTTON_SHADOW_DARKEN_PCT
@@ -1546,51 +1612,59 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #endif
 // Default first series color for gauges, bar charts, and sparklines (#RRGGBB).
 #ifndef DEFAULT_WIDGET_SERIES_COLOR
-#define DEFAULT_WIDGET_SERIES_COLOR "#4CAF50"
+#define DEFAULT_WIDGET_SERIES_COLOR APPEARANCE_WIDGET_SERIES_COLOR
 #endif
 // Default second widget series color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_SERIES_COLOR_2
-#define DEFAULT_WIDGET_SERIES_COLOR_2 "#2196F3"
+#define DEFAULT_WIDGET_SERIES_COLOR_2 APPEARANCE_WIDGET_SERIES_COLOR_2
 #endif
 // Default third widget series color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_SERIES_COLOR_3
-#define DEFAULT_WIDGET_SERIES_COLOR_3 "#9C27B0"
+#define DEFAULT_WIDGET_SERIES_COLOR_3 APPEARANCE_WIDGET_SERIES_COLOR_3
 #endif
 // Default fourth widget series color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_SERIES_COLOR_4
-#define DEFAULT_WIDGET_SERIES_COLOR_4 "#FF9800"
+#define DEFAULT_WIDGET_SERIES_COLOR_4 APPEARANCE_WIDGET_SERIES_COLOR_4
 #endif
 // Default inactive gauge arc and bar chart track color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_TRACK_COLOR
-#define DEFAULT_WIDGET_TRACK_COLOR "#1A1A1A"
+#define DEFAULT_WIDGET_TRACK_COLOR APPEARANCE_WIDGET_TRACK_COLOR
+#endif
+// Default gauge and bar track outline width in pixels.
+#ifndef DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH
+#define DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH APPEARANCE_WIDGET_TRACK_OUTLINE_WIDTH
+#endif
+// Default gauge and bar track outline color.
+#ifndef DEFAULT_WIDGET_TRACK_OUTLINE_COLOR
+#define DEFAULT_WIDGET_TRACK_OUTLINE_COLOR APPEARANCE_WIDGET_TRACK_OUTLINE_COLOR
 #endif
 // Default gauge needle, marker line, and rocker indicator color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_INDICATOR_COLOR
-#define DEFAULT_WIDGET_INDICATOR_COLOR "#FFFFFF"
+#define DEFAULT_WIDGET_INDICATOR_COLOR APPEARANCE_WIDGET_INDICATOR_COLOR
 #endif
 // Default widget tick and gridline color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_TICK_COLOR
-#define DEFAULT_WIDGET_TICK_COLOR "#808080"
+#define DEFAULT_WIDGET_TICK_COLOR APPEARANCE_WIDGET_TICK_COLOR
 #endif
 // Default widget marker zone color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_ZONE_COLOR
-#define DEFAULT_WIDGET_ZONE_COLOR "#FF5722"
+#define DEFAULT_WIDGET_ZONE_COLOR APPEARANCE_WIDGET_ZONE_COLOR
 #endif
 // Default sparkline reference line color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_REFERENCE_COLOR
-#define DEFAULT_WIDGET_REFERENCE_COLOR "#888888"
+#define DEFAULT_WIDGET_REFERENCE_COLOR APPEARANCE_WIDGET_REFERENCE_COLOR
 #endif
 // Default table widget cell background color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_TABLE_BG_COLOR
-#define DEFAULT_WIDGET_TABLE_BG_COLOR "#12122a"
+#define DEFAULT_WIDGET_TABLE_BG_COLOR APPEARANCE_WIDGET_TABLE_BG_COLOR
 #endif
 // Default table widget cell text color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_TABLE_FG_COLOR
-#define DEFAULT_WIDGET_TABLE_FG_COLOR "#b0b0d0"
+#define DEFAULT_WIDGET_TABLE_FG_COLOR APPEARANCE_WIDGET_TABLE_FG_COLOR
 #endif
 // Default table widget header text color (#RRGGBB).
 #ifndef DEFAULT_WIDGET_TABLE_HEADER_COLOR
-#define DEFAULT_WIDGET_TABLE_HEADER_COLOR "#404070"
+#define DEFAULT_WIDGET_TABLE_HEADER_COLOR APPEARANCE_WIDGET_TABLE_HEADER_COLOR
 #endif
 
 // ============================================================================
@@ -1685,6 +1759,15 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Prefer internal RAM over PSRAM for LVGL draw buffer allocation.
 #ifndef LVGL_BUFFER_PREFER_INTERNAL
 #define LVGL_BUFFER_PREFER_INTERNAL false
+#endif
+
+// Do not fall back to internal RAM for enlarged LVGL draw buffers.
+#ifndef LVGL_BUFFER_PSRAM_ONLY
+#define LVGL_BUFFER_PSRAM_ONLY false
+#endif
+
+#if LVGL_BUFFER_PSRAM_ONLY && (LVGL_BUFFER_PREFER_INTERNAL || !HAS_PSRAM)
+#error "LVGL_BUFFER_PSRAM_ONLY requires PSRAM and PSRAM-first buffers"
 #endif
 
 // ============================================================================

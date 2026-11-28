@@ -18,16 +18,13 @@ appearance_macros = {
 }
 for board, target in (("m5stack-stopwatch", "ESP32S3"), ("crowpanel-4.2-interactive", "ESP32S3"),
                       ("waveshare-7.8-interactive", "ESP32S3"),
-                      ("inkplate6flick-interactive", "ESP32"), ("reterminal-e1003-interactive", "ESP32S3")):
+                      ("inkplate6flick-interactive", "ESP32"), ("reterminal-e1003-interactive", "ESP32S3"),
+                      ("reterminal-sticky-interactive", "ESP32S3"), ("reterminal-sticky-interactive-sd", "ESP32S3")):
     expected = dict(fixture["firmware_defaults"])
     # Opacity is a runtime default, covered by test_font_routes, not a board macro.
     expected.pop("bg_opacity")
     if board != "m5stack-stopwatch":
         expected.update(fixture["epaper_firmware_defaults"])
-    if board in ("reterminal-e1003-interactive", "waveshare-7.8-interactive"):
-        expected.update(widget_series_color_2="#555555", widget_series_color_3="#888888",
-                        widget_series_color_4="#AAAAAA", widget_track_color="#DDDDDD",
-                        widget_tick_color="#555555", widget_zone_color="#888888", widget_reference_color="#555555")
     output = []
     for field in expected:
         macro = appearance_macros.get(field, "DEFAULT_" + field.upper())
@@ -42,20 +39,90 @@ for board, target in (("m5stack-stopwatch", "ESP32S3"), ("crowpanel-4.2-interact
         output.append(f'std::cout << {macro} << "\\n";')
     source = '''#include <iostream>
 #include "src/app/pad_config.h"
+#include "src/app/dialog_appearance.h"
+#include "src/app/pad_block.cpp"
 static_assert(HAS_FACE_WIDGET, "LCD and interactive e-paper profiles include Face");
 static_assert(!HAS_LVGL_EPAPER || DISPLAY_DISABLE_ANIMATIONS, "Other e-paper animations remain disabled");
-int main() {\n''' + "\n".join(output) + "\n}"
+int main() {
+    DialogAppearance dialog;
+    if (dialog.text_color != (HAS_LVGL_EPAPER ? 0x000000u : 0xFFFFFFu) ||
+        dialog.background_color != (HAS_LVGL_EPAPER ? 0xFFFFFFu : 0x333333u) ||
+        dialog.background_pattern_color != (HAS_LVGL_EPAPER ? 0x000000u : 0x111111u) ||
+        dialog.border_color != (HAS_LVGL_EPAPER ? 0x000000u : 0x808080u) ||
+        dialog.approve_background != (HAS_LVGL_EPAPER ? 0x000000u : 0x2563EBu) ||
+        dialog.approve_color != 0xFFFFFFu ||
+        dialog.cancel_background != (HAS_LVGL_EPAPER ? 0xFFFFFFu : 0x5F6368u) ||
+        dialog.cancel_color != (HAS_LVGL_EPAPER ? 0x000000u : 0xFFFFFFu)) return 1;
+    if (BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB != (HAS_LVGL_EPAPER ? 0xFFFFFFu : 0x000000u) ||
+        BOOT_APPEARANCE_DEFAULT_TEXT_RGB != (HAS_LVGL_EPAPER ? 0x000000u : 0x646464u) ||
+        DEFAULT_VISUAL_ALERT_RGB != (HAS_LVGL_EPAPER ? 0x000000u : 0xFF0000u)) return 1;
+''' + "\n".join(output) + '''
+    pad_block_init();
+    std::cout << pad_block_catalog()[0]->buttons[1].json << "\\n";
+}'''
     with tempfile.TemporaryDirectory() as directory:
         executable = pathlib.Path(directory) / "appearance"
         subprocess.run(["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-x", "c++", "-",
-                        "-I", str(root), "-I", str(root / "src/boards" / board),
+                        "-I", str(root), "-I", str(arduinojson), "-I", str(root / "src/boards" / board),
                         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", f"-DCONFIG_IDF_TARGET_{target}=1",
                         "-o", str(executable)], input=source, text=True, check=True)
         actual = subprocess.check_output([str(executable)], text=True).splitlines()
+    system_info = json.loads(actual.pop())
+    expected_colors = (["#000000", "#000000", "#000000", "#FFFFFF", "#000000"]
+                       if board != "m5stack-stopwatch"
+                       else ["#4CAF50", "#2196F3", "#FF5722", "#1A1A1A", "#808080"])
+    assert [system_info[key] for key in ("widget_arc_color", "widget_arc_color_2", "widget_arc_color_3",
+                                          "widget_gauge_track_color", "widget_gauge_tick_color")] == expected_colors
     for (field, value), actual_value in zip(expected.items(), actual):
         assert actual_value == str(int(value) if isinstance(value, bool) else value), (board, field, actual_value, value)
     assert len(actual) == len(expected)
 print("PASS: LCD and e-paper board appearance defaults match portal fixtures")
+
+# A board override must win without changing the preset's independent colors.
+override_source = '''#include <iostream>
+#include "src/app/dialog_appearance.h"
+#include "src/app/pad_block.cpp"
+int main() {
+    DialogAppearance dialog;
+    if (dialog.text_color != 0x123456u || DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH != 0 ||
+        std::string(DEFAULT_WIDGET_TRACK_OUTLINE_COLOR) != "#654321" ||
+        std::string(DEFAULT_WIDGET_OPTION_SELECTED_FG_COLOR) != "#123456") return 1;
+    std::cout << DEFAULT_WIDGET_SERIES_COLOR << "\\n";
+    pad_block_init();
+    std::cout << pad_block_catalog()[0]->buttons[1].json << "\\n";
+}'''
+with tempfile.TemporaryDirectory() as directory:
+    executable = pathlib.Path(directory) / "overrides"
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-x", "c++", "-",
+         "-I", str(root), "-I", str(arduinojson),
+         "-I", str(root / "src/boards/reterminal-sticky-interactive"),
+         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32S3=1",
+         '-DDEFAULT_WIDGET_SERIES_COLOR="#123456"', "-DDEFAULT_DIALOG_TEXT_RGB=0x123456",
+         "-DDEFAULT_WIDGET_TRACK_OUTLINE_WIDTH=0",
+         '-DDEFAULT_WIDGET_TRACK_OUTLINE_COLOR="#654321"',
+         '-DDEFAULT_WIDGET_OPTION_SELECTED_FG_COLOR="#123456"',
+         '-DDEFAULT_SYSTEM_INFO_SERIES_COLOR_3="#654321"', "-o", str(executable)],
+        input=override_source, text=True, check=True,
+    )
+    overridden = subprocess.check_output([str(executable)], text=True).splitlines()
+    assert overridden[0] == "#123456"
+    preset = json.loads(overridden[1])
+    assert preset["widget_arc_color"] == "#000000"
+    assert preset["widget_arc_color_3"] == "#654321"
+print("PASS: board overrides take precedence without changing independent preset colors")
+
+for profile in ("APPEARANCE_PROFILE_LCD", "APPEARANCE_PROFILE_MONOCHROME", "APPEARANCE_PROFILE_MONOCROME", "0"):
+    result = subprocess.run(
+        ["c++", "-std=c++11", "-fsyntax-only", "-x", "c++", "-", "-I", str(root),
+         "-DAPPEARANCE_PROFILE=" + profile],
+        input='#include "src/app/appearance_profile.h"\n', text=True, capture_output=True,
+    )
+    if profile in ("APPEARANCE_PROFILE_LCD", "APPEARANCE_PROFILE_MONOCHROME"):
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0 and "Unknown APPEARANCE_PROFILE" in result.stderr, result.stderr
+print("PASS: unknown appearance profiles are rejected")
 
 for rtc, frame in ((1, 0), (0, 1), (1, 1)):
     result = subprocess.run(
@@ -112,6 +179,7 @@ for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1
         input=f'''#include "src/app/board_config.h"
 static_assert(HAS_VOICE_NOTES == {expected}, "Voice Notes profile");
 static_assert(HAS_SD_CARD == {sd} && USE_SD_STORAGE == {sd}, "LCD4B storage selection");
+static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "LCD4B variants preserve internal DMA headroom");
 ''' + ('''static_assert(SDMMC_BUS_WIDTH == 4 && SDMMC_POWER_PIN == 45 &&
               SDMMC_POWER_ACTIVE_LOW && SDMMC_LDO_CHANNEL == 4, "LCD4B SD wiring");
 ''' if sd else ""),
@@ -316,7 +384,7 @@ static_assert(HAS_NATIVE_EXTENSIONS, "Extensions must remain enabled");
 static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "Malloc threshold must be 512 bytes");
 '''
 
-for board in ("jc3248w535", "jc3636w518", "jc3636w518-sd"):
+for board in ("jc3248w535", "jc3636w518"):
     command = [
         "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
         "-fsyntax-only", "-x", "c++", "-", "-I", str(root),
@@ -328,6 +396,45 @@ for board in ("jc3248w535", "jc3636w518", "jc3636w518-sd"):
     assert "usb_hid" in metadata["capabilities"]
     assert "extensions" in metadata["capabilities"]
     print(f"PASS: {board}")
+
+for suffix, usb, ble in (("", 0, 0), ("-usb", 1, 0), ("-ble", 0, 1)):
+    board = "jc3636w518-sd" + suffix
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards" / board),
+         "-DCONFIG_IDF_TARGET_ESP32S3=1", "-DBOARD_HAS_PSRAM", "-DBOARD_HAS_OVERRIDE"],
+        input=f'''#include "src/app/board_config.h"
+#include "src/app/keyboard_transport.h"
+static_assert(HAS_USB_HID == {usb} && HAS_BLE_HID == {ble}, "Selected HID transports");
+static_assert(!HAS_BLE && BLE_BACKEND == BLE_BACKEND_ARDUINO_CORE, "Core HID backend; no telemetry");
+static_assert(USE_SD_STORAGE && HAS_SD_CARD && HAS_NATIVE_EXTENSIONS, "SD storage and extensions");
+static_assert(!ALARM_ENABLED && !HAS_MCP && !HAS_AUDIO && !HAS_IMAGE_FETCH, "Preserve constrained features");
+static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 128, "SD profiles prefer PSRAM above 128 bytes");
+static_assert(keyboard_transport_default(HAS_BLE_HID, HAS_USB_HID) == KeyboardTransport::None, "HID defaults off");
+''', text=True, check=True,
+    )
+    metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
+    assert ("usb_hid" in metadata["capabilities"]) == bool(usb)
+    assert ("ble_hid" in metadata["capabilities"]) == bool(ble)
+    assert {"extensions", "sd_card"} <= set(metadata["capabilities"])
+    print(f"PASS: {board} transport selection and metadata")
+
+for board in sorted((root / "src/boards").iterdir()):
+    if not (board / "board_overrides.h").exists():
+        continue
+    metadata = json.loads((board / "metadata.json").read_text())
+    target = metadata["chip_family"].replace("-", "")
+    result = subprocess.check_output(
+        ["c++", "-E", "-P", "-x", "c++", "-", "-I", str(root / "src/app"),
+         "-I", str(board), "-DBOARD_HAS_OVERRIDE", f"-DCONFIG_IDF_TARGET_{target}=1"]
+        + (["-DBOARD_HAS_PSRAM"] if metadata["psram_mb"] else []),
+        input='#include "board_config.h"\nHID_CAPS HAS_USB_HID HAS_BLE_HID\n', text=True,
+    )
+    values = next(line.split()[1:] for line in result.splitlines() if line.startswith("HID_CAPS "))
+    for capability, value in zip(("usb_hid", "ble_hid"), values):
+        assert value in ("true", "false", "0", "1"), (board.name, capability, value)
+        assert (capability in metadata.get("capabilities", [])) == (value in ("true", "1")), (board.name, capability)
+print("PASS: all board HID capabilities match preprocessed metadata")
 
 for board in ("m5stack-tab5", "m5stack-tab5-sd"):
     subprocess.run(
@@ -380,10 +487,9 @@ for target in ("ESP32", "ESP32S3", "ESP32P4", "ESP32C3", "ESP32C6", None):
         flags = [f"-DCONFIG_IDF_TARGET_{target}=1"] if target else []
         if has_psram:
             flags.append("-DBOARD_HAS_PSRAM")
-        expected = 512 if has_psram and target in ("ESP32", "ESP32S3") else 0
-        policy_cases.append((flags, expected))
+        policy_cases.append((flags, 512))
 policy_cases.extend([
-    (["-DCONFIG_IDF_TARGET_ESP32S3=1", "-DBOARD_HAS_PSRAM", "-DHAS_PSRAM=0"], 0),
+    (["-DCONFIG_IDF_TARGET_ESP32S3=1", "-DBOARD_HAS_PSRAM", "-DHAS_PSRAM=0"], 512),
     (["-DCONFIG_IDF_TARGET_ESP32=1", "-DHAS_PSRAM=1"], 512),
     (["-DCONFIG_IDF_TARGET_ESP32S3=1", "-DBOARD_HAS_PSRAM", "-DMALLOC_PSRAM_THRESHOLD_BYTES=0"], 0),
     (["-DCONFIG_IDF_TARGET_ESP32=1", "-DBOARD_HAS_PSRAM", "-DMALLOC_PSRAM_THRESHOLD_BYTES=1024"], 1024),
@@ -511,3 +617,77 @@ static_assert(!HAS_VOICE_NOTES || USE_SD_STORAGE, "Voice Notes requires SD-prima
 ''', text=True, check=True,
     )
 print("PASS: battery info enabled only on existing provider boards and inherited variants")
+
+configured_boards = []
+for line in (root / "config.sh").read_text().splitlines():
+    line = line.strip()
+    if line.startswith('["') and '"]=' in line:
+        configured_boards.append(line.split('"', 2)[1])
+
+s3_cache_rows = {
+    "esp32-4848S040": 20, "jc3248w535": 80, "jc3636w518": 16,
+    "jc3636w518-sd": 16, "jc3636w518-sd-usb": 16, "jc3636w518-sd-ble": 16,
+    "m5stack-stopwatch": 16, "jc4827w543c": 32,
+}
+for board in configured_boards:
+    metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
+    target = metadata["chip_family"].replace("-", "")
+    flags = ["-DBOARD_HAS_OVERRIDE", f"-DCONFIG_IDF_TARGET_{target}=1"]
+    if metadata["psram_mb"]:
+        flags.append("-DBOARD_HAS_PSRAM")
+    expected_buffer = ""
+    if board.startswith("esp32-p4-lcd4b") or board.startswith("jc4880p433"):
+        expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 80 && LVGL_DRAW_BUF_COUNT == 2, "P4 strip profile");'
+    elif board.startswith("m5stack-tab5"):
+        expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 160 && LVGL_DRAW_BUF_COUNT == 2 && LVGL_BUFFER_PSRAM_ONLY, "Tab5 strip profile");'
+    elif board.startswith("jc1060p470c"):
+        expected_buffer = 'static_assert(DISPLAY_ROTATION == 1 && LVGL_BUFFER_SIZE == DISPLAY_HEIGHT * 80 && LVGL_DRAW_BUF_COUNT == 2, "JC1060 portrait profile");'
+    elif board in s3_cache_rows:
+        expected_buffer = f'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * {s3_cache_rows[board]} && LVGL_DRAW_BUF_COUNT == 1, "S3 strip profile");'
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/app"),
+         "-I", str(root / "src/boards" / board), *flags],
+        input='#include "src/app/board_config.h"\n'
+              '#include "src/app/lv_conf.h"\n'
+              'static_assert(!HAS_DISPLAY_DIAGNOSTICS, "Detailed display diagnostics must default off");\n'
+              f'static_assert(LVGL_DSI_FRAME_SWAP == {int(target == "ESP32P4")}, "P4 swap profile");\n'
+              f'static_assert(LV_USE_PPA == {int(target == "ESP32P4")}, "P4 drawing backend selection");\n'
+              'static_assert(LV_DRAW_SW_DRAW_UNIT_CNT == 1, "One software draw unit");\n'
+              f'static_assert(LVGL_CACHE_PATTERNS == {int(target == "ESP32P4" or board in s3_cache_rows)}, "Pattern cache profile");\n'
+              + ('static_assert(LVGL_PATTERN_CACHE_BYTES == 2097152 && LVGL_PATTERN_CACHE_RESERVE == 8388608, "P4 cache budget");\n'
+                 if target == "ESP32P4" else
+                 'static_assert(LVGL_PATTERN_CACHE_BYTES == 262144 && LVGL_PATTERN_CACHE_RESERVE == 2097152, "S3 cache budget");\n'
+                 if board in s3_cache_rows else '')
+              + expected_buffer + "\n",
+        text=True, check=True,
+    )
+print(f"PASS: diagnostics, drawing, cache and buffer profiles for {len(configured_boards)} active targets")
+
+for board, target in (("esp32-p4-lcd4b-sd", "ESP32P4"), ("m5stack-tab5", "ESP32P4"), ("jc3636w518-sd", "ESP32S3")):
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/app"),
+         "-I", str(root / "src/boards" / board), "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM",
+         f"-DCONFIG_IDF_TARGET_{target}=1", "-DLVGL_USE_PPA=0", "-DLVGL_CACHE_PATTERNS=0",
+         "-DLVGL_DSI_FRAME_SWAP=0"],
+        input='#include "src/app/board_config.h"\n'
+              'static_assert(!LVGL_USE_PPA && !LVGL_CACHE_PATTERNS && !LVGL_DSI_FRAME_SWAP, "Independent optimization rollback");\n',
+        text=True, check=True,
+    )
+
+resolved = subprocess.check_output(
+    ["bash", "-c", '''source "$1"
+printf 'revision %s\\n' "$P4_LVGL_REVISION"
+for board in "${!FQBN_TARGETS[@]}"; do
+    printf '%s %s\\n' "$board" "$(get_chip_type_from_fqbn "${FQBN_TARGETS[$board]}")"
+done''', "board-profiles", str(root / "config.sh")], text=True,
+)
+lines = resolved.splitlines()
+assert lines[0] == "revision cf22a42f1dc552160a2e48fde738cc8f31821827"
+chips = dict(line.split() for line in lines[1:])
+assert set(chips) == set(configured_boards)
+for board, chip in chips.items():
+    metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
+    assert (chip == "esp32p4") == (metadata["chip_family"] == "ESP32-P4"), board
+print("PASS: independent rollback and resolved P4 dependency selection")

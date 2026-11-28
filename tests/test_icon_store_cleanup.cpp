@@ -152,7 +152,9 @@ int main(int argc, char**) {
     assert(icon_store_key_valid("pad_0_overlay_2_0_opt_5"));
     assert(!icon_store_key_valid("pad_0_overlay_2_0_opt_0"));
     assert(!icon_store_key_valid("pad_0_overlay_2_0_opt_05"));
-    assert(!icon_store_key_valid("pad_0_overlay_2_0_opt_6"));
+    assert(icon_store_key_valid("pad_0_overlay_2_0_opt_6"));
+    assert(icon_store_key_valid("pad_0_overlay_2_0_opt_16"));
+    assert(!icon_store_key_valid("pad_0_overlay_2_0_opt_17"));
 
     const uint8_t pixel[] = {255, 0, 0, 255};
     uint8_t* png = nullptr;

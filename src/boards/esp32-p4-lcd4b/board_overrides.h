@@ -15,6 +15,7 @@
 // ============================================================================
 // Capabilities
 // ============================================================================
+#define HAS_BLE_HID true
 #ifndef HAS_USB_HID
 #define HAS_USB_HID true
 #endif
@@ -22,6 +23,8 @@
 #define HAS_TOUCH true
 #define HAS_BACKLIGHT true
 #define HAS_NATIVE_EXTENSIONS true
+// Preserve internal DMA headroom for the Wi-Fi SDIO transport.
+#define MALLOC_PSRAM_THRESHOLD_BYTES 512
 // Pin LVGL render task to Core 1 (Core 0 handles WiFi SDIO + system tasks)
 #define LVGL_TASK_CORE 1
 // Keep minimp3's 16 KB per-frame workspace out of scarce internal RAM.
@@ -51,11 +54,15 @@
 #define DISPLAY_HEIGHT 720
 #define DISPLAY_ROTATION 0
 
-// LVGL draw buffer: single buffer in PSRAM.
+// LVGL draw buffers in PSRAM.
 // With DMA2D flush, PSRAM buffer is fine — the hardware DMA engine handles
 // the copy to the framebuffer without CPU involvement.
 #define LVGL_BUFFER_PREFER_INTERNAL false
 #define LVGL_BUFFER_SIZE (DISPLAY_WIDTH * 80)
+#define LVGL_DRAW_BUF_COUNT 2
+#ifndef LVGL_DSI_FRAME_SWAP
+#define LVGL_DSI_FRAME_SWAP true
+#endif
 
 // LVGL refresh period — 15 ms (~66 fps target) to match IDF reference projects.
 // Default LVGL 8.4 is 30 ms (~33 fps). Panel hardware supports ~59 fps.

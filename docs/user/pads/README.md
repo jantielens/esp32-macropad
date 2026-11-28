@@ -10,7 +10,7 @@ Start with one saved button, then add complexity after checking its result.
 * [Set labels, icons, colors, patterns, and inherited appearance](appearance.md)
 * [Sequence actions and navigate safely](actions.md)
 * [Show notifications, confirmations, and visual alerts](dialogs-and-alerts.md)
-* [Use bindings, live previews, and named data sources](bindings.md)
+* [Author bindings, test values, and reuse named data sources](bindings.md)
 * [Write expressions and value-dependent colors](expressions.md)
 * [Select MQTT, sensor, health, time, and network data](data-sources.md)
 * [Reuse defaults, templates, blocks, and copied buttons](reuse.md)

@@ -878,6 +878,17 @@ int main() {
         CHECK(pad_option_icon_render_key(doc.as<JsonObjectConst>(), doc["buttons"][0], 5) == 0x2a6ad685u);
     }
 
+    {
+        JsonDocument doc;
+        deserializeJson(doc, R"({"cols":3,"rows":2,"column_widths_px":[0,40,0],"buttons":[{"col":1,"row":0,"col_span":2,"widget_type":"state_icon","widget_state_icon_size_pct":75}]})");
+        JsonObject button = doc["buttons"][0];
+        const uint32_t original = pad_widget_icon_render_key(doc.as<JsonObjectConst>(), button, 16, 75, 0);
+        CHECK(original == 0xf26139a0u);
+        button["widget_state_icon_mappings"][0]["values"] = "changed";
+        CHECK(pad_widget_icon_render_key(doc.as<JsonObjectConst>(), button, 16, 75, 0) == original);
+        CHECK(pad_widget_icon_render_key(doc.as<JsonObjectConst>(), button, 16, 50, 0) != original);
+    }
+
     for (const char* field : {"actions", "lp_actions"}) {
         JsonDocument doc;
         JsonObject button = make_button(doc);

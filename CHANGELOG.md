@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-21
+ms.date: 2026-11-28
 ms.topic: reference
 ---
 
@@ -13,6 +13,151 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.51.0] - 2026-11-28
+
+### Breaking changes
+
+* Change the reTerminal Sticky Interactive partition layout for native
+  Extensions. Back up files and install the full layout over USB; an older
+  internal filesystem must be erased before restoring files.
+* Upgrade the native Extension ABI to version 18 for interactive controls.
+  Rebuild and re-upload existing Extension packages for the new firmware.
+* Make `jc3636w518-sd` a no-HID build. Select `jc3636w518-sd-usb` to
+  retain its previous USB keyboard, mouse, and gamepad capability.
+* Disallow Save volume and Save brightness in alarm ring/stop actions because
+  they now pause until saving completes. Existing alarms containing either
+  action are disabled until their settings are reconfigured and saved.
+
+### Added
+
+* Add CrowPanel Advanced 9-inch revision 1.2 support with a 1024 x 600
+  EK79007 display, GT911 touch, backlight control, speaker playback,
+  Wi-Fi and USB/BLE HID. Provide internal-storage and SD-primary targets.
+  See the [CrowPanel board reference](src/boards/crowpanel-9-advanced/README.md).
+* Add the binding-driven State icon widget to show one icon selected by exact
+  numeric or text values. Configure up to 16 mappings with shared icon sizing
+  and color; unavailable or unmatched values leave the icon region empty.
+  Preserve ordinary button labels and actions, and use expressions to map
+  numeric ranges, such as Open-Meteo weather codes, to icon states.
+  See the [State icon guide](docs/user/widgets/state-icon.md).
+* Add the passive, binding-driven Progress widget for displaying values as
+  ordered dots, blocks, or strips. Stack up to four nonnegative sources with
+  per-series colors, shared fractional units, and animated color boundaries.
+  Customize layouts, appearance, fill order, and transitions, or apply a sample
+  look. Animations are disabled on e-paper.
+  See the [Progress guide](docs/user/widgets/progress.md).
+* Add 20 shared USB/BLE host layouts, including US International, European
+  layouts, and Brazilian ABNT2, with one table-driven mapping engine.
+  Add literal Type text actions for up to
+  2,048 UTF-8 bytes, common accents, optional Enter/Tab output, typing progress,
+  and cancellation. Larger messages use sequential caller-managed chunks.
+  Invalid, oversized, or unsupported text is rejected before output.
+  Layout changes affect existing macros without migrating them; raw
+  `hid:XX` keys retain physical-key control.
+  See the [HID guide](docs/user/integrations/keyboard-mouse-gamepad.md).
+* Add optional automatic typing after a Voice Note is transcribed, using the
+  existing keyboard connection without changing recording or processing.
+  Add latest-transcript text and note ID bindings for preview and manual typing.
+  Automatic typing requests last until reboot and are attempted once.
+  See the [Voice Notes guide](docs/user/media/voice-notes.md#type-a-transcript-on-a-connected-computer).
+* Enable native Extensions on both reTerminal Sticky Interactive variants.
+  See the [Sticky board reference](src/boards/reterminal-sticky-interactive/README.md).
+* Add an interactive Calculator Extension with immediate arithmetic, memory
+  keys, configurable colors and fonts, and device-managed tap feedback.
+  See the [Calculator reference](extensions/calculator/README.md).
+* Add an optional shutdown message and delay to reTerminal Sticky's Shutdown
+  action. A message requests a full e-paper refresh and remains visible after
+  power-off; shutdown waits for message presentation and the configured minimum
+  delay, leaving time for button feedback. A final full refresh holds the retained
+  image against later partial updates. Unacknowledged messages time out
+  without powering off.
+  Existing assignments keep immediate behavior with no message.
+* Add JC3636W518 SD-primary USB-only and BLE-only HID
+  firmware targets. All SD variants prefer PSRAM for ordinary allocations
+  larger than 128 bytes. BLE requires further physical workload validation;
+  the combined USB/BLE target is excluded after initial memory testing.
+
+### Changed
+
+* Combine portal binding and expression authoring in one Binding editor with
+  progressive source selection, expression templates, reversible syntax editing,
+  inline validation, and Start over. Preserve compatible formatting and fallbacks
+  when changing sources, restore HA entity details when reopening bindings, and
+  keep the dialog layout stable.
+  See the [binding guide](docs/user/pads/bindings.md).
+* Move editable-field binding previews into the Binding editor and remove
+  automatic previews from the button inspector and named pad bindings.
+  Test completed selections and committed formatting or fallback changes through
+  a coalesced, single-flight queue, with a refresh icon for explicit testing.
+  Typing does not evaluate bindings, stale results are identified, and failed
+  tests do not retry automatically.
+* Use synchronized double-buffered presentation across all ESP32-P4 MIPI-DSI
+  profiles to avoid split-frame tearing. Native orientation retains dirty-area
+  rendering; rotated orientations use a logical PSRAM framebuffer and hardware
+  rotation before presentation. Preserve independent rendering rollback options.
+* Improve ESP32-P4 display rendering with hardware acceleration for supported
+  drawing operations and reusable patterned-fill masks. Enable bounded,
+  PSRAM-only pattern caches on supported ESP32-S3 LCD/AMOLED boards as well.
+  Keep detailed display-performance diagnostics disabled on every board.
+* Show save progress for Pad and Button Defaults, including the current pad
+  and artwork preparation, upload, and save stages when regenerating icons.
+  Reuse the pad editor's dialog to block editing and navigation during saving
+  and report partial failures after defaults have been saved.
+* Use black-and-white appearance defaults on interactive e-paper devices,
+  including 2 px button borders and gauge and bar-chart track outlines.
+  Existing saved overrides remain in effect. LCD boards retain their existing
+  defaults. See [interactive e-paper](docs/user/specialized/interactive-epaper.md).
+* Use a final full refresh for automatic shutdown notices on e-paper after
+  presentation acknowledgement and one second of settling. Hold display updates
+  until power-off and release the hold on cancellation or failure.
+* Default to preferring PSRAM for ordinary allocations larger than 512 bytes
+  when PSRAM is available, preserving explicit board overrides.
+* Default BLE HID support off globally, with explicit opt-ins preserving
+  existing supported boards. Advertise E1003 Interactive BLE HID in installer
+  metadata. Runtime HID selection still defaults Off.
+
+### Fixed
+
+* Prevent Save volume and Save brightness actions from crashing when invoked
+  on a PSRAM-backed display task. Persist the selected level on the main loop
+  and continue the action list only after a successful save.
+* Preserve saved-pad HA subscriptions and cached values when testing unsaved
+  bindings. Add and remove preview subscriptions on the existing connection,
+  expire preview-only references after 60 seconds, and reject late replies and
+  events from retired subscription lifetimes. Preserve authentication rejection,
+  memory limits, and bounded retry backoff.
+  See the [HA integration guide](docs/user/integrations/home-assistant.md#display-live-entity-state).
+* Prevent Voice Notes list polling from blocking boot on slow SD storage.
+  Cache artifact availability and titles in the existing filesystem index,
+  recover interrupted updates, and defer catalog preparation and automatic
+  processing until normal runtime starts. Bound portal list requests and back
+  off polling after failures.
+* Prevent Voice Notes detail requests from blocking the networking task during
+  result saves. Load details on a storage worker with bounded admission, a
+  timeout, and cancellation when the browser disconnects.
+* Allow incompatible saved alarm, shutter session, darkroom relay, and camera
+  motion actions to be replaced from the portal. Show a warning and load safe
+  defaults instead of blocking Save. Loading does not rewrite saved files;
+  failed saves preserve them, and read or allocation failures remain errors.
+  When recovering an alarm, saving either section also replaces the other
+  section with defaults. Verified replacements remain loadable after reboot.
+* Preserve explicit track outline settings when editing pads, and prevent
+  saving or importing with unavailable firmware appearance defaults.
+* Play the configured Long-Press Feedback sound for hardware button holds.
+  Preserve tap feedback and suppress feedback when an action already produces
+  audio.
+* Refresh cached portal JavaScript and styles after every firmware build, even
+  when the release version is unchanged. Share one timestamp-based build ID
+  across bundled and optional assets, while retaining immutable browser caching
+  for repeat visits. Unversioned or stale-ID requests are not cached; local
+  portal development keeps its existing reload behavior.
+* Defer full-frame display rotation when OTA becomes active while waiting for
+  DMA access. Release the DMA token without changing scanout ownership, then
+  redraw when rendering resumes after OTA ends.
+* Include HTTP/TLS error codes and internal RAM/PSRAM availability in Voice Notes
+  transport failure logs instead of suggesting only a connectivity problem.
+  Keep TLS allocation and retry behavior unchanged.
 
 ## [1.50.0] - 2026-11-21
 

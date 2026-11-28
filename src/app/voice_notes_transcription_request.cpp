@@ -139,6 +139,7 @@ bool voice_notes_transcription_request(const VoiceNotesServiceConfig& config, Fi
     http.addHeader("Content-Type", String("multipart/form-data; boundary=") + kBoundary);
     const auto close = [&http, &client]() { voice_notes_transport::close(http, client); };
     result.status = http.sendRequest("POST", &upload, upload.size());
+    voice_notes_transport::log_transport_failure("Transcription", result.status, client);
     net_activity_mark(NET_CH_HTTP);
     heap_caps_free(prefix);
     if (!voice_notes_transcription_checkpoint(ota_epoch, generation)) {
@@ -176,7 +177,7 @@ bool voice_notes_transcription_request(const VoiceNotesServiceConfig& config, Fi
                 if (result.status == 400 || result.status == 415 || result.status == 422)
                     result.outcome = VoiceNotesRequestOutcome::NoteFailure;
                 result.error = result.status > 0 ? "Transcription service rejected request; check the serial log for HTTP status"
-                                                : "Transcription connection failed; check connectivity and retry";
+                                                : "Transcription transport failed; see serial TLS/memory diagnostics";
                 break;
         }
         return false;
@@ -210,7 +211,8 @@ bool voice_notes_transcription_request(const VoiceNotesServiceConfig& config, Fi
         return false;
     }
     const char* text = document["text"];
-    if (!*text) text = "No speech detected";
+    result.no_speech = !*text;
+    if (result.no_speech) text = "No speech detected";
     const size_t length = strlen(text);
     result.text = static_cast<char*>(heap_caps_malloc(length + 1, kPsramCaps));
     if (!result.text) { result.outcome = VoiceNotesRequestOutcome::ResourceFailure; result.error = "Transcript allocation failed"; return false; }

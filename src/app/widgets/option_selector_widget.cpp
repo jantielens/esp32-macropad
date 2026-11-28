@@ -11,6 +11,7 @@
 #include "../log_manager.h"
 #include "../pad_binding.h"
 #include "../pad_overlay.h"
+#include "../pad_validate.h"
 #include "../swipe_actions.h"
 #include <new>
 #include <stdio.h>
@@ -425,6 +426,8 @@ void describe(JsonObject& out) {
                              "widget_option_selected_bg_color"}) {
         JsonObject field = fields.createNestedObject();
         field["name"] = name; field["type"] = "color";
+        if (!strcmp(name, "widget_option_selected_fg_color")) field["default"] = DEFAULT_WIDGET_OPTION_SELECTED_FG_COLOR;
+        if (!strcmp(name, "widget_option_selected_bg_color")) field["default"] = DEFAULT_WIDGET_OPTION_SELECTED_BG_COLOR;
     }
     const char* size_names[] = {"widget_option_font_size", "widget_option_icon_size_pct",
                                 "widget_option_icon_badge_padding", "widget_option_inset"};
@@ -467,6 +470,15 @@ void describe(JsonObject& out) {
 
 const WidgetPreview preview{"Option selector", "view_week"};
 
+void visit_icon_metadata(JsonObjectConst button, WidgetIconMetadataVisitor visitor, void* context) {
+    for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
+        char field[48];
+        if (index == 0) snprintf(field, sizeof(field), "widget_option_icon");
+        else snprintf(field, sizeof(field), "widget_option_icon_%u", index + 1);
+        if (button[field].is<JsonObjectConst>()) visitor(index + 1, button[field], context);
+    }
+}
+
 } // namespace option_selector_widget_impl
 
 static const WidgetType option_selector_widget_type{
@@ -480,7 +492,8 @@ static const WidgetType option_selector_widget_type{
     option_selector_widget_impl::show, option_selector_widget_impl::hide, option_selector_widget_impl::validate,
     &option_selector_widget_impl::preview, option_selector_widget_impl::cancel_input, option_selector_parse_config,
     option_selector_retain_config, option_selector_release_config, option_selector_visit_resources,
-    nullptr, nullptr, false
+    nullptr, nullptr, false, option_selector_widget_impl::visit_icon_metadata,
+    pad_option_icon_render_key, nullptr
 };
 static struct OptionSelectorRegistration {
     OptionSelectorRegistration() { widget_register(&option_selector_widget_type); }

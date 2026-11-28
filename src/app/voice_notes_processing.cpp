@@ -12,6 +12,12 @@
 #include "rtos_task_utils.h"
 #include "time_service.h"
 #include "voice_wav.h"
+#include "action_continuation.h"
+#include "keyboard_hid.h"
+#if HAS_DISPLAY && HAS_PSRAM
+#include "binding_value_json.h"
+#include "loaded_data.h"
+#endif
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
@@ -69,6 +75,61 @@ bool g_pending_tx = false;
 bool g_pending_llm = false;
 bool g_refresh = true;
 char g_last_saved[32] = {};
+#if HAS_DISPLAY && HAS_PSRAM
+LoadedDataSnapshot* g_latest_transcript = nullptr;
+
+LoadedDataSnapshot* acquire_latest_transcript() {
+    if (!g_mutex) return nullptr;
+    xSemaphoreTake(g_mutex, portMAX_DELAY);
+    LoadedDataSnapshot* snapshot = g_latest_transcript;
+    if (snapshot) snapshot->retain();
+    xSemaphoreGive(g_mutex);
+    return snapshot;
+}
+
+void publish_latest_transcript(const char* id, const char* text) {
+    LoadedDataSnapshot* snapshot = LoadedDataSnapshot::create();
+    if (snapshot) {
+        snapshot->document()["id"] = JsonString(id, JsonString::Copied);
+        snapshot->document()["text"] = JsonString(text, JsonString::Copied);
+        if (snapshot->document().overflowed()) {
+            snapshot->release();
+            snapshot = nullptr;
+        }
+    }
+    xSemaphoreTake(g_mutex, portMAX_DELAY);
+    LoadedDataSnapshot* previous = g_latest_transcript;
+    g_latest_transcript = snapshot;
+    xSemaphoreGive(g_mutex);
+    if (previous) previous->release();
+    if (!snapshot) LOGE(TAG, "Cannot publish latest transcript note=%s", id);
+    display_manager_request_binding_refresh();
+}
+#endif
+
+void type_transcript_if_requested(const char* id, const VoiceNotesRequestResult& response) {
+    if (!voice_notes_take_typing_request(id)) return;
+    if (response.no_speech || !response.text || !response.text[0]) {
+        LOGW(TAG, "Transcript saved; typing skipped note=%s reason=no_speech", id);
+        return;
+    }
+#if (HAS_DISPLAY || HAS_BUTTON) && (HAS_BLE_HID || HAS_USB_HID)
+    uint32_t token = 0;
+    if (!action_continuation_begin(nullptr, 0, "Voice note typing", &token)) {
+        LOGW(TAG, "Transcript saved; typing failed note=%s reason=continuations_busy", id);
+        return;
+    }
+    if (!keyboard_hid_request_text(response.text, token)) {
+        action_continuation_release(token);
+        LOGW(TAG, "Transcript saved; typing failed note=%s keyboard=%s", id, keyboard_hid_status());
+        return;
+    }
+    action_continuation_mark_pending(token);
+    LOGI(TAG, "Transcript saved; typing started note=%s", id);
+#else
+    LOGW(TAG, "Transcript saved; typing failed note=%s reason=keyboard_unavailable", id);
+#endif
+}
 
 uint64_t now_ms() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000; }
 uint64_t deadline(uint64_t now, uint64_t delay) {
@@ -260,7 +321,13 @@ VoiceNotesRequestOutcome transcribe(Job& job, bool replace, uint64_t& cooldown) 
                         error = "Recording or update interrupted transcription";
                         outcome = VoiceNotesRequestOutcome::Interrupted;
                     } else if (saved == SaveOutcome::Failed) error = "Could not save transcript";
-                    else outcome = VoiceNotesRequestOutcome::Success;
+                    else {
+                        outcome = VoiceNotesRequestOutcome::Success;
+#if HAS_DISPLAY && HAS_PSRAM
+                        publish_latest_transcript(job.id, response.text);
+#endif
+                        type_transcript_if_requested(job.id, response);
+                    }
                 }
             }
         }
@@ -441,10 +508,13 @@ void log_retry(const char* service, const Retry& retry, const PassService& pass)
 
 void worker(void*) {
     uint64_t next_scan = 0;
+    uint32_t catalog_revision = 0;
     for (;;) {
         VoiceNoteSnapshot recorder = {};
         voice_notes_snapshot(&recorder);
-        const bool discovery_available = !recorder.session_active && !ota_activity_is_busy();
+        const bool discovery_available = voice_notes_catalog_ready() &&
+            !recorder.session_active && !ota_activity_is_busy();
+        const uint32_t revision = voice_notes_catalog_revision();
         xSemaphoreTake(g_mutex, portMAX_DELAY);
         if (recorder.last_clip[0] && strcmp(recorder.last_clip, g_last_saved) != 0) {
             strlcpy(g_last_saved, recorder.last_clip, sizeof(g_last_saved));
@@ -453,23 +523,28 @@ void worker(void*) {
         }
         Work work = g_work;
         const bool scan = discovery_available && work == Work::None && g_config && g_config->auto_process &&
-                          (g_refresh || now_ms() >= next_scan);
-        const bool scan_llm = scan && configured(g_config->llm);
+                          (g_refresh || revision != catalog_revision || now_ms() >= next_scan);
+        const bool scan_tx = scan && !g_retry[0].setup_blocked && g_retry[0].failures < 4;
+        const bool scan_llm = scan && configured(g_config->llm) &&
+            !g_retry[1].setup_blocked && g_retry[1].failures < 4;
         if (scan) g_refresh = false;
         xSemaphoreGive(g_mutex);
         if (scan) {
             VoiceNoteCursor cursor = {}, candidate = {};
-            const VoiceNoteCandidate tx = voice_notes_next_candidate(cursor, &candidate, true, false);
+            const VoiceNoteCandidate tx = scan_tx
+                ? voice_notes_next_candidate(cursor, &candidate, true, false) : VoiceNoteCandidate::None;
             const VoiceNoteCandidate llm = scan_llm
                 ? voice_notes_next_candidate(cursor, &candidate, false, true) : VoiceNoteCandidate::None;
             xSemaphoreTake(g_mutex, portMAX_DELAY);
             if (tx == VoiceNoteCandidate::Interrupted || llm == VoiceNoteCandidate::Interrupted) {
                 g_refresh = true;
             } else {
-                g_pending_tx = tx != VoiceNoteCandidate::None;
-                g_pending_llm = llm != VoiceNoteCandidate::None;
-                next_scan = deadline(now_ms(), 5000);
+                if (scan_tx) g_pending_tx = tx != VoiceNoteCandidate::None;
+                if (scan_llm) g_pending_llm = llm != VoiceNoteCandidate::None;
+                catalog_revision = revision;
+                next_scan = UINT64_MAX;
                 if (tx == VoiceNoteCandidate::Error || llm == VoiceNoteCandidate::Error) {
+                    next_scan = deadline(now_ms(), 30000);
                     for (auto& retry : g_retry) {
                         if (retry.failures < 4 && now_ms() >= retry.retry_until &&
                             now_ms() >= retry.cooldown_until && !retry.setup_blocked)
@@ -481,7 +556,7 @@ void worker(void*) {
         }
         update_processing();
         xSemaphoreTake(g_mutex, portMAX_DELAY);
-        if (g_work == Work::None && g_config && g_config->auto_process &&
+        if (voice_notes_catalog_ready() && g_work == Work::None && g_config && g_config->auto_process &&
             g_processing.state == VoiceNotesProcessingState::Waiting &&
             g_processing.reason == VoiceNotesProcessingReason::None) {
             Job* job = static_cast<Job*>(heap_caps_malloc(sizeof(Job), kPsramCaps));
@@ -671,6 +746,29 @@ void worker(void*) {
 }
 }
 
+#if HAS_DISPLAY && HAS_PSRAM
+BindingResolverStatus voice_notes_latest_transcript_resolve(const char* key, char* out, size_t size) {
+    if (strcmp(key, "id") && strcmp(key, "text")) return BINDING_RESOLVER_UNKNOWN;
+    LoadedDataSnapshot* snapshot = acquire_latest_transcript();
+    if (!snapshot) return BINDING_RESOLVER_UNAVAILABLE;
+    const JsonVariantConst value = snapshot->data()[key];
+    const bool resolved = binding_template_checked_resolution_active()
+        ? binding_value_scalar_json(value, out, size)
+        : binding_value_scalar_json_preview(value, out, size);
+    snapshot->release();
+    return resolved ? BINDING_RESOLVER_RESOLVED : BINDING_RESOLVER_UNAVAILABLE;
+}
+
+BindingResolverStatus voice_notes_latest_transcript_acquire_text(BindingTextView* out) {
+    LoadedDataSnapshot* snapshot = acquire_latest_transcript();
+    if (!snapshot) return BINDING_RESOLVER_UNAVAILABLE;
+    out->text = snapshot->data()["text"].as<const char*>();
+    out->owner = snapshot;
+    out->release = [](void* owner) { static_cast<LoadedDataSnapshot*>(owner)->release(); };
+    return BINDING_RESOLVER_RESOLVED;
+}
+#endif
+
 bool voice_notes_normalize_endpoint(const char* input, char* output, size_t capacity) {
     if (!input || !output || !capacity) return false;
     const size_t length = strlen(input);
@@ -791,7 +889,8 @@ bool voice_notes_processing_init() {
 
 static VoiceNotesProcessingStart admit(const char* id, Work work, bool needs_tx, bool needs_llm,
                                        bool llm_depends_on_tx = false) {
-    if (!g_mutex || !g_config || !g_initialized) return VoiceNotesProcessingStart::Unavailable;
+    if (!g_mutex || !g_config || !g_initialized || !voice_notes_catalog_ready())
+        return VoiceNotesProcessingStart::Unavailable;
     if (ota_activity_is_busy()) return VoiceNotesProcessingStart::Busy;
     VoiceNoteSnapshot recorder = {};
     voice_notes_snapshot(&recorder);
@@ -856,6 +955,7 @@ VoiceNotesProcessingStart voice_notes_processing_start() {
 }
 VoiceNotesProcessingStart voice_notes_processing_start(const char* id, VoiceNotesProcessingMode mode) {
     if (!voice_notes_id_valid(id)) return VoiceNotesProcessingStart::InvalidId;
+    if (!voice_notes_catalog_ready()) return VoiceNotesProcessingStart::Unavailable;
     if (!voice_notes_exists(id)) return VoiceNotesProcessingStart::NotFound;
     const bool tx = voice_notes_has_artifact(id, VoiceNoteArtifact::Transcript);
     const bool llm = voice_notes_has_artifact(id, VoiceNoteArtifact::Enrichment);

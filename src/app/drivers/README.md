@@ -84,6 +84,8 @@ python3 tools/generate-board-driver-table.py --update-drivers-readme
 | Board | Display backend | Panel | Bus | Res | Rot | Touch backend | Notes |
 |---|---|---|---:|---:|---:|---|---|
 | crowpanel-4.2-interactive | CROWPANEL_42 | SSD1683 | SPI | 400×300 | 0 | none |  |
+| crowpanel-9-advanced | EK79007_DSI | EK79007 | DSI | 1024×600 | 0 | GT911 |  |
+| crowpanel-9-advanced-sd | EK79007_DSI | EK79007 | DSI | 1024×600 | 0 | GT911 |  |
 | cyd-v2 | TFT_ESPI | ILI9341 | SPI | 320×240 | 1 | XPT2046 | inversion on, gamma fix |
 | esp32-4848S040 | ST7701_RGB | ST7701 | SPI | 480×480 | 0 | GT911 |  |
 | esp32-p4-lcd4b | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
@@ -99,6 +101,8 @@ python3 tools/generate-board-driver-table.py --update-drivers-readme
 | jc3248w535 | ARDUINO_GFX | AXS15231B | QSPI | 320×480 | 1 | AXS15231B |  |
 | jc3636w518 | ARDUINO_GFX_ST77916 | ST77916 | QSPI | 360×360 | 0 | CST816S |  |
 | jc3636w518-sd | ARDUINO_GFX_ST77916 | ST77916 | QSPI | 360×360 | 0 | CST816S |  |
+| jc3636w518-sd-ble | ARDUINO_GFX_ST77916 | ST77916 | QSPI | 360×360 | 0 | CST816S |  |
+| jc3636w518-sd-usb | ARDUINO_GFX_ST77916 | ST77916 | QSPI | 360×360 | 0 | CST816S |  |
 | jc4827w543c | ARDUINO_GFX_NV3041A | NV3041A | QSPI | 480×272 | 0 | GT911 | hardware validated by @00lems00 (#81) |
 | jc4880p433 | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
 | jc4880p433-darkroom | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |

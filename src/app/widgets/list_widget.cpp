@@ -879,7 +879,7 @@ static const WidgetType list_widget_type{
     list_widget_impl::show, list_widget_impl::hide, list_widget_impl::validate,
     &list_widget_impl::preview, list_widget_impl::cancel_input,
     list_parse_config, list_retain_config, list_release_config, list_visit_resources,
-    nullptr, list_validate_pad_context, true
+    nullptr, list_validate_pad_context, true, nullptr, nullptr, nullptr
 };
 static struct ListWidgetRegistration {
     ListWidgetRegistration() { widget_register(&list_widget_type); }

@@ -484,6 +484,9 @@ void PadScreen::buildTiles() {
                             static_cast<lv_event_code_t>(LV_EVENT_ALL | LV_EVENT_PREPROCESS), &tile);
                     }
                     wt->createUI(widget_parent, &tile.widget_cfg, &bcfg, &r, &scale, &tile.widget_state);
+                    if (wt->attachIcons)
+                        wt->attachIcons(&tile.widget_state, pageIndex,
+                                        i >= cfg->main_button_count, bcfg.col, bcfg.row);
 #if HAS_PSRAM
                     if (strcmp(wt->name, "list") == 0) {
                         lv_obj_clear_flag(widget_parent, LV_OBJ_FLAG_GESTURE_BUBBLE);

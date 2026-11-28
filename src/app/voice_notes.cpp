@@ -37,10 +37,16 @@ constexpr uint64_t kStallTimeoutUs = 2000000;
 constexpr uint64_t kCapacityCheckUs = 1000000;
 constexpr uint64_t kBaseReserve = 65536;
 constexpr size_t kPathSize = 96;
-const char* const kIndexFields[] = {"size_bytes", "duration_ms", "sample_rate", "channels"};
-FsIndexedStore g_store(kDirectory, kIndexFields, 4, nullptr, 0, ".wav",
+const char* const kIndexFields[] = {"size_bytes", "duration_ms", "sample_rate", "channels",
+                                  "has_transcript", "has_enrichment", "title", "enrichment_error"};
+const FsIndexedStoreRootField kRootFields[] = {
+    {"artifact_schema", FsIndexedStoreRootField::TYPE_UINT32, {.default_uint32 = 0}},
+};
+FsIndexedStore g_store(kDirectory, kIndexFields, 8, kRootFields, 1, ".wav",
                        voice_notes_metadata_read_metadata);
 std::atomic<uint32_t> g_catalog_revision{0};
+std::atomic<bool> g_catalog_ready{false};
+std::atomic<bool> g_runtime_ready{false};
 SemaphoreHandle_t g_catalog_mutex = nullptr;
 TaskHandle_t g_worker = nullptr;
 TaskHandle_t g_capture_worker = nullptr;
@@ -53,6 +59,8 @@ uint32_t g_token = 0;
 uint64_t g_command_queued_us = 0;
 bool g_command_pending = false;
 bool g_command_busy = false;
+bool g_type_after_transcription = false;
+char g_typing_note_id[17] = {};
 bool g_terminating = false;
 bool g_cancel_requested = false;
 bool g_cleanup_blocked = false;
@@ -447,7 +455,7 @@ QueueResult drain_queue(Session& session) {
     }
 }
 
-bool publish(Session& session) {
+bool publish(Session& session, bool type_after_transcription = false) {
     LOGI(TAG, "Save started note=%s bytes=%lu", session.id, (unsigned long)session.data_bytes);
     const bool stopped = stop_sampling(session, false);
     if (!stopped) return false;
@@ -500,6 +508,8 @@ bool publish(Session& session) {
         portENTER_CRITICAL(&g_mux);
         if (!g_cancel_requested) {
             strlcpy(g_snapshot.last_clip, session.id, sizeof(g_snapshot.last_clip));
+            if (type_after_transcription)
+                strlcpy(g_typing_note_id, session.id, sizeof(g_typing_note_id));
             success = true;
         }
         portEXIT_CRITICAL(&g_mux);
@@ -509,6 +519,7 @@ bool publish(Session& session) {
         if (!removed) LOGE(TAG, "Cannot remove unpublished note");
     }
     if (renamed) g_catalog_revision.fetch_add(1, std::memory_order_release);
+    if (!success && !cancelled()) g_catalog_ready.store(false, std::memory_order_release);
     xSemaphoreGive(g_catalog_mutex);
     if (!success && !cancelled()) set_error("Cannot publish recording", true);
     return success;
@@ -537,15 +548,83 @@ bool finish_session(Session& session, uint32_t token, bool succeeded, bool disca
     return cleaned;
 }
 
+bool catalog_checkpoint() {
+    vTaskDelay(pdMS_TO_TICKS(1));
+    return !ota_activity_is_busy();
+}
+
+bool prepare_catalog() {
+    if (!g_store.begin(catalog_checkpoint)) return false;
+    uint32_t schema = 0;
+    if (!g_store.get_root_uint32("artifact_schema", schema)) return false;
+    bool complete = true;
+    {
+        BasicJsonDocument<PsramJsonAllocator> manifest(4096);
+        if (!g_store.copy_manifest(manifest, true)) return false;
+        for (JsonObjectConst entry : manifest["entries"].as<JsonArrayConst>()) {
+            if (!entry["has_transcript"].is<bool>() || !entry["has_enrichment"].is<bool>() ||
+                !entry.containsKey("title") || !entry["enrichment_error"].is<const char*>()) {
+                complete = false;
+                break;
+            }
+        }
+    }
+    if (schema != 1 || !complete) {
+        LOGI(TAG, "Reconciling note artifact index");
+        if (!g_store.refresh_metadata(catalog_checkpoint) ||
+            !g_store.set_root_uint32("artifact_schema", 1)) return false;
+    }
+    File directory = Storage.open(kDirectory);
+    if (!directory || !directory.isDirectory()) return false;
+    for (File entry = directory.openNextFile(); entry; entry = directory.openNextFile()) {
+        const String name = entry.name();
+        entry.close();
+        if (!catalog_checkpoint()) { directory.close(); return false; }
+        if (name.endsWith(".wav.tmp")) {
+            const StorageMutationGuard guard;
+            const String path = String(kDirectory) + "/" + name;
+            if (!guard || !Storage.remove(path.c_str())) {
+                LOGE(TAG, "Cannot remove stale %s", path.c_str());
+                directory.close();
+                return false;
+            }
+        }
+    }
+    directory.close();
+    return true;
+}
+
 void worker(void*) {
     Session session;
     for (;;) {
+        VoiceNoteSnapshot recorder = {};
+        voice_notes_snapshot(&recorder);
+        if (!g_catalog_ready.load(std::memory_order_acquire) && !recorder.session_active) {
+            if (!g_runtime_ready.load(std::memory_order_acquire) || ota_activity_is_busy()) {
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+                continue;
+            }
+            xSemaphoreTake(g_catalog_mutex, portMAX_DELAY);
+            const bool ready = prepare_catalog();
+            if (ready) {
+                g_catalog_revision.fetch_add(1, std::memory_order_release);
+                g_catalog_ready.store(true, std::memory_order_release);
+            }
+            xSemaphoreGive(g_catalog_mutex);
+            if (!ready) {
+                LOGE(TAG, "Note catalog preparation failed; retrying");
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+                continue;
+            }
+            LOGI(TAG, "Note catalog ready");
+        }
         portENTER_CRITICAL(&g_mux);
         const bool cancel = g_cancel_requested;
         const bool pending = g_command_pending;
         const VoiceNoteCommand command = g_command;
         const uint32_t token = g_token;
         const uint64_t queued_us = g_command_queued_us;
+        const bool type_after_transcription = g_type_after_transcription;
         if (pending) {
             g_command_pending = false;
             g_token = 0;
@@ -618,7 +697,7 @@ void worker(void*) {
                 }
             } else if (command == VoiceNoteCommand::Save) {
                 SaveTiming timing(queued_us);
-                const bool saved = publish(session);
+                const bool saved = publish(session, type_after_transcription);
                 const bool cleaned = finish_session(session, token, saved, cancelled());
                 timing.report(session, saved, cleaned);
             } else {
@@ -653,27 +732,10 @@ void worker(void*) {
 
 bool voice_notes_init() {
     if (g_initialized) return true;
-    if (!storage_mount() || (!Storage.exists("/storage") && !Storage.mkdir("/storage")) ||
-        !g_store.begin()) {
+    if (!storage_mount() || (!Storage.exists("/storage") && !Storage.mkdir("/storage"))) {
         set_error("Recording storage initialization failed", true);
         return false;
     }
-    File directory = Storage.open(kDirectory);
-    if (!directory || !directory.isDirectory()) {
-        set_error("Recording directory unavailable", true);
-        return false;
-    }
-    File entry = directory.openNextFile();
-    while (entry) {
-        const String name = entry.name();
-        entry.close();
-        if (name.endsWith(".wav.tmp")) {
-            const String path = String(kDirectory) + "/" + name;
-            if (!Storage.remove(path.c_str())) LOGE(TAG, "Cannot remove stale %s", path.c_str());
-        }
-        entry = directory.openNextFile();
-    }
-    directory.close();
     g_catalog_mutex = xSemaphoreCreateMutex();
     if (!g_catalog_mutex) {
         set_error("Note catalog mutex allocation failed", true);
@@ -709,8 +771,23 @@ bool voice_notes_init() {
     return true;
 }
 
-bool voice_notes_command(VoiceNoteCommand command, uint32_t token) {
+void voice_notes_start_runtime() {
+    g_runtime_ready.store(true, std::memory_order_release);
+    if (g_worker) xTaskNotifyGive(g_worker);
+}
+
+bool voice_notes_catalog_ready() {
+    return g_catalog_ready.load(std::memory_order_acquire);
+}
+
+bool voice_notes_command(VoiceNoteCommand command, uint32_t token, bool type_after_transcription) {
     if (!g_initialized || !token) return false;
+    VoiceNoteSnapshot recorder = {};
+    voice_notes_snapshot(&recorder);
+    if (!voice_notes_catalog_ready() && !recorder.session_active) {
+        set_error("Note catalog preparing or unavailable", false);
+        return false;
+    }
     const uint64_t queued_us = (command == VoiceNoteCommand::Save || command == VoiceNoteCommand::Toggle)
         ? (uint64_t)esp_timer_get_time() : 0;
     portENTER_CRITICAL(&g_mux);
@@ -744,6 +821,7 @@ bool voice_notes_command(VoiceNoteCommand command, uint32_t token) {
         if (command == VoiceNoteCommand::Discard) g_snapshot.state = VoiceNoteState::Discarding;
     }
     g_command = command;
+    g_type_after_transcription = command == VoiceNoteCommand::Save && type_after_transcription;
     g_command_queued_us = queued_us;
     g_token = token;
     g_command_pending = true;
@@ -751,6 +829,15 @@ bool voice_notes_command(VoiceNoteCommand command, uint32_t token) {
     portEXIT_CRITICAL(&g_mux);
     xTaskNotifyGive(g_worker);
     return true;
+}
+
+bool voice_notes_take_typing_request(const char* id) {
+    if (!id || !id[0]) return false;
+    portENTER_CRITICAL(&g_mux);
+    const bool requested = strcmp(g_typing_note_id, id) == 0;
+    if (requested) g_typing_note_id[0] = '\0';
+    portEXIT_CRITICAL(&g_mux);
+    return requested;
 }
 
 void voice_notes_snapshot(VoiceNoteSnapshot* out) {
@@ -797,63 +884,14 @@ static bool artifact_path_if_present(const char* id, VoiceNoteArtifact artifact,
     return Storage.exists(path);
 }
 
-static bool populate_artifact_metadata(JsonObject entry, size_t allocation_limit) {
-    const char* id = entry["id"];
-    if (!id) return false;
-    char path[kPathSize];
-    entry["has_transcript"] = artifact_path_if_present(id, VoiceNoteArtifact::Transcript, path, sizeof(path));
-    const bool has_enrichment = artifact_path_if_present(id, VoiceNoteArtifact::Enrichment, path, sizeof(path));
-    entry["has_enrichment"] = has_enrichment;
-    entry["title"] = nullptr;
-    entry["enrichment_error"] = "";
-    if (!has_enrichment) return true;
-    File file = Storage.open(path, "r");
-    if (!file) {
-        entry["enrichment_error"] = "Saved title and summary unavailable";
-        return true;
-    }
-    BoundedPsramJsonAllocator allocator(allocation_limit);
-    JsonDocument filter(&allocator), saved(&allocator);
-    filter["enrichment"]["title"] = true;
-    if (filter.overflowed()) {
-        file.close();
-        return false;
-    }
-    const DeserializationError error = deserializeJson(saved, file, DeserializationOption::Filter(filter));
-    file.close();
-    if (error == DeserializationError::NoMemory || saved.overflowed()) return false;
-    JsonString title = saved["enrichment"]["title"].as<JsonString>();
-    bool nonblank = false;
-    if (title.c_str() && strlen(title.c_str()) == title.size()) {
-        for (size_t i = 0; i < title.size(); ++i) {
-            if (!isspace(static_cast<unsigned char>(title.c_str()[i]))) {
-                nonblank = true;
-                break;
-            }
-        }
-    }
-    if (error || !nonblank) entry["enrichment_error"] = "Saved title and summary are invalid";
-    else entry["title"] = JsonString(title.c_str(), title.size(), JsonString::Copied);
-    return true;
-}
-
 bool voice_notes_list(JsonDocument& output) {
-    if (!g_initialized || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
-    bool valid = g_store.copy_manifest(output);
-    JsonArray entries = output["entries"].as<JsonArray>();
-    valid = valid && !entries.isNull();
-    if (valid) {
-        for (JsonObject entry : entries) {
-            if (!populate_artifact_metadata(entry, heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
-                valid = false;
-                break;
-            }
-        }
-    }
-    valid = valid && !output.overflowed();
+    if (!voice_notes_catalog_ready() || xSemaphoreTake(g_catalog_mutex, 0) != pdTRUE) return false;
+    const bool valid = voice_notes_catalog_ready() && g_store.copy_manifest(output, true);
     if (!valid) {
         output.clear();
         LOGE(TAG, "Cannot build note catalog");
+    } else {
+        output.remove("artifact_schema");
     }
     xSemaphoreGive(g_catalog_mutex);
     return valid;
@@ -867,13 +905,13 @@ VoiceNoteRecentResult voice_notes_select_recent(JsonDocument& output, size_t lim
     VoiceNoteSnapshot before = {};
     voice_notes_snapshot(&before);
     if (before.session_active) return VoiceNoteRecentResult::Deferred;
-    if (!g_initialized || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE)
-        return VoiceNoteRecentResult::Error;
+    if (!voice_notes_catalog_ready() || xSemaphoreTake(g_catalog_mutex, 0) != pdTRUE)
+        return VoiceNoteRecentResult::Deferred;
     VoiceNoteSnapshot current = {};
     voice_notes_snapshot(&current);
     const bool interrupted = current.session_active ||
         current.recording_generation != before.recording_generation;
-    const bool copied = !interrupted && g_store.copy_recent(output, limit);
+    const bool copied = !interrupted && g_store.copy_recent(output, limit, true);
     xSemaphoreGive(g_catalog_mutex);
     if (interrupted) return VoiceNoteRecentResult::Deferred;
     if (!copied) {
@@ -887,15 +925,18 @@ VoiceNoteRecentResult voice_notes_enrich_recent(JsonObject entry) {
     VoiceNoteSnapshot before = {};
     voice_notes_snapshot(&before);
     if (before.session_active) return VoiceNoteRecentResult::Deferred;
-    if (!g_initialized || entry.isNull() || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE)
+    if (entry.isNull())
         return VoiceNoteRecentResult::Error;
+    if (!voice_notes_catalog_ready() || xSemaphoreTake(g_catalog_mutex, 0) != pdTRUE)
+        return VoiceNoteRecentResult::Deferred;
     VoiceNoteSnapshot current = {};
     voice_notes_snapshot(&current);
     const bool interrupted = current.session_active ||
         current.recording_generation != before.recording_generation;
     const char* id = entry["id"];
-    const bool valid = !interrupted && id && g_store.exists(id) &&
-        populate_artifact_metadata(entry, 32 * 1024);
+    char note_id[17] = {};
+    if (id) strlcpy(note_id, id, sizeof(note_id));
+    const bool valid = !interrupted && id && g_store.copy_entry(note_id, entry, true);
     xSemaphoreGive(g_catalog_mutex);
     if (interrupted) return VoiceNoteRecentResult::Deferred;
     if (!valid) {
@@ -906,14 +947,14 @@ VoiceNoteRecentResult voice_notes_enrich_recent(JsonObject entry) {
 }
 
 bool voice_notes_read_metadata(const char* id, JsonObject output) {
-    if (!g_initialized || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
-    const bool copied = g_store.copy_entry(id, output);
+    if (!voice_notes_catalog_ready() || xSemaphoreTake(g_catalog_mutex, 0) != pdTRUE) return false;
+    const bool copied = g_store.copy_entry(id, output, true);
     xSemaphoreGive(g_catalog_mutex);
     if (!copied) LOGE(TAG, "Cannot read note metadata");
     return copied;
 }
 bool voice_notes_exists(const char* id) {
-    if (!g_initialized || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
+    if (!voice_notes_catalog_ready() || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
     const bool result = g_store.exists(id);
     xSemaphoreGive(g_catalog_mutex);
     return result;
@@ -921,6 +962,7 @@ bool voice_notes_exists(const char* id) {
 VoiceNoteCandidate voice_notes_next_candidate(const VoiceNoteCursor& after, VoiceNoteCursor* next,
                                               bool transcription, bool enrichment) {
     if (!next || !g_initialized) return VoiceNoteCandidate::Error;
+    if (!voice_notes_catalog_ready()) return VoiceNoteCandidate::Interrupted;
     VoiceNoteSnapshot recorder = {};
     voice_notes_snapshot(&recorder);
     const uint32_t epoch = ota_activity_epoch();
@@ -939,7 +981,7 @@ VoiceNoteCandidate voice_notes_next_candidate(const VoiceNoteCursor& after, Voic
     }
     BoundedPsramJsonAllocator allocator(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     JsonDocument manifest(&allocator);
-    const bool copied = g_store.copy_manifest(manifest);
+    const bool copied = g_store.copy_manifest(manifest, true);
     JsonArrayConst entries = manifest["entries"].as<JsonArrayConst>();
     bool found = false;
     VoiceNoteCursor best = {};
@@ -960,14 +1002,12 @@ VoiceNoteCandidate voice_notes_next_candidate(const VoiceNoteCursor& after, Voic
                 (created == after.created_at && strcmp(id, after.id) <= 0)) continue;
             if (found && (created > best.created_at ||
                 (created == best.created_at && strcmp(id, best.id) >= 0))) continue;
-            char path[kPathSize];
-            const bool has_transcript =
-                artifact_path_if_present(id, VoiceNoteArtifact::Transcript, path, sizeof(path));
+            const bool has_transcript = entry["has_transcript"] | false;
             if (!has_transcript) {
                 if (!transcription) continue;
             } else {
                 if (!enrichment) continue;
-                if (artifact_path_if_present(id, VoiceNoteArtifact::Enrichment, path, sizeof(path))) continue;
+                if (entry["has_enrichment"] | false) continue;
             }
             best.created_at = created;
             strlcpy(best.id, id, sizeof(best.id));
@@ -985,7 +1025,7 @@ VoiceNoteCandidate voice_notes_next_candidate(const VoiceNoteCursor& after, Voic
     return VoiceNoteCandidate::Found;
 }
 VoiceNoteFileStatus voice_notes_open(const char* id, File* file) {
-    if (!g_initialized || !id || !file ||
+    if (!voice_notes_catalog_ready() || !id || !file ||
         xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return VoiceNoteFileStatus::Error;
     VoiceNoteFileStatus result = VoiceNoteFileStatus::NotFound;
     if (g_store.exists(id)) {
@@ -1019,18 +1059,16 @@ void voice_notes_close(File* file, const char* id) {
 }
 
 bool voice_notes_has_artifact(const char* id, VoiceNoteArtifact artifact) {
-    if (!g_initialized || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
-    char path[kPathSize];
-    bool result = false;
-    if (g_store.exists(id)) {
-        result = artifact_path_if_present(id, artifact, path, sizeof(path));
-    }
+    if (!voice_notes_catalog_ready() || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
+    BasicJsonDocument<PsramJsonAllocator> entry(1024);
+    const bool result = g_store.copy_entry(id, entry.to<JsonObject>(), true) &&
+        entry[artifact == VoiceNoteArtifact::Transcript ? "has_transcript" : "has_enrichment"].as<bool>();
     xSemaphoreGive(g_catalog_mutex);
     return result;
 }
 
 VoiceNoteFileStatus voice_notes_open_artifact(const char* id, VoiceNoteArtifact artifact, File* file) {
-    if (!g_initialized || !id || !file ||
+    if (!voice_notes_catalog_ready() || !id || !file ||
         xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return VoiceNoteFileStatus::Error;
     VoiceNoteFileStatus result = VoiceNoteFileStatus::NotFound;
     if (g_store.exists(id)) {
@@ -1046,34 +1084,55 @@ VoiceNoteFileStatus voice_notes_open_artifact(const char* id, VoiceNoteArtifact 
 
 bool voice_notes_write_artifact(const char* id, VoiceNoteArtifact artifact,
                                 const uint8_t* json, size_t length) {
-    if (!g_initialized || !id || !json || !length ||
+    if (!voice_notes_catalog_ready() || !id || !json || !length ||
         xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE) return false;
     bool leased = false;
     for (const auto& reader_id : g_reader_ids) leased |= strcmp(reader_id, id) == 0;
     const bool exists = leased && g_store.exists(id);
-    xSemaphoreGive(g_catalog_mutex);
-    if (!exists) return false;
     const StorageMutationGuard guard;
-    if (!guard) return false;
+    if (!exists || !guard) {
+        xSemaphoreGive(g_catalog_mutex);
+        return false;
+    }
+    // Persist invalidation before touching artifacts so a reboot repairs the index.
+    bool indexed = g_store.set_root_uint32("artifact_schema", 0);
+    if (!indexed) {
+        g_catalog_ready.store(false, std::memory_order_release);
+        xSemaphoreGive(g_catalog_mutex);
+        xTaskNotifyGive(g_worker);
+        LOGE(TAG, "Cannot invalidate artifact index for %s", id);
+        return false;
+    }
     char path[kPathSize], backup[kPathSize];
     snprintf(path, sizeof(path), "%s/%s%s", kDirectory, id, artifact_suffix(artifact));
     snprintf(backup, sizeof(backup), "%s/%s%s.bak", kDirectory, id, artifact_suffix(artifact));
+    bool restored = true;
     if (!Storage.exists(path) && Storage.exists(backup) && !Storage.rename(backup, path)) {
-        g_catalog_revision.fetch_add(1, std::memory_order_release);
+        restored = false;
         LOGE(TAG, "Cannot restore note artifact backup for %s", id);
-        return false;
     }
-    const bool written = storage_write_atomic(path, json, length);
+    const bool written = restored && storage_write_atomic(path, json, length);
+    BasicJsonDocument<PsramJsonAllocator> metadata(2048);
+    const String wav_path = g_store.data_path(id);
+    indexed = voice_notes_metadata_read_artifacts(wav_path.c_str(), metadata.to<JsonObject>()) &&
+        !metadata.overflowed() && g_store.patch_entry(id, metadata.as<JsonObject>()) &&
+        g_store.set_root_uint32("artifact_schema", 1);
+    g_catalog_ready.store(indexed, std::memory_order_release);
     g_catalog_revision.fetch_add(1, std::memory_order_release);
+    xSemaphoreGive(g_catalog_mutex);
+    if (!indexed) {
+        LOGE(TAG, "Cannot update artifact index for %s", id);
+        xTaskNotifyGive(g_worker);
+    }
     if (!written) {
         LOGE(TAG, "Cannot save note artifact for %s", id);
         return false;
     }
-    return true;
+    return indexed;
 }
 
 VoiceNoteFileStatus voice_notes_remove(const char* id) {
-    if (!g_initialized || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE)
+    if (!voice_notes_catalog_ready() || !id || xSemaphoreTake(g_catalog_mutex, portMAX_DELAY) != pdTRUE)
         return VoiceNoteFileStatus::Error;
     VoiceNoteFileStatus result = VoiceNoteFileStatus::NotFound;
     if (g_store.exists(id)) {
@@ -1082,7 +1141,7 @@ VoiceNoteFileStatus voice_notes_remove(const char* id) {
         if (busy) result = VoiceNoteFileStatus::Busy;
         else {
             const StorageMutationGuard guard;
-            bool removed = bool(guard);
+            bool removed = bool(guard) && g_store.set_root_uint32("artifact_schema", 0);
             char path[kPathSize];
             for (const char* suffix : {".json", ".json.bak", ".json.tmp",
                                        ".enrichment.json", ".enrichment.json.bak", ".enrichment.json.tmp"}) {
@@ -1095,6 +1154,11 @@ VoiceNoteFileStatus voice_notes_remove(const char* id) {
                 }
             }
             if (removed) removed = g_store.remove(id);
+            if (removed) removed = g_store.set_root_uint32("artifact_schema", 1);
+            if (!removed && guard) {
+                g_catalog_ready.store(false, std::memory_order_release);
+                xTaskNotifyGive(g_worker);
+            }
             if (guard) g_catalog_revision.fetch_add(1, std::memory_order_release);
             result = removed ? VoiceNoteFileStatus::Ready : VoiceNoteFileStatus::Error;
         }

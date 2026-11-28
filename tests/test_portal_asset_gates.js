@@ -14,7 +14,7 @@ try {
             'device_dialog.cpp', 'dialog_appearance.cpp', 'actions/notify_action.cpp', 'actions/confirm_action.cpp',
             'pad_binding.cpp', 'pad_resolve_request.cpp', 'data_stream.cpp', 'web_portal_pad.cpp',
             'widgets/bar_chart_widget.cpp', 'widgets/gauge_widget.cpp', 'widgets/sparkline_widget.cpp',
-            'widgets/face_widget.cpp'
+            'widgets/face_widget.cpp', 'widgets/progress_widget.cpp', 'widgets/state_icon_widget.cpp'
         ]) {
             const object = path.join(directory, 'module.o');
             execFileSync('c++', ['-std=c++17', '-c', 'src/app/' + module, '-o', object,
@@ -24,6 +24,18 @@ try {
                 module + ' must emit no code or data without a display (HAS_BUTTON=' + buttons + ')');
         }
     }
+    const disabledProgressObject = path.join(directory, 'progress-disabled.o');
+    execFileSync('c++', ['-std=c++17', '-c', 'src/app/widgets/progress_widget.cpp',
+        '-o', disabledProgressObject, '-DBOARD_CONFIG_H', '-DHAS_DISPLAY=1',
+        '-DHAS_PROGRESS_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
+    assert.equal(execFileSync('nm', ['--defined-only', disabledProgressObject], {encoding: 'utf8'}).trim(), '',
+        'Progress must emit no code or data when disabled on a display board');
+    const disabledStateObject = path.join(directory, 'state-icon-disabled.o');
+    execFileSync('c++', ['-std=c++17', '-c', 'src/app/widgets/state_icon_widget.cpp',
+        '-o', disabledStateObject, '-DBOARD_CONFIG_H', '-DHAS_DISPLAY=1',
+        '-DHAS_STATE_ICON_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
+    assert.equal(execFileSync('nm', ['--defined-only', disabledStateObject], {encoding: 'utf8'}).trim(), '',
+        'State icon must emit no code or data when disabled');
     for (const [flag, modules] of [
         ['HAS_EXTERNAL_DATA', ['external_data.cpp', 'external_data_config.cpp', 'ext_binding.cpp']],
         ['HAS_VOICE_NOTES', ['voice_notes.cpp', 'voice_notes_binding.cpp', 'voice_note_range.cpp', 'voice_notes_metadata.cpp',
@@ -69,6 +81,8 @@ try {
         ['esp32c3-withsensors', 'ESP32C3', false],
         ['esp32c3-withsensors', 'ESP32C3', false, ['HAS_BUTTON=1', 'HAS_MQTT=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_PROGRESS_WIDGET=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_STATE_ICON_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_FACE_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_EXTERNAL_DATA=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_BLE=0', 'HAS_BLE_HID=0']],
@@ -102,7 +116,7 @@ try {
         execFileSync('python3', ['tools/portal_assets.py', 'esp32-macropad', 'ESP32 Macropad',
             '--cpp-command', JSON.stringify(compiler), '--output-dir', output], {cwd: root, stdio: 'pipe'});
         const header = fs.readFileSync(path.join(output, 'web_assets.h'), 'utf8');
-        const {conditions, sizes} = JSON.parse(fs.readFileSync(path.join(output, 'portal-assets.json')));
+        const {build_id, conditions, sizes} = JSON.parse(fs.readFileSync(path.join(output, 'portal-assets.json')));
         const selected = execFileSync(compiler[0], [...compiler.slice(1), '-I' + output,
             '-E', '-P', '-x', 'c++', path.join(output, 'web_assets.h')],
         {cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, stdio: 'pipe'});
@@ -121,6 +135,11 @@ try {
         const shell = assets.get('shell_html_gz');
         const pad = assets.get('pad_editor_fragment_html_gz') || '';
         assert(js && css && shell);
+        assert(shell.includes('/portal.js?v=' + build_id));
+        assert(shell.includes('/portal-all.css?v=' + build_id));
+        for (const url of ['/portal_power_savings.js', '/portal-live-microphone.js']) {
+            if (shell.includes(url)) assert(shell.includes(url + '?v=' + build_id));
+        }
         for (const callback of ['uploadFirmware', 'saveFragmentConfig', 'init_wifi_fragment']) assert(js.includes(callback));
         for (const [gate, marker] of [
             ['HAS_DISPLAY', 'init_screen_preview_fragment'],
@@ -147,6 +166,12 @@ try {
             const enabled = conditions[gate];
             assert.equal(pad.includes('id="pad-edit-' + widget.type + '-widget-option"'), enabled, board + '/' + widget.type);
         }
+        const progressEnabled = conditions['HAS_DISPLAY && HAS_PROGRESS_WIDGET'];
+        assert.equal(pad.includes('id="pad-edit-progress-section"'), progressEnabled, board + '/progress editor');
+        assert.equal(js.includes('widget_progress_stagger_ms'), progressEnabled, board + '/progress script');
+        const stateEnabled = conditions['HAS_DISPLAY && HAS_STATE_ICON_WIDGET'];
+        assert.equal(pad.includes('id="pad-edit-state-icon-section"'), stateEnabled, board + '/state icon editor');
+        assert.equal(js.includes('PAD_STATE_ICON_MAX_MAPPINGS'), stateEnabled, board + '/state icon script');
         for (const [gate, symbol] of [
             ['ALARM_ENABLED', 'portal_alarms_js_gz'],
             ['HAS_EXTERNAL_DATA', 'portal_external_data_js_gz'],
@@ -178,7 +203,7 @@ try {
             ['function bindingValidateHomeConfig(', conditions.HAS_DISPLAY],
             ['function padButtonBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderToken(', conditions.HAS_DISPLAY],
-            ['function showBindingBuilder(', conditions.HAS_DISPLAY],
+            ['function expressionBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderFormatControlsHTML(', conditions.HAS_DISPLAY],
             ['const catalogBindingProvider=', conditions.HAS_DISPLAY],
             ['const mqttBindingProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
@@ -215,8 +240,10 @@ try {
         assert(!js.includes('portalStreamFetch'), 'Standalone microphone transport leaked into shared bundle');
         assert(!js.includes('init_bluetooth_fragment'), 'Standalone Bluetooth script leaked into shared bundle');
         if (!conditions.HAS_DISPLAY) assert(!js.includes('const padWidgetEditors='));
+        assert.equal(js.includes('extension_tick_interval_ms'),
+            !!(conditions.HAS_DISPLAY && conditions.HAS_NATIVE_EXTENSIONS), board + '/extension editor');
         if (board === 'reterminal-sticky-interactive' || overrides.includes('HAS_CAMERA=0')) {
-            for (const marker of ['widget_camera_scale', 'extension_tick_interval_ms', 'widget_waveform_sensor',
+            for (const marker of ['widget_camera_scale', 'widget_waveform_sensor',
                 'function actionEditorGamepadHTML(']) assert(!js.includes(marker), board + '/' + marker);
         }
         if (!conditions.HAS_MQTT) assert(!js.includes('function initMqttTriggers('));

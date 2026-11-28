@@ -21,7 +21,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 ## Flags (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:FLAGS -->
-Total flags: 394
+Total flags: 407
 
 ### Features (HAS_*)
 
@@ -31,7 +31,7 @@ Total flags: 394
 - **HAS_BACKLIGHT** default: `false` — Enable backlight control (typically via PWM).
 - **HAS_BATTERY_INFO** default: `false` — Enable shared battery telemetry, bindings, and metadata for boards with a battery provider.
 - **HAS_BLE** default: `false` — for boards without a display (e.g. ESP32-C3 sensor nodes).
-- **HAS_BLE_HID** default: `true` — Enable BLE HID keyboard support.
+- **HAS_BLE_HID** default: `false` — Enable BLE HID keyboard support.
 - **HAS_BOOT_LOGO** default: `(HAS_DISPLAY && HAS_FILESYSTEM && HAS_PSRAM)` — Enable an optional Storage-backed boot logo on display boards with PSRAM.
 - **HAS_BUILTIN_LED** default: `false` — Enable built-in status LED support.
 - **HAS_BUTTON** default: `false` — User Button (optional)
@@ -59,6 +59,7 @@ Total flags: 394
 - **HAS_MQTT** default: `true` — Enable MQTT and Home Assistant integration.
 - **HAS_MUSIC_ANALYSIS** default: `false` — Demand-driven Music MP3 RMS, peak, and spectrum bindings.
 - **HAS_NATIVE_EXTENSIONS** default: `false` — ELF modules loaded from persistent storage at startup.
+- **HAS_PROGRESS_WIDGET** default: `HAS_DISPLAY` — Enable the Progress widget and its portal editor on display-equipped boards.
 - **HAS_REMOTE_LOG** default: `false` — Include remote log capture, portal assets, and retained-crash retrieval.
 - **HAS_RTC** default: `false` — Restore and retain UTC using a board-selected hardware real-time clock.
 - **HAS_SCALE** default: `(HAS_SENSOR_HX711 || HAS_SENSOR_NAU7802)` — device class.
@@ -72,6 +73,7 @@ Total flags: 394
 - **HAS_SENSOR_NAU7802** default: `false` — NAU7802 24-bit I2C load-cell ADC.
 - **HAS_SENSOR_TSL2591** default: `false` — TSL2591 high-dynamic-range I2C light sensor (used for enlarger metering).
 - **HAS_SOUND_PLAYER** default: `HAS_AUDIO` — Defaults to HAS_AUDIO — enable audio to get sound player support.
+- **HAS_STATE_ICON_WIDGET** default: `(HAS_DISPLAY && HAS_PSRAM)` — Enable the State icon widget and editor where PSRAM can retain mapping assets.
 - **HAS_STORAGE_BROWSER** default: `HAS_FILESYSTEM` — Enable the portal and MCP browser for a filesystem partition or SD card.
 - **HAS_TOUCH** default: `false` — Enable touch input support.
 - **HAS_TTF_FONTS** default: `(HAS_DISPLAY && HAS_FILESYSTEM && HAS_PSRAM)` — Uploaded static TrueType fonts require LVGL, persistent storage, and PSRAM.
@@ -80,11 +82,12 @@ Total flags: 394
 
 ### Selectors (*_DRIVER)
 
+- **APPEARANCE_PROFILE** default: `APPEARANCE_PROFILE_LCD` (values: APPEARANCE_PROFILE_LCD, APPEARANCE_PROFILE_MONOCHROME) — Select the LCD appearance unless the board chooses another profile.
 - **AUDIO_INPUT_DRIVER** default: `AUDIO_INPUT_DRIVER_ES8311` (values: AUDIO_INPUT_DRIVER_ES8311, AUDIO_INPUT_DRIVER_STICKY_PDM) — Select the audio input HAL backend.
 - **AUDIO_OUTPUT_DRIVER** default: `AUDIO_OUTPUT_DRIVER_ES8311` (values: AUDIO_OUTPUT_DRIVER_ES8311, AUDIO_OUTPUT_DRIVER_ES8388, AUDIO_OUTPUT_DRIVER_PCM510XA, AUDIO_OUTPUT_DRIVER_STICKY_PWM) — Select the audio output HAL backend (one of the AUDIO_OUTPUT_DRIVER_* constants).
 - **BLE_BACKEND** default: `BLE_BACKEND_ARDUINO_CORE` (values: BLE_BACKEND_ARDUINO_CORE, BLE_BACKEND_NIMBLE_ARDUINO) — BLE implementation; existing boards retain the bundled Arduino core backend.
 - **CAMERA_DRIVER** default: `CAMERA_DRIVER_NONE` (values: CAMERA_DRIVER_OV02C10_P4) — Select the board-specific camera driver.
-- **DISPLAY_DRIVER** default: `DISPLAY_DRIVER_TFT_ESPI` (values: DISPLAY_DRIVER_ARDUINO_GFX, DISPLAY_DRIVER_ARDUINO_GFX_CO5300, DISPLAY_DRIVER_ARDUINO_GFX_NV3041A, DISPLAY_DRIVER_ARDUINO_GFX_ST77916, DISPLAY_DRIVER_CROWPANEL_42, DISPLAY_DRIVER_INKPLATE6FLICK, DISPLAY_DRIVER_IT8951, DISPLAY_DRIVER_JD9165_DSI, DISPLAY_DRIVER_ST7701_DSI, DISPLAY_DRIVER_ST7701_RGB, DISPLAY_DRIVER_ST7703_DSI, DISPLAY_DRIVER_STICKY_EPAPER, DISPLAY_DRIVER_TAB5_DSI, DISPLAY_DRIVER_TFT_ESPI) — Select the display HAL backend (one of the DISPLAY_DRIVER_* constants).
+- **DISPLAY_DRIVER** default: `DISPLAY_DRIVER_TFT_ESPI` (values: DISPLAY_DRIVER_ARDUINO_GFX, DISPLAY_DRIVER_ARDUINO_GFX_CO5300, DISPLAY_DRIVER_ARDUINO_GFX_NV3041A, DISPLAY_DRIVER_ARDUINO_GFX_ST77916, DISPLAY_DRIVER_CROWPANEL_42, DISPLAY_DRIVER_EK79007_DSI, DISPLAY_DRIVER_INKPLATE6FLICK, DISPLAY_DRIVER_IT8951, DISPLAY_DRIVER_JD9165_DSI, DISPLAY_DRIVER_ST7701_DSI, DISPLAY_DRIVER_ST7701_RGB, DISPLAY_DRIVER_ST7703_DSI, DISPLAY_DRIVER_STICKY_EPAPER, DISPLAY_DRIVER_TAB5_DSI, DISPLAY_DRIVER_TFT_ESPI) — Select the display HAL backend (one of the DISPLAY_DRIVER_* constants).
 - **DISPLAY_SHAPE** default: `DISPLAY_SHAPE_RECT` (values: DISPLAY_SHAPE_ROUND) — Default display shape (boards override in board_overrides.h)
 - **RTC_DRIVER** default: `RTC_DRIVER_NONE` (values: RTC_DRIVER_NONE, RTC_DRIVER_PCF8563) — Hardware real-time clock implementation; boards must select one when enabled.
 - **TOUCH_DRIVER** default: `TOUCH_DRIVER_XPT2046` (values: TOUCH_DRIVER_AXS15231B_I2C, TOUCH_DRIVER_CST816S_WIRE, TOUCH_DRIVER_CST820B_WIRE, TOUCH_DRIVER_GT911, TOUCH_DRIVER_INKPLATE6FLICK, TOUCH_DRIVER_ST7123, TOUCH_DRIVER_XPT2046) — Select the touch HAL backend (one of the TOUCH_DRIVER_* constants).
@@ -190,6 +193,7 @@ Total flags: 394
 - **JD9165_DSI_DPI_CLK_HZ** default: `51200000L` — DPI pixel clock in Hz.
 - **LOOP_TASK_STACK_SIZE** default: `(no default)` — Measured under portal, MQTT, and pad load: 4704 bytes remained from 8192.
 - **LVGL_BUFFER_PREFER_INTERNAL** default: `false` — Prefer internal RAM over PSRAM for LVGL draw buffer allocation.
+- **LVGL_BUFFER_PSRAM_ONLY** default: `false` — Do not fall back to internal RAM for enlarged LVGL draw buffers.
 - **LVGL_BUFFER_SIZE** default: `(DISPLAY_WIDTH * 10)` — LVGL draw buffer size in pixels (larger = faster, more RAM).
 - **LVGL_REFR_PERIOD_MS** default: `(no default)` — Default LVGL 8.4 is 30 ms (~33 fps). Panel hardware supports ~59 fps.
 - **LVGL_TICK_PERIOD_MS** default: `5` — LVGL tick period in milliseconds.
@@ -232,6 +236,7 @@ Total flags: 394
 - **AUDIO_I2S_DOUT** default: `-1` — I2S data out pin (ESP32 TX → codec data input).
 - **AUDIO_I2S_LRCK** default: `-1` — I2S word select / left-right clock pin.
 - **AUDIO_I2S_MCLK** default: `-1` — I2S master clock pin.
+- **AUDIO_I2S_SLOT_BITS** default: `32` — I2S output slot width for direct digital audio devices.
 - **AUDIO_MIC_ADC_ADDR** default: `0x40` — I2C address of the microphone ADC (e.g. ES7210 = 0x40).
 - **AUDIO_MP3_SCRATCH_PSRAM** default: `false` — Use PSRAM for minimp3's per-frame workspace; requires reliable PSRAM.
 - **AUDIO_PA_ACTIVE_LOW** default: `false` — Some boards route the PA enable through an inverting transistor.
@@ -245,6 +250,8 @@ Total flags: 394
 - **BME280_I2C_ADDR** default: `0x76` — BME280 I2C address (0x76 or 0x77).
 - **BOARD_ACTION_SOURCE** default: `(no default)` — Board-local action module compiled through the action aggregator.
 - **BOARD_AUDIO_CONTROL_FACTORY** default: `(no default)` — Board-owned codec rail and amplifier controls for the selected audio driver.
+- **BOARD_AUTO_SHUTDOWN_CANCEL** default: `(no default)` — Resume display presentation if automatic shutdown is cancelled or fails.
+- **BOARD_AUTO_SHUTDOWN_PREPARE** default: `(no default)` — Keep final presentation and cancellation with the board shutdown policy.
 - **BOARD_AUTO_SHUTDOWN_REQUEST** default: `(no default)` — Automatic shutdown rechecks external power before removing the supply.
 - **BOARD_DISPLAY_PREPARE** default: `(no default)` — Board readiness prerequisite for the selected display driver.
 - **BOARD_DRIVER_TABLE_NOTES** default: `(no default)` — Generated driver-table validation note.
@@ -257,6 +264,8 @@ Total flags: 394
 - **BOARD_SD_SPI** default: `(no default)` — Share the board-owned SPI instance with the display.
 - **BOARD_SENSOR_SOURCE** default: `(no default)` — Board-local sensor provider compiled and registered by the sensor aggregator.
 - **BOARD_TOUCH_PREPARE** default: `(no default)` — Board readiness prerequisite before touch reset and bus initialization.
+- **BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB** default: `APPEARANCE_BOOT_BACKGROUND_RGB` — Default boot screen background, as an integer RGB color.
+- **BOOT_APPEARANCE_DEFAULT_TEXT_RGB** default: `APPEARANCE_BOOT_TEXT_RGB` — Default boot screen text, as an integer RGB color.
 - **BUTTON_ACTIVE_LOW** default: `true` — Button polarity: true when pressed = LOW.
 - **CAMERA_CAPTURE_HEIGHT** default: `0` — Camera sensor raw capture height in pixels.
 - **CAMERA_CAPTURE_WIDTH** default: `0` — Camera sensor raw capture width in pixels.
@@ -267,13 +276,13 @@ Total flags: 394
 - **CAMERA_SENSOR_ID_REG_HIGH** default: `0x0000` — Camera sensor product ID high-byte register.
 - **CONFIG_DEFAULT_PORTAL_IDLE_SECONDS** default: `120` — the device on a fresh flash.
 - **DEBUG_CRASH_API_ENABLED** default: `0` — Dev/test-only crash API; defaults off on every board and must stay off in production.
-- **DEFAULT_BUTTON_BG_COLOR** default: `"#333333"` — Default button background, as a literal #RRGGBB color.
-- **DEFAULT_BUTTON_BORDER_COLOR** default: `"#000000"` — Default button border, as a literal #RRGGBB color.
-- **DEFAULT_BUTTON_BORDER_WIDTH** default: `"0"` — Default button border width, as a pixel-count string.
+- **DEFAULT_BUTTON_BG_COLOR** default: `APPEARANCE_BUTTON_BG_COLOR` — Default button background, as a literal #RRGGBB color.
+- **DEFAULT_BUTTON_BORDER_COLOR** default: `APPEARANCE_BUTTON_BORDER_COLOR` — Default button border, as a literal #RRGGBB color.
+- **DEFAULT_BUTTON_BORDER_WIDTH** default: `APPEARANCE_BUTTON_BORDER_WIDTH` — Default button border width, as a pixel-count string.
 - **DEFAULT_BUTTON_CONTENT_PAD** default: `"4"` — Default button content padding, as a pixel-count string.
-- **DEFAULT_BUTTON_CORNER_RADIUS** default: `"8"` — Default button corner radius, as a pixel-count string.
-- **DEFAULT_BUTTON_FG_COLOR** default: `"#FFFFFF"` — Default button text and icon color, as a literal #RRGGBB color.
-- **DEFAULT_BUTTON_SHADOW_COLOR** default: `"#101010"` — Default fixed shadow color, as a literal #RRGGBB color.
+- **DEFAULT_BUTTON_CORNER_RADIUS** default: `APPEARANCE_BUTTON_CORNER_RADIUS` — Default button corner radius, as a pixel-count string.
+- **DEFAULT_BUTTON_FG_COLOR** default: `APPEARANCE_BUTTON_FG_COLOR` — Default button text and icon color, as a literal #RRGGBB color.
+- **DEFAULT_BUTTON_SHADOW_COLOR** default: `APPEARANCE_BUTTON_SHADOW_COLOR` — Default fixed shadow color, as a literal #RRGGBB color.
 - **DEFAULT_BUTTON_SHADOW_COLOR_MODE** default: `BUTTON_SHADOW_COLOR_FIXED` — Default shadow mode: BUTTON_SHADOW_COLOR_FIXED or BUTTON_SHADOW_COLOR_DARKEN_BACKGROUND.
 - **DEFAULT_BUTTON_SHADOW_DARKEN_PCT** default: `35` — Default percentage used to darken a background-following shadow.
 - **DEFAULT_BUTTON_SHADOW_DROP_BLUR_PX** default: `4` — Default drop-shadow blur width in pixels.
@@ -282,24 +291,26 @@ Total flags: 394
 - **DEFAULT_BUTTON_SHADOW_OFFSET_Y_PX** default: `5` — Default vertical shadow offset in pixels.
 - **DEFAULT_BUTTON_SHADOW_TYPE** default: `BUTTON_SHADOW_TYPE_OPAQUE` — Default shadow type: BUTTON_SHADOW_TYPE_OPAQUE or BUTTON_SHADOW_TYPE_DROP.
 - **DEFAULT_BUTTON_SPACING_PX** default: `6` — Default spacing between buttons in pixels.
-- **DEFAULT_PAD_BG_COLOR** default: `"#000000"` — Default pad background, as a literal #RRGGBB color.
+- **DEFAULT_PAD_BG_COLOR** default: `APPEARANCE_PAD_BG_COLOR` — Default pad background, as a literal #RRGGBB color.
 - **DEFAULT_PAD_INSET_BOTTOM_PX** default: `0` — Default extra inset at the bottom of a pad in pixels.
 - **DEFAULT_PAD_INSET_LEFT_PX** default: `0` — Default extra inset at the left of a pad in pixels.
 - **DEFAULT_PAD_INSET_RIGHT_PX** default: `0` — Default extra inset at the right of a pad in pixels.
 - **DEFAULT_PAD_INSET_TOP_PX** default: `0` — Default extra inset at the top of a pad in pixels.
 - **DEFAULT_PIXEL_SHIFT_DISTANCE** default: `4` — Default burn-in pixel shift distance in pixels (0 disables shifting).
-- **DEFAULT_WIDGET_INDICATOR_COLOR** default: `"#FFFFFF"` — Default gauge needle, marker line, and rocker indicator color (#RRGGBB).
-- **DEFAULT_WIDGET_REFERENCE_COLOR** default: `"#888888"` — Default sparkline reference line color (#RRGGBB).
-- **DEFAULT_WIDGET_SERIES_COLOR** default: `"#4CAF50"` — Default first series color for gauges, bar charts, and sparklines (#RRGGBB).
-- **DEFAULT_WIDGET_SERIES_COLOR_2** default: `"#2196F3"` — Default second widget series color (#RRGGBB).
-- **DEFAULT_WIDGET_SERIES_COLOR_3** default: `"#9C27B0"` — Default third widget series color (#RRGGBB).
-- **DEFAULT_WIDGET_SERIES_COLOR_4** default: `"#FF9800"` — Default fourth widget series color (#RRGGBB).
-- **DEFAULT_WIDGET_TABLE_BG_COLOR** default: `"#12122a"` — Default table widget cell background color (#RRGGBB).
-- **DEFAULT_WIDGET_TABLE_FG_COLOR** default: `"#b0b0d0"` — Default table widget cell text color (#RRGGBB).
-- **DEFAULT_WIDGET_TABLE_HEADER_COLOR** default: `"#404070"` — Default table widget header text color (#RRGGBB).
-- **DEFAULT_WIDGET_TICK_COLOR** default: `"#808080"` — Default widget tick and gridline color (#RRGGBB).
-- **DEFAULT_WIDGET_TRACK_COLOR** default: `"#1A1A1A"` — Default inactive gauge arc and bar chart track color (#RRGGBB).
-- **DEFAULT_WIDGET_ZONE_COLOR** default: `"#FF5722"` — Default widget marker zone color (#RRGGBB).
+- **DEFAULT_WIDGET_INDICATOR_COLOR** default: `APPEARANCE_WIDGET_INDICATOR_COLOR` — Default gauge needle, marker line, and rocker indicator color (#RRGGBB).
+- **DEFAULT_WIDGET_REFERENCE_COLOR** default: `APPEARANCE_WIDGET_REFERENCE_COLOR` — Default sparkline reference line color (#RRGGBB).
+- **DEFAULT_WIDGET_SERIES_COLOR** default: `APPEARANCE_WIDGET_SERIES_COLOR` — Default first series color for gauges, bar charts, and sparklines (#RRGGBB).
+- **DEFAULT_WIDGET_SERIES_COLOR_2** default: `APPEARANCE_WIDGET_SERIES_COLOR_2` — Default second widget series color (#RRGGBB).
+- **DEFAULT_WIDGET_SERIES_COLOR_3** default: `APPEARANCE_WIDGET_SERIES_COLOR_3` — Default third widget series color (#RRGGBB).
+- **DEFAULT_WIDGET_SERIES_COLOR_4** default: `APPEARANCE_WIDGET_SERIES_COLOR_4` — Default fourth widget series color (#RRGGBB).
+- **DEFAULT_WIDGET_TABLE_BG_COLOR** default: `APPEARANCE_WIDGET_TABLE_BG_COLOR` — Default table widget cell background color (#RRGGBB).
+- **DEFAULT_WIDGET_TABLE_FG_COLOR** default: `APPEARANCE_WIDGET_TABLE_FG_COLOR` — Default table widget cell text color (#RRGGBB).
+- **DEFAULT_WIDGET_TABLE_HEADER_COLOR** default: `APPEARANCE_WIDGET_TABLE_HEADER_COLOR` — Default table widget header text color (#RRGGBB).
+- **DEFAULT_WIDGET_TICK_COLOR** default: `APPEARANCE_WIDGET_TICK_COLOR` — Default widget tick and gridline color (#RRGGBB).
+- **DEFAULT_WIDGET_TRACK_COLOR** default: `APPEARANCE_WIDGET_TRACK_COLOR` — Default inactive gauge arc and bar chart track color (#RRGGBB).
+- **DEFAULT_WIDGET_TRACK_OUTLINE_COLOR** default: `APPEARANCE_WIDGET_TRACK_OUTLINE_COLOR` — Default gauge and bar track outline color.
+- **DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH** default: `APPEARANCE_WIDGET_TRACK_OUTLINE_WIDTH` — Default gauge and bar track outline width in pixels.
+- **DEFAULT_WIDGET_ZONE_COLOR** default: `APPEARANCE_WIDGET_ZONE_COLOR` — Default widget marker zone color (#RRGGBB).
 - **DEVICE_TELEMETRY_BACKGROUND_TASKS** default: `1` — point-in-time values without min/max window bands or CPU %.
 - **DEVICE_TELEMETRY_CPU_MONITOR** default: `DEVICE_TELEMETRY_BACKGROUND_TASKS` — Enable CPU monitoring (idle-hook based, 1 Hz esp_timer).
 - **DEVICE_TELEMETRY_HEALTH_WINDOW** default: `DEVICE_TELEMETRY_BACKGROUND_TASKS` — Enable health-window min/max sampling timer.
@@ -348,14 +359,16 @@ Total flags: 394
 - **LCD_VSYNC_PULSE_WIDTH** default: `(no default)` — VSYNC pulse width.
 - **LD2410_OUT_DEBOUNCE_MS** default: `50` — Debounce for LD2410 OUT edge changes (ms).
 - **LED_ACTIVE_HIGH** default: `true` — LED polarity: true if HIGH turns the LED on.
+- **LVGL_CACHE_PATTERNS** default: `(no default)` — Cache reusable pattern masks in bounded PSRAM on selected display boards.
 - **LVGL_DRAW_BUF_COUNT** default: `1` — is being flushed (useful with async DMA2D or PPA rotation pipelines).
+- **LVGL_DSI_FRAME_SWAP** default: `false` — Use coherent framebuffer presentation for MIPI-DSI rendering.
 - **LVGL_FAST_MEM_IN_IRAM** default: `(no default)` — Keep LVGL fast paths in IRAM on S3 by default; boards may trade speed for SRAM.
 - **LVGL_TASK_CORE** default: `0` — Core to pin the LVGL render task to on dual-core chips (0 or 1).
 - **LVGL_TASK_PRIORITY** default: `4` — Default 4 matches ESP-IDF BSP convention; keeps rendering above WiFi (pri 2-3).
 - **LVGL_TASK_USE_PSRAM_STACK** default: `true` — Disable on targets whose FreeRTOS port rejects external static task stacks.
 - **LVGL_THEME_DARK_MODE** default: `true` — light theme to avoid a full-screen black background.
 - **LV_USE_PERF_MONITOR_POS** default: `(no default)` — LVGL perf monitor alignment.
-- **MALLOC_PSRAM_THRESHOLD_BYTES** default: `(no default)` — Ordinary malloc PSRAM preference threshold; ESP32/S3 with PSRAM use 512 bytes, 0 preserves SDK policy.
+- **MALLOC_PSRAM_THRESHOLD_BYTES** default: `512` — Ordinary malloc PSRAM preference threshold in bytes; 0 preserves SDK policy.
 - **NUM_HW_BUTTONS** default: `0` — Number of buttons actually declared by the board (0 = none).
 - **PORTAL_PRIMARY_CATEGORY** default: `""` — Custom nav category ID promoted to first position (empty = standard behavior).
 - **PORTAL_PRIMARY_FRAGMENT** default: `""` — Default startup fragment for board variants with a primary portal category.
@@ -441,75 +454,83 @@ Total flags: 394
 Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 
 <!-- BEGIN COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
-| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_HISTORY | HAS_HA_LIVE | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MQTT | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_VOICE_NOTES |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? |  | ? |  |  |
-| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? |  | ? |  |  |
-| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| m5stack-stopwatch | ✅ |  | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  |  |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ | ✅ |
-| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| m5stack-tab5 | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| m5stack-tab5-sd | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
-| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ✅ | ? |  |  |
-| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ✅ | ? |  |  |
-| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ✅ | ? |  |  |
-| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? | ✅ |  |
-| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? | ? | ? | ? | ? |  |  | ? |  |  |  |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? |  |  | ? |  |  |
-| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? |  |  | ? |  |  |
-| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? |  | ? |  |  |
-| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? |  | ? |  |  |
-| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  |  | ✅ |  | ? | ✅ |  | ✅ |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ✅ | ? |  |  |
-| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? |  | ? |  |  |
-| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ✅ | ? |  |  |
-| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ | ✅ |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ✅ | ? |  |  |
-| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ | ✅ |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ✅ | ? |  |  |
+| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_HISTORY | HAS_HA_LIVE | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MQTT | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_PROGRESS_WIDGET | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STATE_ICON_WIDGET | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_VOICE_NOTES |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |
+| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |
+| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| m5stack-stopwatch | ✅ |  | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |
+| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| m5stack-tab5 | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| m5stack-tab5-sd | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ? | ✅ | ? |  |  |
+| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ? | ✅ | ? |  |  |
+| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ? | ✅ | ? |  |  |
+| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |
+| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? | ? | ? | ? | ? |  |  | ? |  |  |  | ? |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? | ? |  |  | ? |  |  |
+| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |
+| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |
+| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |
+| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  |  | ✅ |  | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
+| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |
+| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
+| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
+| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |
 <!-- END COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
 
 ## Board Matrix: Selectors (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:MATRIX_SELECTORS -->
-| board-name | AUDIO_INPUT_DRIVER | AUDIO_OUTPUT_DRIVER | BLE_BACKEND | CAMERA_DRIVER | DISPLAY_DRIVER | DISPLAY_SHAPE | RTC_DRIVER | TOUCH_DRIVER |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| waveshare-7.8-interactive | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_IT8951 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| crowpanel-4.2-interactive | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_CROWPANEL_42 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| esp32-4848S040 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7701_RGB | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc3248w535 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_AXS15231B_I2C |
-| jc3636w518 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
-| jc3636w518-sd | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
-| m5stack-stopwatch | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_CO5300 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST820B_WIRE |
-| jc4827w543c | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_NV3041A | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32-p4-lcd4b | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32-p4-lcd4b-sd | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32-p4-lcd4b-voice | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| m5stack-tab5 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
-| m5stack-tab5-sd | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
-| jc4880p433 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc4880p433-sd | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc4880p433-shutter | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc4880p433-hx711 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc4880p433-nau7802 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc4880p433-darkroom | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc1060p470c | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_JD9165_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| jc1060p470c-sd | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_JD9165_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32c3-withsensors | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| firebeetle2-esp32c6-aht10 | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| inkplate5v2-frame | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| inkplate6flick-frame | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| inkplate6flick-interactive | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_INKPLATE6FLICK | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_INKPLATE6FLICK |
-| reterminal-e1003-frame | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
-| reterminal-e1003-interactive | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_RETERMINAL_E1003 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| reterminal-sticky-interactive | AUDIO_INPUT_DRIVER_STICKY_PDM | AUDIO_OUTPUT_DRIVER_STICKY_PWM | 1 | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_STICKY_EPAPER | DISPLAY_SHAPE_RECT | RTC_DRIVER_PCF8563 | TOUCH_DRIVER_GT911 |
-| reterminal-sticky-interactive-sd | AUDIO_INPUT_DRIVER_STICKY_PDM | AUDIO_OUTPUT_DRIVER_STICKY_PWM | 1 | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_STICKY_EPAPER | DISPLAY_SHAPE_RECT | RTC_DRIVER_PCF8563 | TOUCH_DRIVER_GT911 |
+| board-name | APPEARANCE_PROFILE | AUDIO_INPUT_DRIVER | AUDIO_OUTPUT_DRIVER | BLE_BACKEND | CAMERA_DRIVER | DISPLAY_DRIVER | DISPLAY_SHAPE | RTC_DRIVER | TOUCH_DRIVER |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| waveshare-7.8-interactive | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_IT8951 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| crowpanel-4.2-interactive | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_CROWPANEL_42 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| esp32-4848S040 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7701_RGB | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc3248w535 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_AXS15231B_I2C |
+| jc3636w518 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
+| jc3636w518-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
+| jc3636w518-sd-usb | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
+| jc3636w518-sd-ble | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_ST77916 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST816S_WIRE |
+| m5stack-stopwatch | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_CO5300 | DISPLAY_SHAPE_ROUND | RTC_DRIVER_NONE | TOUCH_DRIVER_CST820B_WIRE |
+| jc4827w543c | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_NV3041A | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| esp32-p4-lcd4b | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| esp32-p4-lcd4b-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| esp32-p4-lcd4b-voice | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| crowpanel-9-advanced | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| crowpanel-9-advanced-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| m5stack-tab5 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
+| m5stack-tab5-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
+| jc4880p433 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p433-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p433-shutter | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p433-hx711 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p433-nau7802 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p433-darkroom | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc1060p470c | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_JD9165_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc1060p470c-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_JD9165_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| esp32c3-withsensors | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| firebeetle2-esp32c6-aht10 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| inkplate5v2-frame | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| inkplate6flick-frame | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| inkplate6flick-interactive | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_INKPLATE6FLICK | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_INKPLATE6FLICK |
+| reterminal-e1003-frame | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | — | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | — |
+| reterminal-e1003-interactive | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_RETERMINAL_E1003 | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| reterminal-sticky-interactive | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_STICKY_PDM | AUDIO_OUTPUT_DRIVER_STICKY_PWM | 1 | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_STICKY_EPAPER | DISPLAY_SHAPE_RECT | RTC_DRIVER_PCF8563 | TOUCH_DRIVER_GT911 |
+| reterminal-sticky-interactive-sd | APPEARANCE_PROFILE_MONOCHROME | AUDIO_INPUT_DRIVER_STICKY_PDM | AUDIO_OUTPUT_DRIVER_STICKY_PWM | 1 | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_STICKY_EPAPER | DISPLAY_SHAPE_RECT | RTC_DRIVER_PCF8563 | TOUCH_DRIVER_GT911 |
 <!-- END COMPILE_FLAG_REPORT:MATRIX_SELECTORS -->
 
 ## Usage Map (preprocessor only, generated)
@@ -541,6 +562,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/music_analysis.cpp
   - src/app/music_analysis.h
   - src/app/music_binding.cpp
+  - src/app/native_extension.cpp
   - src/app/portal_components.cpp
   - src/app/reboot_service.cpp
   - src/app/screens/pad_screen_events.cpp
@@ -652,6 +674,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/gamepad_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/mouse_button_action.cpp
+  - src/app/actions/voice_note_record_action.cpp
   - src/app/app.ino
   - src/app/ble_backend.cpp
   - src/app/ble_backend.h
@@ -674,6 +697,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/portal_components.cpp
   - src/app/screens/pad_screen.cpp
   - src/app/touch_manager.cpp
+  - src/app/voice_notes_processing.cpp
   - src/app/web_portal_ble.cpp
   - src/app/web_portal_ble.h
   - src/app/web_portal_config.cpp
@@ -684,6 +708,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/gamepad_joystick_widget.cpp
   - src/app/widgets/mousepad_widget.cpp
   - src/app/widgets/scrollpad_widget.cpp
+  - src/boards/jc3636w518-sd/board_overrides.h
+  - src/boards/jc3636w518/board_overrides.h
 - **HAS_BOOT_LOGO**
   - src/app/app.ino
   - src/app/board_config.h
@@ -774,6 +800,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/portal_components.cpp
   - src/app/runtime_variables.cpp
   - src/app/var_binding.cpp
+  - src/app/voice_notes_processing.cpp
   - src/app/web_portal_device_api.cpp
   - src/boards/m5stack-stopwatch/stopwatch_actions.cpp
   - src/boards/reterminal-sticky-interactive/sticky_actions.cpp
@@ -1008,6 +1035,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/voice_notes_binding.h
   - src/app/voice_notes_loaded.cpp
   - src/app/voice_notes_loaded.h
+  - src/app/voice_notes_processing.cpp
+  - src/app/voice_notes_processing.h
   - src/app/web_mcp.cpp
   - src/app/web_portal.cpp
   - src/app/web_portal_config.cpp
@@ -1041,10 +1070,14 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/option_selector_config.h
   - src/app/widgets/option_selector_widget.cpp
   - src/app/widgets/option_selector_widget.h
+  - src/app/widgets/progress_widget.cpp
   - src/app/widgets/rocker_widget.cpp
   - src/app/widgets/scrollpad_widget.cpp
   - src/app/widgets/slider_widget.cpp
   - src/app/widgets/sparkline_widget.cpp
+  - src/app/widgets/state_icon_config.cpp
+  - src/app/widgets/state_icon_config.h
+  - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/text_reader_widget.h
@@ -1066,11 +1099,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/display_task.cpp
   - src/app/drivers/it8951_epaper_driver.cpp
   - src/app/drivers/it8951_epaper_driver.h
+  - src/app/drivers/mipi_dsi_driver.cpp
   - src/app/freetype_mono_font.cpp
   - src/app/freetype_mono_font.h
   - src/boards/crowpanel-4.2-interactive/drivers/display/crowpanel42_epaper_driver.cpp
   - src/boards/crowpanel-4.2-interactive/drivers/display/crowpanel42_epaper_driver.h
-  - src/boards/reterminal-sticky-interactive/board_overrides.h
   - src/boards/reterminal-sticky-interactive/drivers/display/sticky_epaper/panel.cpp
   - src/boards/reterminal-sticky-interactive/drivers/display/sticky_epaper/panel.h
   - src/boards/reterminal-sticky-interactive/drivers/display/sticky_epaper_driver.cpp
@@ -1232,6 +1265,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_routes.cpp
   - src/app/widgets/list_config.cpp
   - src/app/widgets/list_widget.cpp
+  - src/app/widgets/progress_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
 - **HAS_MCP**
   - src/app/action_list.cpp
@@ -1289,10 +1323,12 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/mousepad_widget.cpp
   - src/app/widgets/numericrocker_widget.cpp
   - src/app/widgets/option_selector_widget.cpp
+  - src/app/widgets/progress_widget.cpp
   - src/app/widgets/rocker_widget.cpp
   - src/app/widgets/scrollpad_widget.cpp
   - src/app/widgets/slider_widget.cpp
   - src/app/widgets/sparkline_widget.cpp
+  - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/toggle_widget.cpp
@@ -1386,6 +1422,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/screens/pad_screen_events.cpp
   - src/app/widgets/external_widget.cpp
   - src/app/widgets/external_widget.h
+- **HAS_PROGRESS_WIDGET**
+  - src/app/board_config.h
+  - src/app/widgets/progress_widget.cpp
 - **HAS_REMOTE_LOG**
   - src/app/app.ino
   - src/app/board_config.h
@@ -1499,6 +1538,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_routes.cpp
   - src/app/web_portal_sounds.cpp
   - src/app/web_portal_sounds.h
+- **HAS_STATE_ICON_WIDGET**
+  - src/app/board_config.h
+  - src/app/widgets/state_icon_config.cpp
+  - src/app/widgets/state_icon_config.h
+  - src/app/widgets/state_icon_widget.cpp
 - **HAS_STORAGE_BROWSER**
   - src/app/app.ino
   - src/app/board_config.h
@@ -1564,6 +1608,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/gamepad_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/mouse_button_action.cpp
+  - src/app/actions/voice_note_record_action.cpp
   - src/app/app.ino
   - src/app/board_config.h
   - src/app/config_manager.cpp
@@ -1581,6 +1626,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/touch_manager.cpp
   - src/app/usb_hid.cpp
   - src/app/usb_hid.h
+  - src/app/voice_notes_processing.cpp
   - src/app/web_portal_config.cpp
   - src/app/widgets/gamepad_button_widget.cpp
   - src/app/widgets/gamepad_joystick_widget.cpp
@@ -1588,6 +1634,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/scrollpad_widget.cpp
   - src/boards/esp32-p4-lcd4b/board_overrides.h
   - src/boards/jc1060p470c/board_overrides.h
+  - src/boards/jc3636w518-sd/board_overrides.h
+  - src/boards/jc3636w518/board_overrides.h
   - src/boards/jc4880p433/board_overrides.h
 - **HAS_VOICE_NOTES**
   - src/app/actions/voice_note_delete_action.cpp
@@ -1613,6 +1661,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/voice_notes.h
   - src/app/voice_notes_binding.cpp
   - src/app/voice_notes_binding.h
+  - src/app/voice_notes_detail.cpp
+  - src/app/voice_notes_detail.h
   - src/app/voice_notes_enrichment.cpp
   - src/app/voice_notes_enrichment.h
   - src/app/voice_notes_enrichment_request.cpp
@@ -1637,6 +1687,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive/sticky_hardware.cpp
+- **APPEARANCE_PROFILE**
+  - src/app/appearance_profile.h
+  - src/app/board_config.h
 - **AUDIO_INPUT_DRIVER**
   - src/app/audio_input_drivers.cpp
   - src/app/board_config.h
@@ -1713,6 +1766,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
 - **AUDIO_I2S_MCLK**
   - src/app/board_config.h
+  - src/app/drivers/pcm510xa_audio_driver.cpp
+- **AUDIO_I2S_SLOT_BITS**
+  - src/app/board_config.h
+  - src/app/drivers/pcm510xa_audio_driver.cpp
 - **AUDIO_MIC_ADC_ADDR**
   - src/app/board_config.h
 - **AUDIO_MP3_SCRATCH_PSRAM**
@@ -1746,6 +1803,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions.cpp
 - **BOARD_AUDIO_CONTROL_FACTORY**
   - src/app/audio_output_drivers.cpp
+- **BOARD_AUTO_SHUTDOWN_CANCEL**
+  - src/app/auto_shutdown.cpp
+- **BOARD_AUTO_SHUTDOWN_PREPARE**
+  - src/app/auto_shutdown.cpp
 - **BOARD_AUTO_SHUTDOWN_REQUEST**
   - src/app/board_config.h
 - **BOARD_EARLY_POWER_INIT**
@@ -1764,7 +1825,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/sensors.cpp
 - **BOARD_TOUCH_PREPARE**
   - src/app/drivers/gt911_touch_driver.cpp
+- **BOOT_APPEARANCE_DEFAULT_BACKGROUND_RGB**
+  - src/app/board_config.h
 - **BOOT_APPEARANCE_DEFAULT_FONT_SIZE**
+  - src/app/board_config.h
+- **BOOT_APPEARANCE_DEFAULT_TEXT_RGB**
   - src/app/board_config.h
 - **BUTTON_ACTIVE_LOW**
   - src/app/board_config.h
@@ -1861,6 +1926,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 - **DEFAULT_WIDGET_TICK_COLOR**
   - src/app/board_config.h
 - **DEFAULT_WIDGET_TRACK_COLOR**
+  - src/app/board_config.h
+- **DEFAULT_WIDGET_TRACK_OUTLINE_COLOR**
+  - src/app/board_config.h
+- **DEFAULT_WIDGET_TRACK_OUTLINE_WIDTH**
   - src/app/board_config.h
 - **DEFAULT_WIDGET_ZONE_COLOR**
   - src/app/board_config.h
@@ -2158,11 +2227,30 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/app.ino
 - **LVGL_BUFFER_PREFER_INTERNAL**
   - src/app/board_config.h
+- **LVGL_BUFFER_PSRAM_ONLY**
+  - src/app/board_config.h
+  - src/app/display_manager.cpp
 - **LVGL_BUFFER_SIZE**
   - src/app/board_config.h
+- **LVGL_CACHE_PATTERNS**
+  - src/app/board_config.h
+  - src/app/fill_draw.h
+  - src/app/fill_style_runtime.h
+  - src/boards/esp32-4848S040/board_overrides.h
+  - src/boards/jc3248w535/board_overrides.h
+  - src/boards/jc3636w518/board_overrides.h
+  - src/boards/jc4827w543c/board_overrides.h
+  - src/boards/m5stack-stopwatch/board_overrides.h
 - **LVGL_DRAW_BUF_COUNT**
   - src/app/board_config.h
   - src/app/display_manager.cpp
+- **LVGL_DSI_FRAME_SWAP**
+  - src/app/board_config.h
+  - src/app/drivers/mipi_dsi_driver.cpp
+  - src/boards/esp32-p4-lcd4b/board_overrides.h
+  - src/boards/jc1060p470c/board_overrides.h
+  - src/boards/jc4880p433/board_overrides.h
+  - src/boards/m5stack-tab5/board_overrides.h
 - **LVGL_FAST_MEM_IN_IRAM**
   - src/app/board_config.h
   - src/app/lv_conf.h

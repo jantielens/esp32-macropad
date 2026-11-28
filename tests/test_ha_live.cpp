@@ -38,6 +38,221 @@ namespace {
 using namespace ArduinoJson;
 const char* entity = "sensor.power";
 
+void reference(HaLiveEntry& entry, const char* id, bool saved, uint32_t now) {
+    snprintf(entry.entity, sizeof(entry.entity), "%s", id);
+    ++entry.generation;
+    entry.reference(saved, now);
+}
+
+TEST(HaLive, SubscriptionChurnPreservesSavedOwnershipAndSnapshot) {
+    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
+    HaLiveSubscriptions subscriptions;
+    HaLiveCommand command;
+    reference(entries[0], "sensor.saved", true, 100);
+    ASSERT_EQ(subscriptions.next(entries.data(), 100, command), nullptr);
+    const auto saved_id = command.id;
+    ASSERT_TRUE(subscriptions.awaiting(saved_id));
+    subscriptions.acknowledge();
+    snprintf(entries[0].snapshot, sizeof(entries[0].snapshot),
+             "%s", R"({"state":"42","attributes":{}})");
+    entries[0].available = true;
+
+    reference(entries[1], "sensor.preview", false, 200);
+    ASSERT_EQ(subscriptions.next(entries.data(), 200, command), nullptr);
+    const auto preview_id = command.id;
+    EXPECT_GT(preview_id, saved_id);
+    EXPECT_EQ(command.subscription, 0u);
+    EXPECT_EQ(subscriptions.event_slot(saved_id, entries.data()), 0u);
+    subscriptions.acknowledge();
+    EXPECT_EQ(subscriptions.event_slot(preview_id, entries.data()), 1u);
+
+    EXPECT_FALSE(entries[1].expire(60199));
+    EXPECT_TRUE(entries[1].expire(60200));
+    EXPECT_EQ(subscriptions.event_slot(preview_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+    ASSERT_EQ(subscriptions.next(entries.data(), 60200, command), nullptr);
+    EXPECT_EQ(command.subscription, preview_id);
+    EXPECT_GT(command.id, preview_id);
+    subscriptions.acknowledge();
+    ASSERT_EQ(subscriptions.next(entries.data(), 60201, command), nullptr);
+    EXPECT_EQ(command.id, 0u);
+    EXPECT_EQ(subscriptions.event_slot(saved_id, entries.data()), 0u);
+    EXPECT_TRUE(entries[0].available);
+    EXPECT_STREQ(entries[0].snapshot, R"({"state":"42","attributes":{}})");
+}
+
+TEST(HaLive, LateAcknowledgementsAndEventsCannotReachReusedOwnership) {
+    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
+    HaLiveSubscriptions subscriptions;
+    HaLiveCommand command;
+    reference(entries[0], "sensor.preview", false, 0);
+    ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
+    const auto old_id = command.id;
+    ASSERT_EQ(subscriptions.next(entries.data(), 1, command), nullptr);
+    EXPECT_EQ(command.id, 0u); // Only one outstanding command.
+    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+    ASSERT_TRUE(entries[0].expire(60000));
+    reference(entries[0], "sensor.preview", false, 60001);
+    ASSERT_TRUE(subscriptions.awaiting(old_id));
+    subscriptions.acknowledge(); // Late subscribe success still needs an unsubscribe.
+    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+    ASSERT_EQ(subscriptions.next(entries.data(), 60002, command), nullptr);
+    const auto unsubscribe_id = command.id;
+    EXPECT_EQ(command.subscription, old_id);
+    EXPECT_FALSE(subscriptions.awaiting(old_id)); // Duplicate result is ignored.
+    ASSERT_TRUE(entries[0].expire(120001));
+    reference(entries[0], "sensor.replacement", true, 120002);
+    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+    ASSERT_TRUE(subscriptions.awaiting(unsubscribe_id));
+    subscriptions.acknowledge();
+    ASSERT_EQ(subscriptions.next(entries.data(), 120003, command), nullptr);
+    const auto new_id = command.id;
+    EXPECT_GT(new_id, unsubscribe_id);
+    EXPECT_EQ(command.subscription, 0u);
+    EXPECT_FALSE(subscriptions.awaiting(unsubscribe_id));
+    EXPECT_TRUE(subscriptions.issued(old_id));
+    EXPECT_FALSE(subscriptions.issued(new_id + 1));
+    subscriptions.acknowledge();
+    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+    EXPECT_EQ(subscriptions.event_slot(new_id, entries.data()), 0u);
+    // Ownership can also change while an event is decoded outside the mutex.
+    ASSERT_TRUE(entries[0].saved);
+    entries[0].saved = false;
+    ASSERT_TRUE(entries[0].expire(120004));
+    reference(entries[0], "sensor.replacement", true, 120005);
+    EXPECT_EQ(subscriptions.event_slot(new_id, entries.data()), HA_LIVE_MAX_ENTITIES);
+}
+
+TEST(HaLive, PreviewRenewalPromotionDemotionAndClockWrap) {
+    HaLiveEntry entry;
+    reference(entry, "sensor.preview", false, UINT32_MAX - 10000);
+    const auto generation = entry.generation;
+    EXPECT_FALSE(entry.expire(49998));
+    entry.reference(false, 49998);
+    EXPECT_EQ(entry.generation, generation);
+    EXPECT_FALSE(entry.expire(109997));
+    entry.reference(true, 109997);
+    entry.reference(false, 200000);
+    EXPECT_TRUE(entry.saved);
+    EXPECT_EQ(entry.preview_until, 0u);
+    EXPECT_FALSE(entry.expire(300000));
+    entry.saved = false; // Saved-pad reconciliation no longer discovers this entity.
+    EXPECT_TRUE(entry.expire(300000));
+    EXPECT_EQ(entry.entity[0], '\0');
+    EXPECT_FALSE(entry.available);
+    reference(entry, "sensor.wrap", false, UINT32_MAX - 59999);
+    EXPECT_EQ(entry.preview_until, 0u); // Zero is a valid deadline at millis() wrap.
+    EXPECT_FALSE(entry.expire(UINT32_MAX));
+    EXPECT_TRUE(entry.expire(0));
+}
+
+TEST(HaLive, RetiresBeforeAddingAndNeverReusesConnectionRequestIds) {
+    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
+    HaLiveSubscriptions subscriptions;
+    HaLiveCommand command;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto id = "sensor.entity_" + std::to_string(i);
+        reference(entries[i], id.c_str(), true, 0);
+    }
+    for (size_t i = 0; i < entries.size(); ++i) {
+        ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
+        EXPECT_EQ(command.id, i + 1);
+        subscriptions.acknowledge();
+    }
+    entries[0].saved = false;
+    ASSERT_TRUE(entries[0].expire(1));
+    entries.back().saved = false;
+    ASSERT_TRUE(entries.back().expire(1));
+    reference(entries[0], "sensor.new", true, 2);
+    ASSERT_EQ(subscriptions.next(entries.data(), 2, command), nullptr);
+    EXPECT_EQ(command.subscription, 1u);
+    subscriptions.acknowledge();
+    ASSERT_EQ(subscriptions.next(entries.data(), 3, command), nullptr);
+    EXPECT_EQ(command.subscription, HA_LIVE_MAX_ENTITIES);
+    subscriptions.acknowledge();
+    ASSERT_EQ(subscriptions.next(entries.data(), 4, command), nullptr);
+    EXPECT_EQ(command.subscription, 0u);
+    EXPECT_EQ(command.slot, 0u);
+    subscriptions.acknowledge();
+    subscriptions.last_id = INT32_MAX;
+    reference(entries.back(), "sensor.last", true, 5);
+    EXPECT_STREQ(subscriptions.next(entries.data(), 5, command), "HA request ID space exhausted");
+    EXPECT_EQ(command.id, 0u);
+    subscriptions.reset(); // IDs restart only on a new socket.
+    EXPECT_EQ(subscriptions.event_slot(1, entries.data()), HA_LIVE_MAX_ENTITIES);
+    ASSERT_EQ(subscriptions.next(entries.data(), 6, command), nullptr);
+    EXPECT_EQ(command.id, 1u);
+}
+
+TEST(HaLive, AcknowledgementTimeoutAndTransitionGuardsPreserveFailureBoundaries) {
+    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
+    HaLiveSubscriptions subscriptions;
+    HaLiveCommand command;
+    reference(entries[0], "sensor.saved", true, 0);
+    ASSERT_EQ(subscriptions.next(entries.data(), UINT32_MAX - 10000, command), nullptr);
+    EXPECT_EQ(subscriptions.next(entries.data(), 4998, command), nullptr);
+    EXPECT_STREQ(subscriptions.next(entries.data(), 4999, command),
+                 "HA subscription acknowledgement timeout");
+    EXPECT_TRUE(ha_live_retryable_result("timeout"));
+    EXPECT_TRUE(ha_live_retryable_result("home_assistant_error"));
+    EXPECT_TRUE(ha_live_retryable_result("unknown_error"));
+    for (const char* code : {"unauthorized", "invalid_format", "unknown_command",
+                             "id_reuse", "not_found", ""})
+        EXPECT_FALSE(ha_live_retryable_result(code));
+    EXPECT_TRUE(ha_live_context_current(10, 10, 20, 20, false, true));
+    EXPECT_FALSE(ha_live_context_current(10, 11, 20, 20, false, true));
+    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 20, true, true));
+    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 21, false, true));
+    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 20, false, false));
+}
+
+TEST(HaLive, SubscriptionResultsDistinguishCleanupTransientAndTerminalErrors) {
+    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
+    HaLiveSubscriptions subscriptions;
+    HaLiveCommand command;
+    JsonDocument result;
+    bool terminal;
+    reference(entries[0], "sensor.preview", false, 0);
+    ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
+    const auto subscription_id = command.id;
+    result["id"] = subscription_id;
+    result["success"] = false;
+    result["error"]["code"] = "not_found";
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_TRUE(terminal); // not_found is not successful subscription creation.
+    EXPECT_TRUE(subscriptions.awaiting(subscription_id));
+    result["error"]["code"] = "timeout";
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_FALSE(terminal);
+    EXPECT_TRUE(subscriptions.awaiting(subscription_id));
+    result["success"] = true;
+    ASSERT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_EQ(subscriptions.event_slot(subscription_id, entries.data()), 0u);
+    ASSERT_TRUE(entries[0].expire(60000));
+    ASSERT_EQ(subscriptions.next(entries.data(), 60000, command), nullptr);
+    const auto unsubscribe_id = command.id;
+    // A duplicate subscribe acknowledgement must not acknowledge the unsubscribe.
+    EXPECT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_TRUE(subscriptions.awaiting(unsubscribe_id));
+    result["id"] = unsubscribe_id;
+    result["success"] = false;
+    result["error"]["code"] = "unauthorized";
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_TRUE(terminal);
+    EXPECT_TRUE(subscriptions.awaiting(unsubscribe_id));
+    result["error"]["code"] = "not_found";
+    ASSERT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_EQ(subscriptions.pending.id, 0u);
+    EXPECT_EQ(subscriptions.slots[0].id, 0u);
+    result["id"] = unsubscribe_id + 1;
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    EXPECT_TRUE(terminal);
+    result["id"] = -1;
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+    result["id"] = unsubscribe_id;
+    result.remove("success");
+    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
+}
+
 void init_bindings() {
     static const bool initialized = [] {
         ha_binding_init();
