@@ -59,8 +59,10 @@ firmware are hidden. Local device values do not need an integration configured.
   customization; only missing required parameters need **Continue**.
 
 After selection, choose **Display as**, decimal places, a display-only unit,
-and **When unavailable** where supported. New simple values start **As received**.
-Changing source keeps compatible formatting, decimal places, and fallback text.
+and **When unavailable** where supported. New numeric values default to one decimal
+place and their known unit; other values start **As received**.
+Automatic defaults follow the selected value until you edit the formatting.
+Changing source keeps compatible edited formatting, decimal places, and fallback text.
 Units are retained for the same value or matching known source units; otherwise
 they are cleared with an explanation. Unsupported display formats return to
 **As received**.
@@ -70,8 +72,10 @@ Reopening an HA binding restores its friendly name and attribute suggestions
 through a details lookup, without evaluating it. Details are cached for the open
 dialog. A failed lookup offers **Retry details** and does not prevent editing.
 
-Expand **Attribute or path** to use an attribute or custom path instead of
-the default value. An existing path opens this option automatically.
+**Attribute or path** opens automatically with a compact list of values and samples.
+Expand **Custom path** to enter a dotted path in **Value / attribute path**.
+Selecting an HA attribute updates the available display formats for that value.
+An existing custom path opens its input automatically.
 Expand **Add logic...** and choose a calculation, condition, or threshold
 to extend a simple value into an [expression](expressions.md).
 These templates are also available before choosing a source.
@@ -113,8 +117,12 @@ history starts collecting while the device runs, not from an invented backfill.
 
 ## Preview and save
 
-Device testing is available only in the Binding editor. Selecting a value or a
-listed attribute tests the complete draft automatically. Formatting and fallback
+The Binding editor shows an HA **Lookup sample** from the entity details already
+retrieved. Selecting an HA value or changing its formatting updates this sample
+without another device request. Use **Test on device** for a live result.
+
+Device testing is available only in the Binding editor. Other source selections
+and listed attributes test the complete draft automatically. Formatting and fallback
 changes also test once committed, such as when you leave a text field.
 Use the refresh icon (**Test on device**) to test again or test handwritten syntax.
 Typing, opening the dialog, and **Apply** do not request evaluation.

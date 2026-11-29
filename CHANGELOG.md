@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Restore a compact attribute list in the Binding editor and update numeric
+  formatting defaults when selecting Home Assistant values, including
+  thermostat temperature units. Preserve edited formatting and raw widget inputs.
+  Show the retrieved HA value as a labelled lookup sample instead of an initial
+  live test that can run before the subscription is ready.
 * Enable USB Serial/JTAG application logs on the standard and SD-primary
   JC4880P433 and JC1060P470C targets while retaining UART and portal logging.
   The JC1060P470C path still requires hardware verification.

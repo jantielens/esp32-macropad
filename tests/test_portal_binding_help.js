@@ -578,8 +578,9 @@ delete context.testHelpSchemes;
         'Converting a value moves display formatting to the expression result, not its numeric operand');
     const simpleDraft = makePreviewSession('').session;
     context.bindingEditorLoadDraft(simpleDraft, ' [ha:sensor.living_room_temperature] ');
-    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-path-options]').open, false,
-        'The default state does not expose optional path controls');
+    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-path-options]').open, true,
+        'Available values are visible even when state is selected');
+    assert.strictEqual(simpleDraft.dialog.querySelector('[data-editor-custom-path]').open, false);
     for (const [name, value] of Object.entries({ mode: 'raw', decimals: 1, unit: '', fallback: 'Offline' })) {
         simpleDraft.dialog.querySelector('#binding-editor-format-' + name).value = value;
     }
@@ -646,6 +647,71 @@ delete context.testHelpSchemes;
     }, 'Friendly ' + id);
     const continuity = makePreviewSession('').session;
     const continuityTemperature = candidate('sensor.temperature', '°C');
+    const fresh = makePreviewSession('').session;
+    context.bindingEditorSelectSource(fresh, continuityTemperature);
+    assert.strictEqual(fresh.result.fieldValue, '[ha:sensor.temperature;;%.1f °C]');
+    context.bindingEditorSelectSource(fresh, candidate('sensor.humidity', '%'));
+    assert.strictEqual(fresh.result.fieldValue, '[ha:sensor.humidity;;%.1f %%]',
+        'Untouched automatic formatting follows the new source unit');
+
+    const thermostat = context.haButtonBuilderCandidate({
+        entity_id: 'climate.room', state: 'heat', unit: '', more: true,
+        paths: [{ path: 'attributes.temperature_unit', value: '°C' },
+            { path: 'attributes.current_temperature', value: '22.1' },
+            { path: 'attributes.temperature', value: '21.5' },
+            { path: 'attributes.humidity', value: '45' }]
+    }, 'Thermostat');
+    const temperatureDraft = makePreviewSession('').session;
+    context.bindingEditorSelectSource(temperatureDraft, thermostat);
+    assert.strictEqual(temperatureDraft.dialog.querySelector('[data-editor-path-options]').open, true);
+    assert.strictEqual(temperatureDraft.dialog.querySelector('[data-editor-custom-path]').open, false);
+    const choosePath = (session, path) => {
+        session.dialog.querySelector('#binding-editor-path').value = path;
+        context.bindingEditorSimpleUpdate(session);
+    };
+    choosePath(temperatureDraft, 'attributes.current_temperature');
+    assert.strictEqual(temperatureDraft.result.fieldValue,
+        '[ha:climate.room;attributes.current_temperature;%.1f °C]');
+    assert.strictEqual(temperatureDraft.simple.valueCandidate.valueKind, 'number');
+    assert.ok(temperatureDraft.simple.formatModes.includes('number'));
+    assert.strictEqual(temperatureDraft.dialog.querySelector('[data-editor-path-note]').hidden, false);
+    choosePath(temperatureDraft, 'attributes.temperature');
+    assert.strictEqual(temperatureDraft.result.fieldValue, '[ha:climate.room;attributes.temperature;%.1f °C]');
+    temperatureDraft.simple.automaticFormatting = false;
+    temperatureDraft.dialog.querySelector('#binding-editor-format-decimals').value = '2';
+    temperatureDraft.dialog.querySelector('#binding-editor-format-unit').value = 'degrees';
+    context.bindingEditorSimpleUpdate(temperatureDraft);
+    choosePath(temperatureDraft, 'attributes.current_temperature');
+    assert.strictEqual(temperatureDraft.result.fieldValue,
+        '[ha:climate.room;attributes.current_temperature;%.2f degrees]',
+        'Edited precision and unit survive a change to another temperature attribute');
+    choosePath(temperatureDraft, 'attributes.humidity');
+    assert.strictEqual(temperatureDraft.result.fieldValue,
+        '[ha:climate.room;attributes.humidity;%.2f]',
+        'Temperature units must not leak to unrelated numeric attributes');
+    choosePath(temperatureDraft, 'attributes.custom');
+    assert.strictEqual(temperatureDraft.result.fieldValue, '[ha:climate.room;attributes.custom]');
+    assert.strictEqual(temperatureDraft.result.valid, true);
+    assert.strictEqual(temperatureDraft.dialog.querySelector('[data-editor-custom-path]').open, true);
+
+    const reopenedTemperature = makePreviewSession('').session;
+    context.bindingEditorLoadDraft(reopenedTemperature,
+        '[ha:climate.room;attributes.current_temperature;%.2f custom|Offline]', thermostat);
+    assert.ok(reopenedTemperature.simple.formatModes.includes('number'),
+        'Reopened attributes use their own value type, not the thermostat state type');
+    assert.strictEqual(reopenedTemperature.simple.selection.unit, 'custom');
+    assert.strictEqual(reopenedTemperature.simple.selection.decimals, 2);
+    assert.strictEqual(reopenedTemperature.dialog.querySelector('[data-editor-custom-path]').open, false);
+    context.bindingEditorLoadDraft(reopenedTemperature, '[ha:climate.room;attributes.custom]', thermostat);
+    assert.strictEqual(reopenedTemperature.dialog.querySelector('[data-editor-custom-path]').open, true);
+    const rawTemperature = makePreviewSession('').session;
+    context.rawTemperatureTarget = rawTemperature.target;
+    vm.runInContext('bindingValidationOptions.set(rawTemperatureTarget, { isWidgetBinding: true })', context);
+    context.bindingEditorSelectSource(rawTemperature, thermostat);
+    choosePath(rawTemperature, 'attributes.current_temperature');
+    assert.strictEqual(rawTemperature.result.fieldValue, '[ha:climate.room;attributes.current_temperature]');
+    assert.strictEqual(rawTemperature.simple.selection.unit, '');
+
     context.bindingEditorLoadDraft(continuity, ' \t[ha:sensor.temperature;;%.2f °C|Offline]  ', continuityTemperature);
     context.bindingEditorSelectSource(continuity, candidate('sensor.outdoor_temperature', '°C'));
     assert.strictEqual(continuity.result.fieldValue, ' \t[ha:sensor.outdoor_temperature;;%.2f °C|Offline]  ');
@@ -884,6 +950,44 @@ delete context.testHelpSchemes;
         context.fetch = (url, options) => new Promise(resolve => {
             autoRequests.push({ binding: JSON.parse(options.body).bindings[0], resolve });
         });
+        const lookupPreview = makePreviewSession('').session;
+        context.testPreviewSession = lookupPreview;
+        vm.runInContext('expressionBuilderSession = testPreviewSession', context);
+        context.bindingEditorSelectSource(lookupPreview, thermostat);
+        context.bindingEditorQueueTest(lookupPreview);
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, 'heat');
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-editor-result-label]').textContent, 'Lookup sample');
+        assert.strictEqual(lookupPreview.testedDraft, undefined, 'Lookup samples are not recorded as live tests');
+        assert.strictEqual(autoRequests.length, 0, 'HA lookup samples require no resolve request');
+        assert.strictEqual(autoTimers.size, 0, 'Lookup sampling does not schedule live retries');
+        choosePath(lookupPreview, 'attributes.current_temperature');
+        context.bindingEditorQueueTest(lookupPreview);
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, '22.1 °C');
+        lookupPreview.simple.automaticFormatting = false;
+        lookupPreview.dialog.querySelector('#binding-editor-format-decimals').value = '2';
+        context.bindingEditorSimpleUpdate(lookupPreview);
+        context.bindingEditorQueueTest(lookupPreview);
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, '22.10 °C');
+        const liveRefresh = context.expressionBuilderTest(lookupPreview);
+        assert.strictEqual(autoRequests.length, 1, 'Refresh still requests a live device test');
+        autoRequests[0].resolve(previewResponse(lookupPreview.result.fieldValue, '22.30 °C'));
+        await liveRefresh;
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, '22.30 °C');
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-editor-result-label]').textContent, 'Test result');
+        context.bindingEditorQueueTest(lookupPreview);
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, '22.10 °C',
+            'Selecting a previously tested value can still show its lookup sample');
+        assert.strictEqual(autoRequests.length, 1);
+        const lateRefresh = context.expressionBuilderTest(lookupPreview);
+        const liveController = lookupPreview.previewController;
+        choosePath(lookupPreview, 'attributes.temperature');
+        context.bindingEditorQueueTest(lookupPreview);
+        assert.strictEqual(liveController.signal.aborted, true);
+        autoRequests[1].resolve(previewResponse('[ha:climate.room;attributes.current_temperature;%.2f °C]', 'stale'));
+        await lateRefresh;
+        assert.strictEqual(lookupPreview.dialog.querySelector('[data-expression-result]').textContent, '21.50 °C',
+            'A late live response cannot replace the newly selected lookup sample');
+        autoRequests.length = 0;
         const automatic = makePreviewSession('[expr:10]');
         context.testPreviewSession = automatic.session;
         vm.runInContext('expressionBuilderSession = testPreviewSession', context);
