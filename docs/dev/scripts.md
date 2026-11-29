@@ -4,7 +4,7 @@ description: Build, upload, monitoring, and local portal development script refe
 ---
 
 This project includes several bash scripts to streamline ESP32 development workflow.
-g
+
 ## tools/build-c6-updater.sh
 
 Build a standalone, serial-only updater for an ESP32-P4 board family's C6.
