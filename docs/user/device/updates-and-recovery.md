@@ -81,6 +81,11 @@ If the firmware runs but the portal is unavailable:
 Configuration mode does not erase settings. Use it before factory reset.
 If boot fails, use the board's documented serial download recovery.
 
+For ESP32-P4 boards with an ESP32-C6 wireless companion, the standalone
+[C6 updater](../../dev/scripts.md#toolsbuild-c6-updatersh) is a separate
+maintenance tool. Read its board-specific requirements and recovery warning
+before use; a normal Macropad firmware update does not update the C6.
+
 ## Open a sleeping sensor node's portal
 
 For a headless sensor node using MQTT or BLE duty cycling, press reset or

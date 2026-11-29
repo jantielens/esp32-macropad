@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Add a standalone ESP32-P4 C6 updater with board-family builds and automatic
+  P4 application restoration after a verified update. See the
+  [updater instructions](docs/dev/scripts.md#toolsbuild-c6-updatersh).
+
 ### Changed
 
 * Remove unused board configuration files and stale hardware references.
