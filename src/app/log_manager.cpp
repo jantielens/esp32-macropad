@@ -11,6 +11,14 @@
 #endif
 #include <stdarg.h>
 #include <string.h>
+#if HAS_USB_SERIAL_JTAG_LOG && !(ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE)
+#define USB_SERIAL_JTAG_MIRROR 1
+#include <HWCDC.h>
+static HWCDC g_usb_serial;
+static bool g_usb_serial_ready = false;
+#else
+#define USB_SERIAL_JTAG_MIRROR 0
+#endif
 #if defined(ESP32)
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -41,6 +49,13 @@ void log_init(unsigned long baud) {
 		if (!g_log_mutex) g_log_mutex = xSemaphoreCreateMutexStatic(&g_log_mutex_storage);
 		#endif
 		Serial.begin(baud);
+#if USB_SERIAL_JTAG_MIRROR
+		g_usb_serial_ready = g_usb_serial.setTxBufferSize(512) == 512;
+		if (g_usb_serial_ready) {
+			g_usb_serial.setTxTimeoutMs(0);
+			g_usb_serial.begin();
+		}
+#endif
 #if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
 		Serial.setTxTimeoutMs(0);
 #endif
@@ -48,6 +63,9 @@ void log_init(unsigned long baud) {
 			   #if HAS_REMOTE_LOG
 		remote_log_init();
 		#endif
+#if USB_SERIAL_JTAG_MIRROR
+		if (!g_usb_serial_ready) LOGE("Log", "USB Serial/JTAG buffer allocation failed");
+#endif
 }
 
 void log_serial_begin() {
@@ -165,6 +183,12 @@ void log_write(LogLevel level, const char* module, const char* format, ...) {
 			Serial.print(line);
 #endif
 		}
+#if USB_SERIAL_JTAG_MIRROR
+		if (g_usb_serial_ready && HWCDC::isPlugged() &&
+		    g_usb_serial.availableForWrite() >= static_cast<int>(strlen(line))) {
+			g_usb_serial.print(line);
+		}
+#endif
 			   #if HAS_REMOTE_LOG
 		remote_log_append(line);
 		#endif

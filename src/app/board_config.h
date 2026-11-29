@@ -96,6 +96,11 @@ struct HwButtonDef {
 #define HAS_REMOTE_LOG false
 #endif
 
+// Enable board-connected USB Serial/JTAG logs; reuse an existing primary CDC.
+#ifndef HAS_USB_SERIAL_JTAG_LOG
+#define HAS_USB_SERIAL_JTAG_LOG false
+#endif
+
 // Rolling record capacity when remote diagnostics are enabled.
 #ifndef REMOTE_LOG_BUFFER_RECORDS
 #define REMOTE_LOG_BUFFER_RECORDS 256

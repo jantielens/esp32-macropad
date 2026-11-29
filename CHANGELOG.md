@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Remove unused board configuration files and stale hardware references.
   Active firmware targets and runtime behavior are unchanged.
 
+### Fixed
+
+* Enable USB Serial/JTAG application logs on the standard and SD-primary
+  JC4880P433 and JC1060P470C targets while retaining UART and portal logging.
+  The JC1060P470C path still requires hardware verification.
+
 ## [1.51.0] - 2026-11-28
 
 ### Breaking changes

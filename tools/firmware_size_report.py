@@ -215,6 +215,7 @@ EXCLUDED_FLAGS = {
     "LVGL_BUFFER_PSRAM_ONLY": "Draw-buffer allocation policy changes memory placement, not an independently attributable flash feature.",
     "HAS_EPAPER_GRAYSCALE": "Panel rendering capability; presentation drivers own both monochrome and grayscale paths without an independent flash boundary.",
     "HAS_PSRAM": "Memory capacity and allocation affect many subsystems; there is no distinct flash owner.",
+    "HAS_USB_SERIAL_JTAG_LOG": "Serial mirroring shares the logger and Arduino core USB implementation without an independent flash boundary.",
 }
 FEATURE_FLAG_PATTERN = re.compile(
     r"\b(?:HAS_[A-Z0-9_]+|IS_[A-Z0-9_]+|ALARM_ENABLED|LVGL_USE_PPA|LVGL_CACHE_PATTERNS|LVGL_BUFFER_PSRAM_ONLY)\b"

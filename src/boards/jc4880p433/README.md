@@ -13,10 +13,11 @@ connections and firmware differences are documented in each variant below.
 ## Power, USB, and recovery
 
 Use the native USB device connector for USB keyboard, mouse, and gamepad output.
-Use the USB-UART/download connector for flashing and serial diagnostics at
-115200 baud. The standard target does not expose a native USB serial console.
-Confirm connector labels on your board; a host-only connector cannot provide
-HID output.
+The standard and SD-primary targets also mirror application logs to USB
+Serial/JTAG, in addition to UART0 and the portal log. Check the Full Speed
+Type-C connector for USB Serial/JTAG diagnostics and flashing; connector wiring
+can vary by board revision. A disconnected or slow serial monitor can miss log
+lines.
 
 > [!WARNING]
 > Do not assume two powered USB connections are safe. Check the board's

@@ -15,8 +15,11 @@ This is also the shared hardware reference for the
 
 The high-speed native USB-C connector provides keyboard, mouse, and gamepad
 output. The USB-UART/download connector provides flashing and diagnostic logs
-at 115200 baud. Native USB in the standard target does not provide serial logs.
-Keyboard output defaults to Off; select USB or BLE in the portal and reboot.
+at 115200 baud. The standard and SD-primary targets also mirror application
+logs to USB Serial/JTAG. Check the Full Speed connector for these logs; this
+path has not been hardware-verified. A disconnected or slow monitor can miss
+log lines. Keyboard output defaults to Off; select USB or BLE in the portal
+and reboot.
 
 > [!WARNING]
 > The connector power rails are shared. Use one powered cable unless the
