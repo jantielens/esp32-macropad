@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-28
+ms.date: 2026-11-29
 ms.topic: reference
 ---
 
@@ -13,6 +13,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.52.0] - 2026-11-29
+
+### Added
+
+* Add a standalone ESP32-P4 wireless-companion updater with board-family builds
+  for ESP-Hosted 2.12.13. Verify the image and versions, refuse downgrades, and
+  return to the other P4 application slot after a verified update or when already
+  current. Install through Manual Upload after backing up settings and files;
+  board-family compatibility and direct C6 recovery limits still apply. See the
+  [updater instructions](docs/dev/scripts.md#toolsbuild-c6-updatersh).
+
+### Changed
+
+* Remove unused board configuration files and stale hardware references.
+  Active firmware targets and runtime behavior are unchanged.
+
+### Fixed
+
+* Restore a compact attribute list in the Binding editor and update numeric
+  formatting defaults when selecting Home Assistant values, including
+  thermostat temperature units. Preserve edited formatting and raw widget inputs.
+  Show the retrieved HA value as a labelled Lookup sample instead of an initial
+  live test that can run before the subscription is ready; explicit testing
+  remains available. See the [HA binding guide](docs/user/integrations/home-assistant.md#display-live-entity-state).
+* Enable USB Serial/JTAG application logs on the standard and SD-primary
+  JC4880P433 and JC1060P470C targets while retaining UART and portal logging.
+  The JC1060P470C path still requires hardware verification.
 
 ## [1.51.0] - 2026-11-28
 
@@ -2199,7 +2227,7 @@ This release turns every board into an **AI-controllable device**: a built-in **
 
 ### Changed
 
-* **Action-list config caches moved to PSRAM with automatic SRAM fallback** — the four action-list-based config caches (hardware buttons, boot actions, swipe actions, timers) previously lived in static internal SRAM. They are now heap-allocated through a new shared helper, `config_psram_alloc(size_t, const char*)` (`src/app/config_psram.{h,cpp}`), which prefers PSRAM (`heap_caps_calloc` with `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) when `psramFound()` is true and transparently falls back to internal SRAM (`calloc`) on boards without PSRAM or if the PSRAM pool is exhausted. This reclaims roughly 9.3 KB of internal SRAM on the 13 PSRAM-capable boards while leaving behavior identical on non-PSRAM boards (`esp32c3-withsensors`). Each module logs its placement once at boot under the `ConfigPSRAM` tag (e.g. "hw_buttons config: allocated 2528 bytes in PSRAM"), checks for allocation failure, and degrades gracefully — the getters return `nullptr` and every consumer (swipe dispatch, boot-action dispatch, and the hardware-buttons / boot-actions / swipe / timers portal pages) guards the dereference, so an out-of-memory board disables only the affected feature instead of crashing. The helper establishes a reusable pattern for future config caches. Affects `hw_button_config.cpp`, `boot_actions.cpp`, `swipe_config.cpp`, `timer_config.cpp`, and their consumers.
+* **Action-list config caches moved to PSRAM with automatic SRAM fallback** — the four action-list-based config caches (hardware buttons, boot actions, swipe actions, timers) previously lived in static internal SRAM. They are now heap-allocated through a new shared helper, `config_psram_alloc(size_t, const char*)` (`src/app/config_psram.{h,cpp}`), which prefers PSRAM (`heap_caps_calloc` with `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) when `psramFound()` is true and transparently falls back to internal SRAM (`calloc`) on boards without PSRAM or if the PSRAM pool is exhausted. This reclaims roughly 9.3 KB of internal SRAM on the 13 PSRAM-capable boards while leaving behavior identical on non-PSRAM boards (`esp32c3-withsensors`, CYD-v2). Each module logs its placement once at boot under the `ConfigPSRAM` tag (e.g. "hw_buttons config: allocated 2528 bytes in PSRAM"), checks for allocation failure, and degrades gracefully — the getters return `nullptr` and every consumer (swipe dispatch, boot-action dispatch, and the hardware-buttons / boot-actions / swipe / timers portal pages) guards the dereference, so an out-of-memory board disables only the affected feature instead of crashing. The helper establishes a reusable pattern for future config caches. Affects `hw_button_config.cpp`, `boot_actions.cpp`, `swipe_config.cpp`, `timer_config.cpp`, and their consumers.
 * **jc1060p470c UI scale lowered to the LARGE tier** — the 1024×600 Guition board now selects `UI_SCALE_LARGE` instead of `UI_SCALE_XLARGE` (in `src/boards/jc1060p470c/board_overrides.h`), a better fit for its panel size. Pad fonts shift from 18/24/36 to 14/24/32 (small/medium/large), the inter-button gap from 4 px to 3 px, and the icon height from 50% to 45% of button height. The other XLARGE board (`esp32-p4-lcd4b`, 720×720) is unchanged.
 * **Gauge target zone drops the redundant edge ticks** — the gauge widget's target zone previously drew two boundary tick lines at the zone start and end *in addition to* the semi-transparent zone band and the center target tick, duplicating information the band's own edges already convey. The boundary ticks are removed so the gauge now matches the bar chart widget's cleaner model: a shaded zone band plus a single center marker tick at the target value. This is an internal rendering change only — no configuration, REST API, or web UI fields change (`widget_gauge_marker_tick_width`/`widget_gauge_marker_tick_color` still drive the center tick, and `widget_gauge_marker_zone_deg`/`widget_gauge_marker_zone_color` still define the band), so existing pads render unchanged apart from the missing edge ticks. Removing the per-ring `zone_ticks_lo`/`zone_ticks_hi` arrays also frees state and skips creating up to eight extra LVGL line objects per gauge. Affects `gauge_widget.cpp`.
 * **Asset bundler treats `IS_*` device-class flags as one mutually-exclusive group** — `tools/minify-web-assets.sh` previously emitted `2^N` gzipped `#if`-guarded variants of each chunked web-asset bundle (one per combination of its unique chunk flags), treating the mutually-exclusive `IS_*` device-class flags as independent booleans and so generating combinations no board can ever match (e.g. `IS_SHUTTER_TESTER && IS_COFFEE_SCALE`). The variant generator now splits the flags into independent flags (`HAS_*`, still expanded `2^k`) and the device-class group (`IS_*`, expanded to `class_count + 1` exclusive branches — one per class plus a "none" branch), collapsing `portal.js` from 32 variants to 16 and `portal_all.css` from 8 to 4 while keeping per-board output byte-identical. Each positive class branch negates its siblings and the "none" branch negates all, so the emitted branches are provably exclusive and exhaustive (a misconfigured two-class board would match zero branches → a loud link error, never a silent duplicate). The old "max 5 unique flags" stopgap cap is replaced by a 32-variant backstop that only independent flags can drive toward, so adding further device classes no longer trips it. A new host guard `tests/test_asset_variant_matrix.sh` (wired into `tests/run_tests.sh`) brute-forces the full flag truth-table against the real generator to assert exclusivity and exhaustiveness without building any board. Resolves [#31](https://github.com/jantielens/esp32-macropad/issues/31).

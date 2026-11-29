@@ -54,6 +54,7 @@ function(add_host_gtest target)
 endfunction()
 
 add_host_gtest(test_calculator ${PROJECT_SOURCE_DIR}/tests/test_calculator.cpp)
+add_host_gtest(test_c6_update_policy ${PROJECT_SOURCE_DIR}/tests/test_c6_update_policy.cpp)
 
 function(add_host_legacy_test target)
     cmake_parse_arguments(ARG "" "" "SOURCES;DEFINITIONS;INCLUDES;LIBRARIES;OPTIONS;PREINCLUDE" ${ARGN})

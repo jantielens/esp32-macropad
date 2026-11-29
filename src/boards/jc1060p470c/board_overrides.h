@@ -4,6 +4,7 @@
 #ifndef HAS_REMOTE_LOG
 #define HAS_REMOTE_LOG true
 #endif
+#define HAS_USB_SERIAL_JTAG_LOG true
 
 // ============================================================================
 // GUITION JC1060P470C Board Configuration Overrides

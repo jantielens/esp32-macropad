@@ -111,7 +111,7 @@ void TFT_eSPI_Driver::applyDisplayFixes() {
 		LOGT("TFT_eSPI", "Inversion OFF");
 		#endif
 		
-		// Apply gamma fix (both v2 and v3 CYD variants need this)
+		// Apply the panel-specific gamma fix.
 		#ifdef DISPLAY_NEEDS_GAMMA_FIX
 		LOGT("TFT_eSPI", "Applying gamma correction fix");
 		tft.writecommand(0x26);

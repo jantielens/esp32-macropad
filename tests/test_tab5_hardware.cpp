@@ -7,6 +7,7 @@
 #include "i2c_bus.h"
 #include "boards/m5stack-tab5/drivers/st7123_touch_driver.h"
 #include "../src/boards/m5stack-tab5/tab5_battery_sensor.cpp"
+#include "../tools/c6-updater/tab5_c6_power.h"
 
 static const BatteryProvider *batteryProvider = nullptr;
 bool SensorRegistry::add(const SensorCallbacks &callbacks) {
@@ -15,9 +16,12 @@ bool SensorRegistry::add(const SensorCallbacks &callbacks) {
 }
 
 TwoWire Wire;
+TestSerial Serial;
 static bool locked = false;
+static bool updaterMode = false;
 static bool hostedConfigured = false;
 static unsigned resetWrites = 0;
+static int touchInterruptMode = INPUT;
 
 bool i2c_bus_lock(TickType_t) {
     assert(!locked);
@@ -30,7 +34,9 @@ void i2c_bus_unlock() {
     locked = false;
 }
 
-void pinMode(int, int) {}
+void pinMode(int pin, int mode) {
+    if (pin == 23) touchInterruptMode = mode;
+}
 void digitalWrite(int, int) {}
 void delay(unsigned long) {}
 
@@ -41,12 +47,12 @@ bool hostedSetPins(int clock, int command, int data0, int data1, int data2, int 
 }
 
 bool TwoWire::begin(int sda, int scl, uint32_t frequency) {
-    assert(locked && hostedConfigured && sda == 31 && scl == 32 && frequency == 100000);
+    assert((locked || updaterMode) && hostedConfigured && sda == 31 && scl == 32 && frequency == 100000);
     return true;
 }
 
 void TwoWire::beginTransmission(uint8_t target) {
-    assert(locked);
+    assert(locked || updaterMode);
     address = target;
     count = 0;
 }
@@ -86,7 +92,7 @@ int TwoWire::endTransmission(bool) {
 }
 
 size_t TwoWire::requestFrom(uint8_t target, uint8_t length) {
-    assert(locked && target == address);
+    assert((locked || updaterMode) && target == address);
     if (target == 0x41) {
         assert(count == 1 && length == 2);
         responseRegister = bytes[0];
@@ -202,5 +208,20 @@ int main() {
     Wire.fail = true;
     assert(!board_hardware_init());
     assert(!control.mute(false));
+
+    updaterMode = true;
+    Wire.fail = false;
+    Wire.registers[0x44][0x05] = 0x1c;
+    Wire.registers[0x44][0x07] = 0xff;
+    Wire.registers[0x44][0x03] = 0x1c;
+    Wire.transientFailures = 1;
+    assert(tab5_c6_power_init());
+    assert(Wire.registers[0x44][0x05] == 0x1d);
+    assert(Wire.registers[0x44][0x07] == 0xfe);
+    assert(Wire.registers[0x44][0x03] == 0x1d);
+    assert(touchInterruptMode == INPUT);
+    Wire.fail = true;
+    assert(!tab5_c6_power_init());
+    assert(touchInterruptMode == INPUT);
     return 0;
 }

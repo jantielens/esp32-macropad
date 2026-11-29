@@ -2,7 +2,7 @@
  * XPT2046 Touch Driver
  * 
  * Standalone driver using XPT2046_Touchscreen library by Paul Stoffregen.
- * Used on ESP32-2432S028R (CYD) and compatible displays.
+ * Used on displays with XPT2046 resistive touch controllers.
  * 
  * Hardware: Resistive touch controller on separate VSPI bus
  */

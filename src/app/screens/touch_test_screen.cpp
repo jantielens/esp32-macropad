@@ -125,7 +125,7 @@ void TouchTestScreen::show() {
 		// Allocate canvas buffer in PSRAM (only while this screen is active)
 		if (!canvasBuf) {
 				size_t bufSize = LV_CANVAS_BUF_SIZE(canvasWidth, canvasHeight, 16, 1);
-				// Try PSRAM first, fall back to internal RAM (e.g. CYD v2 has no PSRAM)
+				// Try PSRAM first, fall back to internal RAM.
 				canvasBuf = (uint8_t*)heap_caps_malloc(bufSize, MALLOC_CAP_SPIRAM);
 				if (!canvasBuf) {
 						canvasBuf = (uint8_t*)heap_caps_malloc(bufSize, MALLOC_CAP_DEFAULT);

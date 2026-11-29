@@ -199,9 +199,9 @@ history. For historical data, use Sparkline backfill below.
 The portal's [shared binding workflow](../pads/bindings.md#build-a-token-from-a-source)
 includes a **Home Assistant** source in the Binding editor.
 Browsing HA lookup results does not subscribe to additional live entities.
-Selecting a value or listed attribute in the Binding editor tests the draft
-against live data automatically, as do committed formatting and fallback changes.
-Use the refresh icon (**Test on device**) to test again or test a custom path.
+Selecting a value or listed attribute shows the already-fetched **Lookup sample**.
+Formatting changes update that sample locally; it is not continuously refreshed.
+Use the refresh icon (**Test on device**) to read live data or test a custom path.
 Typing and applying do not request a device test.
 
 Open **Binding tools > Edit binding...**. Empty fields open in source selection;
@@ -217,17 +217,21 @@ automatically when they reference HA entities.
 2. Type at least three characters of an entity ID or
    friendly name and select a match. Search shows up to 20 matches; keep typing
    to narrow the list. Alternatively, enter an exact ID and press Enter.
-3. State is selected by default. Expand **Attribute or path** and use
-   **Value / attribute path** to select an attribute or enter a custom dotted
-   path. Choose **Display as** to change
+3. State is selected by default. **Attribute or path** opens automatically; click a value
+   in the compact list, which shows available attributes and sample values.
+   Expand **Custom path** to enter a dotted path in **Value / attribute path**.
+   New numeric values default to one decimal place and their known unit.
+   Thermostat temperature attributes use HA's temperature unit; unrelated
+   numeric attributes do not inherit it. Defaults follow value changes until
+   you edit the formatting. Choose **Display as** to change
    formatting and unit text, or expand **When unavailable** for fallback text.
    Widget data bindings and other raw-value widget fields, such as gauge limits,
    automatically omit formatting and units.
    For display text, choose **Number** with 0 to 6 decimal places, or **Text**.
    Edit **Unit (optional)**;
    spacing is automatic. Expand **When unavailable** to set fallback text.
-4. Check **Field value** and the automatic test result. Use the refresh icon
-   (**Test on device**) to test again.
+4. Check **Field value** and **Lookup sample**. Use the refresh icon
+   (**Test on device**) when you want a live test result.
    The test can start a temporary live subscription; test again after the
    source becomes available if needed. Choose **Apply**, then save your changes
    using the editor's normal Save control.

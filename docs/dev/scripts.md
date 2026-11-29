@@ -5,6 +5,87 @@ description: Build, upload, monitoring, and local portal development script refe
 
 This project includes several bash scripts to streamline ESP32 development workflow.
 
+## tools/build-c6-updater.sh
+
+Build a standalone, serial-only updater for an ESP32-P4 board family's C6.
+It downloads Espressif's ESP-Hosted 2.12.13 C6 OTA image, checks its pinned
+SHA-256, and embeds it in the updater. The installed Arduino ESP32 core must
+use ESP-Hosted 2.12.13. Confirm that the Macropad build you plan to restore
+uses the same host version. The updater does not need Wi-Fi or credentials.
+
+```bash
+bash tools/build-c6-updater.sh jc4880p433
+```
+
+Choose the family matching your device. Each binary also supports the listed
+firmware variants on the same board hardware; it does not change the stored
+configuration or storage backend.
+
+| Board argument and binary suffix | Supported variants | Serial output |
+| --- | --- | --- |
+| `jc4880p433` | `-sd`, `-shutter`, `-hx711`, `-nau7802`, `-darkroom` | Full Speed USB Serial/JTAG |
+| `jc1060p470c` | `-sd` | Full Speed USB Serial/JTAG, connector not hardware-verified |
+| `esp32-p4-lcd4b` | `-sd`, `-voice` | USB TO UART |
+| `crowpanel-9-advanced` | `-sd` | USB-UART |
+| `m5stack-tab5` | `-sd` | USB-C Serial/JTAG |
+
+You can pass a variant name instead; the script builds its family binary.
+With no argument, it builds `jc4880p433` for compatibility.
+The output is `build/c6-updater/c6-updater-<family>.bin`. The command does
+not flash a device. The build needs `curl`, `sha256sum`, `xxd`, and the
+project's Arduino CLI and ESP32 core.
+
+> [!WARNING]
+> C6 firmware 2.3.2 was updated successfully on one `jc4880p433` device.
+> With an already-current C6, the updater selected the previous P4 slot and
+> initiated a reboot on that device. The other board families and revisions
+> have not been hardware-verified.
+> Back up Macropad settings and files and establish a board-specific C6 UART
+> recovery path before updating. Keep power connected throughout the update.
+
+1. Connect a serial monitor to the board's serial connector in the table before
+   uploading. The updater starts automatically and does not wait for a monitor.
+   Keep the monitor connected to observe startup. Follow the board's power
+   guidance before connecting more than one powered USB cable.
+2. Use **Firmware > Manual Upload** to upload the updater application, as
+   described in [firmware updates](../user/device/updates-and-recovery.md#upload-a-firmware-application-file).
+   Choose the matching board-family binary; the updater cannot identify the
+   hardware it is running on.
+   The updater expects the currently running Macropad application to remain in
+   the other OTA slot. Do not install the updater over serial or flash its
+   partition table or merged image: the other slot may contain a stale application.
+3. Watch the serial logs.
+   The updater checks the image and both versions, then writes only when the C6
+   reports an older version. Unknown or newer versions stop without writing.
+4. After transfer, the P4 reboots and checks the reported C6 version. Once the
+   version is verified, or if it was already current, the updater selects the
+   other P4 OTA slot and reboots into it. Confirm the Macropad firmware starts
+   and reconnects. A transfer or activation error is not proof of success; retain
+   the logs and investigate before retrying.
+5. If automatic restore fails, restore the Macropad P4 application over serial.
+   An OTA-installed updater has no Macropad portal, and an app-only serial write
+   may not select the active OTA slot. With a known-good build for your exact
+   original target in its usual build directory and the original partition layout,
+   the following command writes
+   the bootloader, partition table, OTA selection data and application without
+   erasing the entire flash. Close the serial monitor before flashing. The
+   following Linux or [WSL](wsl-development.md) example uses the Full Speed
+   port for `jc4880p433`; replace both the target and port for your board:
+
+   ```bash
+   ./upload.sh --full jc4880p433 /dev/ttyUSB0
+   ```
+
+   Confirm the restore build's partition layout matches the device first.
+   Do not use a merged image or flash erase for this procedure.
+
+The updater skips a C6 already running 2.12.13 and refuses downgrades. It checks
+the expected OTA slot addresses and sizes before selecting the other slot, and
+ESP-IDF validates the application image. It cannot verify how it was installed
+or whether that slot contains the previous Macropad application. The C6 update
+changes its own firmware independently of the P4 application. A failed update
+or incompatible C6 partition layout may require direct C6 recovery.
+
 ## tools/firmware_history.py
 
 Generate a self-contained HTML report of shipped application sizes across GitHub

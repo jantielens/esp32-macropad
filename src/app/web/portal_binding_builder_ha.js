@@ -462,6 +462,11 @@ const haButtonBuilderProvider = {
         const field = parent.fields.find(item => item.path === path);
         const available = parent.acquisitionState === 'received' && field?.sample !== undefined;
         const numeric = available && bindingBuilderIsNumeric(field.sample);
+        const temperatureUnit = detail.entity_id.startsWith('climate.') &&
+            ['attributes.current_temperature', 'attributes.temperature', 'attributes.target_temp_low',
+                'attributes.target_temp_high', 'attributes.min_temp', 'attributes.max_temp',
+                'attributes.target_temp_step'].includes(path)
+            ? parent.fields.find(item => item.path === 'attributes.temperature_unit')?.sample : undefined;
         return {
             ...parent,
             sourceId: detail.entity_id + '|' + path,
@@ -471,7 +476,7 @@ const haButtonBuilderProvider = {
             acquisitionState: available ? 'received' : 'unavailable',
             sampleTruncated: false,
             valueKind: numeric ? 'number' : 'text',
-            unit: undefined,
+            unit: numeric && typeof temperatureUnit === 'string' ? temperatureUnit : undefined,
             formatModes: numeric ? ['raw', 'number', 'text'] : ['raw', 'text'],
             capabilities: {
                 display: true, numericWidget: numeric, liveSampling: true,

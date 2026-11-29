@@ -742,7 +742,11 @@ remain retryable, and disposal clears the cache. The combined Binding editor
 owns device tests through `POST /api/pad/resolve`; neither the button
 inspector nor named binding rows resolve values automatically. Local validation
 continues while typing. Complete value/known-attribute selections and committed
-formatting/fallback changes schedule a test after a short settling delay.
+formatting/fallback changes schedule a test after a short settling delay,
+except guided HA selections with cached details. Those use `bindingSourceSample()`
+locally and label the result **Lookup sample**, without subscribing or resolving.
+Explicit refresh still tests against live data. A new lookup sample cancels an
+obsolete in-flight test; generation checks reject its late response.
 Only the latest eligible draft is queued behind an in-flight request; typing
 invalidates queued work. Unchanged tested drafts are not retested automatically,
 including failed tests. The refresh icon explicitly retests the current draft.
@@ -754,7 +758,16 @@ guided editing; switching modes preserves exact draft text until another edit.
 Inline error slots reserve space near controls and associate errors through
 `aria-describedby` and `aria-invalid`.
 
-Source changes retain supported formatting and fallback options. Units survive
+Fresh numeric selections use `bindingSourceSelection()` defaults; automatic
+formatting follows value changes until the user edits it. The compact value list
+uses explicit buttons with samples rather than native browser autocomplete.
+It opens by default, uses two columns on desktop and one on mobile, and shares
+the surrounding pane's scrolling. The custom-path input stays collapsed unless
+the selected path is absent from the list.
+HA path changes use the provider's `selectField()` to recalculate value type and
+format modes. Climate temperature attributes use `attributes.temperature_unit`;
+unrelated attributes do not inherit the entity's unit.
+Source changes retain supported edited formatting and fallback options. Units survive
 only for the same value or compatible known source units; resets are explained.
 Reopening an HA binding uses the existing provider details lookup to restore its
 name and attribute suggestions, never `/api/pad/resolve`. The dialog caches those
