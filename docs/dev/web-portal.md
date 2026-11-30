@@ -1908,6 +1908,14 @@ acquisition work before restoring focus.
 The separate Binding Reference dialog (`portal_binding_help.js`, markup in `_binding_help.html`) lists
 guides and the registered schemes by category, searches scheme names, keys,
 descriptions, examples, and format codes, and offers Copy and Insert actions.
+It also loads the shared, cached `/api/info?catalog=1` response and lists each
+`list_sources` entry under Collections. Collection pages and search results use
+the source descriptors for tokens and item field types, optionality, and
+descriptions, with `[item:field]` actions kept separate from scalar scheme metadata.
+The Binding editor's On-device bindings search also uses these descriptors
+to offer collection-qualified item fields through the existing catalog picker.
+These results generate `[item:field]`, not collection source tokens, and are
+labelled for List rows and item actions only.
 Insert targets the text field next to the `fx` hint or `?` button that opened
 the dialog, inserting at the cursor when that field had focus and appending
 otherwise. Host profile tests require every registered scheme to document all

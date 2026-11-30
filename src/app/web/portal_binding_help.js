@@ -74,6 +74,7 @@ function bindingToolsRefresh(root = document) {
 
 const _bindingHelp = {
     schemes: null,
+    collections: [],
     loading: null,
     error: '',
     view: 'guide:basics',
@@ -204,7 +205,15 @@ function bindingHelpFormatRows(schemes) {
     return groups;
 }
 
-function bindingHelpSearch(schemes, rawQuery) {
+function bindingHelpCollectionRows(collection) {
+    return collection.fields.map(field => ({
+        syntax: field.name,
+        desc: field.type + ' (' + (field.optional ? 'optional' : 'required') + '). ' + field.description,
+        example: '[item:' + field.name + ']'
+    }));
+}
+
+function bindingHelpSearch(schemes, rawQuery, collections = []) {
     const query = String(rawQuery || '').trim().toLowerCase();
     if (!query) return [];
     const results = [];
@@ -234,6 +243,16 @@ function bindingHelpSearch(schemes, rawQuery) {
             if (score) hits.push({ score, kind: 'example', example });
         });
         if (hits.length) results.push({ scheme, title: scheme.name, hits });
+    });
+    collections.forEach(collection => {
+        const hits = [];
+        const score = bindingHelpScore(query, collection.title, collection.token);
+        if (score) hits.push({ score, kind: 'summary' });
+        bindingHelpCollectionRows(collection).forEach(row => {
+            const score = bindingHelpScore(query, row.syntax, [row.desc, row.example].join(' '));
+            if (score) hits.push({ score, kind: 'reference', row });
+        });
+        if (hits.length) results.push({ collection, title: collection.title, hits });
     });
     results.forEach(group => {
         group.hits.sort((a, b) => b.score - a.score);
@@ -329,6 +348,17 @@ function _bhRenderScheme(scheme) {
     return html;
 }
 
+function _bhRenderCollection(collection) {
+    return '<div class="binding-docs-title"><h4>' + _bhEsc(collection.title) + '</h4>' +
+        '<span class="binding-docs-badge">Collection</span></div>' +
+        '<p class="binding-docs-summary">Use this collection as a List widget source, not a scalar binding.</p>' +
+        '<pre class="binding-docs-signature"><code>' + _bhEsc(collection.token) + '</code></pre>' +
+        '<div class="binding-example-actions">' + _bhActions(collection.token) + '</div>' +
+        '<p class="binding-docs-note">Item bindings are available only while rendering a List row or running its item actions.</p>' +
+        '<section><h5>Item fields</h5>' +
+        _bhReferenceTable(bindingHelpCollectionRows(collection), '', false) + '</section>';
+}
+
 function _bhKeyRows(scheme, filter) {
     let html = '';
     let group = null;
@@ -369,7 +399,7 @@ function _bhRenderGuide(id) {
 
 function _bhRenderSearch(query) {
     const q = query.trim().toLowerCase();
-    const groups = bindingHelpSearch(_bindingHelp.schemes || [], q);
+    const groups = bindingHelpSearch(_bindingHelp.schemes || [], q, _bindingHelp.collections);
     let count = 0;
     const html = groups.map(group => {
         let body = '';
@@ -379,11 +409,17 @@ function _bhRenderSearch(query) {
         if (group.scheme && group.hits.some(hit => hit.kind === 'summary')) {
             body += '<p class="binding-docs-summary">' + _bhHighlight(group.scheme.summary, q) + '</p>';
         }
+        if (group.collection && group.hits.some(hit => hit.kind === 'summary')) {
+            body += '<p class="binding-docs-summary"><code>' + _bhHighlight(group.collection.token, q) +
+                '</code> ' + _bhActions(group.collection.token) + '</p>';
+        }
         if (keys.length) body += '<table class="binding-docs-table"><tbody>' + keys.map(hit => _bhKeyRow(group.scheme, hit.doc, q)).join('') + '</tbody></table>';
-        if (refs.length) body += _bhReferenceTable(refs.map(hit => hit.row), q, !group.scheme);
+        if (refs.length) body += _bhReferenceTable(refs.map(hit => hit.row), q, !group.scheme && !group.collection);
         if (examples.length) body += _bhExamples(examples.map(hit => hit.example), q);
         count += group.hits.length;
-        const title = group.scheme
+        const title = group.collection
+            ? '<button type="button" class="binding-docs-link" data-bh-view="' + _bhEsc('collection:' + group.collection.token) + '">' + _bhEsc(group.title) + '</button>'
+            : group.scheme
             ? '<button type="button" class="binding-docs-link" data-bh-view="' + _bhEsc(group.scheme.name) + '"><code>' + _bhEsc(group.scheme.name) + '</code></button>'
             : '<button type="button" class="binding-docs-link" data-bh-view="guide:format">Format strings</button>';
         return '<section class="binding-docs-hits"><h5>' + title + '</h5>' + body + '</section>';
@@ -405,6 +441,12 @@ function _bhRenderNav() {
                 (keyCount ? '<span class="binding-docs-muted">' + keyCount + '</span>' : '') + '</button>';
         }).join('') + '</div>';
     });
+    if (_bindingHelp.collections.length) {
+        html += '<h6>Collections</h6><div class="binding-docs-nav-group">' +
+            _bindingHelp.collections.map(collection =>
+                '<button type="button" data-bh-view="' + _bhEsc('collection:' + collection.token) + '">' +
+                _bhEsc(collection.title) + '</button>').join('') + '</div>';
+    }
     nav.innerHTML = html;
     _bhMarkNav();
 }
@@ -442,9 +484,12 @@ function _bhRender() {
     if (query.trim()) {
         body.innerHTML = _bhRenderSearch(query);
     } else {
-        count.textContent = _bindingHelp.schemes.length + ' schemes';
+        count.textContent = _bindingHelp.schemes.length + ' schemes' +
+            (_bindingHelp.collections.length ? ', ' + _bindingHelp.collections.length + ' collections' : '');
         const scheme = _bindingHelp.schemes.find(s => s.name === _bindingHelp.view);
-        body.innerHTML = scheme ? _bhRenderScheme(scheme) : _bhRenderGuide(_bindingHelp.view.replace('guide:', ''));
+        const collection = _bindingHelp.collections.find(source => 'collection:' + source.token === _bindingHelp.view);
+        body.innerHTML = collection ? _bhRenderCollection(collection) :
+            scheme ? _bhRenderScheme(scheme) : _bhRenderGuide(_bindingHelp.view.replace('guide:', ''));
     }
     body.scrollTop = 0;
 }
@@ -453,16 +498,19 @@ function _bhLoad() {
     if (_bindingHelp.schemes) return Promise.resolve();
     if (_bindingHelp.loading) return _bindingHelp.loading;
     _bindingHelp.error = '';
-    _bindingHelp.loading = fetch('/api/bindings?docs=1', { cache: 'no-store' })
+    _bindingHelp.loading = Promise.all([fetch('/api/bindings?docs=1', { cache: 'no-store' })
         .then(response => {
             if (!response.ok) throw new Error('HTTP ' + response.status);
             return response.json();
-        })
-        .then(payload => {
+        }), getDeviceInfo()])
+        .then(([payload, info]) => {
+            if (!info) throw new Error('Device catalog unavailable');
             _bindingHelp.schemes = Array.isArray(payload && payload.schemes) ? payload.schemes : [];
+            _bindingHelp.collections = Array.isArray(info.list_sources) ? info.list_sources : [];
             bindingRegisterSchema(_bindingHelp.schemes);
         })
-        .catch(() => {
+        .catch(error => {
+            console.error('Binding reference:', error);
             _bindingHelp.error = 'Could not load binding reference.';
         })
         .then(() => {

@@ -14,6 +14,7 @@ const context = {
     setTimeout,
     clearTimeout,
     window: { deviceConfig: {} },
+    getDeviceInfo: async () => appearanceFixture,
     document: {
         readyState: 'loading',
         addEventListener(type, handler, capture) { listeners.push({ type, handler, capture }); }
@@ -1897,6 +1898,54 @@ delete context.testHelpSchemes;
 
     context.fetch = async () => ({ ok: true, json: async () => fixture });
     await context._bhLoad();
+    assert.match(helpElements['binding-docs-nav'].innerHTML, /<h6>Collections<\/h6>/);
+    for (const source of appearanceFixture.list_sources) {
+        assert.ok(helpElements['binding-docs-nav'].innerHTML.includes('data-bh-view="collection:' + source.token + '"'));
+        const html = context._bhRenderCollection(source);
+        assert.ok(html.includes('data-bh-copy="' + source.token + '"'));
+        for (const field of source.fields) {
+            assert.ok(html.includes('[item:' + field.name + ']'));
+            assert.ok(html.includes(field.type + ' (' + (field.optional ? 'optional' : 'required') + ')'));
+        }
+    }
+    context.testCollectionView = 'collection:[pad:pads]';
+    vm.runInContext('_bindingHelp.view = testCollectionView', context);
+    context._bhRender();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /Stable pad ID/);
+    const boardSource = {
+        token: '[brew:templates]', title: 'Brew templates',
+        fields: [{ name: 'stage_count', type: 'number', optional: false, description: 'Number of stages <available>' }]
+    };
+    const collections = [...appearanceFixture.list_sources, boardSource];
+    for (const query of ['brew:templates', 'Brew templates', 'stage_count', 'Number of stages']) {
+        const groups = context.bindingHelpSearch(fixture.schemes, query, collections);
+        assert.ok(groups.some(group => group.collection?.token === boardSource.token));
+    }
+    assert.ok(!context.bindingHelpSearch(fixture.schemes, 'stage_count', appearanceFixture.list_sources)
+        .some(group => group.collection?.token === boardSource.token), 'Unavailable board sources stay hidden');
+    assert.ok(context._bhRenderCollection(boardSource).includes('&lt;available&gt;'));
+    context.testCollections = collections;
+    vm.runInContext('_bindingHelp.collections = testCollections', context);
+    helpElements['binding-docs-search'].value = 'stage_count';
+    context._bhRender();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /data-bh-view="collection:\[brew:templates\]"/);
+    assert.match(helpElements['binding-docs-body'].innerHTML, /\[item:stage_count\]/);
+    helpElements['binding-docs-search'].value = '';
+    vm.runInContext('_bindingHelp.schemes = null', context);
+    context.getDeviceInfo = async () => null;
+    const originalConsole = context.console;
+    const loadErrors = [];
+    context.console = { ...console, error: (...args) => loadErrors.push(args) };
+    await context._bhLoad();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /Could not load binding reference/);
+    assert.strictEqual(loadErrors.length, 1);
+    context.console = originalConsole;
+    context.getDeviceInfo = async () => ({});
+    await context._bhLoad();
+    assert.ok(!helpElements['binding-docs-nav'].innerHTML.includes('<h6>Collections</h6>'),
+        'Retry works on boards without collections');
+    assert.strictEqual(vm.runInContext('_bindingHelp.error', context), '');
+    context.getDeviceInfo = async () => appearanceFixture;
     vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_catalog.js', 'utf8'), context);
     vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_mqtt.js', 'utf8'), context);
     const catalogProvider = vm.runInContext('catalogBindingProvider', context);
@@ -1972,6 +2021,25 @@ delete context.testHelpSchemes;
     assert.ok(inlineCatalog.includes('data-catalog-change'), 'selected binding can return to search');
     assert.ok((await catalogProvider.list('core 0')).some(candidate => candidate.sourceId === 'health:cpu_core_0'));
     const catalogSearchProvider = vm.runInContext('catalogButtonBuilderProvider', context);
+    context.testCollections = collections;
+    vm.runInContext('_bindingHelp.collections = testCollections', context);
+    for (const query of ['Brew templates', 'brew:templates', 'stage_count', 'Number of stages']) {
+        const matches = (await catalogSearchProvider.search(query, undefined, true)).candidates;
+        const match = matches.find(candidate => candidate.reference.scheme === 'item' &&
+            candidate.reference.params[0] === 'stage_count');
+        assert.ok(match, 'Collection fields match ' + query);
+        assert.match(match.displayName, /Brew templates.*stage_count.*List rows and item actions only/);
+        assert.strictEqual(catalogSearchProvider.requiresParameters(match.reference), false);
+        const prepared = catalogSearchProvider.prepare(match.reference);
+        assert.strictEqual(catalogSearchProvider.buildBinding(prepared, { mode: 'raw' }), '[item:stage_count]');
+        assert.strictEqual(prepared.capabilities.numericWidget, false);
+        assert.strictEqual(prepared.capabilities.liveSampling, false);
+    }
+    assert.ok(!(await catalogSearchProvider.search('brew:templates')).candidates.length,
+        'Collection field discovery does not change the button builder');
+    vm.runInContext('_bindingHelp.collections = []', context);
+    assert.ok(!(await catalogSearchProvider.search('stage_count', undefined, true)).candidates.length,
+        'Unavailable collection fields are not offered');
     assert.ok((await catalogSearchProvider.search('expr', undefined, true)).candidates
         .some(candidate => candidate.reference.scheme === 'expr'),
     'Binding Builder must retain expression parameter authoring without a reference handoff');

@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Search collection item fields in the Binding editor by collection name,
+  source token, field name, or description. Results insert `[item:field]`
+  and identify their List row and item action scope.
 * Add Coffee Scale List sources for brew templates and the newest 20 brew
   records. Lists and Option selectors can select templates by stable ID.
   See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
@@ -43,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Restore collection sources in Binding Reference with one entry per available
+  collection, searchable item fields, types, descriptions, and optionality.
 * Verify Coffee Scale brew records before publishing them. Keep saved records
   when retention cleanup fails, retry cleanup on later saves, and report
   partial history-import failures.

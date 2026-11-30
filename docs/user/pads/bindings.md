@@ -21,6 +21,12 @@ Solar [mqtt:home/solar;power;%.0f] W
 [time:%H:%M]
 ```
 
+In **Binding Reference**, **Collections** has one entry per List source available
+on your device. Select a collection to copy its source token and inspect its item
+fields, types, descriptions, and whether each field is optional. Search also finds
+collections and their fields. Use the source token in a List widget; use the
+listed `[item:field]` tokens only in List row content or item actions.
+
 Semicolons separate scheme parameters at their own bracket depth.
 Nested tokens keep their parameters together. Schemes have different
 parameters; do not copy one scheme's formatting position to another.
@@ -57,6 +63,10 @@ firmware are hidden. Local device values do not need an integration configured.
   including device-class values and listed format presets, supply declared
   examples without reading the device. Complete catalog values go straight to
   customization; only missing required parameters need **Continue**.
+  Search also finds collection item fields by collection name, source token,
+  field name, or description. Results identify their collection and insert
+  `[item:field]`, for use only in List row content or item actions, not the
+  collection's source token.
 
 After selection, choose **Display as**, decimal places, a display-only unit,
 and **When unavailable** where supported. New numeric values default to one decimal

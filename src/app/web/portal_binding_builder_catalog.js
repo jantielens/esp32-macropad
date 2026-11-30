@@ -135,7 +135,7 @@ function catalogBindingCandidate(reference) {
 
 const catalogBindingProvider = {
     id: 'catalog',
-    async list(query, signal) {
+    async list(query, signal, includeCollectionFields = false) {
         if (signal?.aborted) throw new DOMException('Lookup cancelled', 'AbortError');
         const normalized = String(query || '').trim().toLowerCase();
         const candidates = [];
@@ -184,6 +184,19 @@ const catalogBindingProvider = {
                     addCandidate(reference, displayName, row.desc, row.sample);
                 } catch (error) {
                     console.warn('Skipping invalid catalog example for ' + scheme.name + ':', error);
+                }
+            }
+        }
+        if (includeCollectionFields) {
+            for (const collection of _bindingHelp.collections) {
+                for (const field of collection.fields) {
+                    if (normalized && ![collection.title, collection.token, field.name, field.description]
+                        .some(value => value.toLowerCase().includes(normalized))) continue;
+                    const displayName = collection.title + ' / ' + field.name + ' (List rows and item actions only)';
+                    candidates.push({
+                        providerId: 'catalog', sourceId: 'item:' + field.name, displayName,
+                        reference: { scheme: 'item', params: [field.name], fallback: '', displayName }
+                    });
                 }
             }
         }
@@ -393,7 +406,7 @@ const catalogButtonBuilderProvider = {
     referenceFromInput: catalogBindingReference,
     async search(query, signal, bindingOnly = false) {
         if (String(query || '').trim().length < 3) return { candidates: [], more: false };
-        const candidates = (await catalogBindingProvider.list(query, signal))
+        const candidates = (await catalogBindingProvider.list(query, signal, bindingOnly))
             .filter(candidate => !(bindingOnly ? ['ha', 'mqtt'] : ['ha', 'mqtt', 'expr', 'pad'])
                 .includes(candidate.reference.scheme));
         return { candidates: candidates.slice(0, 40), more: candidates.length > 40 };
