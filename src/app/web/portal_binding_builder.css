@@ -2,8 +2,6 @@
 .binding-builder [hidden] { display: none; }
 .binding-source-picker [hidden] { display: none !important; }
 .binding-source-picker .binding-builder-input-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pad-button-builder .binding-source-customize { display: block; }
-.pad-button-builder [data-bb-picked-result] { padding: 0; border: 0; }
 .binding-source-options { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 16px; border: 1px solid var(--portal-docs-border); border-radius: 10px; background: var(--portal-surface-alt); }
 .binding-source-options > label { position: relative; display: flex; flex: 1 1 130px; min-width: 0; margin: 0; cursor: pointer; }
 .binding-source-options input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
@@ -14,9 +12,7 @@
 .binding-source-options label:hover > span { background: rgba(var(--portal-primary-rgb), 0.06); }
 .binding-source-options input:focus-visible + span { outline: 2px solid var(--portal-primary); outline-offset: 2px; }
 .binding-source-picker [data-bb-picked] { margin-top: 12px; }
-.binding-source-picker [data-bb-picked-result] { margin-top: 18px; }
 .binding-source-picker [data-bb-continue] { margin-top: 12px; }
-.binding-source-picker [data-bb-format] { padding-top: 12px; }
 .binding-source-picker .binding-builder-options label { max-width: none; }
 .binding-builder-header { padding: 16px 20px; background: rgba(var(--portal-primary-rgb), 0.08); }
 .binding-builder-header h5 { margin: 0 0 4px; color: var(--portal-docs-heading); font-size: 17px; text-transform: none; letter-spacing: 0; }

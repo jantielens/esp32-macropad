@@ -775,11 +775,7 @@ function bindingEditorRenderFormat(session) {
 
 function bindingEditorRenderPaths(session) {
     const { candidate, valuePath, scheme } = session.simple;
-    session.dialog.querySelector('#binding-editor-paths').innerHTML = (candidate?.fields || [])
-        .map(field => '<button type="button" data-editor-value-path="' + _bhEsc(field.path) +
-            '" aria-pressed="' + (field.path === valuePath || (!field.path && ['.', 'state'].includes(valuePath))) +
-            '"><span>' + _bhEsc(field.displayName) + '</span><small>' +
-            _bhEsc(field.sample ?? '') + '</small></button>').join('');
+    session.dialog.querySelector('#binding-editor-paths').innerHTML = bindingSourcePathsHTML(candidate, valuePath);
     const note = session.dialog.querySelector('[data-editor-path-note]');
     note.hidden = !candidate?.reference.detail?.more;
     note.textContent = note.hidden ? '' : 'Some values are omitted. Enter a custom path for other attributes.';
@@ -871,26 +867,19 @@ function bindingEditorSelectSource(session, candidate) {
 
 function bindingEditorChooseValue(session, candidate, previous) {
     const simple = session.simple;
-    const old = previous?.selection;
-    const automatic = !previous || previous.automaticFormatting === true;
     const rawOnly = bindingValidationOptions.get(session.target)?.isWidgetBinding === true ||
         simple.scheme.format_param < 0;
     const sameSource = previous?.scheme.name === simple.scheme.name &&
         previous.params[0] === simple.params[0] && previous.valuePath === simple.valuePath;
-    const sameUnit = typeof candidate.unit === 'string' &&
-        ((previous?.valueCandidate?.unit === candidate.unit) || old?.unit.trim() === candidate.unit);
-    const mode = rawOnly ? 'raw' : automatic ? bindingSourceSelection(candidate).mode :
-        candidate.formatModes.includes(old.mode) ? old.mode : 'raw';
-    const unit = mode === 'raw' ? '' : automatic ? candidate.unit || '' :
-        sameSource || sameUnit ? old.unit : '';
-    simple.selection = { mode, decimals: automatic ? 1 : old.decimals, unit, fallback: old?.fallback || '' };
-    simple.automaticFormatting = automatic;
+    const formatting = bindingSourceChangeFormatting(candidate, previous && {
+        candidate: previous.valueCandidate, selection: previous.selection,
+        automaticFormatting: previous.automaticFormatting
+    }, rawOnly, sameSource);
+    simple.selection = formatting.selection;
+    simple.automaticFormatting = formatting.automaticFormatting;
     simple.valueCandidate = candidate;
     bindingEditorRenderFormat(session);
-    session.dialog.querySelector('[data-editor-source-status]').textContent = [
-        old && mode !== old.mode && !automatic ? 'Display format reset: the new source does not support it.' : '',
-        old?.unit && !unit && !automatic ? 'Unit cleared: the new source has a different or unknown unit.' : ''
-    ].filter(Boolean).join(' ');
+    session.dialog.querySelector('[data-editor-source-status]').textContent = formatting.message;
 }
 
 function bindingEditorSwitchMode(session) {

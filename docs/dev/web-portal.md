@@ -1829,13 +1829,22 @@ transactions; acquire the display lock first when present. Existing binding
 polling observes changes without a separate generation counter.
 
 The binding and button builders share `bindingSourcePickerHTML`, the picker
-session lifecycle, and selected-value display options. On-device bindings and HA
+session lifecycle, compact attribute-list rendering, and formatting continuity
+through `bindingSourceChangeFormatting`. Automatic defaults follow the source;
+edited precision and fallbacks survive changes, while incompatible units and
+formats reset with a notice. On-device bindings and HA
 search after three characters; MQTT explicitly reads one exact topic and
 offers clickable scalar fields. HA defaults to state and permits attribute or
 custom-path selection. External Data lists configured sources and accepts JSON
 paths or source statistics without evaluating them while typing. The Binding
 editor evaluates completed selections and committed display options, never search
 or path keystrokes; custom paths can be tested with its refresh icon.
+The Button Builder presents visible formatting controls and a desktop
+workspace/inspector layout that stacks on mobile. Its inspector shows selected
+display tokens, byte budgets, and lookup or illustrative samples without adding
+device tests. Inline validation identifies invalid controls. **Back to button
+draft** aborts pending source work and restores the unchanged design; committing
+a selection still uses the existing scenario builders and raw widget bindings.
 
 HA resolution registers temporary entity references with the live HA worker,
 not the metadata lookup client. The worker reconciles additions and removals
@@ -1872,9 +1881,9 @@ without calling `/api/pad/resolve`. Samples carry `sampleIsExample` and are show
 as **Sample value (example)**, never as current readings. Numeric scenarios
 require explicit capability metadata plus a complete, finite, non-truncated
 sample; a declared example can supply that sample but cannot grant capabilities.
-The Button Builder defaults numeric display to `number`, or `integer` for
-integer-only resolvers, when those modes are declared. The Binding editor starts
-new selections as received. An empty `integer_format` means the resolver
+Both editors default numeric display to `number`, or `integer` for
+integer-only resolvers, when those modes are declared; other values start as
+received. An empty `integer_format` means the resolver
 already emits whole numbers and receives no formatting parameter. Raw-only
 numeric values retain their native output; duration syntax is not printf syntax.
 Explicit display choices are preserved. Authoring kinds are `integer`, `number`,

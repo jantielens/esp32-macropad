@@ -168,8 +168,9 @@ For a single field rather than a complete button, use the
      and press Enter. Search requires an administrator token;
      exact-ID lookup also works with other tokens that can read the entity.
      Details must load successfully before you can create the button.
-     State is selected by default; expand **Change value** for an attribute
-     or a custom dotted path.
+     State is selected by default. **Attribute or path** opens with a compact
+     list of values and samples; click an attribute or expand **Custom path**
+     for a dotted path. The list stays open after selection.
    * For **MQTT**, [configure a broker](../integrations/mqtt.md#configure-the-broker),
      enter one exact topic, and choose **Read topic**. Wildcards and
      broker-wide discovery are not supported. After a JSON message arrives,
@@ -193,14 +194,25 @@ For a single field rather than a complete button, use the
      without the required metadata stay label-only. Named pad binding reads use the saved pad
      definitions, not unsaved edits. Check scheme descriptions and examples for
      integration or context requirements when a value is unavailable.
-4. Expand **Display options** only if you want to change formatting, unit text,
-   or **When unavailable**. Numeric values default to **Number**, or
+4. Use **Display as**, decimal places, and unit text below the selected value.
+   Expand **When unavailable** to set a fallback. Numeric values default to **Number**, or
    **Whole number** for integer-only bindings where supported. Fixed numeric
    output and duration-specific syntax keep their native formatting.
    **Sample value (example)** is
    illustrative; the saved binding still uses runtime readings.
    Choose **Continue to button**. These options carry
    into the button and are not requested again during customization.
+   Automatic defaults follow the value until you edit the formatting.
+   Switching attributes or sources preserves compatible edited formatting,
+   decimal places, and fallback text. Units stay only for the same value or
+   matching known source units; otherwise they are cleared with an explanation.
+   Unsupported formats return to **As received**.
+   **Display binding** shows the selected value's token and UTF-8 byte budget
+   alongside its sample. HA values are labelled **Lookup sample**, not a live
+   device test. Value buttons can place the unit in a separate label.
+   Multi-value history captions have a shorter 63-byte limit, checked before
+   button creation.
+   Invalid options show an error beside the control.
 5. Under **What should this button do?**, choose **Show a value**,
    **Show a bar**, **Show a gauge**, **Show values with history**, or
    **Show a value with icon and history** for a numeric reading, or
@@ -234,8 +246,10 @@ For a single field rather than a complete button, use the
    automatically use the multi-value layout with a chart title and a colored
    line and current-value label for each value. Each value has its own display
    options and line color; **Edit value** and
-   **Remove value** affect only that value. Canceling selection preserves the
-   chart design. An unavailable Home Assistant reading with a reported unit
+   **Remove value** affect only that value. Use **Back to button draft** while
+   adding or editing a value to discard that selection and keep the chart design.
+   **Cancel**, the close button, and Escape close the entire builder without
+   creating a button. An unavailable Home Assistant reading with a reported unit
    can also be selected; its sample value shows `---` rather than zero. This
    exception does not apply to MQTT or catalog values.
    Choose a shared time range (1 hour, 5 hours, 6 hours, 24 hours, 7 days, or

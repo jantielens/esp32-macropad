@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Align Button Builder value customization with the Binding editor: show compact
+  attribute lists, visible formatting controls, display bindings and byte budgets,
+  labelled lookup samples, and inline errors. Return from source selection with
+  **Back to button draft** without losing the button design.
+
+### Fixed
+
+* Preserve edited decimal places and fallback text when changing Button Builder
+  attributes or sources; clear incompatible display units with an explanation.
+
 ## [1.52.0] - 2026-11-29
 
 ### Added

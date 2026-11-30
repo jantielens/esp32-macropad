@@ -46,6 +46,7 @@
  * @property {BindingSourceLimits} limits Effective provider-specific byte limits.
  * @property {BindingSourceCapabilities} capabilities
  * @property {{mode: string, decimals: number|string, unit: string, fallback: string}} [selection] Draft display options, never numeric widget input.
+ * @property {boolean} [automaticFormatting] Whether display defaults still follow the selected value.
  */
 
 /**
@@ -95,14 +96,7 @@ function bindingSourcePickerHTML() {
                     <code data-bb-picked-id></code></div>
                 <button type="button" class="binding-docs-link" data-bb-picked-change>Edit value</button>
             </div>
-            <div class="binding-source-customize pad-button-builder-design">
-            <div>
-            <details class="binding-builder-options" data-bb-display><summary>Display options</summary>
-                <div data-bb-format></div>
-            </details>
-            </div>
-            <div class="pad-button-builder-preview-panel" data-bb-picked-result></div>
-            </div>
+            <div class="be-simple-format" data-bb-display><div data-bb-format></div></div>
             <button type="button" class="btn btn-primary" data-bb-continue>Continue to button</button>
         </section>
     </div>`;
@@ -114,6 +108,36 @@ function bindingSourceSelection(candidate) {
         numeric && candidate.formatModes.includes('integer') ? 'integer' : 'raw';
     return { mode, decimals: 1, unit: candidate.unit || '',
         fallback: candidate.reference.fallback || '', ...candidate.selection };
+}
+
+function bindingSourceChangeFormatting(candidate, previous, rawOnly = false, sameSource = false) {
+    const old = previous?.selection;
+    const defaults = bindingSourceSelection(candidate);
+    const automaticFormatting = !previous || previous.automaticFormatting === true;
+    sameSource ||= previous?.candidate?.providerId === candidate.providerId &&
+        previous.candidate.sourceId === candidate.sourceId;
+    const sameUnit = typeof candidate.unit === 'string' &&
+        (previous?.candidate?.unit === candidate.unit || old?.unit.trim() === candidate.unit);
+    const mode = rawOnly ? 'raw' : automaticFormatting ? defaults.mode :
+        candidate.formatModes.includes(old.mode) ? old.mode : 'raw';
+    const unit = rawOnly ? '' : automaticFormatting ? defaults.unit :
+        sameSource || sameUnit ? old.unit : '';
+    return {
+        selection: { mode, decimals: automaticFormatting ? 1 : old.decimals, unit,
+            fallback: old?.fallback ?? defaults.fallback },
+        automaticFormatting,
+        message: [
+            old && mode !== old.mode && !automaticFormatting ? 'Display format reset: the new source does not support it.' : '',
+            old?.unit && !unit && !automaticFormatting ? 'Unit cleared: the new source has a different or unknown unit.' : ''
+        ].filter(Boolean).join(' ')
+    };
+}
+
+function bindingSourcePathsHTML(candidate, valuePath, attribute = 'data-editor-value-path') {
+    return (candidate?.fields || []).map(field => '<button type="button" ' + attribute + '="' + _bhEsc(field.path) +
+        '" aria-pressed="' + (field.path === valuePath || (!field.path && ['.', 'state'].includes(valuePath))) +
+        '"><span>' + _bhEsc(field.displayName) + '</span><small>' +
+        _bhEsc(field.sample ?? '') + '</small></button>').join('');
 }
 
 function bindingSourceToken(candidate, selection, rawOnly = false) {

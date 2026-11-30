@@ -647,6 +647,28 @@ delete context.testHelpSchemes;
     }, 'Friendly ' + id);
     const continuity = makePreviewSession('').session;
     const continuityTemperature = candidate('sensor.temperature', '°C');
+    const editedDisplay = {
+        candidate: continuityTemperature,
+        selection: { mode: 'number', decimals: 3, unit: '°C', fallback: 'Offline' },
+        automaticFormatting: false
+    };
+    const battery = haButtonBuilderProvider.selectField(continuityTemperature, 'attributes.battery');
+    const batteryDisplay = context.bindingSourceChangeFormatting(battery, editedDisplay);
+    assert.strictEqual(context.bindingSourceToken(battery, batteryDisplay.selection),
+        '[ha:sensor.temperature;attributes.battery;%.3f|Offline]',
+        'Changing a Button Builder attribute preserves edited precision and fallback without leaking the state unit');
+    assert.match(batteryDisplay.message, /Unit cleared/);
+    const textSource = candidate('light.room', '', 'on');
+    const textDisplay = context.bindingSourceChangeFormatting(textSource, editedDisplay);
+    assert.strictEqual(context.bindingSourceToken(textSource, textDisplay.selection), '[ha:light.room|Offline]');
+    assert.match(textDisplay.message, /Display format reset/);
+    const automaticDisplay = context.bindingSourceChangeFormatting(candidate('sensor.humidity', '%'),
+        { ...editedDisplay, automaticFormatting: true });
+    assert.strictEqual(automaticDisplay.selection.unit, '%');
+    assert.strictEqual(automaticDisplay.selection.decimals, 1);
+    const rawDisplay = context.bindingSourceChangeFormatting(battery, editedDisplay, true);
+    assert.strictEqual(context.bindingSourceToken(battery, rawDisplay.selection, true),
+        '[ha:sensor.temperature;attributes.battery|Offline]', 'Raw widget inputs remain unformatted');
     const fresh = makePreviewSession('').session;
     context.bindingEditorSelectSource(fresh, continuityTemperature);
     assert.strictEqual(fresh.result.fieldValue, '[ha:sensor.temperature;;%.1f °C]');
@@ -1348,7 +1370,7 @@ delete context.testHelpSchemes;
     assert.match(historyBuilder.samplingNote(historySession.draft), /60 seconds \(300 points per line\)/);
     assert.strictEqual(iconHistoryBuilder.samplingNote(historySession.draft), historyBuilder.samplingNote(historySession.draft));
     const builderStatus = { '[data-bb-validation]': {}, '[data-bb-create]': {}, '[data-bb-sampling]': {} };
-    historySession.dialog = { querySelector: selector => builderStatus[selector] };
+    historySession.dialog = { querySelector: selector => builderStatus[selector], querySelectorAll: () => [] };
     context.testHistorySession = historySession;
     vm.runInContext('padButtonBuilderSession = testHistorySession', context);
     context.padButtonBuilderUpdateValidation();
@@ -1364,6 +1386,25 @@ delete context.testHelpSchemes;
     assert.strictEqual(builderStatus['[data-bb-create]'].disabled, false);
     assert.match(builderStatus['[data-bb-sampling]'].textContent, /300 seconds \(60 points per line\)/);
     historySession.draft.options.interval = 60;
+    const intervalInput = {
+        id: 'sample-interval',
+        buttonBuilderField: historyBuilder.fields().find(field => field.name === 'interval'),
+        buttonBuilderOptions: historySession.draft.options,
+        setAttribute(name, value) { this[name] = value; },
+        removeAttribute(name) { delete this[name]; }
+    };
+    const intervalError = {};
+    builderStatus['#sample-interval-error'] = intervalError;
+    historySession.dialog.querySelectorAll = () => [intervalInput];
+    historySession.draft.options.interval = '';
+    context.padButtonBuilderUpdateValidation();
+    assert.match(intervalError.textContent, /sample interval/);
+    assert.strictEqual(intervalInput['aria-invalid'], 'true');
+    assert.strictEqual(builderStatus['[data-bb-validation]'].hidden, true, 'Field errors are not repeated at the bottom');
+    historySession.draft.options.interval = 60;
+    context.padButtonBuilderUpdateValidation();
+    assert.strictEqual(intervalError.textContent, '');
+    assert.strictEqual(intervalInput['aria-invalid'], undefined);
     vm.runInContext('padButtonBuilderSession = null', context);
     historySession.draft.options.scale = 'shared';
     assert.strictEqual(context.padButtonBuilderBuild(historySession).widget_sparkline_unified_scale, true);
@@ -1770,9 +1811,15 @@ delete context.testHelpSchemes;
     sourceSession.draft.sources[0].options.decimals = 2;
     sourceSession.dialog = buttonDialog;
     const sourceNodes = Object.fromEntries(['source', 'design', 'create', 'name', 'id', 'state',
-        'selection', 'choices']
+        'selection', 'choices', 'validation', 'source-heading', 'back']
         .map(name => ['[data-bb-' + name + ']', {}]));
+    for (const node of Object.values(sourceNodes)) {
+        node.setAttribute = () => { node.hidden = true; };
+        node.removeAttribute = () => { node.hidden = false; };
+    }
+    sourceNodes['[data-bb-change]'] = { focus() {} };
     sourceNodes['[data-bb-choices] input:checked'] = { focus() {} };
+    sourceNodes['[data-bb-choices]'].closest = () => ({ hidden: false });
     sourceNodes['#button-builder-title'] = { textContent: 'Customize your button' };
     const originalQuery = buttonDialog.querySelector;
     buttonDialog.querySelector = selector => sourceNodes[selector] || originalQuery(selector);
@@ -1790,13 +1837,14 @@ delete context.testHelpSchemes;
     buttonSearch.value = humidity.entity_id;
     const cancelledSource = context.padButtonBuilderLookup(true);
     const cancelledSourceSignal = sourceSession.controller.signal;
-    context.padButtonBuilderPickSource(1);
+    context.padButtonBuilderReturnToDraft();
     assert.strictEqual(cancelledSourceSignal.aborted, true);
+    assert.strictEqual(sourceSession.sourceIndex, undefined);
     buttonPending[3].resolve(humidity);
     await cancelledSource;
     assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(sourceSession)), beforeSelection);
-    assert.strictEqual(sourceNodes['[data-bb-design]'].hidden, true);
-    assert.strictEqual(sourceNodes['[data-bb-source]'].hidden, false);
+    assert.strictEqual(sourceNodes['[data-bb-design]'].hidden, false);
+    assert.strictEqual(sourceNodes['#button-builder-title'].textContent, 'Customize your button');
     context.padButtonBuilderPickSource(1);
     buttonSearch.value = light.entity_id;
     context.haBindingLookup = async () => light;
@@ -2191,6 +2239,10 @@ delete context.testHelpSchemes;
     assert.strictEqual(sampleCpu.sampleIsExample, true);
     assert.strictEqual(sampleCpu.capabilities.numericWidget, true);
     assert.strictEqual(context.bindingSourceSelection(sampleCpu).mode, 'integer');
+    const cpuWithFallback = catalogButtons.prepare(context.catalogBindingReference('[health:cpu|Offline]'));
+    const cpuFormatting = context.bindingSourceChangeFormatting(cpuWithFallback);
+    assert.strictEqual(context.bindingSourceToken(cpuWithFallback, cpuFormatting.selection),
+        '[health:cpu;%ld|Offline] %', 'Initial source selection retains an explicitly supplied fallback');
     const sensor = catalogButtons.prepare(catalogReference('sensor', 'temperature'));
     assert.strictEqual(sensor.valueKind, 'number');
     assert.strictEqual(sensor.sample, '21.37');
@@ -2238,6 +2290,21 @@ delete context.testHelpSchemes;
     assert.strictEqual(duration.capabilities.numericWidget, true);
     assert.deepStrictEqual(Array.from(duration.formatModes), ['raw'],
         'Duration syntax must not be advertised as printf formatting');
+    const durationDisplay = context.bindingSourceChangeFormatting(duration);
+    assert.strictEqual(context.bindingSourceToken(duration, durationDisplay.selection),
+        '[timer:1] s', 'Raw display values retain their source unit defaults');
+    const editedDuration = {
+        candidate: duration,
+        selection: { ...durationDisplay.selection, unit: 'seconds', fallback: 'Offline' },
+        automaticFormatting: false
+    };
+    const retainedDuration = context.bindingSourceChangeFormatting(duration, editedDuration);
+    assert.strictEqual(context.bindingSourceToken(duration, retainedDuration.selection),
+        '[timer:1|Offline] seconds', 'Reselecting a raw value retains edited display units and fallback');
+    const rawDuration = context.bindingSourceChangeFormatting(duration, editedDuration, true);
+    assert.strictEqual(rawDuration.selection.unit, '');
+    assert.strictEqual(context.bindingSourceToken(duration, rawDuration.selection, true),
+        '[timer:1|Offline]', 'Raw widget inputs still omit display units');
     const activityAge = catalogButtons.prepare(catalogReference('net', 'mqtt_rx', 'age'));
     assert.strictEqual(activityAge.sample, '125');
     assert.strictEqual(activityAge.valueKind, 'integer');

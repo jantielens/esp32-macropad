@@ -672,8 +672,10 @@ context.padButtonBuilderSetScenario(context.testBuilderSession, barBuilder);
 vm.runInContext('padButtonBuilderSession = testBuilderSession', context);
 context.padColorPopoverClose = () => {};
 const updateValidation = context.padButtonBuilderUpdateValidation;
+const renderValuePreview = context.padButtonBuilderRenderValuePreview;
 let validationUpdates = 0;
 context.padButtonBuilderUpdateValidation = () => validationUpdates++;
+context.padButtonBuilderRenderValuePreview = () => {};
 context.padButtonBuilderRenderFields();
 const builderInputs = builderElements['[data-bb-fields]'].children.map(label => label.children[0]);
 assert.strictEqual(builderInputs.find(input => input.name === 'min').step, 'any');
@@ -693,6 +695,7 @@ minimumInput.oninput();
 assert.strictEqual(context.testBuilderSession.draft.options.min, '-0.5');
 assert.doesNotThrow(() => context.padButtonBuilderValidateFields(context.testBuilderSession));
 context.padButtonBuilderUpdateValidation = updateValidation;
+context.padButtonBuilderRenderValuePreview = renderValuePreview;
 vm.runInContext('padButtonBuilderSession = null', context);
 for (const source of ['', 'on', 'off', '[expr:[ha:climate.bureau_boven_thermostaat;attributes.temperature]>20?"on":"off"]']) {
     const cell = createElement();
