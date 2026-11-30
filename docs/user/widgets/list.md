@@ -39,15 +39,25 @@ specified fallback, or `---` when no fallback is provided. Check the source's
 available fields if you see an unexpected fallback. Labels and row colors accept
 normal bindings as well as item fields. Styles use the existing label style syntax;
 List labels support `font`, `font_size`, `font_metrics`, `align`, and `color`.
-Position offsets (`x`, `y`) and `font_upscale` are ignored. Labels always use
-single-line ellipsis (`mode:dot`); other modes are rejected. Only `color`
-accepts bindings. Under **Item layout**, **Visible items** defaults to **0 (Auto)**.
+Position offsets (`x`, `y`) and `font_upscale` are ignored. Labels default to
+single-line ellipsis (`mode:dot`). Use `mode:wrap` for wrapping inside the fixed
+row height; `mode:clip` and `mode:scroll` are not supported. With both labels
+present, the title gets one line and the description gets the remaining height.
+A wrapped title can use the available height when the description is empty.
+Overflow is clipped within the row, never allowed to overlap the next item.
+Only `color` accepts bindings.
+
+Under **Item layout**, **Visible items** defaults to **0 (Auto)**.
 Auto fits as many rows as the List height allows using the label fonts, reserving
 space for the bottom label when its template is configured. Rows target a
 minimum height of 44 px, with at least 8 px of vertical breathing room per side
 when space permits. Capacity stays independent of item count and resolved text.
 Set **1-20** to choose an explicit row-slot count instead. Both modes distribute
-remaining height across rows. Paged navigation reserves two slots when items
+remaining height across slots, not the number of items. For example, six slots
+with four items leave two slots empty rather than stretching the four items.
+Wrapping never changes row heights or Auto capacity; use fewer slots or a taller
+List to give descriptions more room.
+Paged navigation reserves two slots when items
 overflow, so five slots show three items plus the two controls. With navigation
 enabled, explicit Paged counts must be at least three. Auto reserves at least
 three slots when paging is needed, even if rows must be shorter than the target
@@ -118,6 +128,9 @@ error message. Item-context errors checked by the device identify the List ID
 and field; action errors also identify the tap or long-press action array and
 the action's one-based position. For position indicator colors, replace item
 bindings with scalar bindings.
+Unsupported label modes identify the rejected mode and the supported alternatives.
+Binding-valued style properties other than color identify which property needs
+a static value.
 
 Loading, empty, and source-error states appear in the List.
 Lists require a display and PSRAM. Existing

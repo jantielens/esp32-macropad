@@ -566,6 +566,64 @@ TEST_F(ListWidget, TinyRowsAreClippedWithoutDisablingList) {
     EXPECT_FALSE(lv_obj_has_flag(row(2), LV_OBJ_FLAG_HIDDEN));
 }
 
+TEST_F(ListWidget, IdleLabelsSkipMeasurementButLiveTextAndResizesStillUpdate) {
+    PadBinding bindings[] = {{"caption", "A long template description that needs to be truncated"}};
+    tile.pad_bindings = bindings;
+    tile.pad_binding_count = 1;
+    JsonDocument json;
+    json["widget_list_label_top"] = "[pad:caption]";
+    json["widget_list_label_bottom"] = "[item:title|]";
+    reconfigure(json.as<JsonObject>());
+
+    static unsigned glyph_calls;
+    glyph_calls = 0;
+    lv_font_t font = lv_font_montserrat_14;
+    font.get_glyph_dsc = [](const lv_font_t* font, lv_font_glyph_dsc_t* descriptor,
+                            uint32_t character, uint32_t next_character) {
+        ++glyph_calls;
+        return lv_font_montserrat_14.get_glyph_dsc(font, descriptor, character, next_character);
+    };
+    auto* state = list_widget_impl::get(&tile.widget_state);
+    state->fonts[0] = state->fonts[1] = &font;
+    strlcpy(bindings[0].value, "A different long template description that needs to be truncated",
+            sizeof(bindings[0].value));
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    ASSERT_GT(glyph_calls, 0u);
+    lv_obj_t* label = lv_obj_get_child(row(0), 0);
+    const std::string truncated = lv_label_get_text(label);
+    EXPECT_NE(truncated, bindings[0].value);
+    EXPECT_NE(truncated.find("..."), std::string::npos);
+
+    glyph_calls = 0;
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_EQ(glyph_calls, 0u);
+    EXPECT_EQ(lv_label_get_text(label), truncated);
+
+    strlcpy(bindings[0].value, "Updated", sizeof(bindings[0].value));
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_GT(glyph_calls, 0u);
+    EXPECT_STREQ(lv_label_get_text(label), "Updated");
+
+    glyph_calls = 0;
+    lv_obj_set_width(button, 30);
+    lv_obj_update_layout(button);
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_GT(glyph_calls, 0u);
+    EXPECT_STRNE(lv_label_get_text(label), "Updated");
+
+    glyph_calls = 0;
+    lv_obj_set_width(button, 200);
+    lv_obj_update_layout(button);
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_GT(glyph_calls, 0u);
+    EXPECT_STREQ(lv_label_get_text(label), "Updated");
+    EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(row(0), 1)), "first");
+
+    glyph_calls = 0;
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_EQ(glyph_calls, 0u);
+}
+
 TEST_F(ListWidget, AutoCapacityUsesTouchMinimumAndResizesIndependentlyOfItemCount) {
     JsonDocument json;
     json["widget_list_visible_items"] = 0;
@@ -592,6 +650,100 @@ TEST_F(ListWidget, AutoCapacityUsesTouchMinimumAndResizesIndependentlyOfItemCoun
     EXPECT_EQ(lv_obj_get_height(row(0)), 1);
     resize_and_tick(2000);
     EXPECT_EQ(state->capacity, LIST_SOURCE_MAX_ITEMS);
+}
+
+TEST_F(ListWidget, WrappedDescriptionsUseFixedRowsAndKeepIdleMeasurementCached) {
+    PadBinding bindings[] = {{"description", "A description"}};
+    tile.pad_bindings = bindings;
+    tile.pad_binding_count = 1;
+    lv_obj_set_height(button, 240);
+    JsonDocument json;
+    json["widget_list_viewport"] = "scroll";
+    json["widget_list_visible_items"] = 2;
+    json["widget_list_label_top"] = "A long template title that also needs multiple lines";
+    json["widget_list_label_bottom"] = "[pad:description|]";
+    json["widget_list_style_top"] = "font_size:14;mode:wrap";
+    json["widget_list_style_bottom"] = "font_size:14;mode:wrap";
+    reconfigure(json.as<JsonObject>());
+
+    static unsigned glyph_calls;
+    glyph_calls = 0;
+    lv_font_t font = lv_font_montserrat_14;
+    font.get_glyph_dsc = [](const lv_font_t* font, lv_font_glyph_dsc_t* descriptor,
+                            uint32_t character, uint32_t next_character) {
+        ++glyph_calls;
+        return lv_font_montserrat_14.get_glyph_dsc(font, descriptor, character, next_character);
+    };
+    auto* state = list_widget_impl::get(&tile.widget_state);
+    state->fonts[1] = &font;
+    const int32_t row_height = lv_obj_get_height(row(0));
+    strlcpy(bindings[0].value,
+            "A longer description that wraps over several lines while the row height stays fixed. "
+            "Any extra text must stay inside this row.",
+            sizeof(bindings[0].value));
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    ASSERT_GT(glyph_calls, 0u);
+    lv_obj_t* title = lv_obj_get_child(row(0), 0);
+    lv_obj_t* description = lv_obj_get_child(row(0), 1);
+    lv_obj_update_layout(button);
+    EXPECT_EQ(lv_label_get_long_mode(description), LV_LABEL_LONG_WRAP);
+    EXPECT_STREQ(lv_label_get_text(description), bindings[0].value);
+    EXPECT_EQ(lv_obj_get_height(row(0)), row_height);
+    EXPECT_EQ(lv_obj_get_height(row(1)), row_height);
+    EXPECT_EQ(state->capacity, 2);
+    EXPECT_EQ(lv_obj_get_height(title), lv_font_get_line_height(state->fonts[0]));
+    EXPECT_GT(lv_obj_get_height(description), lv_font_get_line_height(&font));
+    EXPECT_GE(lv_obj_get_y(description), lv_obj_get_y(title) + lv_obj_get_height(title));
+    EXPECT_LE(lv_obj_get_y(description) + lv_obj_get_height(description), row_height);
+
+    glyph_calls = 0;
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_EQ(glyph_calls, 0u);
+
+    lv_obj_set_width(button, 100);
+    lv_obj_update_layout(button);
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_GT(glyph_calls, 0u);
+    EXPECT_EQ(lv_obj_get_height(row(0)), row_height);
+
+    glyph_calls = 0;
+    resize_and_tick(100);
+    EXPECT_EQ(glyph_calls, 0u);
+    EXPECT_LT(lv_obj_get_height(description), lv_font_get_line_height(&font) * 2);
+    EXPECT_LE(lv_obj_get_y(description) + lv_obj_get_height(description), lv_obj_get_height(row(0)));
+
+    strlcpy(bindings[0].value, "Short", sizeof(bindings[0].value));
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_GT(glyph_calls, 0u);
+    EXPECT_STREQ(lv_label_get_text(description), "Short");
+    bindings[0].value[0] = '\0';
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    EXPECT_TRUE(lv_obj_has_flag(description, LV_OBJ_FLAG_HIDDEN));
+}
+
+TEST_F(ListWidget, WrappedTitleUsesAvailableHeightWithoutChangingAutoCapacity) {
+    first_title = "A long template title that needs multiple lines";
+    ++revision;
+    JsonDocument json;
+    json["widget_list_visible_items"] = 0;
+    json["widget_list_style_top"] = "font_size:14;mode:wrap";
+    json["widget_list_label_top"] = "[item:title|]";
+    reconfigure(json.as<JsonObject>());
+    auto* state = list_widget_impl::get(&tile.widget_state);
+    const uint8_t capacity = state->capacity;
+    lv_obj_t* title = lv_obj_get_child(row(0), 0);
+    EXPECT_EQ(lv_label_get_long_mode(title), LV_LABEL_LONG_WRAP);
+    EXPECT_GT(lv_obj_get_height(title), lv_font_get_line_height(state->fonts[0]));
+    EXPECT_LE(lv_obj_get_y(title) + lv_obj_get_height(title), lv_obj_get_height(row(0)));
+
+    first_title = "Short";
+    ++revision;
+    list_source_loop();
+    list_widget_impl::tick(button, &config, &tile.widget_state);
+    lv_obj_update_layout(button);
+    EXPECT_EQ(state->capacity, capacity);
+    EXPECT_STREQ(lv_label_get_text(title), "Short");
+    EXPECT_EQ(lv_obj_get_height(title), lv_font_get_line_height(state->fonts[0]));
 }
 
 TEST_F(ListWidget, AutoReservesConfiguredLabelFontsEvenWhenResolvedTextIsEmpty) {

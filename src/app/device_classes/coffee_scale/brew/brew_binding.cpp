@@ -109,6 +109,10 @@ static bool lookup_value(const char* key, const char* fmt,
         binding_value_format(brew_save_status(), fmt, out, out_len);
         return true;
     }
+    if (strcmp(key, "error") == 0) {
+        binding_value_format(state.error, fmt, out, out_len);
+        return true;
+    }
     if (strcmp(key, "template") == 0) {
         const char* name = state.template_name;
         binding_value_format(name[0] ? name : "Idle", fmt, out, out_len);
@@ -120,10 +124,7 @@ static bool lookup_value(const char* key, const char* fmt,
         return format_float(fmt, "%.1f", state.water_weight, out, out_len);
     if (strcmp(key, "ratio") == 0) {
         float dose = state.dose_weight;
-        if (dose <= 0.0f) {
-            strlcpy(out, "---", out_len);
-            return true;
-        }
+        if (dose <= 0.0f) return false;
         return format_float(fmt, "%.1f", state.water_weight / dose, out, out_len);
     }
     if (strcmp(key, "instruction") == 0) {
@@ -305,7 +306,7 @@ static BindingResolverStatus brew_binding_resolve(const char* params, char* out,
 }
 
 static const char* const kBrewBindingKeys[] = {
-    "timer_ms", "stage", "active", "save_status", "template", "dose", "water", "ratio",
+    "timer_ms", "stage", "active", "save_status", "error", "template", "dose", "water", "ratio",
     "instruction", "next_label", "advance_state", "stage_status", "stage_weight_target",
     "stage_weight_remaining", "stage_weight_pct", "stage_time_target",
     "stage_time_current", "stage_time_remaining", "stage_time_pct", "stage_flow_target",
@@ -329,11 +330,12 @@ static const BindingKeyDoc kBrewKeyDocs[] = {
     {"timer_ms", "Elapsed brew time in milliseconds", "Live"},
     {"active", "1 while a brew runs, else 0", "Live"},
     {"save_status", "Report save status: none, pending, or failed", "Summary"},
+    {"error", "Last brew error, or empty when no error is reported", "Live"},
     {"stage", "Current stage name", "Stage"},
-    {"stage_status", "Stage progress summary text", "Stage"},
-    {"instruction", "Instruction text for the current stage", "Stage"},
-    {"next_label", "Label for the next action", "Stage"},
-    {"advance_state", "State of the advance button", "Stage"},
+    {"stage_status", "Active-stage progress; unavailable when there is no progress to report", "Stage"},
+    {"instruction", "Template guidance; unavailable when empty, Brew complete. by default when done", "Stage"},
+    {"next_label", "Advance button label; Stop when a tap stops an automatic stage", "Stage"},
+    {"advance_state", "action when the advance button acts; automatic when a tap has no effect", "Stage"},
     {"stage_weight_target", "Stage weight target, grams", "Stage"},
     {"stage_weight_remaining", "Grams left in this stage", "Stage"},
     {"stage_weight_pct", "Stage weight progress %", "Stage"},
@@ -345,7 +347,7 @@ static const BindingKeyDoc kBrewKeyDocs[] = {
     {"stage_flow_pct", "Flow relative to target %", "Stage"},
     {"dose", "Dose weight, grams", "Summary"},
     {"water", "Water weight, grams", "Summary"},
-    {"ratio", "Water-to-dose ratio", "Summary"},
+    {"ratio", "Water-to-dose ratio; unavailable without a dose", "Summary"},
     {"stages_json", "Stage table for the Table widget", "Summary"},
     {"summary_json", "Brew summary for the Table widget", "Summary"},
     {"template", "Active template name, or Idle", "Templates"},
@@ -356,6 +358,9 @@ static const BindingExampleDoc kBrewExamples[] = {
     {"[brew:stage_weight_remaining;%.0f]", "Grams remaining to the stage target."},
     {"[expr:duration([brew:timer_ms],\"ms\")]", "Brew time as minutes and seconds."},
     {"[brew:stages_json]", "Exact single token for a Table widget."},
+    {"[brew:error]", "Brew error text; empty when no error is reported."},
+    {"[brew:instruction|]", "Template guidance; leave the label blank when no instruction is available."},
+    {"[brew:stage_status|]", "Stage progress; leave the label blank when there is nothing to report."},
 };
 
 static const BindingSchemeDoc kBrewDoc = {
@@ -368,14 +373,15 @@ static const BindingAuthoringKey kBrewAuthoringKeys[] = {
     binding_authoring_text("stage", "Pour"),
     binding_authoring_integer("active", "", "1"),
     binding_authoring_text("save_status", "none"),
-    binding_authoring_text("template", "Pour over"),
+    binding_authoring_text("error", "Tare request rejected"),
+    binding_authoring_text("template", "v60"),
     binding_authoring_number("dose", "g", "18.0"),
     binding_authoring_number("water", "g", "250.5"),
     binding_authoring_number("ratio", "", "13.9"),
     binding_authoring_text("instruction", "Pour to 300 g"),
     binding_authoring_text("next_label", "Next stage"),
-    binding_authoring_text("advance_state", "ready"),
-    binding_authoring_text("stage_status", "250 / 300 g"),
+    binding_authoring_text("advance_state", "action"),
+    binding_authoring_text("stage_status", "50 g to pour"),
     binding_authoring_number("stage_weight_target", "g", "300"),
     binding_authoring_number("stage_weight_remaining", "g", "50"),
     binding_authoring_number("stage_weight_pct", "%", "84"),

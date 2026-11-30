@@ -209,7 +209,8 @@ uint32_t brew_get_timer_ms() { return 12000; }
 bool brew_is_active() { return true; }
 const char* brew_save_status() { return "none"; }
 const char* brew_get_template_name() { return "fixture"; }
-float brew_get_dose_weight() { return 18.0f; }
+float binding_test_brew_dose = 18.0f;
+float brew_get_dose_weight() { return binding_test_brew_dose; }
 float brew_get_water_weight() { return 36.0f; }
 float brew_get_stage_weight_target() { return 36.0f; }
 float brew_get_stage_weight_remaining() { return 18.0f; }
@@ -219,6 +220,7 @@ uint32_t brew_get_stage_time_remaining_ms() { return 18000; }
 uint32_t brew_get_stage_time_current_ms() { return 12000; }
 const char* brew_get_display_name() { return "Fixture Brew"; }
 const char* binding_test_brew_instruction = "Pour steadily";
+const char* binding_test_brew_error = "";
 const char* brew_get_instruction() { return binding_test_brew_instruction; }
 const char* brew_get_next_label() { return "Next"; }
 const char* brew_get_advance_state() { return "action"; }
@@ -240,6 +242,7 @@ void brew_status_snapshot(BrewStatusSnapshot& out) {
     strlcpy(out.display_name, brew_get_display_name(), sizeof(out.display_name));
     strlcpy(out.stage_name, brew_get_stage_name(), sizeof(out.stage_name));
     strlcpy(out.instruction, brew_get_instruction(), sizeof(out.instruction));
+    strlcpy(out.error, binding_test_brew_error, sizeof(out.error));
     strlcpy(out.next_label, brew_get_next_label(), sizeof(out.next_label));
     brew_format_stage_status(out.stage_status, sizeof(out.stage_status));
     out.stage_count = brew_get_stage_count();

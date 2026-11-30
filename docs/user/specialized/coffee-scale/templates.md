@@ -63,6 +63,10 @@ The version field is `"v": 1`. Name and nonempty stages are required; at most
 display_name, description, start_label, done_label, idle_instruction, and
 done_instruction are optional.
 
+Use idle_instruction for preparation guidance, not a second Start caption.
+Without it, the instruction is unavailable before starting. After completion,
+done_instruction overrides the default "Brew complete." message.
+
 | Stage field                          | Meaning                                                     |
 | ------------------------------------ | ----------------------------------------------------------- |
 | name                                 | Required internal stage name                                |
@@ -84,6 +88,10 @@ target_time_s may be 0 but then cannot trigger an auto-time transition;
 its maximum is 4294967 seconds.
 On manual/weight stages, a time target is guidance rather than auto-advance.
 Weight/flow targets do not automatically finish an auto-time stage.
+The primary button uses `next_label` for manual steps and while waiting for
+the first pour. During an automatic stage with the brew timer running,
+`[brew:next_label]` shows Stop instead, because tapping **Advance brew** ends
+the brew. Leave it alone to let the stage advance automatically.
 Weight cue spacing 0 disables cues; default cue count is 1.
 With count N and spacing G, cues approach the target at N*G through G grams
 remaining; the done cue occurs at/above target.

@@ -811,10 +811,10 @@ static const BrewStage* brew_get_stage(uint8_t index) {
 static const char* brew_get_instruction() {
     const BrewTemplate* t = s_template ? s_template : s_last_template;
     if (s_phase == BREW_IDLE) {
-        return (t && t->idle_instruction[0]) ? t->idle_instruction : "Tap Start to begin.";
+        return (t && t->idle_instruction[0]) ? t->idle_instruction : "";
     }
     if (s_phase == BREW_DONE) {
-        return (t && t->done_instruction[0]) ? t->done_instruction : "Brew complete. Tap Start for a new brew.";
+        return (t && t->done_instruction[0]) ? t->done_instruction : "Brew complete.";
     }
     const BrewStage* stage = current_stage();
     return (stage && stage->instruction[0]) ? stage->instruction : "";
@@ -828,27 +828,21 @@ static const char* brew_get_next_label() {
     if (s_phase == BREW_IDLE) return t->start_label[0] ? t->start_label : "Start";
     if (s_phase == BREW_DONE) return t->done_label[0]  ? t->done_label  : "Start";
     const BrewStage* stage = current_stage();
+    if (stage && stage->type != STAGE_MANUAL && s_timer_running) return "Stop";
     return (stage && stage->next_label[0]) ? stage->next_label : "Next";
 }
 
 static const char* brew_get_advance_state() {
     if (s_phase != BREW_ACTIVE) return "action";
     const BrewStage* stage = current_stage();
-    return (stage && stage->type != STAGE_MANUAL) ? "automatic" : "action";
+    return (stage && stage->type != STAGE_MANUAL && !s_timer_running) ? "automatic" : "action";
 }
 
 static void brew_format_stage_status(char* out, size_t out_len) {
     if (!out || out_len == 0) return;
     out[0] = '\0';
 
-    if (s_phase == BREW_IDLE) {
-        strlcpy(out, "Ready to start", out_len);
-        return;
-    }
-    if (s_phase == BREW_DONE) {
-        strlcpy(out, "Brew complete", out_len);
-        return;
-    }
+    if (s_phase != BREW_ACTIVE) return;
 
     const BrewStage* stage = current_stage();
     if (!stage) return;

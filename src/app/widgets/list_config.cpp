@@ -39,7 +39,8 @@ bool valid_string(JsonObjectConst button, const char* field, size_t capacity, bo
     return value.size() < capacity && strlen(value.c_str()) == value.size();
 }
 
-bool valid_style(const char* style) {
+const char* style_error(const char* style) {
+    static thread_local char error[192];
     char buf[CONFIG_LABEL_STYLE_MAX_LEN];
     strlcpy(buf, style, sizeof(buf));
     char* cursor = buf;
@@ -61,10 +62,17 @@ bool valid_style(const char* style) {
         char* colon = strchr(token, ':');
         if (!colon) continue;
         *colon++ = '\0';
-        if (!strcmp(token, "mode") && strcmp(colon, "dot")) return false;
-        if (strcmp(token, "color") && strchr(colon, '[')) return false;
+        if (!strcmp(token, "mode") && strcmp(colon, "dot") && strcmp(colon, "wrap")) {
+            snprintf(error, sizeof(error), "unsupported label mode '%.32s'; use mode:dot or mode:wrap", colon);
+            return error;
+        }
+        if (strcmp(token, "color") && strchr(colon, '[')) {
+            snprintf(error, sizeof(error),
+                     "property '%.32s' requires a static value; only color supports bindings", token);
+            return error;
+        }
     }
-    return true;
+    return nullptr;
 }
 
 void copy_field(JsonObjectConst button, const char* name, char* target, size_t size,
@@ -126,10 +134,16 @@ const char* list_validate_config(JsonObjectConst button, const PadBinding* bindi
                 : error);
     }
     for (const char* field : {"widget_list_style_top", "widget_list_style_bottom"}) {
-        if (!valid_string(button, field, CONFIG_LABEL_STYLE_MAX_LEN)) return "List style is too long or not a string";
+        if (!valid_string(button, field, CONFIG_LABEL_STYLE_MAX_LEN)) {
+            char error[80];
+            snprintf(error, sizeof(error), "label style must be a string of at most %u bytes",
+                     static_cast<unsigned>(CONFIG_LABEL_STYLE_MAX_LEN - 1));
+            return field_error(button, field, error);
+        }
         const char* style = button[field] | "";
-        if (!valid_style(style)) return field_error(button, field, "List styles allow only dot mode and static non-color properties");
-        const char* error = item_binding_validate(style, source, bindings, binding_count);
+        const char* error = style_error(style);
+        if (error) return field_error(button, field, error);
+        error = item_binding_validate(style, source, bindings, binding_count);
         if (error) return field_error(button, field, error);
     }
     struct Range { const char* field; unsigned min; unsigned max; };

@@ -166,9 +166,14 @@ void PadScreen::clearTiles() {
             tiles[i].local_image_pending_slot = LOCAL_IMAGE_SLOT_INVALID;
         }
 #endif
-#if HAS_IMAGE_FETCH || HAS_IMAGE_LIBRARY
-        // Pixel data is owned by the image loader's LVGL buffer.
-        memset(&tiles[i].img_dsc, 0, sizeof(tiles[i].img_dsc));
+        // Slots are reused across rebuilds, including changes in feedback mode.
+        memset(static_cast<void*>(&tiles[i]), 0, sizeof(tiles[i]));
+#if HAS_IMAGE_FETCH
+        tiles[i].image_slot = IMAGE_SLOT_INVALID;
+#endif
+#if HAS_IMAGE_LIBRARY
+        tiles[i].local_image_slot = LOCAL_IMAGE_SLOT_INVALID;
+        tiles[i].local_image_pending_slot = LOCAL_IMAGE_SLOT_INVALID;
 #endif
     }
     tileCount = 0;

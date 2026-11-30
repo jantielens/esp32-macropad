@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
 * Add Coffee Scale report save status and actions to retry a failed save or
   discard its retained report.
+* Expose the latest Coffee Scale brew error through `[brew:error]`.
+* Support `mode:wrap` for List labels within fixed-height rows. Reserve one
+  title line when a description is present, let the description use the
+  remaining height, and clip overflow without changing the visible-item count.
+  See the [List guide](docs/user/widgets/list.md).
 
 ### Changed
 
@@ -43,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribute lists, visible formatting controls, display bindings and byte budgets,
   labelled lookup samples, and inline errors. Return from source selection with
   **Back to button draft** without losing the button design.
+* Simplify Coffee Scale guidance: leave idle instructions empty by default,
+  show "Brew complete." after completion, and reserve `[brew:stage_status]`
+  for active-stage progress. Preserve custom template instruction overrides.
+* Add descriptions to the built-in Free Pour and V60 Pour-Over templates.
+  Clarify temporary brew tare versus scale tare with a saved offset in action
+  labels, and align binding descriptions and authoring samples with runtime values.
 
 ### Fixed
 
@@ -55,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sensor sampling while calibration persistence is retried.
 * Preserve edited decimal places and fallback text when changing Button Builder
   attributes or sources; clear incompatible display units with an explanation.
+* Show an actionable **Stop** label during running automatic brew stages.
+  Reserve the automatic advance state for preparation where tapping has no effect.
+* Honor `[brew:ratio]` fallback values when no coffee dose is available.
+* Avoid repeated List text measurement and ellipsis calculations when resolved
+  text and available width are unchanged, reducing idle display-task CPU usage.
+* Make List style validation errors identify the List, field, rejected mode or
+  binding-valued property, supported modes, and applicable length limits.
+* Prevent an LVGL crash while editing pads by resetting released button runtime
+  state before reuse, including deleted tap-overlay pointers and cached flags.
 
 ## [1.52.0] - 2026-11-29
 

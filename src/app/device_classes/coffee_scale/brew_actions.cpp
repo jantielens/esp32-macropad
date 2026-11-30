@@ -55,7 +55,7 @@ static const ActionOperationDef brew_operations[] = {
     {"brew.reset", "Reset brew", nullptr, 0, brew_reset_operation},
     {"brew.save.retry", "Retry brew save", nullptr, 0, brew_retry_save_operation},
     {"brew.save.discard", "Discard unsaved brew", nullptr, 0, brew_discard_save_operation},
-    {"brew.tare", "Tare for brew", nullptr, 0, brew_tare_operation},
+    {"brew.tare", "Tare for brew (temporary)", nullptr, 0, brew_tare_operation},
     {"brew.template.set", "Set brew template", brew_template_arguments, 1, brew_set_template_operation},
 };
 

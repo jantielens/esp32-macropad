@@ -43,7 +43,7 @@ static ActionResult scale_set_operation(const ActionResolvedArgument* args, cons
     return scale_queue_cal_weight(args[0].number, false) ? ACTION_COMPLETE : ACTION_FAILED;
 }
 static const ActionOperationDef scale_operations[] = {
-    {"scale.tare", "Tare scale", nullptr, 0, scale_tare_operation},
+    {"scale.tare", "Tare scale and save offset", nullptr, 0, scale_tare_operation},
     {"scale.calibrate", "Calibrate scale", nullptr, 0, scale_calibrate_operation},
     {"scale.calibration.adjust_weight", "Adjust calibration weight", scale_adjust_arguments, 1, scale_adjust_operation},
     {"scale.calibration.set_weight", "Set calibration weight", scale_set_arguments, 1, scale_set_operation},

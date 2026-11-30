@@ -142,11 +142,44 @@ int main() {
     assert(brew_reset());
     brew_tick();
 
+    weight = 0;
+    assert(brew_hint_template("rao_v60"));
+    brew_tick();
+    assert(!strcmp(brew_status().next_label, "Start"));
+    assert(!brew_status().instruction[0]);
+    assert(!brew_status().stage_status[0]);
+    assert(!brew_status().automatic);
+    assert(brew_advance());
+    brew_tick();
+    assert(!strcmp(brew_status().next_label, "Tare"));
+    assert(brew_status().instruction[0]);
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(brew_advance());
+        brew_tick();
+    }
+    assert(!strcmp(brew_status().next_label, "Waiting"));
+    assert(brew_status().automatic);
+    weight = 10;
+    brew_tick();
+    assert(!strcmp(brew_status().stage_name, "Bloom"));
+    assert(!strcmp(brew_status().next_label, "Stop"));
+    assert(!brew_status().automatic);
+    assert(brew_advance());
+    brew_tick();
+    assert(brew_status().phase == BREW_DONE);
+    assert(!strcmp(brew_status().next_label, "Start"));
+    assert(!strcmp(brew_status().instruction, "Brew complete."));
+    assert(!brew_status().stage_status[0]);
+    assert(brew_reset());
+    brew_tick();
+
     BrewTemplateRegistry effects_registry;
     brew_template_registry_init(effects_registry);
     auto* effects_template = new BrewTemplate{};
     auto* effects_stages = new BrewStage[2]{};
     strlcpy(effects_template->name, "effects", sizeof(effects_template->name));
+    strlcpy(effects_template->idle_instruction, "Set out your brewer.", sizeof(effects_template->idle_instruction));
+    strlcpy(effects_template->done_instruction, "Remove the vessel.", sizeof(effects_template->done_instruction));
     effects_template->stages = effects_stages;
     effects_template->stage_count = 2;
     effects_template->is_dynamic = true;
@@ -156,6 +189,10 @@ int main() {
     effects_stages[1].on_exit = EFFECT_CAPTURE_DOSE;
     assert(brew_template_registry_register(effects_registry, effects_template));
     brew_template_registry_publish(effects_registry);
+    assert(brew_hint_template("effects"));
+    brew_tick();
+    assert(!strcmp(brew_status().instruction, "Set out your brewer."));
+    assert(!brew_status().stage_status[0]);
     assert(brew_start("effects"));
     brew_tick();
     assert(brew_status().stage_index == 1);
@@ -169,6 +206,8 @@ int main() {
     brew_tick();
     assert(brew_status().phase == BREW_DONE);
     assert(brew_status().dose_weight == weight);
+    assert(!strcmp(brew_status().instruction, "Remove the vessel."));
+    assert(!brew_status().stage_status[0]);
 
     const char imported[] = "{\"v\":2,\"fields\":[],\"series\":{}}";
     Preferences::ushorts["next_id"] = 60000;

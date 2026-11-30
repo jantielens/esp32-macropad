@@ -214,11 +214,11 @@ static const BrewStage s_free_pour_stages[] = {
 static const BrewTemplate s_free_pour_template = {
     "free_pour",
     "Free Pour",         // display_name
-    "",                  // description
+    "Pour freely with automatic timing and weight tracking", // description
     "Start",             // start_label (Idle)
     "Start",             // done_label  (Done)
-    "Tap Start to begin.",
-    "Brew complete. Tap Start for a new brew.",
+    "",
+    "",
     s_free_pour_stages,
     3,
     false,
@@ -345,11 +345,11 @@ static const BrewStage s_v60_stages[] = {
 static const BrewTemplate s_v60_template = {
     "v60",
     "V60 Pour-Over",     // display_name
-    "",                  // description
+    "Capture your coffee dose, then brew at your own pace", // description
     "Start",             // start_label (Idle)
     "Start",             // done_label  (Done)
-    "Tap Start to begin.",
-    "Brew complete. Tap Start for a new brew.",
+    "",
+    "",
     s_v60_stages,
     5,
     false,
@@ -508,8 +508,8 @@ static const BrewTemplate s_rao_v60_template = {
     "Guided 16 g V60 with bloom, timed pours, and flow targets", // description
     "Start",             // start_label (Idle)
     "Start",             // done_label  (Done)
-    "Tap Start to begin.",
-    "Brew complete. Tap Start for a new brew.",
+    "",
+    "",
     s_rao_v60_stages,
     7,
     false,

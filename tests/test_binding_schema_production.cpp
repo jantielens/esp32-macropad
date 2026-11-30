@@ -698,6 +698,11 @@ static void expect_composed_pad_bindings() {
         binding_test_brew_instruction = "[pad:instruction]";
         binding_template_resolve("[pad:instruction|cycle]", value, sizeof(value));
         expect(!std::strcmp(value, "cycle"), "mixed brew and pad cycles propagate unavailability");
+        binding_test_brew_instruction = "";
+        binding_template_resolve("[brew:instruction|]", value, sizeof(value));
+        expect(!value[0], "absent brew guidance supports an explicitly blank label");
+        binding_template_resolve("[brew:instruction|Custom guidance]", value, sizeof(value));
+        expect(!std::strcmp(value, "Custom guidance"), "absent brew guidance supports a custom fallback");
     }
     binding_test_brew_instruction = previous;
 #endif
@@ -760,6 +765,25 @@ int main(int argc, char** argv) {
         expect(!std::strcmp(value, "Pou"), "brew text supports string formatting");
         binding_template_resolve("[brew:stage_flow_target;%n]", value, sizeof(value));
         expect(!std::strcmp(value, "2.5"), "brew rejects unsafe formatting");
+
+        extern float binding_test_brew_dose;
+        binding_template_resolve("[brew:ratio;%.1f|No dose]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.0"), "brew ratio resolves when dose is known");
+        binding_test_brew_dose = 0;
+        expect(binding_template_resolve_registered("brew", 4, "ratio", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "brew ratio is unavailable without a dose");
+        binding_template_resolve("[brew:ratio|No dose]", value, sizeof(value));
+        expect(!std::strcmp(value, "No dose"), "unknown brew dose uses the ratio fallback");
+        binding_test_brew_dose = 18.0f;
+
+        extern const char* binding_test_brew_error;
+        binding_template_resolve("[brew:error|No error]", value, sizeof(value));
+        expect(!value[0], "brew error is empty when no error is reported");
+        binding_test_brew_error = "Tare request rejected";
+        binding_template_resolve("[brew:error;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, binding_test_brew_error), "brew error exposes the current failure");
+        binding_test_brew_error = "";
 
         for (const char* key : {"tpl_0_name", "template_count", "weight", "flow_rate",
                                 "stage_weight_current", "stage_flow_current"}) {

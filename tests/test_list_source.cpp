@@ -511,9 +511,21 @@ TEST_F(ListSourceTest, ListConfigChecksSourceRowsGeometryAndOwnership) {
     EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
     doc["widget_list_label_top"] = "[item:title]";
     doc["widget_list_style_top"] = "color:[expr:[item:id]==\"x\"?\"#fff\":\"#000\"];mode:wrap";
-    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    for (const char* mode : {"clip", "scroll"}) {
+        doc["widget_list_style_top"] = std::string("mode:") + mode;
+        const char* error = list_validate_config(doc.as<JsonObjectConst>(), aliases, 1);
+        ASSERT_NE(error, nullptr);
+        EXPECT_NE(strstr(error, "notes_1"), nullptr);
+        EXPECT_NE(strstr(error, "widget_list_style_top"), nullptr);
+        EXPECT_NE(strstr(error, mode), nullptr);
+        EXPECT_NE(strstr(error, "mode:dot or mode:wrap"), nullptr);
+    }
     doc["widget_list_style_top"] = "font_size:[item:id]";
-    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    const char* style_error = list_validate_config(doc.as<JsonObjectConst>(), aliases, 1);
+    ASSERT_NE(style_error, nullptr);
+    EXPECT_NE(strstr(style_error, "widget_list_style_top"), nullptr);
+    EXPECT_NE(strstr(style_error, "'font_size' requires a static value"), nullptr);
     doc["widget_list_style_top"] = "";
     doc["widget_list_padding"] = 28;
     EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);

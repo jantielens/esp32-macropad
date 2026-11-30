@@ -33,17 +33,25 @@ struct ActivationGuard {
     ~ActivationGuard() { activating = false; }
 };
 
+struct LabelText {
+    char value[BINDING_TEMPLATE_MAX_LEN];
+    char resolved[BINDING_TEMPLATE_MAX_LEN];
+    int32_t height;
+};
+
 struct Row {
     lv_obj_t* object;
     lv_obj_t* top;
     lv_obj_t* bottom;
-    char top_text[BINDING_TEMPLATE_MAX_LEN];
-    char bottom_text[BINDING_TEMPLATE_MAX_LEN];
+    LabelText top_text;
+    LabelText bottom_text;
     uint32_t background;
     uint32_t border_color;
     uint32_t top_color;
     uint32_t bottom_color;
     int32_t text_y;
+    int32_t top_height;
+    int32_t bottom_height;
     int32_t width;
     int32_t height;
     int32_t position;
@@ -214,14 +222,23 @@ void ellipsize(char* text, const lv_font_t* font, int32_t width) {
     }
 }
 
-void text(lv_obj_t* label, char* cache, const char* templ,
-          const lv_font_t* font, int32_t width) {
+void text(lv_obj_t* label, LabelText& cache, const char* templ,
+          const lv_font_t* font, int32_t width, bool width_changed) {
     char resolved[BINDING_TEMPLATE_MAX_LEN];
     binding_template_resolve(templ, resolved, sizeof(resolved));
-    ellipsize(resolved, font, width);
-    if (strcmp(cache, resolved)) {
-        strlcpy(cache, resolved, BINDING_TEMPLATE_MAX_LEN);
-        lv_label_set_text_static(label, cache);
+    if (!width_changed && !strcmp(cache.resolved, resolved)) return;
+    strlcpy(cache.resolved, resolved, sizeof(cache.resolved));
+    if (lv_label_get_long_mode(label) == LV_LABEL_LONG_WRAP) {
+        lv_point_t size;
+        lv_text_get_size(&size, resolved, font, 0, 0, width, LV_TEXT_FLAG_NONE);
+        cache.height = size.y;
+    } else {
+        ellipsize(resolved, font, width);
+        cache.height = lv_font_get_line_height(font);
+    }
+    if (strcmp(cache.value, resolved)) {
+        strlcpy(cache.value, resolved, sizeof(cache.value));
+        lv_label_set_text_static(label, cache.value);
     }
 }
 
@@ -263,8 +280,9 @@ void refresh_rows(State* state) {
         const int inset = cfg.padding + (width > selected_width ? width : selected_width);
         const int32_t text_width = state->width > 2 * inset ? state->width - 2 * inset : 1;
         if (!navigation) {
-            text(row.top, row.top_text, cfg.label_top, top_font, text_width);
-            text(row.bottom, row.bottom_text, cfg.label_bottom, state->fonts[1], text_width);
+            const bool width_changed = row.label_width != text_width;
+            text(row.top, row.top_text, cfg.label_top, top_font, text_width, width_changed);
+            text(row.bottom, row.bottom_text, cfg.label_bottom, state->fonts[1], text_width, width_changed);
         }
         uint32_t bg = navigation ? lv_color_to_u32(lv_obj_get_style_bg_color(state->parent, LV_PART_MAIN)) & 0xffffff :
             resolve_color(cfg.background, widget_default_rgb(DEFAULT_BUTTON_BG_COLOR));
@@ -301,12 +319,30 @@ void refresh_rows(State* state) {
                 lv_obj_set_style_text_color(j ? row.bottom : row.top, lv_color_hex(color), 0);
             }
         }
-        const int32_t top_height = lv_font_get_line_height(top_font);
-        const int32_t bottom_height = lv_font_get_line_height(state->fonts[1]);
-        const bool bottom = row.bottom_text[0] != '\0';
+        int32_t top_height = navigation ? lv_font_get_line_height(top_font) : row.top_text.height;
+        int32_t bottom_height = row.bottom_text.height;
+        const bool bottom = row.bottom_text.value[0] != '\0';
+        if (!navigation && (state->styles[0].long_mode == LABEL_MODE_WRAP ||
+                            state->styles[1].long_mode == LABEL_MODE_WRAP)) {
+            const int32_t available = row.height - 2 * (applied_width + auto_vertical_padding);
+            const int32_t limit = available > 0 ? available : 1;
+            if (bottom && top_height > lv_font_get_line_height(top_font))
+                top_height = lv_font_get_line_height(top_font);
+            if (top_height > limit) top_height = limit;
+            if (bottom_height > limit - top_height) bottom_height = limit - top_height;
+        }
         const int32_t group = top_height + (bottom ? bottom_height : 0);
         const int32_t y = (row.height > group ? (row.height - group) / 2 : 0) - applied_width;
-        if (row.text_y != y) {
+        const bool top_resized = row.top_height != top_height;
+        if (top_resized) {
+            row.top_height = top_height;
+            lv_obj_set_height(row.top, top_height);
+        }
+        if (row.bottom_height != bottom_height) {
+            row.bottom_height = bottom_height;
+            lv_obj_set_height(row.bottom, bottom_height);
+        }
+        if (row.text_y != y || top_resized) {
             row.text_y = y;
             lv_obj_set_y(row.top, y);
             lv_obj_set_y(row.bottom, y + top_height);
@@ -567,7 +603,8 @@ bool build_rows(State* state, ListSourceSnapshot* snapshot) {
         Row& row = rows[i];
         const bool navigation = i >= state->count;
         row.background = row.border_color = row.top_color = row.bottom_color = UINT32_MAX;
-        row.text_y = row.width = row.height = row.position = row.border_width = INT32_MIN;
+        row.text_y = row.top_height = row.bottom_height = INT32_MIN;
+        row.width = row.height = row.position = row.border_width = INT32_MIN;
         row.label_x = row.label_width = INT32_MIN;
         row.shown = row.bottom_shown = true;
         row.object = lv_obj_create(state->container);
@@ -598,12 +635,13 @@ bool build_rows(State* state, ListSourceSnapshot* snapshot) {
             lv_obj_set_style_text_font(label, font, 0);
             lv_obj_set_style_text_align(label, navigation ? LV_TEXT_ALIGN_CENTER : pad_resolve_align(state->styles[j]), 0);
             lv_obj_set_height(label, lv_font_get_line_height(font));
-            lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
-            lv_label_set_text_static(label, j ? row.bottom_text : row.top_text);
+            lv_label_set_long_mode(label, !navigation && state->styles[j].long_mode == LABEL_MODE_WRAP
+                ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_CLIP);
+            lv_label_set_text_static(label, j ? row.bottom_text.value : row.top_text.value);
         }
         if (navigation) {
-            strlcpy(row.top_text, i == state->count ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, sizeof(row.top_text));
-            lv_label_set_text_static(row.top, row.top_text);
+            strlcpy(row.top_text.value, i == state->count ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, sizeof(row.top_text.value));
+            lv_label_set_text_static(row.top, row.top_text.value);
         }
     }
     message(state, nullptr);
@@ -786,7 +824,7 @@ void describe(JsonObject& out) {
         field["max_length"] = CONFIG_LABEL_MAX_LEN - 1;
         field["bindable"] = true;
         field["default"] = !strcmp(name, "widget_list_label_top") ? "[item:title|Untitled]" : "";
-        field["description"] = "One-line row text; item fields and scalar bindings resolve in the row context.";
+        field["description"] = "Row text; item fields and scalar bindings resolve in the row context.";
     }
     for (const char* name : {"widget_list_style_top", "widget_list_style_bottom"}) {
         JsonObject field = fields.createNestedObject();
@@ -794,7 +832,7 @@ void describe(JsonObject& out) {
         field["type"] = "string";
         field["max_length"] = CONFIG_LABEL_STYLE_MAX_LEN - 1;
         field["default"] = "";
-        field["description"] = "Label style DSL; color may use bindings, other properties are static; only dot long mode is supported.";
+        field["description"] = "Label style DSL; mode:dot (default) or mode:wrap within fixed row bounds. Only color supports bindings.";
     }
     for (const char* name : {"widget_list_bg_color", "widget_list_border_color",
                              "widget_list_selected_bg_color", "widget_list_selected_border_color",
