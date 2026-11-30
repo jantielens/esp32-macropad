@@ -8,9 +8,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #define TAG "Gauge"
 #define GAUGE_START_LABEL_CONNECTOR_LEN 8
+static constexpr size_t GAUGE_MARKER_VISIBILITY_LEN = 40;
 
 // ============================================================================
 // Gauge Widget
@@ -57,6 +59,7 @@ struct GaugeConfig {
     bool     dual_binding_pair_2;    // Slots 3/4 share one ring (pos/neg)
     // Marker: bindable position tick + zone spanning all rings (disabled when marker_value is empty)
     char     marker_value[CONFIG_BINDABLE_SHORT_LEN];  // Position on scale (bindable, default "" = disabled)
+    char     marker_visible[GAUGE_MARKER_VISIBILITY_LEN]; // Longer expressions use a named pad binding
     char     marker_tick_color[CONFIG_BINDABLE_SHORT_LEN]; // Tick color (bindable, default DEFAULT_WIDGET_INDICATOR_COLOR)
     char     marker_zone_color[CONFIG_BINDABLE_SHORT_LEN]; // Zone color (bindable, default DEFAULT_WIDGET_ZONE_COLOR)
     uint8_t  marker_zone_deg;        // Zone total angle in degrees (0 = no zone, max 90; halved for ± rendering)
@@ -559,6 +562,7 @@ static void gauge_parse(const JsonObject& btn, uint8_t* data) {
 
     // Marker (disabled when marker_value is empty)
     widget_parse_field(btn["widget_gauge_marker_value"], cfg->marker_value, sizeof(cfg->marker_value), "", false);
+    widget_parse_field(btn["widget_gauge_marker_visible"], cfg->marker_visible, sizeof(cfg->marker_visible), "1", false);
     widget_parse_field(btn["widget_gauge_marker_tick_color"], cfg->marker_tick_color, sizeof(cfg->marker_tick_color), DEFAULT_WIDGET_INDICATOR_COLOR);
     widget_parse_field(btn["widget_gauge_marker_zone_color"], cfg->marker_zone_color, sizeof(cfg->marker_zone_color), DEFAULT_WIDGET_ZONE_COLOR);
     uint8_t mzd = btn["widget_gauge_marker_zone_deg"] | (uint8_t)0;
@@ -1256,6 +1260,8 @@ static void gauge_tick(lv_obj_t* tile, const WidgetConfig* wcfg,
     // ---- Marker position + color update ----
     if (cfg->marker_value[0] && st->marker_ring_count > 0) {
         float marker_val = resolve_number(cfg->marker_value, NAN);
+        const float visibility = resolve_number(cfg->marker_visible, NAN);
+        const bool marker_visible = isfinite(marker_val) && isfinite(visibility) && visibility != 0.0f;
         float range = mx - mn;
         if (range <= 0.0f) range = 1.0f;
 
@@ -1327,6 +1333,14 @@ static void gauge_tick(lv_obj_t* tile, const WidgetConfig* wcfg,
                     lv_obj_set_style_arc_color(st->marker_zones[i], clr, LV_PART_INDICATOR);
             }
         }
+        for (uint8_t i = 0; i < st->marker_ring_count; ++i) {
+            for (lv_obj_t* object : {st->marker_ticks[i], st->marker_zones[i]}) {
+                if (object && lv_obj_has_flag(object, LV_OBJ_FLAG_HIDDEN) == marker_visible) {
+                    if (marker_visible) lv_obj_remove_flag(object, LV_OBJ_FLAG_HIDDEN);
+                    else lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
+                }
+            }
+        }
     }
 }
 
@@ -1354,6 +1368,22 @@ static void gauge_destroy(WidgetState* state) {
 
 // ---- Registration ----
 
+static const char* gauge_validate(JsonObjectConst btn) {
+    JsonVariantConst value = btn["widget_gauge_marker_visible"];
+    if (value.isNull()) return nullptr;
+    if (value.is<float>() && isfinite(value.as<float>())) return nullptr;
+    if (!value.is<const char*>()) return "Gauge target visibility must be a number or binding";
+    const char* text = value.as<const char*>();
+    if (strlen(text) >= GAUGE_MARKER_VISIBILITY_LEN)
+        return "Gauge target visibility is limited to 39 bytes; use a named pad binding";
+    if (binding_template_has_bindings(text)) return nullptr;
+    char* end = nullptr;
+    float numeric = strtof(text, &end);
+    if (end == text || !isfinite(numeric)) return "Gauge target visibility must be a finite number or binding";
+    while (isspace(static_cast<unsigned char>(*end))) ++end;
+    return *end ? "Gauge target visibility must be a number or binding" : nullptr;
+}
+
 #if HAS_MCP
 static void gauge_describe(JsonObject& out) {
     JsonArray f = out.createNestedArray("config_fields");
@@ -1373,11 +1403,24 @@ static void gauge_describe(JsonObject& out) {
     add("widget_gauge_needle_width","number","needle px"); add("widget_gauge_needle_cutoff_pct","number","needle inner cutoff %");
     add("widget_gauge_ticks","number","tick count"); add("widget_gauge_tick_color","color",""); add("widget_gauge_tick_width","number","");
     add("widget_gauge_marker_value","number","target on scale"); add("widget_gauge_marker_tick_color","color",""); add("widget_gauge_marker_tick_width","number","");
+    addmax("widget_gauge_marker_visible","string","numeric binding: nonzero shows target, zero or unavailable hides it; default 1",GAUGE_MARKER_VISIBILITY_LEN - 1);
     add("widget_gauge_marker_zone_color","color","zone band"); add("widget_gauge_marker_zone_deg","number","zone width deg");
     add("widget_anim_ms","number","transition ms");
 }
 #endif
 static const WidgetPreview gauge_preview = {"Gauge", "speed"};
-REGISTER_WIDGET_SCHEMA(gauge, nullptr, false);
+static const WidgetType gauge_widget_type{
+    "gauge", gauge_parse, gauge_create, gauge_update, gauge_destroy, gauge_tick, nullptr, false,
+#if HAS_MCP
+    gauge_describe,
+#else
+    nullptr,
+#endif
+    nullptr, nullptr, gauge_validate, &gauge_preview, nullptr,
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, nullptr, nullptr, nullptr
+};
+static struct GaugeRegistration {
+    GaugeRegistration() { widget_register(&gauge_widget_type); }
+} gauge_registration;
 
 #endif // HAS_DISPLAY

@@ -41,6 +41,11 @@ enum BrewStageType : uint8_t {
     STAGE_AUTO_TIME   = 2,  // auto-advance when target_time_ms is reached
 };
 
+enum BrewFlowGuidance : uint8_t {
+    FLOW_GUIDANCE_STAGE = 0,
+    FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET = 1,
+};
+
 // Side-effect bitmask flags — combine with bitwise OR.
 // Example: EFFECT_TARE | EFFECT_BEEP
 #define EFFECT_NONE            0x00
@@ -100,6 +105,8 @@ struct BrewStage {
     char           capture_key[16];  // key for named capture, e.g. "bloom_water"
     char           capture_label[24];// display label, e.g. "Bloom Water"
     char           capture_unit[8];  // unit string, e.g. "g"
+    float          weight_progress_start = 0.0f; // planned cumulative interval start, not entry weight
+    BrewFlowGuidance flow_guidance = FLOW_GUIDANCE_STAGE;
 };
 
 struct BrewTemplate {
@@ -156,6 +163,11 @@ struct BrewStatusSnapshot {
     float stage_weight_target;
     float stage_weight_remaining;
     float stage_flow_target;
+    float stage_weight_start;
+    float stage_weight_added;
+    float stage_weight_amount;
+    bool stage_flow_guidance_active;
+    BrewStageType stage_transition;
 };
 
 // Copies the published owner-task state; no returned value borrows domain storage.

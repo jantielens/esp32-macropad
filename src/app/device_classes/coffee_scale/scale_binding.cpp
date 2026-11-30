@@ -11,6 +11,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 #define TAG "ScaleBind"
 
@@ -42,6 +43,14 @@ static void parse_scale_params(const char* params,
 // ============================================================================
 
 static bool scale_lookup_value(const char* key, const char* fmt, char* out, size_t out_len) {
+    if (strcmp(key, "positive_flow_rate") == 0) {
+        const float flow = scale_get_flow_rate();
+        if (!scale_is_available() || !isfinite(flow)) return false;
+        const float positive_flow = fmaxf(0.0f, flow);
+        if (fmt[0]) coffee_binding_format_float(positive_flow, fmt, out, out_len);
+        else snprintf(out, out_len, "%.1f", positive_flow);
+        return true;
+    }
     if (strcmp(key, "weight") == 0) {
         if (fmt[0]) coffee_binding_format_float(scale_get_weight(), fmt, out, out_len);
         else snprintf(out, out_len, "%.1f", scale_get_weight());
@@ -101,7 +110,7 @@ static BindingResolverStatus scale_binding_resolve(const char* params, char* out
 }
 
 static const char* const kScaleBindingKeys[] = {
-    "weight", "flow_rate", "calibration_factor", "offset", "available", "cal_weight", "status",
+    "weight", "flow_rate", "positive_flow_rate", "calibration_factor", "offset", "available", "cal_weight", "status",
 };
 
 static uint8_t scale_binding_key_count() {
@@ -120,6 +129,7 @@ static const BindingParamDoc kScaleParams[] = {
 static const BindingKeyDoc kScaleKeyDocs[] = {
     {"weight", "Current weight, grams", nullptr},
     {"flow_rate", "Flow rate, g/s", nullptr},
+    {"positive_flow_rate", "Nonnegative flow, g/s; unavailable when the scale or reading is unavailable", nullptr},
     {"available", "ON when the load cell responds", nullptr},
     {"status", "Scale status text", nullptr},
     {"calibration_factor", "Load cell calibration factor", nullptr},
@@ -130,6 +140,7 @@ static const BindingKeyDoc kScaleKeyDocs[] = {
 static const BindingExampleDoc kScaleExamples[] = {
     {"[scale:weight;%.1f g]", "Current weight with a unit."},
     {"[scale:flow_rate;%.1f g/s]", "Flow rate with a unit."},
+    {"[scale:positive_flow_rate]", "Numeric nonnegative source for a pouring-flow chart."},
 };
 
 static const BindingSchemeDoc kScaleDoc = {
@@ -140,6 +151,7 @@ static const BindingSchemeDoc kScaleDoc = {
 static const BindingAuthoringKey kScaleAuthoringKeys[] = {
     binding_authoring_number("weight", "g", "250.5"),
     binding_authoring_number("flow_rate", "g/s", "4.2"),
+    binding_authoring_number("positive_flow_rate", "g/s", "4.2"),
     binding_authoring_number("calibration_factor", "counts/g", "420.1250"),
     binding_authoring_number("offset", "counts", "123456"),
     binding_authoring_text("available", "ON"),

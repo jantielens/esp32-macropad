@@ -16,7 +16,9 @@
 //                    "on_exit":  ["capture_dose",...],
 //                    "auto_threshold": 2.0,
 //                    "target_weight": 60.0,
+//                    "weight_progress_start": 0.0,
 //                    "target_flow_rate": 6.0,
+//                    "flow_guidance": "stage|until_weight_target",
 //                    "target_time_s": 45,
 //                    "capture": { "key": "...", "label": "...", "unit": "g" }
 //                  }, ... ] }
@@ -36,6 +38,8 @@
 #define BREW_DSL_ERR_ALLOC          -7   // heap allocation failed
 #define BREW_DSL_ERR_TOO_MANY     -8   // more stages than BREW_DSL_MAX_STAGES
 #define BREW_DSL_ERR_TARGET_TIME   -9   // target_time_s is not a valid whole-second duration
+#define BREW_DSL_ERR_WEIGHT_PROGRESS -10 // invalid planned weight interval
+#define BREW_DSL_ERR_FLOW_GUIDANCE -11 // unknown policy or missing guidance targets
 
 // Maximum number of stages per template
 #define BREW_DSL_MAX_STAGES  16

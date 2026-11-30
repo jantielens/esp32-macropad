@@ -752,6 +752,21 @@ int main(int argc, char** argv) {
         expect(!std::strcmp(value, "2.5625"), "scale custom precision uses the unrounded reading");
         binding_template_resolve("[brew:stage_flow_pct;%.1f]", value, sizeof(value));
         expect(!std::strcmp(value, "102.5"), "brew progress uses the live scale reading");
+        binding_template_resolve("[scale:positive_flow_rate;%.4f]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5625"), "positive flow retains source precision");
+        binding_test_scale_flow = -3.0f;
+        binding_template_resolve("[scale:positive_flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "0.0"), "pouring flow clamps negative samples");
+        binding_template_resolve("[scale:flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "-3.0"), "raw signed flow remains available");
+        extern bool binding_test_scale_available;
+        binding_test_scale_available = false;
+        expect(binding_template_resolve_registered("scale", 5, "positive_flow_rate", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE, "missing scale does not look like zero flow");
+        binding_test_scale_available = true;
+        binding_test_scale_flow = NAN;
+        expect(binding_template_resolve_registered("scale", 5, "positive_flow_rate", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE, "invalid flow remains unavailable");
         binding_test_scale_flow = 2.5f;
         binding_template_resolve("[scale:flow_rate;%n]", value, sizeof(value));
         expect(!std::strcmp(value, "2.5"), "scale rejects unsafe formatting");
@@ -765,6 +780,22 @@ int main(int argc, char** argv) {
         expect(!std::strcmp(value, "Pou"), "brew text supports string formatting");
         binding_template_resolve("[brew:stage_flow_target;%n]", value, sizeof(value));
         expect(!std::strcmp(value, "2.5"), "brew rejects unsafe formatting");
+        binding_template_resolve("[brew:stage_weight_start]", value, sizeof(value));
+        expect(!std::strcmp(value, "10.0"), "planned interval start is exposed");
+        binding_template_resolve("[brew:stage_weight_added]", value, sizeof(value));
+        expect(!std::strcmp(value, "8.0"), "stage-relative added weight is exposed");
+        binding_template_resolve("[brew:stage_weight_amount]", value, sizeof(value));
+        expect(!std::strcmp(value, "26.0"), "stage-relative target amount is exposed");
+        binding_template_resolve("[brew:stage_flow_guidance_active]", value, sizeof(value));
+        expect(!std::strcmp(value, "1"), "flow target guidance is separate from target availability");
+        for (const auto& transition : {std::make_pair(STAGE_MANUAL, "manual"),
+                                      std::make_pair(STAGE_AUTO_WEIGHT, "weight"),
+                                      std::make_pair(STAGE_AUTO_TIME, "time")}) {
+            binding_test_brew_stage.type = transition.first;
+            binding_template_resolve("[brew:stage_transition]", value, sizeof(value));
+            expect(!std::strcmp(value, transition.second), "stage transition describes actual advance behavior");
+        }
+        binding_test_brew_stage.type = STAGE_MANUAL;
 
         extern float binding_test_brew_dose;
         binding_template_resolve("[brew:ratio;%.1f|No dose]", value, sizeof(value));

@@ -10,6 +10,7 @@
 #include <ArduinoJson.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 // ---------------------------------------------------------------------------
 // Effect string ↔ bitmask
@@ -192,6 +193,36 @@ int brew_dsl_parse(const char* json, size_t json_len,
                 return BREW_DSL_ERR_TARGET_TIME;
             }
         }
+
+        JsonVariantConst progress_start = sobj["weight_progress_start"];
+        if (!progress_start.isNull()) {
+            const float start = progress_start.as<float>();
+            JsonVariantConst target = sobj["target_weight"];
+            if (!progress_start.is<float>() || !isfinite(start) || start < 0.0f ||
+                !target.is<float>() || !isfinite(target.as<float>()) || target.as<float>() <= start) {
+                char msg[80];
+                snprintf(msg, sizeof(msg), "stage %d: weight_progress_start requires 0 <= start < target_weight", i);
+                set_err(err_buf, err_buf_len, msg);
+                return BREW_DSL_ERR_WEIGHT_PROGRESS;
+            }
+        }
+        JsonVariantConst guidance = sobj["flow_guidance"];
+        if (!guidance.isNull()) {
+            const char* policy = guidance.is<const char*>() ? guidance.as<const char*>() : "";
+            const bool until_weight = strcmp(policy, "until_weight_target") == 0;
+            if ((!until_weight && strcmp(policy, "stage") != 0) ||
+                (until_weight && (!sobj["target_weight"].is<float>() ||
+                                  !sobj["target_flow_rate"].is<float>() ||
+                                  !(sobj["target_weight"].as<float>() > 0.0f) ||
+                                  !(sobj["target_flow_rate"].as<float>() > 0.0f) ||
+                                  !isfinite(sobj["target_weight"].as<float>()) ||
+                                  !isfinite(sobj["target_flow_rate"].as<float>())))) {
+                char msg[80];
+                snprintf(msg, sizeof(msg), "stage %d: invalid flow_guidance policy or missing positive targets", i);
+                set_err(err_buf, err_buf_len, msg);
+                return BREW_DSL_ERR_FLOW_GUIDANCE;
+            }
+        }
     }
 
     // Allocate
@@ -243,6 +274,9 @@ int brew_dsl_parse(const char* json, size_t json_len,
         s.auto_threshold  = sobj["auto_threshold"] | 0.0f;
         s.target_weight   = sobj["target_weight"]  | 0.0f;
         s.target_flow_rate = sobj["target_flow_rate"] | 0.0f;
+        s.weight_progress_start = sobj["weight_progress_start"] | 0.0f;
+        s.flow_guidance = strcmp(sobj["flow_guidance"] | "stage", "until_weight_target") == 0
+            ? FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET : FLOW_GUIDANCE_STAGE;
 
         // target_time_s → target_time_ms. Only auto_time stages auto-advance.
         uint32_t time_s = sobj["target_time_s"] | (uint32_t)0;
@@ -333,6 +367,9 @@ int brew_dsl_serialize(const BrewTemplate* tmpl, char* buf, size_t buf_len) {
         if (s.auto_threshold != 0.0f)  sobj["auto_threshold"]  = s.auto_threshold;
         if (s.target_weight != 0.0f)   sobj["target_weight"]   = s.target_weight;
         if (s.target_flow_rate != 0.0f) sobj["target_flow_rate"] = s.target_flow_rate;
+        if (s.weight_progress_start != 0.0f) sobj["weight_progress_start"] = s.weight_progress_start;
+        if (s.flow_guidance == FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET)
+            sobj["flow_guidance"] = "until_weight_target";
         if (s.target_time_ms != 0)     sobj["target_time_s"]   = s.target_time_ms / 1000;
 
         // Beep pattern (only emit if non-empty)

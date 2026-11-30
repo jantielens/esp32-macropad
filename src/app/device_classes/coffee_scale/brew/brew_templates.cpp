@@ -470,7 +470,8 @@ static const BrewStage s_rao_v60_stages[] = {
         "",                                                             // weight_done_beep
         "bloom_water",                                                  // capture_key
         "Bloom Water",                                                  // capture_label
-        "g"                                                             // capture_unit
+        "g",                                                            // capture_unit
+        0.0f, FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET
     },
     {
         "Second pour",                                                  // name
@@ -492,13 +493,15 @@ static const BrewStage s_rao_v60_stages[] = {
         "",                                                             // weight_done_beep
         "",                                                             // capture_key
         "",                                                             // capture_label
-        ""                                                              // capture_unit
+        "",                                                             // capture_unit
+        50.0f, FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET
     },
     {
         "Final pour", "Pour to 250 g at 4 g/s. When the brew is complete, tap Finish.", "Finish",
         STAGE_MANUAL, EFFECT_BEEP, EFFECT_NONE,
         0.0f, 250.0f, 4.0f, 75000,
-        "", "", "", 0.0f, 1, "", "", "", "", ""
+        "", "", "", 0.0f, 1, "", "", "", "", "",
+        150.0f, FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET
     },
 };
 

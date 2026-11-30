@@ -164,6 +164,13 @@ int main() {
     assert(!strcmp(brew_status().stage_name, "Bloom"));
     assert(!strcmp(brew_status().next_label, "Stop"));
     assert(!brew_status().automatic);
+    assert(brew_status().stage_flow_guidance_active);
+    assert(brew_status().stage_transition == STAGE_AUTO_TIME);
+    weight = 50;
+    brew_tick();
+    assert(!brew_status().stage_flow_guidance_active);
+    assert(brew_status().stage_flow_target == 3);
+    assert(brew_status().phase == BREW_ACTIVE);
     assert(brew_advance());
     brew_tick();
     assert(brew_status().phase == BREW_DONE);
@@ -172,6 +179,39 @@ int main() {
     assert(!brew_status().stage_status[0]);
     assert(brew_reset());
     brew_tick();
+
+    const char visual_contract[] = R"({
+        "v":1,"name":"visual_contract","stages":[
+            {"name":"Second pour","type":"manual","target_weight":150,"weight_progress_start":50,
+             "target_flow_rate":4,"target_time_s":75,"flow_guidance":"until_weight_target"},
+            {"name":"Continuous","type":"manual","target_weight":100,"target_flow_rate":3}
+        ]})";
+    assert(brew_template_store_save(visual_contract, strlen(visual_contract), name, sizeof(name), error, sizeof(error))
+           == BrewTemplateStoreResult::Ok);
+    weight = 70;
+    assert(brew_start("visual_contract"));
+    brew_tick();
+    assert(brew_status().stage_weight_start == 50);
+    assert(brew_status().stage_weight_added == 20);
+    assert(brew_status().stage_weight_amount == 100);
+    assert(brew_status().stage_flow_guidance_active);
+    assert(brew_status().stage_transition == STAGE_MANUAL);
+    weight = 40;
+    brew_tick();
+    assert(brew_status().stage_weight_added == 0);
+    weight = 160;
+    brew_tick();
+    assert(brew_status().stage_weight_added == 110);
+    assert(!brew_status().stage_flow_guidance_active);
+    assert(brew_status().stage_time_target_ms == 75000);
+    assert(brew_next());
+    brew_tick();
+    assert(brew_status().stage_flow_guidance_active);
+    assert(brew_status().stage_weight_start == 0);
+    assert(brew_reset());
+    brew_tick();
+    assert(brew_status().stage_weight_amount == 0);
+    assert(!brew_status().stage_flow_guidance_active);
 
     BrewTemplateRegistry effects_registry;
     brew_template_registry_init(effects_registry);

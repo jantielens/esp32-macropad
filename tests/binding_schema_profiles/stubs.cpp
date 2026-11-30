@@ -195,7 +195,8 @@ float binding_test_scale_flow = 2.5f;
 float scale_get_flow_rate() { return binding_test_scale_flow; }
 float scale_get_calibration_factor() { return 1.0f; }
 long scale_get_offset() { return 0; }
-bool scale_is_available() { return true; }
+bool binding_test_scale_available = true;
+bool scale_is_available() { return binding_test_scale_available; }
 float scale_get_cal_weight() { return 100.0f; }
 const char* scale_get_status() { return "idle"; }
 
@@ -258,6 +259,11 @@ void brew_status_snapshot(BrewStatusSnapshot& out) {
     out.stage_weight_target = brew_get_stage_weight_target();
     out.stage_weight_remaining = brew_get_stage_weight_remaining();
     out.stage_flow_target = brew_get_stage_flow_target();
+    out.stage_weight_start = 10;
+    out.stage_weight_added = 8;
+    out.stage_weight_amount = 26;
+    out.stage_flow_guidance_active = true;
+    out.stage_transition = binding_test_brew_stage.type;
 }
 bool brew_stage_name_snapshot(uint32_t, uint8_t index, char* out, size_t out_len) {
     const BrewStage* stage = brew_get_stage(index);

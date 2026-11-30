@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Support shared Coffee Scale brew visualizations with planned pour intervals,
+  template-controlled flow guidance, positive-only flow readings, and stage
+  transition bindings. Add independent Gauge target visibility.
 * Search collection item fields in the Binding editor by collection name,
   source token, field name, or description. Results insert `[item:field]`
   and identify their List row and item action scope.

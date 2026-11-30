@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "catalog_version": "coffee-scale-1",
+  "recipes": [{
+    "id": "coffee-brew-guide",
+    "name": "Coffee Scale Brew Guide",
+    "description": "A shared 4x8 guided brew pad for Coffee Scale firmware, with planned weight progress, flow guidance, positive flow history, stage time, and completion-only navigation. Requires separate template chooser and summary pads.",
+    "requires": ["display"],
+    "confirmation": "Requires Coffee Scale firmware with planned weight intervals, positive flow, and Gauge target visibility. Install at the top-left of an empty 4x8 pad. Existing pad settings and Overlay buttons are retained.",
+    "parameters": [
+      {"id": "chooser_screen", "label": "Template chooser screen ID", "type": "string", "default": "pad_1", "description": "Existing template chooser screen. Screen IDs use zero-based pad numbers."},
+      {"id": "summary_screen", "label": "Brew summary screen ID", "type": "string", "default": "pad_3", "description": "Existing summary screen containing a Table bound to [brew:summary_json]."},
+      {"id": "stage_portion", "label": "Stage-relative weight progress", "type": "number", "default": 1, "description": "Use 1 for the planned stage portion or 0 for cumulative scale weight."}
+    ],
+    "provision": {
+      "pad": {
+        "bindings": {
+          "stage_portion": "[expr:${stage_portion}]",
+          "weight_value": "[expr:[pad:stage_portion]?[brew:stage_weight_added]:[scale:weight]]",
+          "weight_target": "[expr:[pad:stage_portion]?[brew:stage_weight_amount]:[brew:stage_weight_target]]",
+          "weight_visible": "[expr:[pad:weight_target]>0?\"enabled\":\"hidden\"]",
+          "flow_visible": "[expr:[brew:stage_flow_target]>0?\"enabled\":\"hidden\"]",
+          "time_visible": "[expr:[brew:stage_time_target]>0?\"enabled\":\"hidden\"]",
+          "flow_guidance": "[brew:stage_flow_guidance_active]",
+          "flow_color": "[expr:[pad:flow_guidance]?\"#5EEAD4\":\"#94A3B8\"]",
+          "flow_caption": "[expr:[pad:flow_guidance]?[brew:stage_flow_target;Target %.1f g/s]:\"Flow only\"]",
+          "brew_finished": "[expr:[brew:active]?0:([brew:stage]==\"Done\"?1:0)]",
+          "end_actions_visible": "[expr:[pad:brew_finished]?\"enabled\":\"hidden\"]",
+          "primary_state": "[expr:[pad:brew_finished]?\"hidden\":([brew:advance_state]==\"automatic\"?\"disabled\":\"enabled\")]"
+        }
+      }
+    },
+    "post_install": {
+      "message": "In Pad Editor, use a 4x8 grid and set row heights to 1:80, 2:96, 3:80, 4:160, 5:64, 7:80, 8:52 for a 480x800 portrait display; row 6 stays Auto. Adjust sizes for other displays. Disable pad button shadows if desired. Verify the chooser and summary destinations. Templates and those destination pads are not installed.",
+      "links": [{"label": "Open Pad Editor", "fragment": "pad-editor"}, {"label": "Brew Templates", "fragment": "brew-templates"}]
+    },
+    "layout": {
+      "buttons": [
+        {
+          "col_offset": 0, "row_offset": 0, "col_span": 4,
+          "label_top": "[brew:error]",
+          "label_center": "[brew:display_name|Guided brew]",
+          "label_bottom": "[expr:[brew:active]?[brew:stage]:\"\"]",
+          "label_top_style": "font_size:16;align:center;mode:wrap;color:#FDA4AF",
+          "label_center_style": "font_size:24;align:center;mode:wrap;color:#E2E8F0",
+          "label_bottom_style": "font_size:16;align:center;mode:wrap;color:#5EEAD4",
+          "bg_color": "#000000", "content_pad": "4"
+        },
+        {
+          "col_offset": 0, "row_offset": 1, "col_span": 2,
+          "label_top": "WEIGHT",
+          "label_center": "[scale:weight;%.1f] g",
+          "label_bottom": "[expr:[brew:dose]>0?[brew:dose;Dose %.1f g]:\"\"]",
+          "label_top_style": "font_size:16;align:center;color:#94A3B8",
+          "label_center_style": "font_size:40;align:center;color:#E2E8F0",
+          "label_bottom_style": "font_size:18;align:center;color:#94A3B8",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "4"
+        },
+        {
+          "col_offset": 2, "row_offset": 1, "col_span": 2,
+          "label_top": "BREW TIME",
+          "label_center": "[expr:duration([brew:timer_ms],\"ms\")]",
+          "label_top_style": "font_size:16;align:center;color:#94A3B8",
+          "label_center_style": "font_size:40;align:center;color:#E2E8F0",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "4"
+        },
+        {
+          "col_offset": 0, "row_offset": 2, "col_span": 4,
+          "label_top": "[expr:[pad:stage_portion]?\"STAGE WEIGHT\":\"TOTAL WEIGHT\"]",
+          "label_center": "[pad:weight_value;%.0f] / [pad:weight_target;%.0f] g",
+          "label_bottom": "[brew:stage_weight_remaining;%.0f g left]",
+          "label_top_style": "font_size:14;align:center;color:#94A3B8",
+          "label_center_style": "font_size:22;align:center;color:#E2E8F0",
+          "label_bottom_style": "font_size:14;align:center;color:#94A3B8",
+          "widget_type": "bar_chart", "group_size_pct": 40,
+          "widget_data_binding": "[pad:weight_value]",
+          "widget_bar_min": "0", "widget_bar_max": "[expr:max(1,[pad:weight_target]*1.1)]",
+          "widget_orientation": "horizontal",
+          "widget_bar_color": "[expr:[brew:stage_weight_remaining]>0?\"#FBBF24\":\"#5EEAD4\"]",
+          "widget_bar_bg_color": "#1E293B",
+          "widget_bar_marker_value": "[pad:weight_target]", "widget_bar_marker_color": "#F8FAFC",
+          "widget_bar_marker_width": 2, "widget_bar_width_pct": 65, "widget_anim_ms": 100,
+          "btn_state": "[pad:weight_visible]",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
+        },
+        {
+          "col_offset": 0, "row_offset": 3, "col_span": 2,
+          "label_top": "POUR FLOW",
+          "label_center": "[scale:positive_flow_rate;%.1f] g/s",
+          "label_bottom": "[pad:flow_caption]",
+          "label_top_style": "font_size:12;align:center;color:#94A3B8",
+          "label_center_style": "font_size:24;align:center;color:#E2E8F0",
+          "label_bottom_style": "font_size:12;align:center;color:#94A3B8",
+          "widget_type": "gauge", "group_size_pct": 35,
+          "widget_data_binding": "[scale:positive_flow_rate]",
+          "widget_gauge_min": "0", "widget_gauge_max": "[expr:max(1,[brew:stage_flow_target]*2)]",
+          "widget_gauge_degrees": 180, "widget_gauge_start_angle": 180,
+          "widget_gauge_arc_width_pct": 16, "widget_gauge_show_needle": true,
+          "widget_gauge_needle_width": 2, "widget_gauge_ticks": 3,
+          "widget_gauge_marker_value": "[brew:stage_flow_target]",
+          "widget_gauge_marker_visible": "[pad:flow_guidance]",
+          "widget_gauge_marker_zone_deg": 12,
+          "widget_gauge_marker_tick_color": "#FBBF24", "widget_gauge_marker_zone_color": "#FBBF24",
+          "widget_arc_color": "[pad:flow_color]", "widget_gauge_track_color": "#1E293B",
+          "widget_gauge_needle_color": "#F8FAFC", "widget_anim_ms": 100,
+          "btn_state": "[pad:flow_visible]",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
+        },
+        {
+          "col_offset": 2, "row_offset": 3, "col_span": 2,
+          "label_top": "FLOW TREND",
+          "label_center": "[scale:positive_flow_rate;%.1f] g/s",
+          "label_bottom": "Rolling 60 s",
+          "label_top_style": "font_size:12;align:center;color:#94A3B8",
+          "label_center_style": "font_size:24;align:center;color:#E2E8F0",
+          "label_bottom_style": "font_size:12;align:center;color:#94A3B8",
+          "widget_type": "sparkline", "group_size_pct": 35,
+          "widget_data_binding": "[scale:positive_flow_rate]",
+          "widget_sparkline_min": "0", "widget_sparkline_max": "",
+          "widget_sparkline_window": 60, "widget_sparkline_slots": 120,
+          "widget_sparkline_line_width": 2, "widget_sparkline_line_color": "#5EEAD4",
+          "widget_sparkline_current_dot": 4, "widget_sparkline_fill_opacity": 12,
+          "widget_sparkline_marker_size_min": 0, "widget_sparkline_marker_size_max": 0,
+          "btn_state": "[expr:[brew:active]?\"enabled\":\"hidden\"]",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
+        },
+        {
+          "col_offset": 0, "row_offset": 4, "col_span": 4,
+          "label_top": "[expr:[brew:stage_transition|]==\"time\"?\"AUTO STAGE TIME\":\"ADVISORY STAGE TIME\"]",
+          "label_center": "[expr:duration([brew:stage_time_remaining],\"s\")]",
+          "label_top_style": "font_size:12;align:center;color:#94A3B8",
+          "label_center_style": "font_size:20;align:center;color:#E2E8F0",
+          "widget_type": "progress", "group_size_pct": 30,
+          "widget_data_binding": "[brew:stage_time_pct]",
+          "widget_progress_min": "0", "widget_progress_max": "100", "widget_progress_units": "20",
+          "widget_progress_layout": "horizontal", "widget_progress_shape": "circle",
+          "widget_progress_inactive_style": "filled", "widget_progress_inactive_size": 45,
+          "widget_progress_active_color": "#5EEAD4", "widget_progress_inactive_color": "#334155",
+          "widget_progress_partial": "fill", "widget_progress_effect": "fade", "widget_anim_ms": 100,
+          "btn_state": "[pad:time_visible]",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "8"
+        },
+        {
+          "col_offset": 0, "row_offset": 5, "col_span": 4,
+          "label_center": "[brew:instruction|]", "label_bottom": "[brew:stage_status|]",
+          "label_center_style": "font_size:22;align:center;mode:wrap;color:#E2E8F0",
+          "label_bottom_style": "font_size:16;align:center;mode:wrap;color:#5EEAD4",
+          "btn_state": "[expr:[brew:instruction|]!=\"\"?\"enabled\":([brew:stage_status|]!=\"\"?\"enabled\":([brew:stage_weight_target]>0?\"enabled\":\"hidden\"))]",
+          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "8"
+        },
+        {
+          "col_offset": 0, "row_offset": 6, "col_span": 4,
+          "label_center": "[brew:next_label]", "label_center_style": "font_size:42;align:center;mode:wrap",
+          "actions": [{"op": "brew.advance", "args": {}}], "btn_state": "[pad:primary_state]"
+        },
+        {
+          "col_offset": 0, "row_offset": 7,
+          "icon": {"catalog_id": "material-symbols:arrow-back", "kind": "mono"},
+          "actions": [{"op": "screen.back", "args": {}}]
+        },
+        {
+          "col_offset": 1, "row_offset": 7,
+          "label_center": "New brew", "label_center_style": "font_size:18;align:center;mode:wrap",
+          "content_pad": "2", "btn_state": "[pad:end_actions_visible]",
+          "actions": [{"op": "screen.open", "args": {"target": "${chooser_screen}"}}]
+        },
+        {
+          "col_offset": 2, "row_offset": 7, "col_span": 2,
+          "label_center": "Brew summary", "label_center_style": "font_size:18;align:center;mode:wrap",
+          "content_pad": "2", "btn_state": "[pad:end_actions_visible]",
+          "actions": [{"op": "screen.open", "args": {"target": "${summary_screen}"}}]
+        }
+      ]
+    }
+  }]
+}

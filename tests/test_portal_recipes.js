@@ -30,6 +30,18 @@ assert.deepStrictEqual(padOptions.map(option => option.textContent), ['Pad 1: Ki
 assert.deepStrictEqual(padOptions.map(option => option.value), ['0', '1', '2', '3']);
 context.recipeLoadPad = originalLoadPad;
 const catalog = context.recipeLoadCatalogJson(fixture);
+const coffeeCatalog = context.recipeLoadCatalogJson(
+    fs.readFileSync('docs/samples/coffee-scale-recipe-catalog.json', 'utf8'));
+const coffeeGuide = context.recipeExpand(coffeeCatalog.recipes[0], {
+    chooser_screen: 'pad_4', summary_screen: 'pad_6', stage_portion: 0,
+});
+const coffeeLayout = context.recipeResolveLayout(coffeeGuide.layout,
+    { cols: 4, rows: 8, buttons: [] }, 0, 0, { button_w: 114, button_h: 90, gap: 6 });
+assert.strictEqual(coffeeGuide.provision.pad.bindings.stage_portion, '[expr:0]');
+assert.strictEqual(coffeeLayout.find(button => button.label_center === 'New brew').actions[0].args.target, 'pad_4');
+assert.strictEqual(coffeeLayout.find(button => button.label_center === 'Brew summary').actions[0].args.target, 'pad_6');
+assert.strictEqual(context.recipeFindPlacement(coffeeGuide.layout,
+    { cols: 4, rows: 8, buttons: coffeeLayout }, 0, 0, { button_w: 114, button_h: 90, gap: 6 }), null);
 const recipeOperations = [];
 function collectOperations(value) {
     if (!value || typeof value !== 'object') return;

@@ -86,6 +86,67 @@ without saving its offset. **Tare scale and save offset** stores the offset
 for subsequent boots. Template stages already handle the normal brew tares.
 Consult the device Binding reference for other readings and targets.
 
+### Keep visualization positions stable
+
+One shared brew pad can reserve four positions without depending on template
+names. Set button visibility from target availability; hidden buttons leave
+their grid positions empty.
+
+* Use a [Bar chart](../../widgets/bar-chart.md) for weight progress. For
+  cumulative progress, use `[scale:weight]` with maximum
+  `[brew:stage_weight_target]`. For the planned stage portion, use
+  `[brew:stage_weight_added]` with maximum `[brew:stage_weight_amount]`.
+  Show it only when that target or amount is positive.
+* Use a [Gauge](../../widgets/gauge.md) for `[scale:positive_flow_rate]`.
+  Show it on stages with a positive `[brew:stage_flow_target]`, set Target
+  Value to that binding and Target visibility to
+  `[brew:stage_flow_guidance_active]`. Use the same flag for guidance colors
+  or captions, so the gauge stays neutral after the weight target is reached.
+* Use a [Sparkline](../../widgets/sparkline.md) with
+  `[scale:positive_flow_rate]` and a zero Y minimum for pouring flow.
+  Negative signed flow is clamped for this visualization; unavailable or
+  invalid readings remain unavailable. `[scale:flow_rate]` retains the signed
+  signal for diagnostics. Clamping does not remove positive measurement noise.
+* Use [Progress](../../widgets/progress.md) for
+  `[brew:stage_time_pct]`, visible when `[brew:stage_time_target]` is
+  positive. `[brew:stage_transition]` distinguishes automatic time advance
+  from an advisory countdown on a manual stage.
+
+The [template progress metadata](templates.md#describe-progress-for-a-shared-brew-pad)
+defines planned weight intervals and when flow guidance stops. It does not
+change the primary button's Start, Stop, Next, or Finish behavior.
+
+### Reuse and tune the guided brew design
+
+The [Coffee Scale recipe catalog](../../../samples/coffee-scale-recipe-catalog.json)
+packages these four visualizations with named bindings and navigation.
+It requires Coffee Scale firmware with planned interval bindings, positive
+flow, and Gauge target visibility. The generic recipe requirements cannot
+automatically identify device classes; do not install it on other firmware.
+
+1. Prepare an empty 4 x 8 pad with no inherited or Overlay buttons. Keep
+   separate template chooser and summary pads; the recipe does not create them.
+2. Follow [recipe installation](../../pads/recipes.md). Supply the chooser and
+   summary screen IDs (`pad_1` and `pad_3` by default; IDs are zero-based).
+   Stage-relative weight progress defaults to 1; use 0 for cumulative weight.
+3. Install at the top-left position. For a 480 x 800 portrait display, set
+   row heights in Pad Editor to
+   `1:80, 2:96, 3:80, 4:160, 5:64, 7:80, 8:52`.
+   Row 6 stays Auto for instructions. Adjust dimensions for other displays.
+   The recipe preserves shared pad settings; save layout changes separately.
+4. Open the pad's Bindings inspector to tune `weight_visible`, `flow_visible`,
+   `time_visible`, `flow_color`, and `flow_caption`. Gauge target visibility
+   uses `flow_guidance`. Widget fields reference these names instead of
+   repeating expressions. Change `stage_portion` to switch weight progress.
+
+The bottom row contains Back, New brew, and Brew summary. Back always
+navigates without stopping or resetting the brew. The other two controls
+appear only after completion or Stop, leaving their positions empty before
+then. New brew opens the template chooser; it does not start a brew.
+The large primary control hides after completion rather than becoming a second
+New brew button. Captured coffee dose appears below the live weight.
+The named `brew_finished` binding centralizes completion detection.
+
 ## Review and preserve records
 
 Completion/stop queues a brew record with its sampled weight/flow series,

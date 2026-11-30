@@ -151,6 +151,23 @@ static bool lookup_value(const char* key, const char* fmt,
         return format_float(fmt, "%.0f", state.stage_weight_target, out, out_len);
     if (strcmp(key, "stage_weight_remaining") == 0)
         return format_float(fmt, "%.0f", state.stage_weight_remaining, out, out_len);
+    if (strcmp(key, "stage_weight_start") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_start, out, out_len);
+    if (strcmp(key, "stage_weight_added") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_added, out, out_len);
+    if (strcmp(key, "stage_weight_amount") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_amount, out, out_len);
+    if (strcmp(key, "stage_flow_guidance_active") == 0) {
+        binding_value_format(state.stage_flow_guidance_active ? "1" : "0", fmt, out, out_len);
+        return true;
+    }
+    if (strcmp(key, "stage_transition") == 0) {
+        if (state.phase != BREW_ACTIVE) return false;
+        const char* transition = state.stage_transition == STAGE_AUTO_TIME ? "time" :
+                                 state.stage_transition == STAGE_AUTO_WEIGHT ? "weight" : "manual";
+        binding_value_format(transition, fmt, out, out_len);
+        return true;
+    }
     if (strcmp(key, "stage_weight_pct") == 0) {
         float target = state.stage_weight_target;
         float pct = (target > 0.0f) ? (scale_get_weight() / target * 100.0f) : 0.0f;
@@ -311,6 +328,8 @@ static const char* const kBrewBindingKeys[] = {
     "stage_weight_remaining", "stage_weight_pct", "stage_time_target",
     "stage_time_current", "stage_time_remaining", "stage_time_pct", "stage_flow_target",
     "stage_flow_pct", "display_name", "stages_json", "summary_json",
+    "stage_weight_start", "stage_weight_added", "stage_weight_amount",
+    "stage_flow_guidance_active", "stage_transition",
 };
 
 static uint8_t brew_binding_key_count() {
@@ -339,6 +358,11 @@ static const BindingKeyDoc kBrewKeyDocs[] = {
     {"stage_weight_target", "Stage weight target, grams", "Stage"},
     {"stage_weight_remaining", "Grams left in this stage", "Stage"},
     {"stage_weight_pct", "Stage weight progress %", "Stage"},
+    {"stage_weight_start", "Planned cumulative weight interval start, grams; 0 without an active stage", "Stage"},
+    {"stage_weight_added", "Nonnegative grams above the planned interval start; 0 without a weight target", "Stage"},
+    {"stage_weight_amount", "Target minus planned interval start, grams; 0 without a weight target", "Stage"},
+    {"stage_flow_guidance_active", "1 while the current stage recommends its flow target, else 0", "Stage"},
+    {"stage_transition", "manual, weight, or time; unavailable without an active stage", "Stage"},
     {"stage_time_target", "Stage time target, seconds", "Stage"},
     {"stage_time_current", "Time spent in this stage, seconds", "Stage"},
     {"stage_time_remaining", "Seconds left in this stage", "Stage"},
@@ -385,6 +409,11 @@ static const BindingAuthoringKey kBrewAuthoringKeys[] = {
     binding_authoring_number("stage_weight_target", "g", "300"),
     binding_authoring_number("stage_weight_remaining", "g", "50"),
     binding_authoring_number("stage_weight_pct", "%", "84"),
+    binding_authoring_number("stage_weight_start", "g", "50"),
+    binding_authoring_number("stage_weight_added", "g", "20"),
+    binding_authoring_number("stage_weight_amount", "g", "100"),
+    binding_authoring_integer("stage_flow_guidance_active", "", "1"),
+    binding_authoring_text("stage_transition", "time"),
     binding_authoring_integer("stage_time_target", "s", "60", "%u"),
     binding_authoring_integer("stage_time_current", "s", "45", "%u"),
     binding_authoring_integer("stage_time_remaining", "s", "15", "%u"),

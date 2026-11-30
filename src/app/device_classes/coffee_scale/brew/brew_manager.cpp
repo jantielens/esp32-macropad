@@ -19,6 +19,7 @@
 #include <freertos/portmacro.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 #define TAG "Brew"
 
@@ -946,6 +947,19 @@ static void publish_brew_status() {
     next.stage_weight_target = brew_get_stage_weight_target();
     next.stage_weight_remaining = brew_get_stage_weight_remaining();
     next.stage_flow_target = brew_get_stage_flow_target();
+    if (next.phase == BREW_ACTIVE) {
+        const BrewStage* stage = current_stage();
+        if (stage) {
+            next.stage_transition = stage->type;
+            next.stage_weight_start = stage->weight_progress_start;
+            if (next.stage_weight_target > next.stage_weight_start) {
+                next.stage_weight_added = fmaxf(0.0f, scale_get_weight() - next.stage_weight_start);
+                next.stage_weight_amount = next.stage_weight_target - next.stage_weight_start;
+            }
+            next.stage_flow_guidance_active = !s_waiting_for_tare && next.stage_flow_target > 0.0f &&
+                (stage->flow_guidance == FLOW_GUIDANCE_STAGE || next.stage_weight_remaining > 0.0f);
+        }
+    }
     for (uint8_t i = 0; i < next.stage_count && i < BREW_DSL_MAX_STAGES; ++i) {
         const BrewStage* stage = brew_get_stage(i);
         strlcpy(names[i], stage ? stage->name : "", sizeof(names[i]));

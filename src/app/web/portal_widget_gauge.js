@@ -31,6 +31,7 @@
     field('needle-cutoff', 'widget_gauge_needle_cutoff_pct', 'number', 0);
     field('tick-width', 'widget_gauge_tick_width', 'number', 1);
     field('marker-value', 'widget_gauge_marker_value', 'numeric-text', '', { isWidgetBinding: true });
+    field('marker-visible', 'widget_gauge_marker_visible', 'numeric-text', '1', { isWidgetBinding: true });
     field('marker-zone-deg', 'widget_gauge_marker_zone_deg', 'number', 0);
     field('marker-tick-width', 'widget_gauge_marker_tick_width', 'number', 2);
     color('track-color', 'widget_gauge_track_color', 'widget_track_color');

@@ -50,6 +50,12 @@ Tick, needle, track, and arc colors can use expressions where supported.
 Target Value marks every active ring; empty disables it while 0 is configured.
 Target Zone Angle is total width, 0-90 degrees, centered on the target.
 Target tick width 0 hides that tick.
+Target visibility defaults to 1. Set a numeric binding such as
+`[brew:stage_flow_guidance_active]` to hide the target tick and zone when it
+resolves to zero or is unavailable, while keeping the gauge reading visible.
+An unavailable Target Value also hides the target until a valid value returns.
+Target visibility accepts up to 39 UTF-8 bytes; use a
+[named pad binding](../pads/bindings.md) for a longer expression.
 
 Collapsed/off controls remain saved and validate; collapsing a ring does not
 remove its binding. Save and inspect the physical result.
