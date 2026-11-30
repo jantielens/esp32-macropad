@@ -23,6 +23,8 @@ inline const CsControlMapping* cs_control_mapping(const char* type, const char* 
         {ACTION_TYPE_BREW, "next", "brew.next", nullptr, false},
         {ACTION_TYPE_BREW, "stop", "brew.stop", nullptr, false},
         {ACTION_TYPE_BREW, "reset", "brew.reset", nullptr, false},
+        {ACTION_TYPE_BREW, "retry_save", "brew.save.retry", nullptr, false},
+        {ACTION_TYPE_BREW, "discard_save", "brew.save.discard", nullptr, false},
         {ACTION_TYPE_BREW, "tare", "brew.tare", nullptr, false},
         {ACTION_TYPE_BREW, "set_template", "brew.template.set", "template", false},
     };

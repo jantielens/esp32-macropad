@@ -13,6 +13,11 @@
 #include "../pad_overlay.h"
 #include "../pad_validate.h"
 #include "../swipe_actions.h"
+#if HAS_PSRAM
+#include "../item_binding.h"
+#include "../list_source.h"
+#include <esp_heap_caps.h>
+#endif
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +25,23 @@
 namespace option_selector_widget_impl {
 
 constexpr uint8_t NO_SLOT = UINT8_MAX;
+
+#if HAS_PSRAM
+constexpr uint8_t PREVIOUS_PAGE = UINT8_MAX - 1;
+constexpr uint8_t NEXT_PAGE = UINT8_MAX - 2;
+struct CollectionState {
+    OptionSelectorSlot slots[OPTION_SELECTOR_SLOTS];
+    uint8_t items[OPTION_SELECTOR_SLOTS];
+    ListSourceHandle* source;
+    ListSourceSnapshot* snapshot;
+    lv_obj_t* message;
+    uint32_t revision;
+    uint8_t page;
+    bool have_revision;
+    bool visible;
+    char selected_id[LIST_SOURCE_MAX_ID_BYTES + 1];
+};
+#endif
 
 struct SlotState {
     lv_obj_t* hit;
@@ -39,6 +61,9 @@ struct State {
     const ButtonAction* actions;
     const PadBinding* bindings;
     lv_obj_t* parent;
+#if HAS_PSRAM
+    CollectionState* collection;
+#endif
     SlotState slots[OPTION_SELECTOR_SLOTS];
     uint32_t group_color;
     uint32_t pending_since;
@@ -47,10 +72,10 @@ struct State {
     uint8_t pending;
     uint8_t pressed;
     uint8_t binding_count;
-    bool overlay;
-    bool available;
-    bool layout_dirty;
-    bool press_feedback;
+    bool overlay : 1;
+    bool available : 1;
+    bool layout_dirty : 1;
+    bool press_feedback : 1;
 };
 
 static_assert(sizeof(State) <= WIDGET_STATE_MAX_BYTES, "Option selector state exceeds widget storage");
@@ -62,6 +87,13 @@ const char* validate(JsonObjectConst button) {
         (!button["lp_actions"].is<JsonArrayConst>() || button["lp_actions"].size()))
         return "option selector does not support long-press actions";
     return nullptr;
+}
+
+const OptionSelectorSlot& slot_config(const State* state, unsigned index) {
+#if HAS_PSRAM
+    if (state->collection) return state->collection->slots[index];
+#endif
+    return state->config->slots[index];
 }
 
 lv_color_t color(uint32_t rgb) {
@@ -83,12 +115,12 @@ void layout(State* state) {
     lv_obj_set_pos(group, 0, (height - group_height) / 2);
     lv_obj_set_size(group, width, group_height);
     unsigned total_weight = 0;
-    for (const auto& slot : state->config->slots)
-        total_weight += slot.weight;
+    for (unsigned index = 0; index < OPTION_SELECTOR_SLOTS; ++index)
+        total_weight += slot_config(state, index).weight;
     unsigned position = 0;
     int group_radius = LV_RADIUS_CIRCLE;
     for (unsigned index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
-        const auto& config = state->config->slots[index];
+        const auto& config = slot_config(state, index);
         SlotState& slot = state->slots[index];
         const int start = total_weight && width > 0 ? width * position / total_weight : 0;
         position += config.weight;
@@ -169,7 +201,7 @@ void render(State* state) {
         lv_obj_set_style_bg_color(lv_obj_get_child(state->parent, 0), color(group), 0);
     }
     for (unsigned index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
-        const auto& option = config.slots[index];
+        const auto& option = slot_config(state, index);
         SlotState& slot = state->slots[index];
         if (!slot.hit) continue;
         char resolved[CONFIG_LABEL_MAX_LEN];
@@ -178,13 +210,24 @@ void render(State* state) {
             valid = binding_template_resolve_checked(option.state, resolved, sizeof(resolved));
         else resolved[0] = '\0';
         const BtnState button_state = pad_overlay_resolve_state(resolved, valid, state->overlay, option.state[0]);
-        const bool shown = button_state != BTN_STATE_HIDDEN && slot.layout_visible;
+        const bool shown = option.kind != OptionSelectorContent::None &&
+                           button_state != BTN_STATE_HIDDEN && slot.layout_visible;
         if (slot.shown != shown) {
             slot.shown = shown;
             if (shown) lv_obj_clear_flag(slot.hit, LV_OBJ_FLAG_HIDDEN);
             else lv_obj_add_flag(slot.hit, LV_OBJ_FLAG_HIDDEN);
         }
-        const uint8_t status = button_state == BTN_STATE_ENABLED && slot.icon_available && state->available &&
+        bool interactive = true;
+#if HAS_PSRAM
+        if (state->collection && state->collection->snapshot) {
+            const uint8_t item = state->collection->items[index];
+            const size_t count = state->collection->snapshot->items().size();
+            if (item == PREVIOUS_PAGE) interactive = state->collection->page > 0;
+            else if (item == NEXT_PAGE)
+                interactive = (static_cast<size_t>(state->collection->page) + 1) * 3 < count;
+        }
+#endif
+        const uint8_t status = button_state == BTN_STATE_ENABLED && slot.icon_available && state->available && interactive &&
                                state->pending == NO_SLOT
             ? BTN_STATE_ENABLED : BTN_STATE_DISABLED;
         if (slot.state != status) {
@@ -215,6 +258,10 @@ void render(State* state) {
             lv_obj_set_style_bg_opa(slot.badge, background_visible ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         }
         if (option.kind == OptionSelectorContent::Label && slot.content) {
+#if HAS_PSRAM
+            if (state->collection) strlcpy(resolved, option.content.label, sizeof(resolved));
+            else
+#endif
             binding_template_resolve(option.content.label, resolved, sizeof(resolved));
             if (strcmp(lv_label_get_text(slot.content), resolved)) lv_label_set_text(slot.content, resolved);
         }
@@ -230,6 +277,101 @@ void cancel(State* state) {
     render(state);
 }
 
+#if HAS_PSRAM
+void collection_message(CollectionState* collection, const char* text) {
+    if (!collection->message) return;
+    if (text) {
+        lv_label_set_text(collection->message, text);
+        lv_obj_center(collection->message);
+        lv_obj_clear_flag(collection->message, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(collection->message, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void collection_layout_slots(State* state) {
+    CollectionState* collection = state->collection;
+    const size_t count = collection->snapshot ? collection->snapshot->items().size() : 0;
+    const bool pages = count > OPTION_SELECTOR_SLOTS;
+    if (pages && collection->page * 3 >= count) collection->page = (count - 1) / 3;
+    if (!pages) collection->page = 0;
+    for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
+        OptionSelectorSlot& slot = collection->slots[index];
+        slot = {};
+        collection->items[index] = NO_SLOT;
+        if (pages && (index == 0 || index == OPTION_SELECTOR_SLOTS - 1)) {
+            collection->items[index] = index == 0 ? PREVIOUS_PAGE : NEXT_PAGE;
+            strlcpy(slot.content.label, index == 0 ? "<" : ">", sizeof(slot.content.label));
+        } else {
+            const size_t item_index = pages ? collection->page * 3 + index - 1 : index;
+            if (item_index >= count) continue;
+            JsonObjectConst item = collection->snapshot->items()[item_index];
+            const char* id = item["id"] | "";
+            const char* title = item["title"] | id;
+            strlcpy(slot.value, id, sizeof(slot.value));
+            strlcpy(slot.content.label, title, sizeof(slot.content.label));
+            collection->items[index] = static_cast<uint8_t>(item_index);
+        }
+        slot.kind = OptionSelectorContent::Label;
+        slot.weight = 1;
+    }
+    state->layout_dirty = true;
+}
+
+void collection_select(State* state) {
+    CollectionState* collection = state->collection;
+    state->selected = NO_SLOT;
+    for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
+        const uint8_t item = collection->items[index];
+        if (item < LIST_SOURCE_MAX_ITEMS && collection->selected_id[0] &&
+            !strcmp(collection->slots[index].value, collection->selected_id)) {
+            state->selected = index;
+            break;
+        }
+    }
+}
+
+void collection_poll(State* state) {
+    CollectionState* collection = state->collection;
+    if (!collection || !collection->visible || !collection->source) return;
+    ListSourceSnapshot* next = nullptr;
+    uint32_t revision = 0;
+    const char* error = nullptr;
+    const ListSourceState status = list_source_read(collection->source, &next, &revision, &error);
+    if (collection->have_revision && revision == collection->revision) {
+        if (next) next->release();
+        return;
+    }
+    cancel(state);
+    state->pending = NO_SLOT;
+    state->selected = NO_SLOT;
+    if (collection->snapshot) collection->snapshot->release();
+    collection->snapshot = next;
+    collection->revision = revision;
+    collection->have_revision = true;
+    collection_layout_slots(state);
+    if (status == ListSourceState::Error) {
+        LOGE("OptionSelector", "Source error: %s", error ? error : "unknown");
+        collection_message(collection, error ? error : "Source error");
+    } else if (status == ListSourceState::Loading) {
+        collection_message(collection, "Loading");
+    } else {
+        collection_message(collection, next && next->items().size() ? nullptr : "No items");
+    }
+}
+
+bool collection_current(const CollectionState* collection) {
+    if (!collection || !collection->source || !collection->snapshot) return false;
+    ListSourceSnapshot* snapshot = nullptr;
+    uint32_t revision = 0;
+    const ListSourceState status = list_source_read(collection->source, &snapshot, &revision, nullptr);
+    const bool current = status == ListSourceState::Ready && snapshot == collection->snapshot &&
+                         revision == collection->revision;
+    if (snapshot) snapshot->release();
+    return current;
+}
+#endif
+
 void delete_guard(lv_event_t* event) {
     *static_cast<bool*>(lv_event_get_user_data(event)) = true;
 }
@@ -237,6 +379,26 @@ void delete_guard(lv_event_t* event) {
 void activate(State* state, uint8_t index) {
     if (index >= OPTION_SELECTOR_SLOTS || !state->available || state->pending != NO_SLOT ||
         state->slots[index].state != BTN_STATE_ENABLED || !state->slots[index].shown) return;
+#if HAS_PSRAM
+    CollectionState* collection = state->collection;
+    if (collection) {
+        if (!collection_current(collection)) {
+            collection_poll(state);
+            return;
+        }
+        const uint8_t item = collection->items[index];
+        if (item == PREVIOUS_PAGE || item == NEXT_PAGE) {
+            if (item == PREVIOUS_PAGE) --collection->page;
+            else ++collection->page;
+            collection_layout_slots(state);
+            collection_select(state);
+            layout(state);
+            render(state);
+            return;
+        }
+        if (item == NO_SLOT || item >= collection->snapshot->items().size()) return;
+    }
+#endif
     const auto mode = state->config->mode;
     if (mode == OptionSelectorMode::Bound && (state->selected == index || !state->action_count)) return;
     ButtonAction actions[MAX_BUTTON_ACTIONS];
@@ -244,6 +406,10 @@ void activate(State* state, uint8_t index) {
         actions[action] = state->actions[action];
     const bool local_change = mode == OptionSelectorMode::Local && state->selected != index;
     if (mode == OptionSelectorMode::Local) state->selected = index;
+#if HAS_PSRAM
+    if (collection && mode == OptionSelectorMode::Local)
+        strlcpy(collection->selected_id, slot_config(state, index).value, sizeof(collection->selected_id));
+#endif
     if (mode == OptionSelectorMode::Bound) {
         state->pending = index;
         state->pending_since = lv_tick_get();
@@ -254,11 +420,22 @@ void activate(State* state, uint8_t index) {
     lv_obj_t* parent = state->parent;
     bool deleted = false;
     lv_obj_add_event_cb(parent, delete_guard, LV_EVENT_DELETE, &deleted);
-    const ActionEventData event = {state->config->slots[index].value, nullptr, BINDING_VALUE_KIND_TEXT};
+    char selected_value[CONFIG_BINDABLE_SHORT_LEN];
+    strlcpy(selected_value, slot_config(state, index).value, sizeof(selected_value));
+    const ActionEventData event = {selected_value, nullptr, BINDING_VALUE_KIND_TEXT};
     EventBindingScope event_scope(&event);
-    const ActionResult result = action_list_dispatch_result(actions, state->action_count,
-                                                           "OptionValue", ACTION_CONTINUATION_OWNER_LVGL, true,
-                                                           state->bindings, state->binding_count);
+    ActionResult result;
+#if HAS_PSRAM
+    if (collection) {
+        ItemBindingScope item(collection->snapshot, collection->items[index]);
+        result = action_list_dispatch_result(actions, state->action_count, "OptionValue",
+                                             ACTION_CONTINUATION_OWNER_LVGL, true,
+                                             state->bindings, state->binding_count);
+    } else
+#endif
+    result = action_list_dispatch_result(actions, state->action_count, "OptionValue",
+                                         ACTION_CONTINUATION_OWNER_LVGL, true,
+                                         state->bindings, state->binding_count);
     if (deleted) return;
     lv_obj_remove_event_cb_with_user_data(parent, delete_guard, &deleted);
     if (result == ACTION_FAILED) {
@@ -315,6 +492,26 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
     state->available = state->config && state->config->mode != OptionSelectorMode::Bound;
     state->group_color = UINT32_MAX;
     if (!state->config) return;
+#if HAS_PSRAM
+    if (state->config->collection) {
+        void* memory = heap_caps_malloc(sizeof(CollectionState), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) {
+            LOGE("OptionSelector", "Cannot allocate collection state in PSRAM");
+            state->config = nullptr;
+            lv_obj_t* error = lv_label_create(parent);
+            if (error) {
+                lv_label_set_text(error, "Option allocation error");
+                lv_obj_center(error);
+            }
+            return;
+        }
+        state->collection = new (memory) CollectionState{};
+        for (auto& slot : state->collection->slots) {
+            slot.kind = OptionSelectorContent::Label;
+            slot.weight = 1;
+        }
+    }
+#endif
     lv_obj_set_style_bg_opa(parent, LV_OPA_TRANSP, 0);
     lv_obj_t* group = lv_obj_create(parent);
     lv_obj_remove_style_all(group);
@@ -326,7 +523,7 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
     if (state->config->font_size) label_style.font_size = state->config->font_size;
     const lv_font_t* font = pad_resolve_font(label_style, scale->font_large, runtime->font_owner);
     for (unsigned index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
-        const auto& option = state->config->slots[index];
+        const auto& option = slot_config(state, index);
         if (option.kind == OptionSelectorContent::None) continue;
         SlotState& slot = state->slots[index];
         slot.hit = lv_obj_create(parent);
@@ -354,6 +551,17 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
         lv_obj_add_flag(slot.hit, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(slot.hit, event, LV_EVENT_ALL, state);
     }
+#if HAS_PSRAM
+    if (state->collection) {
+        state->collection->message = lv_label_create(parent);
+        if (state->collection->message) {
+            lv_obj_clear_flag(state->collection->message, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_text_font(state->collection->message, font, 0);
+            collection_message(state->collection, "Loading");
+        } else LOGE("OptionSelector", "Cannot allocate collection message");
+        collection_layout_slots(state);
+    }
+#endif
     lv_obj_add_event_cb(parent, mark_layout, LV_EVENT_SIZE_CHANGED, state);
     state->layout_dirty = true;
     layout(state);
@@ -363,15 +571,29 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
 void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     auto* state = reinterpret_cast<State*>(runtime->data);
     if (!state->config || !state->parent) return;
+#if HAS_PSRAM
+    if (state->collection) collection_poll(state);
+#endif
+    if (state->config->mode != OptionSelectorMode::Bound) state->available = true;
     if (state->config->mode == OptionSelectorMode::Bound) {
         char value[BINDING_TEMPLATE_MAX_LEN];
-        state->available = widget->data_binding[0][0] &&
-            binding_template_resolve_checked(widget->data_binding[0], value, sizeof(value));
+        unsigned binding_index = 0;
+#if HAS_PSRAM
+        if (state->collection) binding_index = 1;
+#endif
+        state->available = widget->data_binding[binding_index][0] &&
+            binding_template_resolve_checked(widget->data_binding[binding_index], value, sizeof(value));
         state->selected = NO_SLOT;
         if (state->available) {
+#if HAS_PSRAM
+            if (state->collection) {
+                strlcpy(state->collection->selected_id, value, sizeof(state->collection->selected_id));
+                collection_select(state);
+            } else
+#endif
             for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
-                if (state->config->slots[index].kind != OptionSelectorContent::None &&
-                    widget_value_equal(value, state->config->slots[index].value)) {
+                if (slot_config(state, index).kind != OptionSelectorContent::None &&
+                    widget_value_equal(value, slot_config(state, index).value)) {
                     state->selected = index;
                     break;
                 }
@@ -379,6 +601,12 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
             if (state->pending == state->selected) state->pending = NO_SLOT;
         }
     }
+#if HAS_PSRAM
+    if (state->collection) {
+        if (state->config->mode == OptionSelectorMode::Local) collection_select(state);
+        state->available = state->available && state->collection->snapshot;
+    }
+#endif
     if (state->pending != NO_SLOT && uint32_t(lv_tick_get() - state->pending_since) >= 5000)
         state->pending = NO_SLOT;
     if (state->layout_dirty) layout(state);
@@ -392,14 +620,47 @@ void hide(WidgetState* runtime) {
     state->pending = NO_SLOT;
     if (state->config->mode != OptionSelectorMode::None) state->selected = NO_SLOT;
     state->available = state->config->mode != OptionSelectorMode::Bound;
+#if HAS_PSRAM
+    if (state->collection) {
+        CollectionState* collection = state->collection;
+        collection->visible = false;
+        if (collection->snapshot) collection->snapshot->release();
+        collection->snapshot = nullptr;
+        if (collection->source) list_source_release(collection->source);
+        collection->source = nullptr;
+        collection->have_revision = false;
+        collection->page = 0;
+        collection->selected_id[0] = '\0';
+        collection_layout_slots(state);
+        collection_message(collection, "Loading");
+    }
+#endif
 }
 
 void show(WidgetState* runtime) {
-    reinterpret_cast<State*>(runtime->data)->layout_dirty = true;
+    auto* state = reinterpret_cast<State*>(runtime->data);
+    state->layout_dirty = true;
+#if HAS_PSRAM
+    if (state->collection && !state->collection->visible) {
+        state->collection->visible = true;
+        state->collection->source = list_source_acquire(state->config->collection);
+        state->collection->have_revision = false;
+        if (!state->collection->source) collection_message(state->collection, "Source allocation error");
+    }
+#endif
 }
 
 void destroy(WidgetState* runtime) {
     auto* state = reinterpret_cast<State*>(runtime->data);
+#if HAS_PSRAM
+    if (state->collection) {
+        hide(runtime);
+        if (state->collection->message) lv_obj_delete(state->collection->message);
+        state->collection->~CollectionState();
+        heap_caps_free(state->collection);
+        state->collection = nullptr;
+    }
+#endif
     if (state->parent) lv_obj_remove_event_cb_with_user_data(state->parent, mark_layout, state);
     state->parent = nullptr;
 }
@@ -417,6 +678,10 @@ void describe(JsonObject& out) {
     for (const char* value : {"none", "bound", "local"}) modes.add(value);
     JsonObject source = fields.createNestedObject();
     source["name"] = "widget_data_binding"; source["type"] = "string"; source["max_length"] = 191;
+#if HAS_PSRAM
+    JsonObject selected_source = fields.createNestedObject();
+    selected_source["name"] = "widget_data_binding_2"; selected_source["type"] = "string"; selected_source["max_length"] = 191;
+#endif
     for (const char* name : {"widget_option_backgrounds", "widget_option_group_background"}) {
         JsonObject field = fields.createNestedObject();
         field["name"] = name; field["type"] = "boolean"; field["default"] = false;
@@ -464,7 +729,7 @@ void describe(JsonObject& out) {
         weight_field["name"] = weight; weight_field["type"] = "number";
         weight_field["minimum"] = 1; weight_field["maximum"] = OPTION_SELECTOR_MAX_WEIGHT;
     }
-    out["note"] = "Five optional slots; label/icon options default to weight 1. An empty slot with an explicit weight reserves space without a touch target or selection. Weights are integers from 1 to 1000. Use [event:value] in a dynamic action argument for the selected option's value, not its label. Bound mode follows the reported selection.";
+    out["note"] = "Five optional slots; label/icon options default to weight 1. An empty slot with an explicit weight reserves space. Use [event:value] in a dynamic action argument. Bound mode follows the reported selection. A List source in widget_data_binding supplies options by stable id; widget_data_binding_2 supplies the selected id in Bound mode, and actions may use [item:id].";
 }
 #endif
 
@@ -492,7 +757,7 @@ static const WidgetType option_selector_widget_type{
     option_selector_widget_impl::show, option_selector_widget_impl::hide, option_selector_widget_impl::validate,
     &option_selector_widget_impl::preview, option_selector_widget_impl::cancel_input, option_selector_parse_config,
     option_selector_retain_config, option_selector_release_config, option_selector_visit_resources,
-    nullptr, nullptr, false, option_selector_widget_impl::visit_icon_metadata,
+    nullptr, nullptr, true, option_selector_widget_impl::visit_icon_metadata,
     pad_option_icon_render_key, nullptr
 };
 static struct OptionSelectorRegistration {
@@ -513,7 +778,7 @@ void option_selector_attach(WidgetState* runtime, const ButtonAction* actions, u
     state->overlay = overlay;
     for (uint8_t index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
         SlotState& slot = state->slots[index];
-        const auto& option = state->config->slots[index];
+        const auto& option = slot_config(state, index);
         if (!slot.hit) continue;
         if (input_guard) lv_obj_add_event_cb(slot.hit, input_guard,
             static_cast<lv_event_code_t>(LV_EVENT_ALL | LV_EVENT_PREPROCESS), context);

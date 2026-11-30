@@ -562,7 +562,7 @@ target_sources(test_slider_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/binding_
     ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
     ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp)
 target_include_directories(test_slider_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_slider_widget PRIVATE HAS_TOUCH=1 HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0)
+target_compile_definitions(test_slider_widget PRIVATE HAS_TOUCH=1 HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0 TEST_HEAP_CAPS_ALLOCATOR=1)
 target_compile_options(test_slider_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -1475,7 +1475,8 @@ list(REMOVE_ITEM LIST_WIDGET_TEST_SOURCES test_list_source.cpp
     ${PROJECT_SOURCE_DIR}/src/app/list_source_voice_notes.cpp
     ${PROJECT_SOURCE_DIR}/src/app/lvgl_heap.cpp)
 add_host_gtest(test_list_widget test_list_widget.cpp ${LIST_WIDGET_TEST_SOURCES}
-    ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp)
 target_include_directories(test_list_widget PRIVATE ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR})
 target_compile_definitions(test_list_widget PRIVATE LIST_TEST_BUTTON_DEFAULTS=1)
 target_compile_options(test_list_widget PRIVATE -Wno-deprecated-declarations
@@ -1510,6 +1511,45 @@ add_host_legacy_test(test_list_source_shutter
         ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
     OPTIONS -Wno-deprecated-declarations
     LIBRARIES GTest::gtest_main)
+add_host_legacy_test(test_list_source_recent_brews
+    SOURCES test_list_source_recent_brews.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES GTest::gtest_main m pthread)
+add_host_legacy_test(test_coffee_template_registry
+    SOURCES test_coffee_template_registry.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_templates.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_loader.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_dsl.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 HAS_FILESYSTEM=1 USE_SD_STORAGE=0 OTA_ACTIVITY_HOST_TEST
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES GTest::gtest_main pthread)
 add_host_legacy_test(test_net_activity SOURCES test_net_activity.cpp ${PROJECT_SOURCE_DIR}/src/app/net_activity.cpp)
 add_host_legacy_test(test_epaper_frame_battery SOURCES test_epaper_frame_battery.cpp)
 add_host_legacy_test(test_epaper_frame_media_conformance SOURCES test_epaper_frame_media_conformance.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/epaper_frame/epaper_frame_media_validation.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/epaper_frame/epaper_frame_transport_crc32.cpp LIBRARIES z)
@@ -1615,6 +1655,78 @@ add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=
 add_binding_schema_profile(ha_only "HAS_HA_LIVE=1;HAS_MQTT=0")
 add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
+function(add_coffee_scale_config_test target backend)
+    add_host_legacy_test(${target}
+       SOURCES test_coffee_scale_config_validation.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config_validation.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_hal.cpp
+       INCLUDES ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+           ${PROJECT_SOURCE_DIR}/tests
+           ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides
+           ${HOST_ARDUINOJSON_DIR} ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles
+       DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 ${backend}=1
+       OPTIONS -Wno-deprecated-declarations
+       PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+           ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+       LIBRARIES pthread)
+endfunction()
+add_coffee_scale_config_test(test_coffee_scale_config_validation HAS_SENSOR_NAU7802)
+add_coffee_scale_config_test(test_coffee_scale_config_hx711 HAS_SENSOR_HX711)
+function(add_coffee_sensor_persistence_test target backend source)
+    add_host_legacy_test(${target}
+        SOURCES test_coffee_sensor_persistence.cpp ${source}
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_hal.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config_validation.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/scale_smoothing.cpp
+        INCLUDES ${PROJECT_SOURCE_DIR}/tests/coffee_scale_overrides
+            ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+            ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+        DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 ${backend}=1
+            SENSOR_I2C_SDA=1 SENSOR_I2C_SCL=2 SENSOR_I2C_FREQUENCY=100000
+            HX711_DOUT_PIN=1 HX711_SCK_PIN=2
+        OPTIONS -Wno-deprecated-declarations
+        PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+            ${PROJECT_SOURCE_DIR}/tests/coffee_scale_overrides/Arduino.h
+        LIBRARIES pthread)
+endfunction()
+add_coffee_sensor_persistence_test(test_coffee_sensor_nau7802 HAS_SENSOR_NAU7802
+    ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/nau7802_sensor.cpp)
+add_coffee_sensor_persistence_test(test_coffee_sensor_hx711 HAS_SENSOR_HX711
+    ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/hx711_sensor.cpp)
+add_host_legacy_test(test_coffee_brew_log
+    SOURCES test_coffee_brew_log.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_SCALE=1 HAS_FILESYSTEM=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES pthread
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+        ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
+add_host_legacy_test(test_coffee_brew_runtime
+    SOURCES test_coffee_brew_runtime.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_manager.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_templates.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_loader.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_dsl.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_SCALE=1 HAS_AUDIO=0 HAS_MCP=1 HAS_FILESYSTEM=1 OTA_ACTIVITY_HOST_TEST
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES pthread
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+        ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
 add_binding_schema_profile(darkroom "BINDING_SCHEMA_PROFILE_DARKROOM;HAS_FILESYSTEM=1" ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/print_log.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/meter.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/expose_timer.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/test_strip.cpp)
 add_binding_schema_profile(shutter BINDING_SCHEMA_PROFILE_SHUTTER ${PROJECT_SOURCE_DIR}/src/app/device_classes/shutter_tester/shutter_binding.cpp)
 

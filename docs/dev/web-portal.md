@@ -2651,6 +2651,33 @@ action editor advertises Alarm Control, Loop Tone, and Loop MP3 in Alarm while
 regular sound playback remains in Audio. Catalog-driven MP3 fields reuse the
 sound library and retain missing saved file names.
 
+### Coffee Scale brew history
+
+`POST /api/scale/tare` and `POST /api/scale/calibrate` return HTTP 202 with
+`accepted: true` and an `operation_id` when admitted. Calibration accepts
+`known_weight_g` in a JSON body. Busy, unavailable, or persistence-pending
+requests return HTTP 409. `GET /api/scale?operation_id=<id>` returns the
+correlated `pending`, `sampling`, `persisting`, `succeeded`, or `failed`
+state and an error string. Unknown or expired IDs return HTTP 404. Success
+includes persistence; a newer update to the measured field can supersede an
+operation. The Scale fragment polls its own ID until a terminal state.
+
+`GET /api/brews` returns summary records with `count` equal to the number
+emitted and `skipped` for unreadable or invalid records. Series remain available
+from `GET /api/brews?id=<id>`. `POST /api/brews/import` returns `imported`,
+`invalid`, and `failed` counts. A partial import returns HTTP 207 with
+`ok: false`; a complete import returns HTTP 200 with `ok: true`. Each record
+reserves its ID before publishing its verified file; a failed commit may leave
+an ID gap but does not publish an incomplete record. Retry only failed records.
+Retention cleanup failure does not undo a successfully saved brew.
+
+Template uploads use guarded atomic replacement and a synchronized registry
+swap. Deletion removes the file before publishing the replacement registry.
+Neither operation resets a running brew; it retains its original snapshot.
+A storage or cleanup failure returns an error and leaves the current registry
+unchanged. If only backup cleanup failed after replacement, the saved change
+can appear after restart; retry the operation after repairing storage.
+
 ### Configuration Management
 
 #### `GET /api/config`
@@ -3181,6 +3208,10 @@ Save new configuration. Device reboots after successful save.
 
 **Notes:**
 - Only fields present in request are updated
+- Coffee Scale `scale_cal_factor` and `scale_offset` are strings shorter than
+  32 bytes. The factor must be finite and nonzero; the offset must be a signed
+  32-bit integer. `scale_smoothing` accepts an integer or single-digit string
+  from 0 to 2. Invalid values return HTTP 400 before configuration is changed.
 - `audio_idle_mute` defaults to true and keeps the amplifier quiet between
   sounds. False keeps it enabled for lower feedback latency, but idle hiss may
   return. `audio_wake_delay_ms` accepts an integer or integer string from 0 to

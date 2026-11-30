@@ -7,6 +7,22 @@
 
 var scalePollTimer = null;
 
+async function waitForScaleOperation(response) {
+    const accepted = await response.json();
+    if (!response.ok || !accepted.accepted || !accepted.operation_id)
+        throw new Error(accepted.error || 'Request rejected');
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const result = await fetch('/api/scale?operation_id=' + encodeURIComponent(accepted.operation_id));
+        const status = await result.json();
+        if (!result.ok || status.state === 'failed')
+            throw new Error(status.error || 'Operation failed');
+        if (status.state === 'succeeded') return;
+    }
+    throw new Error('Timed out waiting for operation status');
+}
+
 // ============================================================================
 // Scale
 // ============================================================================
@@ -20,11 +36,8 @@ window.init_scale_fragment = function () {
     var tareBtn = document.getElementById('scale-tare-btn');
     if (tareBtn) tareBtn.addEventListener('click', function () {
         fetch('/api/scale/tare', { method: 'POST' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.ok) showMessage('Scale tared', 'success');
-                else showMessage('Tare failed: ' + (data.error || 'Unknown'), 'error');
-            })
+            .then(waitForScaleOperation)
+            .then(function () { showMessage('Scale tared', 'success'); })
             .catch(function (err) { showMessage('Tare failed: ' + err.message, 'error'); });
     });
 
@@ -53,14 +66,10 @@ window.init_scale_fragment = function () {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ known_weight_g: weight })
         })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-            if (data.ok) {
-                showMessage('Calibrated! Factor: ' + (data.calibration_factor || '').toString(), 'success');
-                if (calPanel) calPanel.style.display = 'none';
-            } else {
-                showMessage('Calibration failed: ' + (data.error || 'Unknown'), 'error');
-            }
+        .then(waitForScaleOperation)
+        .then(function () {
+            showMessage('Calibration complete', 'success');
+            if (calPanel) calPanel.style.display = 'none';
         })
         .catch(function (err) { showMessage('Calibration failed: ' + err.message, 'error'); });
     });

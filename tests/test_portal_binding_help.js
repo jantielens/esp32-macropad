@@ -1907,6 +1907,10 @@ delete context.testHelpSchemes;
     assert(context.bindingHelpKeyMatches('*', 'not_yet_created.counter'));
     assert(context.validateBinding('[var:counter|0]', {}).valid);
     assert(!context.validateBinding('[var:bad/name]', {}).valid);
+    context.deviceInfoCache = { list_sources: [{ token: '[var:bad/name]' }] };
+    assert(context.validateBinding('[var:bad/name]', { collectionSource: true }).valid);
+    assert(!context.validateBinding('[var:bad/name]', {}).valid);
+    assert(!context.validateBinding('[var:bad/name] extra', { collectionSource: true }).valid);
     assert(!context.validateBinding('[var:[health:cpu]]', {}).valid);
     const variableToken = context.catalogBindingToken({
         scheme: 'var', params: ['not_yet_created.counter'], fallback: '0'

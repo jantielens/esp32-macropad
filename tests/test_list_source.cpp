@@ -404,6 +404,27 @@ TEST_F(ListSourceTest, ActionValidationChecksDynamicItemContext) {
     EXPECT_STREQ(action["args"]["value"]["$template"], "[item:id]");
 }
 
+TEST_F(ListSourceTest, CollectionSelectorValidatesItemActionsAgainstItsSource) {
+    static const ListSourceField fields[] = {{"id", "ID", ListSourceFieldType::String, false}};
+    static const ListSourceDescriptor source{"[test:selector]", "Test", fields, 1};
+    ASSERT_TRUE(list_source_register(&source));
+    JsonDocument doc;
+    doc["cols"] = 1;
+    doc["rows"] = 1;
+    JsonObject button = doc["buttons"].to<JsonArray>().add<JsonObject>();
+    button["col"] = 0;
+    button["row"] = 0;
+    button["widget_type"] = "option_selector";
+    button["widget_data_binding"] = source.token;
+    JsonObject action = button["actions"].to<JsonArray>().add<JsonObject>();
+    action["op"] = "variable.set";
+    action["args"]["name"] = "selected";
+    action["args"]["value"]["$template"] = "[item:id]";
+    EXPECT_EQ(validate_list_pad(doc.as<JsonObjectConst>(), JsonObjectConst()), nullptr);
+    button["widget_data_binding"] = "[var:choice]";
+    EXPECT_NE(validate_list_pad(doc.as<JsonObjectConst>(), JsonObjectConst()), nullptr);
+}
+
 TEST_F(ListSourceTest, ListConfigChecksSourceRowsGeometryAndOwnership) {
     static const ListSourceField fields[] = {
         {"id", "Stable ID", ListSourceFieldType::String, false},

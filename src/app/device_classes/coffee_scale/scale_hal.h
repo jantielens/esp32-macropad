@@ -21,19 +21,27 @@ float scale_get_flow_rate();
 // Returns true if the scale hardware was detected and is ready.
 bool scale_is_available();
 
-// Tare (zero) the scale. Blocks briefly for averaging.
-void scale_tare();
+enum class ScaleOperationState : uint8_t { Pending, Sampling, Persisting, Succeeded, Failed };
+struct ScaleOperationStatus {
+    uint32_t id;
+    ScaleOperationState state;
+    const char* error;
+};
 
-// Request deferred tare (non-blocking, runs on main loop next cycle).
-void scale_request_tare();
+// Accepted requests complete asynchronously; IDs identify their terminal result.
+bool scale_request_tare(uint32_t* id = nullptr);
+bool scale_request_tare_no_persist(uint32_t* id = nullptr);
+bool scale_request_calibrate(uint32_t* id = nullptr);
+bool scale_request_calibration(float mass, uint32_t* id = nullptr);
+bool scale_operation_status(uint32_t id, ScaleOperationStatus& status);
+bool scale_operation_sampling();
+void scale_operation_loop();
+void scale_request_initial_tare();
 
-// Request deferred tare without persisting to NVS.
-void scale_request_tare_no_persist();
+// Request persistence of the current sensor calibration and offset.
+void scale_request_persist();
 
-// Request deferred calibration using current cal_weight (non-blocking).
-void scale_request_calibrate();
-
-// Apply a new calibration factor and persist to NVS.
+// Apply a new calibration factor on the sensor owner task.
 void scale_set_calibration(float factor);
 
 // Apply a previously-persisted zero offset (raw counts). Used by
@@ -41,28 +49,22 @@ void scale_set_calibration(float factor);
 // scale doesn't need to be re-tared on every power cycle.
 void scale_set_offset(long offset);
 
+// Apply pending validated configuration changes on the sensor owner task.
+void scale_apply_queued_config();
+
 // Get current calibration factor.
 float scale_get_calibration_factor();
 
 // Get current raw offset (set by tare).
 long scale_get_offset();
 
-// Read averaged raw value minus offset (for calibration).
-float scale_get_value(int times);
-
 // Get the current calibration reference weight (grams, runtime only).
 float scale_get_cal_weight();
 
-// Adjust cal_weight by delta grams (clamped to >= 1).
-void scale_adjust_cal_weight(float delta);
+// Set or adjust the synchronized runtime reference weight.
+bool scale_queue_cal_weight(float value, bool adjust);
 
-// Set cal_weight to an absolute value (clamped to >= 1).
-void scale_set_cal_weight(float value);
-
-// Run calibration using current cal_weight. Returns new factor, or 0 on error.
-float scale_calibrate_with_cal_weight();
-
-// Get human-readable status string ("idle", "taring", "calibrating").
+// Get status ("idle", "taring", "calibrating", or "persist_failed").
 const char* scale_get_status();
 
 // Apply a smoothing preset (0=Stable, 1=Balanced, 2=Responsive). Hot-switch.

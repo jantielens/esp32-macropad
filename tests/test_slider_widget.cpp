@@ -16,6 +16,18 @@ static unsigned g_font_buffers;
 extern "C" unsigned long millis() { return 0; }
 size_t heap_caps_get_free_size(uint32_t) { return 8192; }
 size_t heap_caps_get_largest_free_block(uint32_t) { return 4096; }
+void* heap_caps_malloc(size_t size, uint32_t) { return malloc(size); }
+bool psramFound() { return true; }
+ListSourceHandle* list_source_acquire(const ListSourceDescriptor*) { return nullptr; }
+void list_source_release(ListSourceHandle*) {}
+ListSourceState list_source_read(ListSourceHandle*, ListSourceSnapshot**, uint32_t*, const char**) {
+    return ListSourceState::Error;
+}
+JsonArrayConst ListSourceSnapshot::items() const { return {}; }
+void ListSourceSnapshot::release() {}
+ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t)
+    : snapshot_(nullptr), index_(0), previous_(nullptr) {}
+ItemBindingScope::~ItemBindingScope() {}
 bool ota_activity_is_active() { return false; }
 bool font_store_validate_name(const char* name) { return name && *name && strlen(name) < FONT_NAME_MAX_LEN; }
 uint8_t* font_store_load(const char* name, size_t& length) {

@@ -7,6 +7,7 @@
 #include "brew_template_dsl.h"
 #include "../scale_hal.h"
 #include "log_manager.h"
+#include "ota_activity.h"
 
 #if HAS_AUDIO
 #include "audio.h"
@@ -14,6 +15,8 @@
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -28,11 +31,18 @@ static const BrewTemplate*  s_template      = nullptr;
 // Survives brew_reset() so [brew:next_label] shows the correct start_label
 // while Idle (before the first or next brew starts).
 static const BrewTemplate*  s_last_template = nullptr;
+struct BrewOwnedTemplate {
+    BrewTemplate tmpl;
+    BrewStage stages[BREW_DSL_MAX_STAGES];
+};
+static BrewOwnedTemplate* s_owned_templates[2] = {};
+static uint8_t s_owned_template_index = 0;
 static uint8_t              s_stage_index   = 0;   // index into s_template->stages
 static bool                 s_timer_running = false;
 // brew_start() requests an asynchronous tare.  Do not interpret the previous
 // weight as a first pour until the scale sensor reports that tare is complete.
 static bool                 s_waiting_for_tare = false;
+static uint32_t             s_brew_tare_operation = 0;
 static uint32_t             s_start_ms      = 0;   // millis() when timer started
 static uint32_t             s_elapsed_ms    = 0;   // frozen elapsed when stopped
 static float                s_dose_weight   = 0.0f;
@@ -54,15 +64,6 @@ static BrewSample* s_series         = nullptr;
 static uint16_t    s_series_count   = 0;
 static uint32_t    s_last_sample_ms = 0;
 
-// Deferred series-free — brew_free_series() is called from the LVGL/action
-// task (brew_start/reset/stop), but the main loop's record_sample() writes
-// into s_series during brew_tick().  Freeing the buffer directly from the
-// action task would race the main task and risk a use-after-free.  We flag
-// the request here and perform the actual heap_caps_free in brew_tick(),
-// which runs on the main Arduino loop task alongside record_sample().
-// (Mirrors the s_save_pending pattern below.)
-static bool s_free_series_pending = false;
-
 // Guards the series buffer pointer/count against the only cross-task reader
 // (the MCP web task via brew_series_copy/brew_markers_copy). record_sample()
 // and the deferred free both run on the main loop, so they never race each
@@ -77,13 +78,127 @@ static uint8_t     s_marker_count  = 0;
 static BrewCapture s_captures[BREW_CAPTURE_MAX];
 static uint8_t     s_capture_count = 0;
 
-// Deferred save — brew_stop() runs on the LVGL task whose stack lives in
-// PSRAM.  Persistent filesystem and NVS I/O can disable the flash cache, making a PSRAM
-// stack inaccessible and triggering an assert.  We set a flag here and
-// perform the actual save in brew_tick(), which runs on the main Arduino
-// loop task (internal-RAM stack, flash-safe).
+// Save on the main Arduino task's internal-RAM stack, after storage admission.
 static bool  s_save_pending = false;
 static float s_save_weight  = 0.0f;
+
+enum class BrewCommandType : uint8_t {
+    None, Start, Next, Advance, Stop, Reset, Select, RetrySave, DiscardSave
+};
+
+struct BrewCommand {
+    BrewCommandType type;
+    char name[24];
+};
+
+struct BrewPendingReport {
+    BrewTemplate tmpl;
+    BrewStage stages[BREW_DSL_MAX_STAGES];
+    BrewSample* series;
+    uint16_t sample_count;
+    BrewMarker markers[BREW_MARKER_MAX];
+    uint8_t marker_count;
+    BrewCapture captures[BREW_CAPTURE_MAX];
+    uint8_t capture_count;
+    uint32_t elapsed_ms;
+    float weight;
+    float dose;
+};
+
+enum class BrewSaveState : uint8_t { None, Pending, Failed };
+static portMUX_TYPE s_brew_command_mux = portMUX_INITIALIZER_UNLOCKED;
+static BrewCommand s_brew_command = {};
+static bool s_brew_command_active = false;
+static BrewSaveState s_brew_save_state = BrewSaveState::None;
+static BrewPendingReport* s_brew_report = nullptr;
+static portMUX_TYPE s_brew_status_mux = portMUX_INITIALIZER_UNLOCKED;
+static BrewStatusSnapshot s_brew_status = {};
+static char s_brew_stage_names[BREW_DSL_MAX_STAGES][24] = {};
+static char s_brew_error[80] = {};
+static void publish_brew_status();
+
+void brew_status_snapshot(BrewStatusSnapshot& out) {
+    portENTER_CRITICAL(&s_brew_status_mux);
+    out = s_brew_status;
+    portEXIT_CRITICAL(&s_brew_status_mux);
+}
+
+bool brew_stage_name_snapshot(uint32_t generation, uint8_t index, char* out, size_t out_len) {
+    if (!out || !out_len) return false;
+    portENTER_CRITICAL(&s_brew_status_mux);
+    const bool valid = generation == s_brew_status.generation && index < s_brew_status.stage_count;
+    if (valid) strlcpy(out, s_brew_stage_names[index], out_len);
+    portEXIT_CRITICAL(&s_brew_status_mux);
+    return valid;
+}
+
+static bool submit_brew_command(BrewCommandType type, const char* name = nullptr) {
+    if (name && strlen(name) >= sizeof(s_brew_command.name)) return false;
+    BrewCommand command = {};
+    command.type = type;
+    if (name) strlcpy(command.name, name, sizeof(command.name));
+    portENTER_CRITICAL(&s_brew_command_mux);
+    const bool save_command = type == BrewCommandType::RetrySave || type == BrewCommandType::DiscardSave;
+    const bool admitted = !s_brew_command_active && s_brew_command.type == BrewCommandType::None &&
+        (save_command ? s_brew_save_state == BrewSaveState::Failed
+                      : s_brew_save_state != BrewSaveState::Failed);
+    if (admitted) s_brew_command = command;
+    portEXIT_CRITICAL(&s_brew_command_mux);
+    return admitted;
+}
+
+static void set_brew_save_state(BrewSaveState state) {
+    portENTER_CRITICAL(&s_brew_command_mux);
+    s_brew_save_state = state;
+    portEXIT_CRITICAL(&s_brew_command_mux);
+}
+
+const char* brew_save_status() {
+    portENTER_CRITICAL(&s_brew_command_mux);
+    const BrewSaveState state = s_brew_save_state;
+    portEXIT_CRITICAL(&s_brew_command_mux);
+    return state == BrewSaveState::Pending ? "pending" :
+           state == BrewSaveState::Failed ? "failed" : "none";
+}
+
+static void brew_start_owner(const char* template_name);
+static void brew_next_owner();
+static void brew_advance_owner(const char* template_name);
+static void brew_stop_owner(bool exit_stage = false);
+static void brew_reset_owner();
+static void brew_hint_template_owner(const char* template_name);
+static void brew_free_series();
+
+static const BrewTemplate* copy_template_for_brew(const char* name) {
+    const uint8_t next = s_owned_template_index ^ 1;
+    BrewOwnedTemplate* owned = s_owned_templates[next];
+    if (!owned) {
+        LOGE(TAG, "Cannot select template: snapshot memory unavailable");
+        strlcpy(s_brew_error, "Template snapshot memory unavailable", sizeof(s_brew_error));
+        return nullptr;
+    }
+    BrewTemplateCopyResult result = brew_template_copy(name, owned->tmpl, owned->stages,
+                                                        BREW_DSL_MAX_STAGES);
+    if (result != BrewTemplateCopyResult::Ok) {
+        LOGE(TAG, "Cannot select template '%s' (copy error %u)", name,
+             static_cast<unsigned>(result));
+        strlcpy(s_brew_error, "Template snapshot unavailable", sizeof(s_brew_error));
+        return nullptr;
+    }
+    s_owned_template_index = next;
+    return &owned->tmpl;
+}
+
+bool brew_start(const char* name) { return submit_brew_command(BrewCommandType::Start, name); }
+bool brew_next() { return submit_brew_command(BrewCommandType::Next); }
+bool brew_advance(const char* name) { return submit_brew_command(BrewCommandType::Advance, name); }
+bool brew_stop() { return submit_brew_command(BrewCommandType::Stop); }
+bool brew_reset() { return submit_brew_command(BrewCommandType::Reset); }
+bool brew_hint_template(const char* name) {
+    return name && name[0] && submit_brew_command(BrewCommandType::Select, name);
+}
+bool brew_retry_save() { return submit_brew_command(BrewCommandType::RetrySave); }
+bool brew_discard_save() { return submit_brew_command(BrewCommandType::DiscardSave); }
 
 // ============================================================================
 // Side effect dispatcher (bitmask)
@@ -119,8 +234,14 @@ static void emit_capture(const BrewStage* stage) {
 static void dispatch_effects(BrewEffects effects, const BrewStage* stage) {
     if (effects == EFFECT_NONE) return;
     if (effects & EFFECT_TARE) {
-        scale_request_tare_no_persist();
-        LOGD(TAG, "Effect: tare");
+        if (!s_waiting_for_tare) {
+            if (!scale_request_tare_no_persist(&s_brew_tare_operation)) {
+                s_brew_tare_operation = 0;
+                strlcpy(s_brew_error, "Tare request rejected", sizeof(s_brew_error));
+                LOGE(TAG, "Effect tare rejected");
+            }
+            s_waiting_for_tare = true;
+        }
     }
     if (effects & EFFECT_CAPTURE_DOSE) {
         s_dose_weight = scale_get_weight();
@@ -152,15 +273,22 @@ static const BrewStage* current_stage() {
     return &s_template->stages[s_stage_index];
 }
 
-static void ensure_series_buffer() {
+static bool ensure_series_buffer() {
     if (!s_series) {
-        s_series = (BrewSample*)heap_caps_malloc(
+        BrewSample* series = (BrewSample*)heap_caps_malloc(
             BREW_SERIES_MAX_SAMPLES * sizeof(BrewSample),
             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!s_series) {
-            LOGW(TAG, "PSRAM alloc failed for series buffer");
+        if (!series) {
+            LOGE(TAG, "PSRAM alloc failed for series buffer");
+            strlcpy(s_brew_error, "Brew series allocation failed", sizeof(s_brew_error));
+            return false;
+        } else {
+            portENTER_CRITICAL(&s_series_mux);
+            s_series = series;
+            portEXIT_CRITICAL(&s_series_mux);
         }
     }
+    return true;
 }
 
 static void enter_stage(uint8_t index) {
@@ -198,9 +326,6 @@ static void enter_stage(uint8_t index) {
     // A stage can request a new tare after brew_start(), such as when the
     // brewer is assembled before an auto-weight pour stage. Suppress first-
     // pour detection until this tare completes, not only the initial tare.
-    if (stage->on_enter & EFFECT_TARE) {
-        s_waiting_for_tare = true;
-    }
     dispatch_effects(stage->on_enter, stage);
 }
 
@@ -223,13 +348,24 @@ static void record_sample() {
 // Control API
 // ============================================================================
 
-void brew_start(const char* template_name) {
-    const BrewTemplate* tpl = (template_name && template_name[0])
-                              ? brew_template_find(template_name) : nullptr;
-    if (!tpl) tpl = s_last_template;  // fall back to hinted template
-    if (!tpl) tpl = brew_template_find("free_pour");
+static void brew_start_owner(const char* template_name) {
+    char name[24];
+    strlcpy(name, template_name && template_name[0] ? template_name :
+            s_last_template ? s_last_template->name : "free_pour", sizeof(name));
+    BrewTemplateSummary summary;
+    if (strcmp(name, "free_pour") && !brew_template_summary_find(name, summary))
+        strlcpy(name, "free_pour", sizeof(name));
+    const BrewTemplate* tpl = copy_template_for_brew(name);
     if (!tpl) {
         LOGE(TAG, "brew_start: no templates registered");
+        return;
+    }
+    s_brew_error[0] = '\0';
+    uint32_t tare_id = 0;
+    if (!scale_request_tare_no_persist(&tare_id)) {
+        s_owned_template_index ^= 1;
+        strlcpy(s_brew_error, "Tare request rejected", sizeof(s_brew_error));
+        LOGE(TAG, "Cannot start: tare request rejected");
         return;
     }
 
@@ -239,11 +375,13 @@ void brew_start(const char* template_name) {
     s_start_ms       = 0;
     s_timer_running  = false;
     s_waiting_for_tare = true;
+    s_brew_tare_operation = tare_id;
     s_dose_weight    = 0.0f;
-    s_save_pending   = false;
     s_last_sample_ms = 0;
     s_stage_enter_ms = 0;
-    s_marker_count   = 0;
+    portENTER_CRITICAL(&s_series_mux);
+    s_marker_count = 0;
+    portEXIT_CRITICAL(&s_series_mux);
     s_capture_count  = 0;
 
     s_template      = tpl;
@@ -252,37 +390,75 @@ void brew_start(const char* template_name) {
     s_phase         = BREW_ACTIVE;
 
     LOGI(TAG, "Start: template='%s', taring scale", tpl->name);
-    scale_request_tare_no_persist();
     enter_stage(0);
 }
 
-void brew_next() {
+static void brew_next_owner() {
     if (s_phase != BREW_ACTIVE) return;
     const BrewStage* stage = current_stage();
     if (!stage || stage->type != STAGE_MANUAL) return;
 
     LOGT(TAG, "Next: leaving stage[%u] '%s'", (unsigned)s_stage_index, stage->name);
-    dispatch_effects(stage->on_exit, stage);
-
     uint8_t next_index = s_stage_index + 1;
     if (next_index >= s_template->stage_count) {
         // No more stages — treat as stop
-        brew_stop();
+        brew_stop_owner(true);
         return;
     }
+    dispatch_effects(stage->on_exit, stage);
     enter_stage(next_index);
 }
 
-void brew_stop() {
+static void brew_stop_owner(bool exit_stage) {
     if (s_phase != BREW_ACTIVE) return;
 
     if (s_timer_running) {
+        if (s_brew_report) {
+            LOGE(TAG, "Cannot stop: previous brew report is pending");
+            strlcpy(s_brew_error, "Previous brew report is pending", sizeof(s_brew_error));
+            return;
+        }
+        auto* report = static_cast<BrewPendingReport*>(heap_caps_malloc(
+            sizeof(BrewPendingReport), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!report) {
+            LOGE(TAG, "Cannot stop: report allocation failed");
+            strlcpy(s_brew_error, "Brew report allocation failed", sizeof(s_brew_error));
+            return;
+        }
+        if (!s_template || s_template->stage_count > BREW_DSL_MAX_STAGES) {
+            heap_caps_free(report);
+            LOGE(TAG, "Cannot stop: invalid template");
+            strlcpy(s_brew_error, "Invalid brew template", sizeof(s_brew_error));
+            return;
+        }
+        if (exit_stage) dispatch_effects(current_stage()->on_exit, current_stage());
         s_elapsed_ms = millis() - s_start_ms;
         LOGI(TAG, "Stop: elapsed=%lu ms, weight=%.1f g",
              (unsigned long)s_elapsed_ms, scale_get_weight());
         s_save_weight  = scale_get_weight();
+        report->tmpl = *s_template;
+        memcpy(report->stages, s_template->stages,
+               s_template->stage_count * sizeof(BrewStage));
+        report->tmpl.stages = report->stages;
+        report->tmpl.is_dynamic = false;
+        report->series = s_series;
+        report->sample_count = s_series_count;
+        memcpy(report->markers, s_markers, s_marker_count * sizeof(BrewMarker));
+        report->marker_count = s_marker_count;
+        memcpy(report->captures, s_captures, s_capture_count * sizeof(BrewCapture));
+        report->capture_count = s_capture_count;
+        report->elapsed_ms = s_elapsed_ms;
+        report->weight = s_save_weight;
+        report->dose = s_dose_weight;
+        portENTER_CRITICAL(&s_series_mux);
+        s_series = nullptr;
+        s_series_count = 0;
+        portEXIT_CRITICAL(&s_series_mux);
+        s_brew_report = report;
         s_save_pending = true;
+        set_brew_save_state(BrewSaveState::Pending);
     } else {
+        if (exit_stage) dispatch_effects(current_stage()->on_exit, current_stage());
         LOGI(TAG, "Stop: no timer running (cancelled before pour)");
         brew_free_series();
     }
@@ -291,7 +467,7 @@ void brew_stop() {
     s_phase         = BREW_DONE;
 }
 
-void brew_reset() {
+static void brew_reset_owner() {
     s_phase          = BREW_IDLE;
     s_template       = nullptr;
     s_stage_index    = 0;
@@ -299,35 +475,37 @@ void brew_reset() {
     s_start_ms       = 0;
     s_timer_running  = false;
     s_waiting_for_tare = false;
+    s_brew_tare_operation = 0;
     s_dose_weight    = 0.0f;
-    s_save_pending   = false;
     s_stage_enter_ms = 0;
-    s_marker_count   = 0;
+    portENTER_CRITICAL(&s_series_mux);
+    s_marker_count = 0;
+    portEXIT_CRITICAL(&s_series_mux);
     s_capture_count  = 0;
     brew_free_series();
     LOGI(TAG, "Reset");
 }
 
-void brew_advance(const char* template_name) {
+static void brew_advance_owner(const char* template_name) {
     if (s_phase == BREW_IDLE) {
-        brew_start(template_name);
+        brew_start_owner(template_name);
         return;
     }
     if (s_phase == BREW_DONE) {
         // Restart the same template seamlessly
         const char* tpl = s_template ? s_template->name : template_name;
-        brew_reset();
-        brew_start(tpl);
+        brew_reset_owner();
+        brew_start_owner(tpl);
         return;
     }
     if (s_phase == BREW_ACTIVE) {
         const BrewStage* stage = current_stage();
         if (!stage) return;
         if (stage->type == STAGE_MANUAL) {
-            brew_next();
+            brew_next_owner();
         } else if (s_timer_running) {
             // Timer running — treat tap as stop
-            brew_stop();
+            brew_stop_owner();
         }
         // AUTO_WEIGHT / AUTO_TIME: no-op on tap; auto-advances
     }
@@ -338,46 +516,88 @@ void brew_advance(const char* template_name) {
 // ============================================================================
 
 void brew_tick() {
-    // Deferred series-free — perform the heap_caps_free here on the main task
-    // (see s_free_series_pending) so it never races record_sample() below.
-    if (s_free_series_pending) {
-        s_free_series_pending = false;
-        // Swap the pointer to null under the spinlock so a concurrent
-        // brew_series_copy() on the web task either copies the whole buffer
-        // first or observes null and returns 0 — never a use-after-free. The
-        // actual heap_caps_free() runs OUTSIDE the critical section: freeing
-        // takes the heap lock, which must not be acquired with interrupts
-        // disabled.
-        BrewSample* to_free;
-        portENTER_CRITICAL(&s_series_mux);
-        to_free = s_series;
-        s_series = nullptr;
-        portEXIT_CRITICAL(&s_series_mux);
-        if (to_free) heap_caps_free(to_free);
+    struct ActiveBrewTick {
+        ~ActiveBrewTick() {
+            publish_brew_status();
+            portENTER_CRITICAL(&s_brew_command_mux);
+            s_brew_command_active = false;
+            portEXIT_CRITICAL(&s_brew_command_mux);
+        }
+    } active_tick;
+    BrewCommand command;
+    portENTER_CRITICAL(&s_brew_command_mux);
+    s_brew_command_active = true;
+    command = s_brew_command;
+    s_brew_command = {};
+    portEXIT_CRITICAL(&s_brew_command_mux);
+
+    if (command.type != BrewCommandType::None) s_brew_error[0] = '\0';
+    switch (command.type) {
+        case BrewCommandType::Start: brew_start_owner(command.name); break;
+        case BrewCommandType::Next: brew_next_owner(); break;
+        case BrewCommandType::Advance: brew_advance_owner(command.name); break;
+        case BrewCommandType::Stop: brew_stop_owner(); break;
+        case BrewCommandType::Reset: brew_reset_owner(); break;
+        case BrewCommandType::Select: brew_hint_template_owner(command.name); break;
+        case BrewCommandType::RetrySave:
+            if (s_brew_report) {
+                s_save_pending = true;
+                set_brew_save_state(BrewSaveState::Pending);
+            }
+            break;
+        case BrewCommandType::DiscardSave:
+            if (s_brew_report) {
+                heap_caps_free(s_brew_report->series);
+                heap_caps_free(s_brew_report);
+                s_brew_report = nullptr;
+            }
+            s_save_pending = false;
+            set_brew_save_state(BrewSaveState::None);
+            break;
+        case BrewCommandType::None: break;
     }
 
-    // Deferred save — runs on main task (internal RAM stack, flash-safe)
-    if (s_save_pending) {
+    // Deferred save — runs on main task (internal RAM stack, flash-safe).
+    if (s_save_pending && s_brew_report && !ota_activity_is_active()) {
         s_save_pending = false;
-        const uint16_t saved_id = brew_log_save(s_elapsed_ms, s_save_weight,
-                                                s_template,
-                                                s_dose_weight,
-                                                s_series, s_series_count,
-                                                s_markers, s_marker_count,
-                                                s_captures, s_capture_count);
-        brew_free_series();
+        BrewPendingReport* report = s_brew_report;
+        bool deferred = false;
+        const uint16_t saved_id = brew_log_save(report->elapsed_ms, report->weight,
+                                                &report->tmpl, report->dose,
+                                                report->series, report->sample_count,
+                                                report->markers, report->marker_count,
+                                                report->captures, report->capture_count, &deferred);
         if (saved_id) {
+            heap_caps_free(report->series);
+            heap_caps_free(s_brew_report);
+            s_brew_report = nullptr;
+            set_brew_save_state(BrewSaveState::None);
             LOGT(TAG, "Brew saved to storage: %u", (unsigned)saved_id);
+        } else if (deferred) {
+            s_save_pending = true;
         } else {
-            LOGE(TAG, "Failed to save brew to storage");
+            set_brew_save_state(BrewSaveState::Failed);
+            strlcpy(s_brew_error, "Brew save failed; retry or discard", sizeof(s_brew_error));
+            LOGE(TAG, "Failed to save brew; report retained for retry or discard");
         }
     }
 
     if (s_phase != BREW_ACTIVE) return;
 
     if (s_waiting_for_tare) {
-        if (strcmp(scale_get_status(), "taring") == 0) return;
+        ScaleOperationStatus tare_status;
+        if (!scale_operation_status(s_brew_tare_operation, tare_status)) {
+            strlcpy(s_brew_error, "Tare operation unavailable", sizeof(s_brew_error));
+            return;
+        }
+        if (tare_status.state == ScaleOperationState::Failed) {
+            strlcpy(s_brew_error, tare_status.error ? tare_status.error : "Tare failed", sizeof(s_brew_error));
+            return;
+        }
+        if (tare_status.state != ScaleOperationState::Succeeded) return;
         s_waiting_for_tare = false;
+        s_brew_tare_operation = 0;
+        s_brew_error[0] = '\0';
         LOGI(TAG, "Tare complete; waiting for first pour");
     }
 
@@ -388,12 +608,15 @@ void brew_tick() {
     if (stage->type == STAGE_AUTO_WEIGHT) {
         float w = scale_get_weight();
         if (!s_timer_running && w >= stage->auto_threshold) {
+            if (!ensure_series_buffer()) return;
+            if (!strcmp(s_brew_error, "Brew series allocation failed")) s_brew_error[0] = '\0';
             // First pour detected — start timer and recording
             s_start_ms       = millis();
             s_last_sample_ms = s_start_ms;
             s_timer_running  = true;
-            ensure_series_buffer();
-            s_series_count   = 0;
+            portENTER_CRITICAL(&s_series_mux);
+            s_series_count = 0;
+            portEXIT_CRITICAL(&s_series_mux);
 
             LOGI(TAG, "Auto-start: weight=%.1f g", w);
 
@@ -433,12 +656,12 @@ void brew_tick() {
                 LOGD(TAG, "Countdown done beep fired");
             }
 #endif
-            dispatch_effects(stage->on_exit, stage);
             uint8_t next_index = s_stage_index + 1;
             if (next_index < s_template->stage_count) {
+                dispatch_effects(stage->on_exit, stage);
                 enter_stage(next_index);
             } else {
-                brew_stop();
+                brew_stop_owner(true);
             }
             // Return immediately — the local `stage` pointer is now stale.
             // Without this, weight cue/done checks below would run against
@@ -488,78 +711,66 @@ void brew_tick() {
 // Query API
 // ============================================================================
 
-BrewPhase brew_get_phase() {
+static BrewPhase brew_get_phase() {
     return s_phase;
 }
 
-const char* brew_get_stage_name() {
+static const char* brew_get_stage_name() {
     if (s_phase == BREW_IDLE) return "Idle";
     if (s_phase == BREW_DONE) return "Done";
     const BrewStage* stage = current_stage();
     return stage ? stage->name : "?";
 }
 
-uint32_t brew_get_timer_ms() {
+static uint32_t brew_get_timer_ms() {
     if (s_timer_running)       return millis() - s_start_ms;
     if (s_phase == BREW_DONE)  return s_elapsed_ms;
     return 0;
 }
 
-float brew_get_weight() {
-    return scale_get_weight();
-}
-
-float brew_get_flow_rate() {
-    return scale_get_flow_rate();
-}
-
-bool brew_is_active() {
-    return s_phase == BREW_ACTIVE;
-}
-
-const char* brew_get_template_name() {
+static const char* brew_get_template_name() {
     if (s_template) return s_template->name;
     if (s_last_template) return s_last_template->name;
     return "";
 }
 
-float brew_get_dose_weight() {
+static float brew_get_dose_weight() {
     return s_dose_weight;
 }
 
-float brew_get_water_weight() {
+static float brew_get_water_weight() {
     if (s_phase == BREW_DONE)   return s_save_weight;
     if (s_timer_running)        return scale_get_weight();
     return 0.0f;
 }
 
-float brew_get_stage_weight_target() {
+static float brew_get_stage_weight_target() {
     if (s_phase != BREW_ACTIVE) return 0.0f;
     const BrewStage* stage = current_stage();
     return stage ? stage->target_weight : 0.0f;
 }
 
-float brew_get_stage_weight_remaining() {
+static float brew_get_stage_weight_remaining() {
     float t = brew_get_stage_weight_target();
     if (t <= 0.0f) return 0.0f;
     float diff = t - scale_get_weight();
     return diff > 0.0f ? diff : 0.0f;
 }
 
-float brew_get_stage_flow_target() {
+static float brew_get_stage_flow_target() {
     if (s_phase != BREW_ACTIVE) return 0.0f;
     const BrewStage* stage = current_stage();
     return stage ? stage->target_flow_rate : 0.0f;
 }
 
-uint32_t brew_get_stage_time_target_ms() {
+static uint32_t brew_get_stage_time_target_ms() {
     if (s_phase != BREW_ACTIVE) return 0;
     const BrewStage* stage = current_stage();
     if (!stage || stage->target_time_ms == 0) return 0;
     return stage->target_time_ms;
 }
 
-uint32_t brew_get_stage_time_remaining_ms() {
+static uint32_t brew_get_stage_time_remaining_ms() {
     if (s_phase != BREW_ACTIVE) return 0;
     const BrewStage* stage = current_stage();
     if (!stage || stage->target_time_ms == 0) return 0;
@@ -568,45 +779,36 @@ uint32_t brew_get_stage_time_remaining_ms() {
     return stage->target_time_ms - elapsed;
 }
 
-uint32_t brew_get_stage_time_current_ms() {
+static uint32_t brew_get_stage_time_current_ms() {
     if (s_phase != BREW_ACTIVE || s_stage_enter_ms == 0) return 0;
     const BrewStage* stage = current_stage();
     if (!stage || stage->target_time_ms == 0) return 0;
     return millis() - s_stage_enter_ms;
 }
 
-const char* brew_get_display_name() {
+static const char* brew_get_display_name() {
     const BrewTemplate* t = s_template ? s_template : s_last_template;
     if (!t) return "";
     if (t->display_name[0]) return t->display_name;
     return t->name;  // fallback to machine name
 }
 
-uint8_t brew_get_capture_count() {
-    return s_capture_count;
-}
-
-const BrewCapture* brew_get_capture(uint8_t index) {
-    if (index >= s_capture_count) return nullptr;
-    return &s_captures[index];
-}
-
-uint8_t brew_get_stage_count() {
+static uint8_t brew_get_stage_count() {
     const BrewTemplate* t = s_template ? s_template : s_last_template;
     return t ? t->stage_count : 0;
 }
 
-uint8_t brew_get_stage_index() {
+static uint8_t brew_get_stage_index() {
     return (s_phase == BREW_ACTIVE) ? s_stage_index : 0;
 }
 
-const BrewStage* brew_get_stage(uint8_t index) {
+static const BrewStage* brew_get_stage(uint8_t index) {
     const BrewTemplate* t = s_template ? s_template : s_last_template;
     if (!t || index >= t->stage_count) return nullptr;
     return &t->stages[index];
 }
 
-const char* brew_get_instruction() {
+static const char* brew_get_instruction() {
     const BrewTemplate* t = s_template ? s_template : s_last_template;
     if (s_phase == BREW_IDLE) {
         return (t && t->idle_instruction[0]) ? t->idle_instruction : "Tap Start to begin.";
@@ -618,7 +820,7 @@ const char* brew_get_instruction() {
     return (stage && stage->instruction[0]) ? stage->instruction : "";
 }
 
-const char* brew_get_next_label() {
+static const char* brew_get_next_label() {
     // In IDLE/DONE use the last known template for the label so the button
     // retains the selected template's shared Start label between brews.
     const BrewTemplate* t = s_template ? s_template : s_last_template;
@@ -629,13 +831,13 @@ const char* brew_get_next_label() {
     return (stage && stage->next_label[0]) ? stage->next_label : "Next";
 }
 
-const char* brew_get_advance_state() {
+static const char* brew_get_advance_state() {
     if (s_phase != BREW_ACTIVE) return "action";
     const BrewStage* stage = current_stage();
     return (stage && stage->type != STAGE_MANUAL) ? "automatic" : "action";
 }
 
-void brew_format_stage_status(char* out, size_t out_len) {
+static void brew_format_stage_status(char* out, size_t out_len) {
     if (!out || out_len == 0) return;
     out[0] = '\0';
 
@@ -674,35 +876,25 @@ void brew_format_stage_status(char* out, size_t out_len) {
     }
 }
 
-void brew_hint_template(const char* template_name) {
+static void brew_hint_template_owner(const char* template_name) {
     if (!template_name || !template_name[0]) return;
-    const BrewTemplate* tpl = brew_template_find(template_name);
+    const BrewTemplate* tpl = copy_template_for_brew(template_name);
     if (!tpl) return;
-    if (s_phase != BREW_IDLE) brew_reset();  // reset any active/done brew
+    if (s_phase != BREW_IDLE) brew_reset_owner();  // reset any active/done brew
     s_last_template = tpl;
-}
-
-void brew_forget_templates() {
-    // Drop cached pointers before the template registry frees dynamic
-    // templates. brew_reset() (called separately) clears s_template but
-    // deliberately preserves s_last_template; this also drops that one so a
-    // reload can safely delete the storage both pointers reference.
-    s_template      = nullptr;
-    s_last_template = nullptr;
 }
 
 // ============================================================================
 // Series access
 // ============================================================================
 
-void brew_free_series() {
-    // Zero the count synchronously so marker/sample indices computed right
-    // after this call (e.g. brew_start → enter_stage → emit_marker) start at
-    // 0.  Defer the actual heap_caps_free to brew_tick() on the main task so
-    // it can never race record_sample().  The buffer pointer stays valid
-    // until the next tick consumes the flag.
+static void brew_free_series() {
+    portENTER_CRITICAL(&s_series_mux);
+    BrewSample* to_free = s_series;
+    s_series = nullptr;
     s_series_count = 0;
-    if (s_series) s_free_series_pending = true;
+    portEXIT_CRITICAL(&s_series_mux);
+    if (to_free) heap_caps_free(to_free);
 }
 
 #if HAS_MCP
@@ -734,15 +926,44 @@ uint8_t brew_markers_copy(BrewMarker* dst, uint8_t dst_max) {
 }
 #endif // HAS_MCP
 
-// ============================================================================
-// Timer formatting (same logic as timer_engine, self-contained)
-// ============================================================================
-
-int brew_format_timer(char* out, size_t out_len) {
-    uint32_t ms = brew_get_timer_ms();
-    uint32_t total_s = ms / 1000;
-    uint32_t s  = total_s % 60;
-    return snprintf(out, out_len, "%u:%02u", (unsigned)(total_s / 60), (unsigned)s);
+static void publish_brew_status() {
+    static BrewStatusSnapshot next;
+    static char names[BREW_DSL_MAX_STAGES][24];
+    next = {};
+    next.phase = brew_get_phase();
+    strlcpy(next.template_name, brew_get_template_name(), sizeof(next.template_name));
+    strlcpy(next.display_name, brew_get_display_name(), sizeof(next.display_name));
+    strlcpy(next.stage_name, brew_get_stage_name(), sizeof(next.stage_name));
+    strlcpy(next.error, s_brew_error, sizeof(next.error));
+    strlcpy(next.instruction, brew_get_instruction(), sizeof(next.instruction));
+    strlcpy(next.next_label, brew_get_next_label(), sizeof(next.next_label));
+    brew_format_stage_status(next.stage_status, sizeof(next.stage_status));
+    next.automatic = strcmp(brew_get_advance_state(), "automatic") == 0;
+    next.stage_index = brew_get_stage_index();
+    next.stage_count = brew_get_stage_count();
+    next.capture_count = s_capture_count;
+    memcpy(next.captures, s_captures, s_capture_count * sizeof(BrewCapture));
+    next.timer_ms = brew_get_timer_ms();
+    next.stage_time_target_ms = brew_get_stage_time_target_ms();
+    next.stage_time_remaining_ms = brew_get_stage_time_remaining_ms();
+    next.stage_time_current_ms = brew_get_stage_time_current_ms();
+    next.dose_weight = brew_get_dose_weight();
+    next.water_weight = brew_get_water_weight();
+    next.stage_weight_target = brew_get_stage_weight_target();
+    next.stage_weight_remaining = brew_get_stage_weight_remaining();
+    next.stage_flow_target = brew_get_stage_flow_target();
+    for (uint8_t i = 0; i < next.stage_count && i < BREW_DSL_MAX_STAGES; ++i) {
+        const BrewStage* stage = brew_get_stage(i);
+        strlcpy(names[i], stage ? stage->name : "", sizeof(names[i]));
+    }
+    portENTER_CRITICAL(&s_brew_status_mux);
+    next.generation = s_brew_status.generation;
+    if (next.stage_count != s_brew_status.stage_count ||
+        memcmp(s_brew_stage_names, names, sizeof(s_brew_stage_names)) != 0)
+        ++next.generation;
+    s_brew_status = next;
+    memcpy(s_brew_stage_names, names, sizeof(s_brew_stage_names));
+    portEXIT_CRITICAL(&s_brew_status_mux);
 }
 
 // ============================================================================
@@ -757,13 +978,26 @@ void brew_manager_init() {
     s_start_ms      = 0;
     s_timer_running = false;
     s_waiting_for_tare = false;
+    s_brew_tare_operation = 0;
     s_dose_weight   = 0.0f;
     s_series        = nullptr;
     s_series_count  = 0;
-    s_free_series_pending = false;
     s_stage_enter_ms = 0;
     s_marker_count  = 0;
     s_capture_count = 0;
+    s_brew_command = {};
+    s_brew_command_active = false;
+    s_brew_save_state = BrewSaveState::None;
+    s_brew_report = nullptr;
+    s_save_pending = false;
+    for (auto& owned : s_owned_templates) {
+        if (!owned) {
+            owned = static_cast<BrewOwnedTemplate*>(heap_caps_malloc(
+                sizeof(BrewOwnedTemplate), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (!owned) LOGE(TAG, "Cannot allocate brew template snapshot");
+        }
+        publish_brew_status();
+    }
     LOGI(TAG, "Init");
 }
 

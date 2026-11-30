@@ -18,6 +18,9 @@
 #include "widgets/widget_registry.h"
 #include "action_validate.h"
 #include "binding_template.h"
+#if HAS_PSRAM
+#include "list_source.h"
+#endif
 #if HAS_IMAGE_LIBRARY
 #include "image_library.h"
 #endif
@@ -465,8 +468,11 @@ static const char* validate_button(JsonObjectConst b, int cols, int rows, bool t
     // provider / timer id) in any string field (labels, widget bindings...).
     for (JsonPairConst kv : b) {
         if (strcmp(kv.key().c_str(), "extension_config") == 0) continue;
+#if HAS_PSRAM
         if (wtype && wtype->collectionBinding &&
-            strcmp(kv.key().c_str(), "widget_data_binding") == 0) continue;
+            strcmp(kv.key().c_str(), "widget_data_binding") == 0 &&
+            kv.value().is<const char*>() && list_source_find(kv.value().as<const char*>())) continue;
+#endif
         if (kv.value().is<const char*>()) {
             const char* he = action_validate_binding_tokens(kv.value().as<const char*>());
             if (he) return he;

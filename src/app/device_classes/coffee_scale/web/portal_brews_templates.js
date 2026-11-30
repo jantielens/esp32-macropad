@@ -87,7 +87,8 @@ async function brewTmplDelete(name, displayName) {
         }
         const result = await resp.json();
         const msg = result.status === 'reset_to_default' ? 'Deleted override — reset to built-in' : 'Template deleted';
-        if (typeof showMessage === 'function') showMessage(msg, 'success');
+        if (typeof showMessage === 'function')
+            showMessage(msg, 'success');
         brewTmplLoad();
     } catch (err) {
         console.error('brewTmplDelete error:', err);
@@ -281,7 +282,8 @@ async function brewTmplUpload(file) {
             const data = await resp.json().catch(() => null);
             throw new Error(data && data.error ? data.error : 'Upload failed');
         }
-        if (typeof showMessage === 'function') showMessage('Template uploaded', 'success');
+        if (typeof showMessage === 'function')
+            showMessage('Template uploaded', 'success');
         brewTmplLoad();
     } catch (err) {
         console.error('brewTmplUpload error:', err);

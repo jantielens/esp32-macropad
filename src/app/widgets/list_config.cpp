@@ -203,6 +203,9 @@ bool row_field(const char* name) {
 const char* validate_context_button(JsonObjectConst button, const PadBinding* bindings, uint8_t count,
                                     const char** ids, uint8_t& id_count) {
     const bool is_list = !strcmp(button["widget_type"] | "", "list");
+    const bool is_selector = !strcmp(button["widget_type"] | "", "option_selector");
+    const ListSourceDescriptor* selector_source =
+        is_selector ? list_source_find(button["widget_data_binding"] | "") : nullptr;
     if (is_list) {
         const char* error = list_validate_config(button, bindings, count);
         if (error) return error;
@@ -214,10 +217,20 @@ const char* validate_context_button(JsonObjectConst button, const PadBinding* bi
         if (id_count >= MAX_PAD_BUTTONS) return "too many List widgets";
         ids[id_count++] = id;
     }
+    if (selector_source) {
+        JsonVariantConst actions = button["actions"];
+        if (!actions.isNull()) {
+            if (!actions.is<JsonArrayConst>()) return "option selector actions must be an array";
+            const char* error = item_binding_validate_actions(actions.as<JsonArrayConst>(),
+                                                              selector_source, bindings, count);
+            if (error) return error;
+        }
+    }
     for (JsonPairConst pair : button) {
         const char* name = pair.key().c_str();
         if (is_list && (row_field(name) || !strcmp(name, "widget_data_binding") ||
                         !strcmp(name, "actions") || !strcmp(name, "lp_actions"))) continue;
+        if (selector_source && (!strcmp(name, "widget_data_binding") || !strcmp(name, "actions"))) continue;
         const char* error = validate_without_item(pair.value(), bindings, count);
         if (error) {
             if (is_list) return field_error(button, name, error);

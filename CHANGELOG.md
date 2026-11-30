@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-29
+ms.date: 2026-11-30
 ms.topic: reference
 ---
 
@@ -14,8 +14,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+* Remove Coffee Scale `tpl_N_*` and `template_count` bindings. Choose templates
+  through the `[brew:templates]` List source and pass `[item:id]` to
+  **Set brew template**. Remove the duplicate `brew:weight`,
+  `brew:stage_weight_current`, `brew:flow_rate`, and `brew:stage_flow_current`
+  bindings; use `[scale:weight]` and `[scale:flow_rate]` for live readings.
+
+### Added
+
+* Add Coffee Scale List sources for brew templates and the newest 20 brew
+  records. Lists and Option selectors can select templates by stable ID.
+  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
+* Add Coffee Scale report save status and actions to retry a failed save or
+  discard its retained report.
+
 ### Changed
 
+* Keep running Coffee Scale brews on their original template snapshots when
+  templates are uploaded or deleted; edits apply to subsequent brews.
+* Use shared calibration persistence and atomic template writes for Coffee
+  Scale, with synchronized brew status and queued control operations.
 * Align Button Builder value customization with the Binding editor: show compact
   attribute lists, visible formatting controls, display bindings and byte budgets,
   labelled lookup samples, and inline errors. Return from source selection with
@@ -23,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Verify Coffee Scale brew records before publishing them. Keep saved records
+  when retention cleanup fails, retry cleanup on later saves, and report
+  partial history-import failures.
+* Validate Coffee Scale calibration settings before applying them and retain
+  sensor sampling while calibration persistence is retried.
 * Preserve edited decimal places and fallback text when changing Button Builder
   attributes or sources; clear incompatible display units with an explanation.
 

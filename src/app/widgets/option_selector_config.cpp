@@ -3,6 +3,9 @@
 #if HAS_DISPLAY
 
 #include "../pad_validate.h"
+#if HAS_PSRAM
+#include "../list_source.h"
+#endif
 #include "widget_value.h"
 #include <esp_heap_caps.h>
 #include <atomic>
@@ -92,6 +95,13 @@ const char* option_selector_validate_config(JsonObjectConst button) {
         return "option size is out of range";
     if (!valid_string(button, "widget_data_binding", CONFIG_LABEL_MAX_LEN))
         return "option state source must be a string of at most 191 bytes";
+    if (!valid_string(button, "widget_data_binding_2", CONFIG_LABEL_MAX_LEN))
+        return "option selection source must be a string of at most 191 bytes";
+#if HAS_PSRAM
+    const ListSourceDescriptor* collection = list_source_find(button["widget_data_binding"] | "");
+#else
+    const bool collection = false;
+#endif
 
     const char* values[OPTION_SELECTOR_SLOTS] = {};
     for (unsigned index = 0; index < OPTION_SELECTOR_SLOTS; ++index) {
@@ -111,6 +121,8 @@ const char* option_selector_validate_config(JsonObjectConst button) {
         const char* value = button[field] | "";
         if ((label[0] != '\0') + has_icon > 1) return "an option cannot have both a label and an icon";
         const bool has_content = label[0] || has_icon;
+        if (collection && (has_content || value[0]))
+            return "collection options cannot be combined with static options";
         slot_field(field, sizeof(field), "weight", index);
         if (button.containsKey(field) &&
             (!button[field].is<unsigned>() || button[field].as<unsigned>() < 1 ||
@@ -143,6 +155,9 @@ bool option_selector_parse_config(const JsonObject& button, uint8_t* data) {
     auto* owner = new (memory) SelectorStorage{};
     owner->references.store(1, std::memory_order_relaxed);
     OptionSelectorConfig& config = owner->config;
+#if HAS_PSRAM
+    config.collection = list_source_find(button["widget_data_binding"] | "");
+#endif
     const char* mode = button["widget_option_mode"] | "none";
     config.mode = !strcmp(mode, "bound") ? OptionSelectorMode::Bound :
                   !strcmp(mode, "local") ? OptionSelectorMode::Local : OptionSelectorMode::None;

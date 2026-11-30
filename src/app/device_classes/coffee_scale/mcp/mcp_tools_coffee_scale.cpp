@@ -12,10 +12,8 @@
 // Threading contract (see mcp_tool_registry.h):
 //   - READ tools run on the AsyncWebServer (web) task. The scale getters return
 //     cached EMA values (no blocking ADC read) and are already read cross-task
-//     by the existing GET /api/scale handler, so they run inline. The brew
-//     status getters read main-loop-owned scalars/strings; values are copied
-//     into local buffers immediately to bound the (rare, authoring-only)
-//     template-reload window. The live brew series is read via
+//     by the existing GET /api/scale handler, so they run inline. Brew status
+//     uses a published snapshot. The live brew series is read via
 //     brew_series_copy()/brew_markers_copy(), which snapshot under a spinlock so
 //     a concurrent deferred free in brew_tick() cannot use-after-free (mirrors
 //     the shutter capture-snapshot getters).
@@ -23,12 +21,8 @@
 //     scale/brew operations may touch LVGL/audio and must not run on the web task.
 //   - delete_brew, delete_brew_template and set_brew_template run inline on the
 //     web task (no LVGL, no action dispatch), the same way the existing portal
-//     handlers do. NOTE: delete_brew_template and set_brew_template call
-//     brew_template_loader_reload(), which is NOT pure I/O — it resets the
-//     active brew (brew_reset) and drops cached template pointers
-//     (brew_forget_templates) before reloading from storage. This mutates brew
-//     state on the AsyncTCP task; it is intentional and matches the portal
-//     POST/DELETE template handlers (which call the same reload).
+//     handlers do. Template changes publish through a synchronized registry
+//     swap; active brews retain their own template snapshots.
 //
 // Saved-brew series exposure mirrors the shutter saved-session pattern: the full
 // per-second weight/flow series is large, so get_brew returns metadata plus a
@@ -54,6 +48,7 @@
 #include "../brew/brew_template_dsl.h"
 #include "../brew/brew_template_loader.h"
 #include "../brew/brew_log.h"
+#include "../brew/brew_history.h"
 #include "control_mapping.h"
 
 #include "action_dispatch.h"
@@ -62,6 +57,7 @@
 #include "log_manager.h"
 #include "storage.h"
 #include "web_portal_json.h"   // make_psram_json_doc
+#include "bounded_psram_json_allocator.h"
 
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
@@ -115,7 +111,24 @@ static const char* brew_phase_str(BrewPhase p) {
 // ============================================================================
 
 static bool tool_get_scale_status(const JsonObject& args, JsonObject& result, String& err) {
-    (void)args; (void)err;
+    if (args.containsKey("operation_id")) {
+        if (!args["operation_id"].is<uint32_t>())
+            return cs_fail(result, err, CS_ERR_PARAMS, "invalid operation_id");
+        ScaleOperationStatus operation;
+        if (!scale_operation_status(args["operation_id"].as<uint32_t>(), operation))
+            return cs_fail(result, err, CS_ERR_PARAMS, "operation not found");
+        const char* state = "pending";
+        switch (operation.state) {
+            case ScaleOperationState::Sampling: state = "sampling"; break;
+            case ScaleOperationState::Persisting: state = "persisting"; break;
+            case ScaleOperationState::Succeeded: state = "succeeded"; break;
+            case ScaleOperationState::Failed: state = "failed"; break;
+            default: break;
+        }
+        result["operation_id"] = operation.id;
+        result["operation_state"] = state;
+        if (operation.error) result["operation_error"] = operation.error;
+    }
     result["available"]           = scale_is_available();
     result["weight_g"]            = scale_get_weight();
     result["flow_rate_g_s"]       = scale_get_flow_rate();
@@ -123,8 +136,10 @@ static bool tool_get_scale_status(const JsonObject& args, JsonObject& result, St
     result["offset"]              = (double)scale_get_offset();
     result["cal_weight_g"]        = scale_get_cal_weight();
     result["status"]              = scale_get_status();
-    result["smoothing"]           = coffee_scale_config.scale_smoothing;
-    result["smoothing_name"]      = scale_smoothing_preset_name(coffee_scale_config.scale_smoothing);
+    CoffeeScaleConfig config;
+    coffee_scale_config_snapshot(config);
+    result["smoothing"]           = config.scale_smoothing;
+    result["smoothing_name"]      = scale_smoothing_preset_name(config.scale_smoothing);
     return true;
 }
 
@@ -135,51 +150,43 @@ static bool tool_get_scale_status(const JsonObject& args, JsonObject& result, St
 static bool tool_get_brew_status(const JsonObject& args, JsonObject& result, String& err) {
     (void)args; (void)err;
 
-    BrewPhase phase = brew_get_phase();
-    result["phase"]  = brew_phase_str(phase);
-    result["active"] = brew_is_active();
-
-    // Copy strings immediately into local buffers — the const char* getters
-    // return pointers into template storage that an authoring-time reload could
-    // free out from under a long-lived JSON reference.
-    char tmpl_name[24], tmpl_disp[48], stage_name[24], instr[128], next_label[48];
-    strlcpy(tmpl_name,  brew_get_template_name(), sizeof(tmpl_name));
-    strlcpy(tmpl_disp,  brew_get_display_name(),  sizeof(tmpl_disp));
-    strlcpy(stage_name, brew_get_stage_name(),    sizeof(stage_name));
-    strlcpy(instr,      brew_get_instruction(),   sizeof(instr));
-    strlcpy(next_label, brew_get_next_label(),    sizeof(next_label));
+    BrewStatusSnapshot state;
+    brew_status_snapshot(state);
+    result["phase"]  = brew_phase_str(state.phase);
+    result["active"] = state.phase == BREW_ACTIVE;
+    result["save_status"] = brew_save_status();
+    if (state.error[0]) result["error"] = state.error;
 
     JsonObject tpl = result.createNestedObject("template");
-    tpl["name"]         = tmpl_name;
-    tpl["display_name"] = tmpl_disp;
+    tpl["name"]         = state.template_name;
+    tpl["display_name"] = state.display_name;
 
     JsonObject st = result.createNestedObject("stage");
-    st["name"]        = stage_name;
-    st["index"]       = brew_get_stage_index();
-    st["count"]       = brew_get_stage_count();
-    st["instruction"] = instr;
-    st["next_label"]  = next_label;
+    st["name"]        = state.stage_name;
+    st["index"]       = state.stage_index;
+    st["count"]       = state.stage_count;
+    st["instruction"] = state.instruction;
+    st["next_label"]  = state.next_label;
 
-    result["timer_ms"]        = brew_get_timer_ms();
-    result["weight_g"]        = brew_get_weight();
-    result["flow_rate_g_s"]   = brew_get_flow_rate();
-    result["water_weight_g"]  = brew_get_water_weight();
-    result["dose_weight_g"]   = brew_get_dose_weight();
+    result["timer_ms"]        = state.timer_ms;
+    result["weight_g"]        = scale_get_weight();
+    result["flow_rate_g_s"]   = scale_get_flow_rate();
+    result["water_weight_g"]  = state.water_weight;
+    result["dose_weight_g"]   = state.dose_weight;
 
     JsonObject tgt = result.createNestedObject("targets");
-    tgt["weight_g"]           = brew_get_stage_weight_target();
-    tgt["weight_remaining_g"] = brew_get_stage_weight_remaining();
-    tgt["flow_rate_g_s"]      = brew_get_stage_flow_target();
-    tgt["time_ms"]            = brew_get_stage_time_target_ms();
-    tgt["time_remaining_ms"]  = brew_get_stage_time_remaining_ms();
-    tgt["time_current_ms"]    = brew_get_stage_time_current_ms();
+    tgt["weight_g"]           = state.stage_weight_target;
+    tgt["weight_remaining_g"] = state.stage_weight_remaining;
+    tgt["flow_rate_g_s"]      = state.stage_flow_target;
+    tgt["time_ms"]            = state.stage_time_target_ms;
+    tgt["time_remaining_ms"]  = state.stage_time_remaining_ms;
+    tgt["time_current_ms"]    = state.stage_time_current_ms;
 
-    uint8_t cap_count = brew_get_capture_count();
+    uint8_t cap_count = state.capture_count;
     if (cap_count) {
         JsonArray caps = result.createNestedArray("captures");
         for (uint8_t i = 0; i < cap_count; i++) {
-            const BrewCapture* c = brew_get_capture(i);
-            if (!c) continue;
+            const BrewCapture* c = &state.captures[i];
             JsonObject co = caps.createNestedObject();
             // Wrap in String() so ArduinoJson copies: c points into the static
             // s_captures array, which a concurrent brew can overwrite before the
@@ -263,50 +270,52 @@ static bool tool_list_brews(const JsonObject& args, JsonObject& result, String& 
     result["max"] = (uint32_t)BREW_LOG_MAX_BREWS;
     JsonArray out = result.createNestedArray("brews");
 
-    File dir = Storage.open(BREW_LOG_DIR);
-    if (!dir || !dir.isDirectory()) {
-        result["count"] = 0;
-        return true;
-    }
-
-    // Collect ids, then sort newest-first.
     uint16_t* ids = (uint16_t*)heap_caps_malloc(BREW_LOG_MAX_BREWS * sizeof(uint16_t),
                                                 MALLOC_CAP_SPIRAM);
     if (!ids) return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory");
     uint16_t n = 0;
-    for (File f = dir.openNextFile(); f && n < BREW_LOG_MAX_BREWS; f = dir.openNextFile()) {
-        if (f.isDirectory()) continue;
-        unsigned id = 0;
-        if (sscanf(f.name(), "%u.json", &id) == 1) ids[n++] = (uint16_t)id;
+    bool truncated = false;
+    if (!brew_log_list_ids(ids, BREW_LOG_MAX_BREWS, &n, &truncated)) {
+        heap_caps_free(ids);
+        return cs_fail(result, err, CS_ERR_INTERNAL, "cannot read brew directory");
     }
-    for (uint16_t i = 0; i < n; i++)
-        for (uint16_t j = i + 1; j < n; j++)
-            if (ids[j] > ids[i]) { uint16_t t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
 
-    result["count"] = n;
-    uint16_t emit = (n < MCP_BREW_LIST_MAX) ? n : MCP_BREW_LIST_MAX;
-    if (emit < n) result["truncated"] = true;
-
-    for (uint16_t i = 0; i < emit; i++) {
+    uint16_t emitted = 0;
+    uint16_t skipped = 0;
+    uint16_t i = 0;
+    for (; i < n && emitted < MCP_BREW_LIST_MAX; i++) {
         char path[40];
         snprintf(path, sizeof(path), "%s/%04u.json", BREW_LOG_DIR, (unsigned)ids[i]);
         File bf = Storage.open(path, "r");
-        if (!bf) continue;
-        size_t sz = bf.size();
-        if (sz == 0 || sz > 8192) { bf.close(); continue; }
-
-        auto doc = make_psram_json_doc(sz + 256);
-        if (!doc || doc->capacity() == 0) { bf.close(); continue; }
-        DeserializationError de = deserializeJson(*doc, bf);
+        if (!bf) {
+            LOGW(TAG, "Cannot read brew %u", (unsigned)ids[i]);
+            skipped++;
+            continue;
+        }
+        BoundedPsramJsonAllocator allocator(BREW_HISTORY_SUMMARY_BYTES);
+        JsonDocument doc(&allocator);
+        BrewHistoryReadResult read = brew_history_read_summary(bf, doc);
         bf.close();
-        if (de) continue;
+        if (read == BrewHistoryReadResult::NoMemory) {
+            heap_caps_free(ids);
+            return cs_fail(result, err, CS_ERR_INTERNAL, "brew summary allocation failed");
+        }
+        if (read != BrewHistoryReadResult::Ok) {
+            LOGW(TAG, "Invalid brew %u", (unsigned)ids[i]);
+            skipped++;
+            continue;
+        }
 
         JsonObject bo = out.createNestedObject();
         bo["id"] = ids[i];
         bo["detail_url"] = String("/api/brews?id=") + (unsigned)ids[i];
-        if ((*doc).containsKey("fields"))        bo["fields"]        = (*doc)["fields"];
-        if ((*doc).containsKey("template_info")) bo["template_info"] = (*doc)["template_info"];
+        bo["fields"] = doc["fields"];
+        if (doc.containsKey("template_info")) bo["template_info"] = doc["template_info"];
+        emitted++;
     }
+    result["count"] = emitted;
+    result["skipped"] = skipped;
+    if (truncated || i < n) result["truncated"] = true;
     heap_caps_free(ids);
     return true;
 }
@@ -328,31 +337,20 @@ static bool tool_get_brew(const JsonObject& args, JsonObject& result, String& er
 
     File bf = Storage.open(path, "r");
     if (!bf) return cs_fail(result, err, CS_ERR_INTERNAL, "cannot open brew file");
-    size_t sz = bf.size();
-    auto doc = make_psram_json_doc(sz + 512);
-    if (!doc || doc->capacity() == 0) { bf.close(); return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory"); }
-    // Filter out the large per-second `series` array at parse time — it is fetched
-    // via detail_url, not inlined here. The filter is a whitelist: only the named
-    // keys are kept (series is dropped without building its 600-element tree).
-    auto filter = make_psram_json_doc(256);
-    if (!filter || filter->capacity() == 0) { bf.close(); return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory"); }
-    {
-        JsonObject fo = filter->to<JsonObject>();
-        fo["v"] = true;
-        fo["fields"] = true;
-        fo["template_info"] = true;
-        fo["markers"] = true;
-    }
-    DeserializationError de = deserializeJson(*doc, bf, DeserializationOption::Filter(*filter));
+    BoundedPsramJsonAllocator allocator(BREW_HISTORY_SUMMARY_BYTES);
+    JsonDocument doc(&allocator);
+    BrewHistoryReadResult read = brew_history_read_summary(bf, doc, true);
     bf.close();
-    if (de) return cs_fail(result, err, CS_ERR_INTERNAL, "brew file parse error");
+    if (read != BrewHistoryReadResult::Ok)
+        return cs_fail(result, err, CS_ERR_INTERNAL,
+                       read == BrewHistoryReadResult::NoMemory ? "brew summary allocation failed" : "brew file parse error");
 
     result["id"] = (uint32_t)id;
     result["detail_url"] = String("/api/brews?id=") + (unsigned)id;
-    if ((*doc).containsKey("v"))             result["v"]             = (*doc)["v"];
-    if ((*doc).containsKey("fields"))        result["fields"]        = (*doc)["fields"];
-    if ((*doc).containsKey("template_info")) result["template_info"] = (*doc)["template_info"];
-    if ((*doc).containsKey("markers"))       result["markers"]       = (*doc)["markers"];
+    if (doc.containsKey("v"))             result["v"]             = doc["v"];
+    if (doc.containsKey("fields"))        result["fields"]        = doc["fields"];
+    if (doc.containsKey("template_info")) result["template_info"] = doc["template_info"];
+    if (doc.containsKey("markers"))       result["markers"]       = doc["markers"];
     // The full per-second series is intentionally omitted (filtered above);
     // stream it from detail_url.
     return true;
@@ -368,16 +366,14 @@ static bool tool_list_brew_templates(const JsonObject& args, JsonObject& result,
     result["count"] = count;
     JsonArray arr = result.createNestedArray("templates");
     for (uint8_t i = 0; i < count; i++) {
-        const BrewTemplate* t = brew_template_get(i);
-        if (!t) continue;
+        BrewTemplateSummary t;
+        if (!brew_template_summary_copy(i, t)) continue;
         JsonObject o = arr.createNestedObject();
-        // Copy: dynamic templates can be freed by a concurrent
-        // brew_template_loader_reload() before the result is serialized.
-        o["name"]         = String(t->name);
-        o["display_name"] = String(t->display_name);
-        o["description"]  = String(t->description);
-        o["stage_count"]  = t->stage_count;
-        o["is_dynamic"]   = t->is_dynamic;
+        o["name"]         = String(t.name);
+        o["display_name"] = String(t.display_name);
+        o["description"]  = String(t.description);
+        o["stage_count"]  = t.stage_count;
+        o["is_dynamic"]   = t.is_dynamic;
     }
     return true;
 }
@@ -390,14 +386,25 @@ static bool tool_get_brew_template(const JsonObject& args, JsonObject& result, S
     const char* name = args["name"] | (const char*)nullptr;
     if (!name || !name[0]) return cs_fail(result, err, CS_ERR_PARAMS, "missing template name");
 
-    const BrewTemplate* t = brew_template_find(name);
-    // brew_template_find falls back to "free_pour" for unknown names.
-    if (!t || strcmp(t->name, name) != 0)
-        return cs_fail(result, err, CS_ERR_PARAMS, "template not found");
+    BrewStage* stages = static_cast<BrewStage*>(
+        heap_caps_malloc(sizeof(BrewStage) * BREW_DSL_MAX_STAGES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!stages) return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory");
+    BrewTemplate snapshot;
+    BrewTemplateCopyResult copied = brew_template_copy(name, snapshot, stages, BREW_DSL_MAX_STAGES);
+    if (copied != BrewTemplateCopyResult::Ok) {
+        heap_caps_free(stages);
+        if (copied == BrewTemplateCopyResult::NotFound)
+            return cs_fail(result, err, CS_ERR_PARAMS, "template not found");
+        return cs_fail(result, err, CS_ERR_INTERNAL, "template changed or could not be copied");
+    }
 
     char* buf = (char*)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
-    if (!buf) return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory");
-    int len = brew_dsl_serialize(t, buf, 4096);
+    if (!buf) {
+        heap_caps_free(stages);
+        return cs_fail(result, err, CS_ERR_INTERNAL, "out of memory");
+    }
+    int len = brew_dsl_serialize(&snapshot, buf, 4096);
+    heap_caps_free(stages);
     if (len < 0) { heap_caps_free(buf); return cs_fail(result, err, CS_ERR_INTERNAL, "serialize failed"); }
 
     auto tdoc = make_psram_json_doc(len + 256);
@@ -406,9 +413,7 @@ static bool tool_get_brew_template(const JsonObject& args, JsonObject& result, S
     heap_caps_free(buf);
     if (de) return cs_fail(result, err, CS_ERR_INTERNAL, "serialize parse error");
 
-    // Copy the name (built-in literal or dynamic-template heap) into the result
-    // doc; the template subtree is already deep-copied across documents.
-    result["name"]     = String(t->name);
+    result["name"]     = String(snapshot.name);
     result["template"] = tdoc->as<JsonObject>();
     return true;
 }
@@ -437,6 +442,14 @@ static void exec_cs_control(const void* ctx, bool* ok, char* msg, size_t msg_len
         snprintf(msg, msg_len, "cannot allocate control request");
         return;
     }
+    if (!strcmp(c->type, ACTION_TYPE_SCALE) &&
+        (!strcmp(c->command, "tare") || !strcmp(c->command, "calibrate"))) {
+        uint32_t id;
+        *ok = !strcmp(c->command, "tare") ? scale_request_tare(&id) : scale_request_calibrate(&id);
+        if (*ok) snprintf(msg, msg_len, "operation_id=%lu", (unsigned long)id);
+        else snprintf(msg, msg_len, "scale unavailable, busy, or persistence pending");
+        return;
+    }
     cs_control_request(doc->to<JsonObject>(), *selected, c->value);
     ActionStorage storage = {};
     ButtonAction act = {};
@@ -461,8 +474,18 @@ static bool dispatch_cs_control(const char* type, const char* cmd, const char* v
     strlcpy(ctx.command, cmd, sizeof(ctx.command));
     strlcpy(ctx.value, value ? value : "", sizeof(ctx.value));
 
-    return mcp_run_control(exec_cs_control, &ctx, sizeof(ctx),
-                           CS_CONTROL_TIMEOUT_MS, result, err);
+    const bool success = mcp_run_control(exec_cs_control, &ctx, sizeof(ctx),
+                                         CS_CONTROL_TIMEOUT_MS, result, err);
+    if (success && !strcmp(type, ACTION_TYPE_SCALE) &&
+        (!strcmp(cmd, "tare") || !strcmp(cmd, "calibrate"))) {
+        const char* message = result["message"] | "";
+        unsigned long id;
+        if (sscanf(message, "operation_id=%lu", &id) != 1 || !id)
+            return cs_fail(result, err, CS_ERR_INTERNAL, "missing scale operation ID");
+        result["accepted"] = true;
+        result["operation_id"] = id;
+    }
+    return success;
 }
 
 static const char* const kScaleCommands[] = { "tare", "calibrate", "cal_weight", "cal_weight_set" };
@@ -493,7 +516,7 @@ static bool tool_scale_control(const JsonObject& args, JsonObject& result, Strin
 // ============================================================================
 
 static const char* const kBrewCommands[] = {
-    "set_template", "advance", "start", "next", "stop", "reset", "tare",
+    "set_template", "advance", "start", "next", "stop", "reset", "tare", "retry_save", "discard_save",
 };
 
 static bool tool_brew_control(const JsonObject& args, JsonObject& result, String& err) {
@@ -508,8 +531,8 @@ static bool tool_brew_control(const JsonObject& args, JsonObject& result, String
 
     if (strcmp(cmd, "set_template") == 0) {
         if (!value[0]) return cs_fail(result, err, CS_ERR_PARAMS, "set_template requires value (a template name from list_brew_templates)");
-        const BrewTemplate* t = brew_template_find(value);
-        if (!t || strcmp(t->name, value) != 0)
+        BrewTemplateSummary t;
+        if (!brew_template_summary_find(value, t))
             return cs_fail(result, err, CS_ERR_PARAMS, "template name not found; see list_brew_templates");
     }
 
@@ -522,13 +545,12 @@ static bool tool_brew_control(const JsonObject& args, JsonObject& result, String
 
 static bool tool_delete_brew(const JsonObject& args, JsonObject& result, String& err) {
     long id = args["id"] | -1L;
-    if (id < 0) return cs_fail(result, err, CS_ERR_PARAMS, "missing brew id");
-
-    char path[40];
-    snprintf(path, sizeof(path), "%s/%04u.json", BREW_LOG_DIR, (unsigned)id);
-    if (!Storage.exists(path)) return cs_fail(result, err, CS_ERR_PARAMS, "brew not found");
-    if (!Storage.remove(path)) return cs_fail(result, err, CS_ERR_INTERNAL, "delete failed");
-    storage_publish_usage();
+    if (id <= 0 || id > UINT16_MAX) return cs_fail(result, err, CS_ERR_PARAMS, "invalid brew id");
+    BrewLogDeleteResult deleted = brew_log_delete(static_cast<uint16_t>(id));
+    if (deleted == BrewLogDeleteResult::NotFound)
+        return cs_fail(result, err, CS_ERR_PARAMS, "brew not found");
+    if (deleted != BrewLogDeleteResult::Ok)
+        return cs_fail(result, err, CS_ERR_INTERNAL, "delete failed or storage unavailable");
 
     LOGI(TAG, "Deleted brew %ld via MCP", id);
     result["status"] = "deleted";
@@ -538,31 +560,18 @@ static bool tool_delete_brew(const JsonObject& args, JsonObject& result, String&
 
 // ============================================================================
 // Control tool: delete_brew_template — remove a dynamic template
-// (reloads the template registry: brew_template_loader_reload() resets the
-//  active brew and drops cached template pointers — matches the portal handler)
+// Active brews retain their template snapshot.
 // ============================================================================
 
 static bool tool_delete_brew_template(const JsonObject& args, JsonObject& result, String& err) {
     const char* name = args["name"] | (const char*)nullptr;
     if (!name || !name[0]) return cs_fail(result, err, CS_ERR_PARAMS, "missing template name");
-    if (strstr(name, "..") || strchr(name, '/') || strchr(name, '\\'))
-        return cs_fail(result, err, CS_ERR_PARAMS, "invalid template name");
-
-    char path[80];
-    snprintf(path, sizeof(path), BREW_TEMPLATE_DIR "/%s.json", name);
-    if (!Storage.exists(path)) {
-        const BrewTemplate* t = brew_template_find(name);
-        if (t && !t->is_dynamic && strcmp(t->name, name) == 0)
-            return cs_fail(result, err, CS_ERR_PARAMS, "cannot delete a built-in template");
-        return cs_fail(result, err, CS_ERR_PARAMS, "template file not found");
-    }
-
-    Storage.remove(path);
-    brew_template_loader_reload();
-    storage_publish_usage();
-
-    const BrewTemplate* t = brew_template_find(name);
-    bool reset = (t && !t->is_dynamic && strcmp(t->name, name) == 0);
+    bool reset = false;
+    const BrewTemplateStoreResult status = brew_template_store_delete(name, reset);
+    if (status != BrewTemplateStoreResult::Ok)
+        return cs_fail(result, err, status == BrewTemplateStoreResult::Invalid ||
+            status == BrewTemplateStoreResult::NotFound || status == BrewTemplateStoreResult::BuiltIn
+            ? CS_ERR_PARAMS : CS_ERR_INTERNAL, brew_template_store_error(status));
     LOGI(TAG, "Deleted template %s%s via MCP", name, reset ? " (reset to built-in)" : "");
     result["status"] = reset ? "reset_to_default" : "deleted";
     result["name"]   = name;
@@ -571,8 +580,7 @@ static bool tool_delete_brew_template(const JsonObject& args, JsonObject& result
 
 // ============================================================================
 // Authoring tool: set_brew_template — write/replace one brew template
-// (runs inline like the portal POST handler; brew_template_loader_reload() after
-//  the write resets the active brew and drops cached template pointers)
+// Runs inline like the portal handler; active brews retain their snapshot.
 // ============================================================================
 
 static bool tool_set_brew_template(const JsonObject& args, JsonObject& result, String& err) {
@@ -582,42 +590,18 @@ static bool tool_set_brew_template(const JsonObject& args, JsonObject& result, S
     if (len == 0) return cs_fail(result, err, CS_ERR_PARAMS, "empty content");
     if (len > MCP_BREW_TEMPLATE_MAX_BYTES) return cs_fail(result, err, CS_ERR_PARAMS, "content too large");
 
-    // Validate by parsing the DSL. brew_dsl_parse heap-allocates the template
-    // and stage array; free them — we persist the raw JSON, not a re-serialize.
-    BrewTemplate* tmpl = nullptr;
-    BrewStage* stages = nullptr;
     char perr[80] = {};
-    int rc = brew_dsl_parse(content, len, &tmpl, &stages, perr, sizeof(perr));
-    if (rc != BREW_DSL_OK) {
-        if (stages) delete[] stages;
-        if (tmpl) delete tmpl;
-        return cs_fail(result, err, CS_ERR_PARAMS, perr[0] ? perr : "invalid template JSON");
-    }
-
     char name[24];
-    strlcpy(name, tmpl->name, sizeof(name));
-    delete[] stages;
-    delete tmpl;
-
-    if (!name[0] || strstr(name, "..") || strchr(name, '/') || strchr(name, '\\'))
-        return cs_fail(result, err, CS_ERR_PARAMS, "invalid template name");
-
-    if (!Storage.exists(BREW_TEMPLATE_DIR)) Storage.mkdir(BREW_TEMPLATE_DIR);
-
-    char path[80];
-    snprintf(path, sizeof(path), BREW_TEMPLATE_DIR "/%s.json", name);
-    File f = Storage.open(path, "w");
-    if (!f) return cs_fail(result, err, CS_ERR_INTERNAL, "cannot open template file");
-    size_t written = f.write((const uint8_t*)content, len);
-    f.close();
-    if (written != len) return cs_fail(result, err, CS_ERR_INTERNAL, "write failed");
-
-    brew_template_loader_reload();
-    storage_publish_usage();
-    LOGI(TAG, "Saved brew template '%s' via MCP (%u bytes)", name, (unsigned)written);
+    const BrewTemplateStoreResult status = brew_template_store_save(content, len, name, sizeof(name),
+                                                                    perr, sizeof(perr));
+    if (status != BrewTemplateStoreResult::Ok)
+        return cs_fail(result, err, status == BrewTemplateStoreResult::Invalid ? CS_ERR_PARAMS : CS_ERR_INTERNAL,
+                       perr[0] && status == BrewTemplateStoreResult::Invalid
+                           ? perr : brew_template_store_error(status));
+    LOGI(TAG, "Saved brew template '%s' via MCP (%u bytes)", name, (unsigned)len);
     result["status"]        = "saved";
     result["name"]          = name;
-    result["bytes_written"] = (uint32_t)written;
+    result["bytes_written"] = (uint32_t)len;
     return true;
 }
 
@@ -633,7 +617,7 @@ REGISTER_MCP_CLASS_SCENARIO(
 static const McpTool s_tool_get_scale_status = {
     "get_scale_status",
     "Get the coffee scale's live state: weight (g), flow rate (g/s), availability, calibration factor + raw offset, calibration reference weight, status string, and the active smoothing preset.",
-    "{\"type\":\"object\",\"properties\":{}}",
+    "{\"type\":\"object\",\"properties\":{\"operation_id\":{\"type\":\"integer\",\"minimum\":1}}}",
     tool_get_scale_status, true, false, false, false
 };
 REGISTER_MCP_TOOL(s_tool_get_scale_status);
@@ -697,9 +681,9 @@ REGISTER_MCP_TOOL(s_tool_scale_control);
 
 static const McpTool s_tool_brew_control = {
     "brew_control",
-    "Run a brew control command. command (required): set_template | advance | start | next | stop | reset | tare. value rules: REQUIRED for 'set_template' (a template machine name from list_brew_templates — primes the next brew); ignored for all other commands. 'advance' is the smart single-button action (start when idle, advance a manual stage, stop a running timer, restart when done). Unknown template names are rejected. "
+    "Run a brew control command. command (required): set_template | advance | start | next | stop | reset | tare | retry_save | discard_save. A command is accepted asynchronously; check get_brew_status for save_status. Failed reports are retained until retry_save or discard_save. value rules: REQUIRED for 'set_template' (a template machine name from list_brew_templates — primes the next brew); ignored for all other commands. 'advance' is the smart single-button action (start when idle, advance a manual stage, stop a running timer, restart when done). Unknown template names are rejected. "
     "IMPORTANT WORKFLOW: a brew is an interactive, stage-by-stage procedure the user performs at the machine (add the coffee dose, pour water to a target, wait). Drive it one stage at a time: after start (or set_template + advance), read get_brew_status to get the current stage's instruction and advance-button label, relay that instruction to the user, and WAIT for them to confirm they have done the physical step before calling advance/next. Manual stages wait for advance; auto stages (auto_weight/auto_time) advance on their own — do NOT manually advance those, just report progress from get_brew_status. Do not run a whole brew in one burst of commands.",
-    "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"enum\":[\"set_template\",\"advance\",\"start\",\"next\",\"stop\",\"reset\",\"tare\"]},\"value\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
+    "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"enum\":[\"set_template\",\"advance\",\"start\",\"next\",\"stop\",\"reset\",\"tare\",\"retry_save\",\"discard_save\"]},\"value\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
     tool_brew_control, false, false, true, false
 };
 REGISTER_MCP_TOOL(s_tool_brew_control);

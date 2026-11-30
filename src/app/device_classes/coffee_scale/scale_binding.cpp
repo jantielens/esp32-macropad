@@ -4,12 +4,13 @@
 #if HAS_DISPLAY && HAS_SCALE
 
 #include "binding_template.h"
+#include "binding_value.h"
+#include "coffee_binding_format.h"
 #include "scale_hal.h"
 #include "log_manager.h"
 
 #include <string.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 #define TAG "ScaleBind"
 
@@ -40,33 +41,39 @@ static void parse_scale_params(const char* params,
 // Key→value lookup
 // ============================================================================
 
-static bool lookup_value(const char* key, char* out, size_t out_len) {
+static bool scale_lookup_value(const char* key, const char* fmt, char* out, size_t out_len) {
     if (strcmp(key, "weight") == 0) {
-        snprintf(out, out_len, "%.1f", scale_get_weight());
+        if (fmt[0]) coffee_binding_format_float(scale_get_weight(), fmt, out, out_len);
+        else snprintf(out, out_len, "%.1f", scale_get_weight());
         return true;
     }
     if (strcmp(key, "flow_rate") == 0) {
-        snprintf(out, out_len, "%.1f", scale_get_flow_rate());
+        if (fmt[0]) coffee_binding_format_float(scale_get_flow_rate(), fmt, out, out_len);
+        else snprintf(out, out_len, "%.1f", scale_get_flow_rate());
         return true;
     }
     if (strcmp(key, "calibration_factor") == 0) {
-        snprintf(out, out_len, "%.4f", scale_get_calibration_factor());
+        if (fmt[0]) coffee_binding_format_float(scale_get_calibration_factor(), fmt, out, out_len);
+        else snprintf(out, out_len, "%.4f", scale_get_calibration_factor());
         return true;
     }
     if (strcmp(key, "offset") == 0) {
-        snprintf(out, out_len, "%ld", scale_get_offset());
+        char raw[32];
+        snprintf(raw, sizeof(raw), "%ld", scale_get_offset());
+        binding_value_format(raw, fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "available") == 0) {
-        strlcpy(out, scale_is_available() ? "ON" : "OFF", out_len);
+        binding_value_format(scale_is_available() ? "ON" : "OFF", fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "cal_weight") == 0) {
-        snprintf(out, out_len, "%.1f", scale_get_cal_weight());
+        if (fmt[0]) coffee_binding_format_float(scale_get_cal_weight(), fmt, out, out_len);
+        else snprintf(out, out_len, "%.1f", scale_get_cal_weight());
         return true;
     }
     if (strcmp(key, "status") == 0) {
-        strlcpy(out, scale_get_status(), out_len);
+        binding_value_format(scale_get_status(), fmt, out, out_len);
         return true;
     }
     return false;
@@ -86,34 +93,11 @@ static BindingResolverStatus scale_binding_resolve(const char* params, char* out
         return BINDING_RESOLVER_UNAVAILABLE;
     }
 
-    char raw[64];
-    if (!lookup_value(key, raw, sizeof(raw))) {
+    if (!scale_lookup_value(key, fmt, out, out_len)) {
         strlcpy(out, "ERR:bad key", out_len);
         return BINDING_RESOLVER_UNAVAILABLE;
     }
-
-    if (fmt[0]) {
-        // Try float first (weight/flow are floats), fall back to string
-        char* end = nullptr;
-        double dval = strtod(raw, &end);
-        if (end && *end == '\0') {
-            snprintf(out, out_len, fmt, dval);
-        } else {
-            snprintf(out, out_len, fmt, raw);
-        }
-    } else {
-        strlcpy(out, raw, out_len);
-    }
     return BINDING_RESOLVER_RESOLVED;
-}
-
-// ============================================================================
-// No-op topic collector — scale data is local, no subscriptions needed
-// ============================================================================
-
-static void scale_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
 }
 
 static const char* const kScaleBindingKeys[] = {
@@ -169,7 +153,7 @@ static const BindingAuthoringSpec kScaleAuthoring = {BINDING_DOC_LIST(kScaleAuth
 // ============================================================================
 
 void scale_binding_init() {
-    if (!binding_template_register("scale", scale_binding_resolve, scale_binding_collect,
+    if (!binding_template_register("scale", scale_binding_resolve, nullptr,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     scale_binding_key_count, scale_binding_key_at, &kScaleDoc,
                                     &kScaleAuthoring})) {

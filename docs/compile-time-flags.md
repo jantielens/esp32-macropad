@@ -909,7 +909,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/data_stream.h
   - src/app/device_class_registry.cpp
   - src/app/device_classes/coffee_scale/brew/brew_binding.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
+  - src/app/device_classes/coffee_scale/coffee_scale_device_class.cpp
   - src/app/device_classes/coffee_scale/scale_actions.cpp
   - src/app/device_classes/coffee_scale/scale_binding.cpp
   - src/app/device_classes/darkroom_timer/expose_actions.cpp
@@ -1457,6 +1460,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/time_service.h
 - **HAS_SCALE**
   - src/app/device_classes/coffee_scale/brew/brew_binding.cpp
+  - src/app/device_classes/coffee_scale/brew/brew_history.cpp
+  - src/app/device_classes/coffee_scale/brew/brew_history.h
   - src/app/device_classes/coffee_scale/brew/brew_log.cpp
   - src/app/device_classes/coffee_scale/brew/brew_log.h
   - src/app/device_classes/coffee_scale/brew/brew_manager.cpp
@@ -1465,8 +1470,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/coffee_scale/brew/brew_template_loader.h
   - src/app/device_classes/coffee_scale/brew/brew_templates.cpp
   - src/app/device_classes/coffee_scale/brew/brew_templates.h
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_defaults.h
+  - src/app/device_classes/coffee_scale/coffee_scale_device_class.cpp
   - src/app/device_classes/coffee_scale/scale_actions.cpp
   - src/app/device_classes/coffee_scale/scale_binding.cpp
   - src/app/device_classes/coffee_scale/scale_hal.cpp
@@ -2030,6 +2038,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/device_class_registry.cpp
   - src/app/device_classes.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_config.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_config.h

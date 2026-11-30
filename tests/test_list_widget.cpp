@@ -2,6 +2,7 @@
 #include <vector>
 #include "widgets/list_widget.cpp"
 #include "widgets/text_reader_widget.cpp"
+#include "widgets/option_selector_widget.cpp"
 #include "item_binding_scheme.h"
 
 void widget_register(const WidgetType*) {}
@@ -9,6 +10,12 @@ void display_manager_lock_if_needed(bool* locked) { *locked = false; }
 void display_manager_request_binding_refresh() {}
 void display_manager_unlock_if_needed(bool) {}
 bool ota_activity_is_active() { return false; }
+bool device_dialog_active() { return false; }
+bool device_dialog_notify(const char*, uint32_t, uint32_t*) { return true; }
+uint32_t swipe_actions_last_swipe_time() { return 0; }
+bool icon_store_lookup(const char*, IconRef*) { return false; }
+void icon_store_build_option_key(uint8_t, const char*, uint8_t, uint8_t, uint8_t, char*, size_t) {}
+uint32_t pad_option_icon_render_key(JsonObjectConst, JsonObjectConst, uint8_t) { return 0; }
 extern "C" unsigned long millis() { return 0; }
 extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
 
@@ -17,6 +24,8 @@ static unsigned activations = 0;
 static lv_event_code_t last_feedback = LV_EVENT_ALL;
 static lv_event_code_t activation_feedback = LV_EVENT_ALL;
 static WidgetState* destroy_on_dispatch = nullptr;
+static WidgetState* destroy_selector_on_dispatch = nullptr;
+static std::string activated_value;
 static const PadBinding* dispatch_bindings = nullptr;
 static uint8_t dispatch_binding_count = 0;
 static const PadBinding* effective_bindings = nullptr;
@@ -32,6 +41,8 @@ ActionResult action_list_dispatch_result(const ButtonAction*, uint8_t count, con
         char id[64];
         EXPECT_EQ(item_binding_resolve("id", id, sizeof(id)), BINDING_RESOLVER_RESOLVED);
         activated_id = id;
+        const ActionEventData* event = event_binding_current();
+        activated_value = event && event->value ? event->value : "";
         ++activations;
     }
     if (destroy_on_dispatch) {
@@ -41,20 +52,34 @@ ActionResult action_list_dispatch_result(const ButtonAction*, uint8_t count, con
         dispatch_binding_count = 0;
         list_widget_impl::destroy(runtime);
     }
+    if (destroy_selector_on_dispatch) {
+        WidgetState* runtime = destroy_selector_on_dispatch;
+        destroy_selector_on_dispatch = nullptr;
+        auto* state = reinterpret_cast<option_selector_widget_impl::State*>(runtime->data);
+        lv_obj_t* parent = state->parent;
+        option_selector_widget_impl::destroy(runtime);
+        lv_obj_delete(parent);
+    }
     return ACTION_COMPLETE;
 }
 
 namespace {
 uint32_t revision = 1;
 bool omit_second = false;
+bool reverse_items = false;
+bool fail_load = false;
 unsigned item_count = 3;
 const char* first_title = "first";
 uint32_t source_revision() { return revision; }
 ListSourceLoadStep load(void**, ListSourceSnapshot* snapshot, const char** error) {
+    if (fail_load) {
+        *error = "test source failure";
+        return ListSourceLoadStep::Failed;
+    }
     JsonDocument item;
-    unsigned index = 0;
-    for (const char* id : {"first", "second", "third", "fourth", "fifth", "sixth"}) {
-        if (index++ >= item_count) break;
+    const char* ids[] = {"first", "second", "third", "fourth", "fifth", "sixth"};
+    for (unsigned index = 0; index < item_count; ++index) {
+        const char* id = ids[reverse_items ? item_count - index - 1 : index];
         if (omit_second && !strcmp(id, "second")) continue;
         item["id"] = id;
         if (!strcmp(id, "third")) item.remove("title");
@@ -93,10 +118,14 @@ protected:
             initialized = true;
         }
         activated_id.clear();
+        activated_value.clear();
         activations = 0;
         last_feedback = activation_feedback = LV_EVENT_ALL;
         destroy_on_dispatch = nullptr;
+        destroy_selector_on_dispatch = nullptr;
         omit_second = false;
+        reverse_items = false;
+        fail_load = false;
         item_count = 3;
         first_title = "first";
         list_test_defaults = {};
@@ -703,6 +732,151 @@ TEST_F(ListWidget, PositionColorsDefaultToDeviceButtonsNotRowOverrides) {
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(row(0), LV_PART_MAIN)) & 0xffffff, 0u);
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(state->indicator, LV_PART_MAIN)) & 0xffffff, 0xeeeeeeu);
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(state->indicator, LV_PART_INDICATOR)) & 0xffffff, 0x123456u);
+}
+
+class CollectionOptionSelector : public ListWidget {
+protected:
+    ScreenButtonConfig button_config{};
+    ButtonAction action{};
+
+    void SetUp() override {
+        ListWidget::SetUp();
+        list_widget_impl::destroy(&tile.widget_state);
+        list_release_config(config.data);
+        lv_obj_clean(button);
+        list_source_loop();
+        config = {};
+        JsonDocument json;
+        json["widget_data_binding"] = source.token;
+        json["widget_option_mode"] = "local";
+        ASSERT_TRUE(option_selector_parse_config(json.as<JsonObject>(), config.data));
+        strlcpy(config.data_binding[0], source.token, sizeof(config.data_binding[0]));
+        option_selector_widget_impl::create(button, &config, &button_config, nullptr,
+                                            &pad_get_scale_info(), &tile.widget_state);
+        option_selector_attach(&tile.widget_state, &action, 1, 0, false, 0, 0,
+                               nullptr, nullptr, nullptr, 0);
+        option_selector_widget_impl::show(&tile.widget_state);
+        lv_tick_inc(400);
+    }
+
+    void TearDown() override {
+        option_selector_widget_impl::destroy(&tile.widget_state);
+        option_selector_release_config(config.data);
+        list_source_loop();
+        lv_indev_delete(input);
+        lv_display_delete(display);
+    }
+
+    option_selector_widget_impl::State* state() {
+        return reinterpret_cast<option_selector_widget_impl::State*>(tile.widget_state.data);
+    }
+    void tick() {
+        option_selector_widget_impl::tick(button, &config, &tile.widget_state);
+        lv_obj_update_layout(button);
+    }
+    void tap_slot(unsigned index) {
+        lv_obj_t* target = state()->slots[index].hit;
+        lv_area_t bounds;
+        lv_obj_get_coords(target, &bounds);
+        point = {(bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2};
+        lv_indev_read(input);
+        lv_obj_send_event(target, LV_EVENT_PRESSED, input);
+        lv_obj_send_event(target, LV_EVENT_RELEASED, input);
+    }
+};
+
+TEST_F(CollectionOptionSelector, LoadsPagesAndDispatchesCapturedStableId) {
+    item_count = 6;
+    ++revision;
+    tick();
+    ASSERT_STREQ(lv_label_get_text(state()->collection->message), "Loading");
+    list_source_loop();
+    tick();
+    ASSERT_TRUE(lv_obj_has_flag(state()->collection->message, LV_OBJ_FLAG_HIDDEN));
+    for (const auto& slot : state()->slots) ASSERT_NE(slot.hit, nullptr);
+    tap_slot(2);
+    EXPECT_EQ(activated_id, "second");
+    EXPECT_EQ(activated_value, "second");
+    tap_slot(4);
+    EXPECT_EQ(activations, 1u);
+    tap_slot(3);
+    EXPECT_EQ(activated_id, "sixth");
+    EXPECT_EQ(activated_value, "sixth");
+    reverse_items = true;
+    ++revision;
+    list_source_loop();
+    tick();
+    tap_slot(0);
+    EXPECT_EQ(state()->selected, 1);
+    EXPECT_STREQ(state()->collection->slots[1].value, "sixth");
+}
+
+TEST_F(CollectionOptionSelector, RevisedPressIsRejectedAndEmptyAndFailureAreVisible) {
+    list_source_loop();
+    tick();
+    auto* old = state()->collection->snapshot;
+    ASSERT_NE(old, nullptr);
+    omit_second = true;
+    ++revision;
+    list_source_loop();
+    option_selector_widget_impl::activate(state(), 1);
+    EXPECT_EQ(activations, 0u);
+    tick();
+    EXPECT_NE(state()->collection->snapshot, old);
+    item_count = 0;
+    ++revision;
+    list_source_loop();
+    tick();
+    EXPECT_STREQ(lv_label_get_text(state()->collection->message), "No items");
+    fail_load = true;
+    ++revision;
+    list_source_loop();
+    tick();
+    EXPECT_STREQ(lv_label_get_text(state()->collection->message), "test source failure");
+    EXPECT_FALSE(state()->available);
+}
+
+TEST_F(CollectionOptionSelector, DeletionDuringDispatchReleasesRetainedSnapshot) {
+    list_source_loop();
+    tick();
+    destroy_selector_on_dispatch = &tile.widget_state;
+    tap_slot(0);
+    EXPECT_EQ(activated_id, "first");
+    EXPECT_EQ(state()->collection, nullptr);
+}
+
+TEST_F(CollectionOptionSelector, BoundSelectionTracksStableIdAcrossReorder) {
+    option_selector_widget_impl::destroy(&tile.widget_state);
+    option_selector_release_config(config.data);
+    lv_obj_clean(button);
+    list_source_loop();
+    JsonDocument json;
+    json["widget_data_binding"] = source.token;
+    json["widget_option_mode"] = "bound";
+    ASSERT_TRUE(option_selector_parse_config(json.as<JsonObject>(), config.data));
+    strlcpy(config.data_binding[1], "[pad:selected]", sizeof(config.data_binding[1]));
+    PadBinding binding{};
+    strlcpy(binding.name, "selected", sizeof(binding.name));
+    strlcpy(binding.value, "first", sizeof(binding.value));
+    pad_binding_set_bindings(&binding, 1);
+    option_selector_widget_impl::create(button, &config, &button_config, nullptr,
+                                            &pad_get_scale_info(), &tile.widget_state);
+    option_selector_attach(&tile.widget_state, &action, 1, 0, false, 0, 0,
+                           nullptr, nullptr, &binding, 1);
+    option_selector_widget_impl::show(&tile.widget_state);
+    list_source_loop();
+    tick();
+    EXPECT_EQ(state()->selected, 0);
+    tap_slot(0);
+    EXPECT_EQ(activations, 0u);
+    reverse_items = true;
+    ++revision;
+    list_source_loop();
+    tick();
+    EXPECT_EQ(state()->selected, 2);
+    tap_slot(0);
+    EXPECT_EQ(activated_id, "third");
+    pad_binding_set_bindings(nullptr, 0);
 }
 
 namespace {

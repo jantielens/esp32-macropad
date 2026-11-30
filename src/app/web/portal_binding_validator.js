@@ -502,6 +502,10 @@ function validateBinding(value, opts) {
     if (!value || typeof value !== 'string') return { valid: true, errors: [] };
 
     var trimmed = value.trim();
+    if (opts && opts.collectionSource && typeof deviceInfoCache !== 'undefined' &&
+        Array.isArray(deviceInfoCache?.list_sources) &&
+        deviceInfoCache.list_sources.some(source => source.token === trimmed))
+        return { valid: true, errors: [] };
     if (trimmed === '' || trimmed.indexOf('[') === -1) return { valid: true, errors: [] };
 
     var errors = [];

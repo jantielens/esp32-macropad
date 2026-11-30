@@ -11,9 +11,11 @@ class Preferences {
 public:
     static inline bool begin_ok = true;
     static inline bool write_ok = true;
+    static inline std::string fail_ushort_key;
     static inline uint8_t saved_volume = 0;
     static inline unsigned volume_writes = 0;
     static inline std::map<std::string, std::string> strings;
+    static inline std::map<std::string, uint16_t> ushorts;
     static inline std::map<std::string, uint8_t> levels;
     static inline std::map<std::string, bool> bools;
     static inline uint32_t magic = 0;
@@ -28,7 +30,10 @@ public:
     uint32_t getUInt(const char* key, uint32_t value = 0) const {
         return std::strcmp(key, "magic") == 0 && magic ? magic : value;
     }
-    uint16_t getUShort(const char*, uint16_t value = 0) const { return value; }
+    uint16_t getUShort(const char* key, uint16_t value = 0) const {
+        const auto it = ushorts.find(key);
+        return it == ushorts.end() ? value : it->second;
+    }
     uint8_t getUChar(const char* key, uint8_t value = 0) const {
         const auto it = levels.find(key);
         return it == levels.end() ? value : it->second;
@@ -48,7 +53,6 @@ public:
     size_t getString(const char* key, char* output, size_t length) const {
         const auto it = strings.find(key);
         if (it == strings.end() || length <= it->second.size()) {
-            if (length) output[0] = '\0';
             return 0;
         }
         std::memcpy(output, it->second.c_str(), it->second.size() + 1);
@@ -61,7 +65,11 @@ public:
     size_t putString(const char* key, const String& value) {
         return putString(key, value.c_str());
     }
-    size_t putUShort(const char*, uint16_t value) { return sizeof(value); }
+    size_t putUShort(const char* key, uint16_t value) {
+        if (!write_ok || fail_ushort_key == key) return 0;
+        ushorts[key] = value;
+        return sizeof(value);
+    }
     bool putUChar(const char* key, uint8_t value) {
         if (!write_ok) return false;
         if (std::strcmp(key, "audio_vol") == 0) {

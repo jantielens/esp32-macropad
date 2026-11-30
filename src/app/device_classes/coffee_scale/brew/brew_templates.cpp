@@ -4,6 +4,9 @@
 
 #include "log_manager.h"
 #include "brew_template_loader.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
+#include <atomic>
 #include <string.h>
 
 #define TAG "BrewTpl"
@@ -12,70 +15,133 @@
 // Registry
 // ============================================================================
 
-#define BREW_TEMPLATE_REGISTRY_MAX  16
+static BrewTemplateRegistry s_registry = {};
+static portMUX_TYPE s_template_registry_mux = portMUX_INITIALIZER_UNLOCKED;
+static std::atomic<uint32_t> s_template_revision{0};
 
-static const BrewTemplate* s_registry[BREW_TEMPLATE_REGISTRY_MAX];
-static uint8_t              s_registry_count = 0;
-
-void brew_template_register(const BrewTemplate* t) {
-    if (!t) return;
+bool brew_template_registry_register(BrewTemplateRegistry& registry, const BrewTemplate* t) {
+    if (!t) return false;
     // Replace existing entry with same name (dynamic→new, built-in→override)
-    for (uint8_t i = 0; i < s_registry_count; i++) {
-        if (strcmp(s_registry[i]->name, t->name) == 0) {
-            if (s_registry[i]->is_dynamic) {
-                delete[] s_registry[i]->stages;
-                delete s_registry[i];
+    for (uint8_t i = 0; i < registry.count; i++) {
+        if (strcmp(registry.entries[i]->name, t->name) == 0) {
+            if (registry.entries[i] == t) return true;
+            if (registry.entries[i]->is_dynamic) {
+                delete[] registry.entries[i]->stages;
+                delete registry.entries[i];
             }
-            s_registry[i] = t;
+            registry.entries[i] = t;
             LOGD(TAG, "Replaced template '%s' (%u stages)", t->name, (unsigned)t->stage_count);
-            return;
+            return true;
         }
     }
-    if (s_registry_count >= BREW_TEMPLATE_REGISTRY_MAX) {
+    if (registry.count >= BREW_TEMPLATE_REGISTRY_MAX) {
         LOGW(TAG, "Registry full, cannot register '%s'", t->name);
-        return;
+        return false;
     }
-    s_registry[s_registry_count++] = t;
+    registry.entries[registry.count++] = t;
     LOGD(TAG, "Registered template '%s' (%u stages)", t->name, (unsigned)t->stage_count);
-}
-
-const BrewTemplate* brew_template_find(const char* name) {
-    if (!name || !name[0]) name = "free_pour";
-    for (uint8_t i = 0; i < s_registry_count; i++) {
-        if (strcmp(s_registry[i]->name, name) == 0) return s_registry[i];
-    }
-    // Fall back to free_pour (guaranteed to exist as built-in)
-    if (strcmp(name, "free_pour") != 0) {
-        LOGW(TAG, "Template '%s' not found, falling back to free_pour", name);
-        return brew_template_find("free_pour");
-    }
-    LOGE(TAG, "free_pour template missing from registry!");
-    return nullptr;
+    return true;
 }
 
 uint8_t brew_template_count() {
-    return s_registry_count;
+    portENTER_CRITICAL(&s_template_registry_mux);
+    uint8_t count = s_registry.count;
+    portEXIT_CRITICAL(&s_template_registry_mux);
+    return count;
 }
 
-const BrewTemplate* brew_template_get(uint8_t index) {
-    if (index >= s_registry_count) return nullptr;
-    return s_registry[index];
+static void brew_template_summary_assign(const BrewTemplate* t, BrewTemplateSummary& summary) {
+    if (t) {
+        memcpy(summary.name, t->name, sizeof(summary.name));
+        memcpy(summary.display_name, t->display_name, sizeof(summary.display_name));
+        memcpy(summary.description, t->description, sizeof(summary.description));
+        summary.stage_count = t->stage_count;
+        summary.is_dynamic = t->is_dynamic;
+    }
 }
 
-void brew_templates_clear_dynamic() {
-    uint8_t dst = 0;
-    for (uint8_t i = 0; i < s_registry_count; i++) {
-        if (s_registry[i]->is_dynamic) {
-            // Free heap-allocated stages array and template struct.
-            // Both must have been allocated with new[]/new.
-            delete[] s_registry[i]->stages;
-            delete s_registry[i];
-            LOGD(TAG, "Freed dynamic template slot %u", (unsigned)i);
-        } else {
-            s_registry[dst++] = s_registry[i];
+bool brew_template_summary_copy(uint8_t index, BrewTemplateSummary& summary) {
+    portENTER_CRITICAL(&s_template_registry_mux);
+    const BrewTemplate* t = index < s_registry.count ? s_registry.entries[index] : nullptr;
+    brew_template_summary_assign(t, summary);
+    portEXIT_CRITICAL(&s_template_registry_mux);
+    return t != nullptr;
+}
+
+bool brew_template_summary_find(const char* name, BrewTemplateSummary& summary) {
+    if (!name || !name[0]) return false;
+    portENTER_CRITICAL(&s_template_registry_mux);
+    const BrewTemplate* found = nullptr;
+    for (uint8_t i = 0; i < s_registry.count; ++i) {
+        if (strcmp(s_registry.entries[i]->name, name) == 0) {
+            found = s_registry.entries[i];
+            break;
         }
     }
-    s_registry_count = dst;
+    brew_template_summary_assign(found, summary);
+    portEXIT_CRITICAL(&s_template_registry_mux);
+    return found != nullptr;
+}
+
+BrewTemplateCopyResult brew_template_copy(const char* name, BrewTemplate& out,
+                                          BrewStage* stages, uint8_t capacity) {
+    if (!name || !name[0]) return BrewTemplateCopyResult::NotFound;
+    portENTER_CRITICAL(&s_template_registry_mux);
+    const BrewTemplate* found = nullptr;
+    for (uint8_t i = 0; i < s_registry.count; ++i) {
+        if (strcmp(s_registry.entries[i]->name, name) == 0) {
+            found = s_registry.entries[i];
+            break;
+        }
+    }
+    if (!found) {
+        portEXIT_CRITICAL(&s_template_registry_mux);
+        return BrewTemplateCopyResult::NotFound;
+    }
+    if (found->stage_count > capacity || (found->stage_count && !stages)) {
+        portEXIT_CRITICAL(&s_template_registry_mux);
+        return BrewTemplateCopyResult::InsufficientCapacity;
+    }
+    uint32_t revision = s_template_revision.load(std::memory_order_relaxed);
+    out = *found;
+    portEXIT_CRITICAL(&s_template_registry_mux);
+
+    for (uint8_t i = 0; i < out.stage_count; ++i) {
+        portENTER_CRITICAL(&s_template_registry_mux);
+        if (s_template_revision.load(std::memory_order_relaxed) != revision) {
+            portEXIT_CRITICAL(&s_template_registry_mux);
+            return BrewTemplateCopyResult::Changed;
+        }
+        stages[i] = found->stages[i];
+        portEXIT_CRITICAL(&s_template_registry_mux);
+    }
+    out.stages = stages;
+    out.is_dynamic = false;
+    return BrewTemplateCopyResult::Ok;
+}
+
+uint32_t brew_template_revision() {
+    return s_template_revision.load(std::memory_order_relaxed);
+}
+
+void brew_template_registry_clear(BrewTemplateRegistry& registry) {
+    for (uint8_t i = 0; i < registry.count; i++) {
+        if (registry.entries[i]->is_dynamic) {
+            delete[] registry.entries[i]->stages;
+            delete registry.entries[i];
+        }
+    }
+    registry = {};
+}
+
+void brew_template_registry_publish(BrewTemplateRegistry& registry) {
+    portENTER_CRITICAL(&s_template_registry_mux);
+    BrewTemplateRegistry old = s_registry;
+    s_registry = registry;
+    registry = {};
+    s_template_revision.fetch_add(1, std::memory_order_relaxed);
+    portEXIT_CRITICAL(&s_template_registry_mux);
+    brew_template_registry_clear(old);
 }
 
 // ============================================================================
@@ -453,14 +519,22 @@ static const BrewTemplate s_rao_v60_template = {
 // Init — register all built-ins
 // ============================================================================
 
-void brew_templates_init() {
-    brew_template_register(&s_free_pour_template);
-    brew_template_register(&s_v60_template);
-    brew_template_register(&s_rao_v60_template);
-    LOGI(TAG, "Registered %u built-in templates", (unsigned)s_registry_count);
+void brew_template_registry_init(BrewTemplateRegistry& registry) {
+    registry = {};
+    brew_template_registry_register(registry, &s_free_pour_template);
+    brew_template_registry_register(registry, &s_v60_template);
+    brew_template_registry_register(registry, &s_rao_v60_template);
+}
 
-    // Load dynamic templates from persistent storage (may override built-ins)
-    brew_template_loader_load();
+void brew_templates_init() {
+    BrewTemplateRegistry registry;
+    brew_template_registry_init(registry);
+    if (!brew_template_loader_load(registry)) {
+        LOGE(TAG, "Cannot load templates; using built-ins");
+        brew_template_registry_clear(registry);
+        brew_template_registry_init(registry);
+    }
+    brew_template_registry_publish(registry);
 }
 
 #endif // HAS_SCALE

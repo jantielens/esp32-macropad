@@ -34,6 +34,7 @@ extern WifiNetworkSnapshot binding_test_network;
 #endif
 #if IS_COFFEE_SCALE
 #include "device_classes/coffee_scale/brew/brew_binding.h"
+#include "device_classes/coffee_scale/brew/brew_manager.h"
 #include "device_classes/coffee_scale/scale_binding.h"
 #endif
 #if IS_SHUTTER_TESTER
@@ -546,6 +547,12 @@ static void expect_every_scheme_composes() {
         const uint8_t key_count = spec.free_form ? 0 : spec.key_count();
         const uint8_t count = key_count ? key_count : 1;
         for (uint8_t key = 0; key < count; ++key) {
+#if IS_COFFEE_SCALE
+            // These table values require an exact token and a widget-sized buffer.
+            if (!std::strcmp(name, "brew") && key_count &&
+                (!std::strcmp(spec.key_at(key), "stages_json") ||
+                 !std::strcmp(spec.key_at(key), "summary_json"))) continue;
+#endif
             PadBinding bindings[] = {{"scheme_source", ""}, {"scheme_alias", "[pad:scheme_source]"}};
             if (!key_count) {
                 std::snprintf(bindings[0].value, sizeof(bindings[0].value), "%s", spec.doc->examples[0].code);
@@ -720,6 +727,77 @@ int main(int argc, char** argv) {
         binding_schema_dump_json();
         return 0;
     }
+
+#if IS_COFFEE_SCALE
+    {
+        extern BrewStage binding_test_brew_stage;
+        extern BrewCapture binding_test_brew_capture;
+        extern bool binding_test_brew_capture_enabled;
+        extern bool binding_test_brew_table_json(const char*, bool, const char*);
+        char value[128];
+        binding_template_resolve("[scale:flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "scale default precision is preserved");
+        binding_template_resolve("[scale:flow_rate;%d]", value, sizeof(value));
+        expect(!std::strcmp(value, "2"), "scale float supports integer formatting");
+        binding_template_resolve("[scale:status;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, "idle"), "scale text supports string formatting");
+        extern float binding_test_scale_flow;
+        binding_test_scale_flow = 2.5625f;
+        binding_template_resolve("[scale:flow_rate;%.4f]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5625"), "scale custom precision uses the unrounded reading");
+        binding_template_resolve("[brew:stage_flow_pct;%.1f]", value, sizeof(value));
+        expect(!std::strcmp(value, "102.5"), "brew progress uses the live scale reading");
+        binding_test_scale_flow = 2.5f;
+        binding_template_resolve("[scale:flow_rate;%n]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "scale rejects unsafe formatting");
+        binding_template_resolve("[brew:stage_weight_target;%d]", value, sizeof(value));
+        expect(!std::strcmp(value, "36"), "brew float supports integer formatting");
+        binding_template_resolve("[brew:timer_ms;%.1f]", value, sizeof(value));
+        expect(!std::strcmp(value, "12000.0"), "brew timer supports float formatting in milliseconds");
+        binding_template_resolve("[brew:stage_time_current;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, "12"), "brew stage time retains seconds");
+        binding_template_resolve("[brew:stage;%.3s]", value, sizeof(value));
+        expect(!std::strcmp(value, "Pou"), "brew text supports string formatting");
+        binding_template_resolve("[brew:stage_flow_target;%n]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "brew rejects unsafe formatting");
+
+        for (const char* key : {"tpl_0_name", "template_count", "weight", "flow_rate",
+                                "stage_weight_current", "stage_flow_current"}) {
+            expect(binding_template_resolve_registered("brew", 4, key, value, sizeof(value)) ==
+                       BINDING_RESOLVER_UNAVAILABLE,
+                   "brew does not resolve removed template indices or sensor aliases");
+        }
+
+        char table[1024];
+        strlcpy(binding_test_brew_stage.name, "Q\"\\\n\xc3\xa9", sizeof(binding_test_brew_stage.name));
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, sizeof(table)) ==
+                   BINDING_RESOLVER_RESOLVED &&
+                   binding_test_brew_table_json(table, false, "> Q\"\\\n\xc3\xa9"),
+               "stage table escapes user text and remains parseable");
+        size_t required = std::strlen(table) + 1;
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, required) ==
+                   BINDING_RESOLVER_RESOLVED,
+               "stage table fits exactly");
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, required - 1) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "stage table rejects truncated output");
+        strlcpy(binding_test_brew_stage.name, "Pour", sizeof(binding_test_brew_stage.name));
+
+        strlcpy(binding_test_brew_capture.label, "A\"\\\n\xc3\xa9", sizeof(binding_test_brew_capture.label));
+        strlcpy(binding_test_brew_capture.unit, "\"g", sizeof(binding_test_brew_capture.unit));
+        binding_test_brew_capture.value = 12.0f;
+        binding_test_brew_capture_enabled = true;
+        expect(binding_template_resolve_registered("brew", 4, "summary_json", table, sizeof(table)) ==
+                   BINDING_RESOLVER_RESOLVED &&
+                   binding_test_brew_table_json(table, true, "A\"\\\n\xc3\xa9"),
+               "summary table escapes captures and remains parseable");
+        required = std::strlen(table) + 1;
+        expect(binding_template_resolve_registered("brew", 4, "summary_json", table, required - 1) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "summary table rejects truncated output");
+        binding_test_brew_capture_enabled = false;
+    }
+#endif
 
     {
         char value[128];

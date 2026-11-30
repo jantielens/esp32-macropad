@@ -31,16 +31,30 @@ void brew_log_init();
 // in the report so it stays self-contained). May be nullptr for free-pour.
 // dose_weight is written as the "dose" field when > 0 (omitted otherwise).
 // markers and captures are written as additional JSON arrays/fields.
-// Returns the assigned brew ID, or 0 on failure.
-// Caller should call brew_free_series() after this returns.
+// Returns the assigned brew ID, or 0 on failure. When deferred is supplied,
+// denied storage admission sets it to true so the owner can retry later.
+// The caller retains ownership of every supplied buffer.
 uint16_t brew_log_save(uint32_t elapsed_ms, float final_weight,
                        const BrewTemplate* tmpl, float dose_weight,
                        const BrewSample* series, uint16_t sample_count,
                        const BrewMarker* markers, uint8_t marker_count,
-                       const BrewCapture* captures, uint8_t capture_count);
+                       const BrewCapture* captures, uint8_t capture_count,
+                       bool* deferred = nullptr);
 
-// Count brews on disk.
-uint16_t brew_log_count();
+// Collect the newest IDs first, including across 16-bit ID wrap.
+bool brew_log_list_ids(uint16_t* ids, uint16_t capacity, uint16_t* count, bool* truncated);
+uint32_t brew_log_revision();
+
+enum class BrewLogDeleteResult : uint8_t {
+    Ok,
+    NotFound,
+    Unavailable,
+    Failed,
+};
+
+// Delete operations are serialized with report saves and imports.
+BrewLogDeleteResult brew_log_delete(uint16_t id);
+BrewLogDeleteResult brew_log_clear(uint16_t* removed);
 
 // Import a raw brew JSON blob (from export). Assigns a new ID and writes it to persistent storage.
 // Returns the assigned brew ID, or 0 on failure.

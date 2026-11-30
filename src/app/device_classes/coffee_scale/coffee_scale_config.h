@@ -17,6 +17,7 @@
 
 #if IS_COFFEE_SCALE
 
+#include <ArduinoJson.h>
 #include <Preferences.h>
 #include <stdint.h>
 
@@ -33,9 +34,23 @@ struct CoffeeScaleConfig {
     uint8_t scale_smoothing;
 };
 
-// Module-local singleton. Read at sensor init; written by the load/save
-// hooks below and by portal POST /api/config.
-extern CoffeeScaleConfig coffee_scale_config;
+struct CoffeeScalePendingConfig {
+    float factor;
+    int32_t offset;
+    uint8_t preset;
+    bool has_factor;
+    bool has_offset;
+    bool has_preset;
+};
+
+// Copy coherent values for readers outside the sensor owner task.
+void coffee_scale_config_snapshot(CoffeeScaleConfig& snapshot);
+
+// Only the sensor owner consumes pending live updates or commits operation
+// results. A newer configuration update remains queued after the commit.
+CoffeeScalePendingConfig coffee_scale_config_take_pending();
+uint32_t coffee_scale_config_commit_sensor(const float* factor, const int32_t* offset);
+uint32_t coffee_scale_config_field_revision(bool factor);
 
 // Populate config with compile-time defaults (used when no NVS data yet).
 void coffee_scale_config_defaults();
@@ -47,5 +62,8 @@ void coffee_scale_config_load(Preferences& prefs);
 
 // Persist coffee-scale fields to the already-open NVS namespace.
 bool coffee_scale_config_save(Preferences& prefs);
+
+// Validate a partial API update before changing settings or queuing live values.
+const char* coffee_scale_config_apply(JsonObject& body);
 
 #endif // IS_COFFEE_SCALE

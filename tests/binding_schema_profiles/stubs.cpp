@@ -191,23 +191,23 @@ DeviceConfig* web_portal_get_current_config() { return &device_config; }
 #include "device_classes/coffee_scale/brew/brew_manager.h"
 
 float scale_get_weight() { return 18.0f; }
-float scale_get_flow_rate() { return 2.5f; }
+float binding_test_scale_flow = 2.5f;
+float scale_get_flow_rate() { return binding_test_scale_flow; }
 float scale_get_calibration_factor() { return 1.0f; }
 long scale_get_offset() { return 0; }
 bool scale_is_available() { return true; }
 float scale_get_cal_weight() { return 100.0f; }
 const char* scale_get_status() { return "idle"; }
 
-static const BrewStage kFixtureStage = {
+BrewStage binding_test_brew_stage = {
     "Pour", "Pour steadily", "Next", STAGE_MANUAL, EFFECT_NONE, EFFECT_NONE,
     0.0f, 36.0f, 2.5f, 30000, {}, {}, {}, 0.0f, 0, {}, {}, {}, {}, {},
 };
 
 const char* brew_get_stage_name() { return "Pour"; }
 uint32_t brew_get_timer_ms() { return 12000; }
-float brew_get_weight() { return 18.0f; }
-float brew_get_flow_rate() { return 2.5f; }
 bool brew_is_active() { return true; }
+const char* brew_save_status() { return "none"; }
 const char* brew_get_template_name() { return "fixture"; }
 float brew_get_dose_weight() { return 18.0f; }
 float brew_get_water_weight() { return 36.0f; }
@@ -223,20 +223,46 @@ const char* brew_get_instruction() { return binding_test_brew_instruction; }
 const char* brew_get_next_label() { return "Next"; }
 const char* brew_get_advance_state() { return "action"; }
 void brew_format_stage_status(char* out, size_t out_len) { std::snprintf(out, out_len, "18/36 g"); }
-uint8_t brew_get_capture_count() { return 0; }
-const BrewCapture* brew_get_capture(uint8_t) { return nullptr; }
+BrewCapture binding_test_brew_capture = {};
+bool binding_test_brew_capture_enabled = false;
+uint8_t brew_get_capture_count() { return binding_test_brew_capture_enabled ? 1 : 0; }
+const BrewCapture* brew_get_capture(uint8_t index) {
+    return binding_test_brew_capture_enabled && index == 0 ? &binding_test_brew_capture : nullptr;
+}
 BrewPhase brew_get_phase() { return BREW_ACTIVE; }
 uint8_t brew_get_stage_count() { return 1; }
 uint8_t brew_get_stage_index() { return 0; }
-const BrewStage* brew_get_stage(uint8_t index) { return index == 0 ? &kFixtureStage : nullptr; }
-int brew_format_timer(char* out, size_t out_len) { return std::snprintf(out, out_len, "00:12"); }
-uint8_t brew_template_count() { return 1; }
-const BrewTemplate* brew_template_get(uint8_t index) {
-    static const BrewTemplate fixture = {
-        "fixture", "Fixture", "Fixture template", "Start", "Done", "", "", nullptr, 1, false,
-    };
-    return index == 0 ? &fixture : nullptr;
+const BrewStage* brew_get_stage(uint8_t index) { return index == 0 ? &binding_test_brew_stage : nullptr; }
+void brew_status_snapshot(BrewStatusSnapshot& out) {
+    out = {};
+    out.phase = brew_get_phase();
+    strlcpy(out.template_name, brew_get_template_name(), sizeof(out.template_name));
+    strlcpy(out.display_name, brew_get_display_name(), sizeof(out.display_name));
+    strlcpy(out.stage_name, brew_get_stage_name(), sizeof(out.stage_name));
+    strlcpy(out.instruction, brew_get_instruction(), sizeof(out.instruction));
+    strlcpy(out.next_label, brew_get_next_label(), sizeof(out.next_label));
+    brew_format_stage_status(out.stage_status, sizeof(out.stage_status));
+    out.stage_count = brew_get_stage_count();
+    out.stage_index = brew_get_stage_index();
+    out.capture_count = brew_get_capture_count();
+    if (out.capture_count) out.captures[0] = *brew_get_capture(0);
+    out.timer_ms = brew_get_timer_ms();
+    out.stage_time_target_ms = brew_get_stage_time_target_ms();
+    out.stage_time_remaining_ms = brew_get_stage_time_remaining_ms();
+    out.stage_time_current_ms = brew_get_stage_time_current_ms();
+    out.dose_weight = brew_get_dose_weight();
+    out.water_weight = brew_get_water_weight();
+    out.stage_weight_target = brew_get_stage_weight_target();
+    out.stage_weight_remaining = brew_get_stage_weight_remaining();
+    out.stage_flow_target = brew_get_stage_flow_target();
 }
+bool brew_stage_name_snapshot(uint32_t, uint8_t index, char* out, size_t out_len) {
+    const BrewStage* stage = brew_get_stage(index);
+    if (!stage) return false;
+    strlcpy(out, stage->name, out_len);
+    return true;
+}
+int brew_format_timer(char* out, size_t out_len) { return std::snprintf(out, out_len, "00:12"); }
 #endif
 
 #if IS_SHUTTER_TESTER

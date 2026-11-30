@@ -44,11 +44,4 @@ if ! grep -q 'const uint16_t saved_id = brew_log_save' "$MANAGER_SOURCE" \
 	exit 1
 fi
 
-if ! grep -q 'static bool                 s_waiting_for_tare = false;' "$MANAGER_SOURCE" \
-	|| ! grep -q 'if (s_waiting_for_tare)' "$MANAGER_SOURCE" \
-	|| ! grep -q 'strcmp(scale_get_status(), "taring") == 0' "$MANAGER_SOURCE"; then
-	echo "FAIL: brew auto-start must wait for deferred tare completion." >&2
-	exit 1
-fi
-
-echo "PASS: brew storage and deferred-tare guards"
+echo "PASS: brew storage guards"

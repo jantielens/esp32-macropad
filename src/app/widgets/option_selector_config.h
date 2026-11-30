@@ -8,6 +8,10 @@
 #include "widget_registry.h"
 #include <ArduinoJson.h>
 
+#if HAS_PSRAM
+struct ListSourceDescriptor;
+#endif
+
 constexpr uint8_t OPTION_SELECTOR_SLOTS = 5;
 constexpr uint8_t OPTION_SELECTOR_DEFAULT_INSET = 4;
 constexpr uint8_t OPTION_SELECTOR_MAX_INSET = 64;
@@ -33,6 +37,9 @@ struct OptionSelectorSlot {
 };
 
 struct OptionSelectorConfig {
+#if HAS_PSRAM
+    const ListSourceDescriptor* collection;
+#endif
     OptionSelectorSlot slots[OPTION_SELECTOR_SLOTS];
     char group_color[CONFIG_COLOR_MAX_LEN];
     char option_background[CONFIG_COLOR_MAX_LEN];

@@ -27,6 +27,10 @@ available sources depend on the device:
   timestamps in seconds, not formatted dates.
 * `[shutter:tests]`: guided test definitions, with `id`, optional `title`,
   `shots_per_speed`, and `speed_count`
+* `[brew:recent_brews]`: up to 20 recent Coffee Scale records, newest first;
+  measurements and UTC timestamps may be unavailable
+* `[brew:templates]`: Coffee Scale templates, with stable `id`, `title`,
+  `description`, and `stage_count`
 * `[health:metrics]`: local device health; see [Display device health](#display-device-health)
 
 The default top label is `[item:title|Untitled]`. When a title is unavailable,

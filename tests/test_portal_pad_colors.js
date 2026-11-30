@@ -490,6 +490,8 @@ assert.strictEqual(backgroundReset.style.display, 'none');
     const selectorContext = {
         TextEncoder, Event: class { constructor(type) { this.type = type; } },
         PAD_FIRMWARE_DEFAULTS: { widget_track_color: '#111111', widget_option_selected_fg_color: '#FFFFFF', widget_option_selected_bg_color: '#00AA00' },
+        deviceInfoCache: { list_sources: [{ token: '[brew:templates]', title: 'Brew templates' }] },
+        padWorkspaceEdit() {},
         padGetEffectiveDefault: () => '#222222',
         padLabelToInput: value => value,
         padLabelFromInput: id => inputs.get(id).value,
@@ -505,6 +507,9 @@ assert.strictEqual(backgroundReset.style.display, 'none');
                     const container = { dataset: {}, querySelector: () => swatch };
                     inputs.set(id, {
                         id, value: '', checked: false, dataset: {}, container, swatch,
+                        children: [],
+                        replaceChildren() { this.children = []; },
+                        appendChild(child) { this.children.push(child); },
                         addEventListener(type, handler) { (listeners[type] ||= []).push(handler); },
                         dispatchEvent(event) { (listeners[event.type] || []).forEach(handler => handler(event)); },
                         closest() { return container; }
@@ -527,6 +532,7 @@ assert.strictEqual(backgroundReset.style.display, 'none');
         vm.runInContext(fs.readFileSync('src/app/web/' + file, 'utf8'), selectorContext);
     const editor = selectorContext.padWidgetEditor('option_selector');
     editor.init();
+    assert.strictEqual(inputs.get('pad-edit-option-collection').children.length, 2);
     selectorContext.padWidgetEditorsLoad({
         widget_type: 'option_selector',
         widget_option_group_color: '[pad:color]',
@@ -644,6 +650,19 @@ assert.strictEqual(backgroundReset.style.display, 'none');
     mode.value = 'local';
     inputs.get('pad-edit-option-1-value').value = '';
     assert.strictEqual(editor.actions.buildTap(), typedActions);
+    selectorContext.padWidgetEditorsLoad({
+        widget_type: 'option_selector', widget_option_mode: 'bound',
+        widget_data_binding: '[brew:templates]', widget_data_binding_2: '[brew:template]'
+    });
+    assert.strictEqual(inputs.get('pad-edit-option-collection').value, '[brew:templates]');
+    assert.strictEqual(inputs.get('pad-edit-option-source-group').hidden, true);
+    assert.strictEqual(inputs.get('pad-edit-option-selected-group').hidden, false);
+    const collection = {};
+    selectorContext.padWidgetEditorBuild(collection, editor);
+    assert.strictEqual(collection.widget_data_binding, '[brew:templates]');
+    assert.strictEqual(collection.widget_data_binding_2, '[brew:template]');
+    inputs.get('pad-edit-option-1-label').value = 'Static';
+    assert.throws(() => selectorContext.padWidgetEditorBuild({}, editor), /Remove static options/);
 }
 
 (async function testDefaultsSaveRebootWarning() {

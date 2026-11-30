@@ -17,7 +17,8 @@ Open the portal's Scale, Brews, and Brew Templates sections.
 1. Clear the platform and tare.
 2. In Scale, choose Calibrate to open the calibration panel.
 3. Place a known reference mass on the platform, enter its mass in grams, and
-   select Calibrate in that panel. Wait for the success message.
+   select Calibrate in that panel. Wait for the success message; acceptance of
+   the request does not mean sampling and saving have finished.
 4. Remove/reapply it and verify both zero and reference readings.
 5. Choose Stable, Balanced, or Responsive filtering, then save.
 
@@ -38,25 +39,52 @@ not weight. A displayed target is guidance, not a valve controller.
 Do not leave a pour unattended while waiting for automatic completion.
 
 Use supported Brew actions from pads or physical controls.
-Live `[brew:...]` values include selected brew, stage, time, target/captured
-weights, and flow; consult the device Binding reference.
+Use `[scale:weight]` and `[scale:flow_rate]` for live readings.
+`[brew:...]` values provide the selected brew, stage, time, targets, captured
+weights, and progress; consult the device Binding reference.
 To choose a template from a pad, add a Brew action and select it under
 **Set Template** in the **Command** menu. Changing the template resets an
 active brew, so finish and verify its record first.
 
 ## Review and preserve records
 
-Completion/stop saves the brew record with its sampled weight/flow series,
-captures, and markers. In Brews, open a record to inspect charts and Export or
+Completion/stop queues a brew record with its sampled weight/flow series,
+captures, and markers. Saving waits while an update owns storage. Use the
+`[brew:save_status]` binding or the MCP brew status to check for `pending`,
+`failed`, or `none`. A failed report remains in memory until you use the
+**Retry brew save** or **Discard unsaved brew** action, or the corresponding
+MCP command. Resolve the failure before starting another brew; a restart or
+power loss does not preserve an unsaved report.
+
+In Brews, open a record to inspect charts and Export or
 Delete. Export All/Import handles collections; Clear All is destructive.
-The store is bounded and can evict old records. Export valuable brews outside
-the device, and do not assume a configuration backup includes log history.
+If a record cannot be read, the list reports how many records were skipped.
+An import reports partial failures alongside the number imported.
+Fix any storage problem, then retry only failed entries; do not reimport
+entries that already succeeded.
+The store normally retains up to 200 records, evicting the oldest after a new
+brew is saved. If cleanup fails, the new record is kept and later saves retry
+cleanup. Export valuable brews outside the device, and do not assume a
+configuration backup includes log history.
+
+On a pad, a [List](../../widgets/list.md) can display the newest 20 records
+using `[brew:recent_brews]`. The source includes `id`, `title`, `duration_ms`,
+`water_g`, `dose_g`, `ratio`, and `recorded_at`. Measurements and timestamps
+may be unavailable; `recorded_at` is UTC Unix seconds when known. Use Brews
+in the portal to browse the full history.
+
+To choose a template from a List, select `[brew:templates]` as its source and
+add **Set brew template** as an item action. Set the template argument to the
+dynamic value `[item:id]`. Template IDs remain stable when their order changes.
+An [Option selector](../../widgets/option-selector.md#choose-from-a-list-source)
+can use the same source and action, with `[brew:template]` as its selected ID
+source in Bound mode.
 
 ## Customize a workflow
 
 Use [brew template authoring](templates.md) for the user-uploaded JSON language.
 Inspect/download a built-in template before adapting it.
-Uploading/reloading/deleting templates can stop an active brew to replace the
-template registry. Finish and verify its saved record first.
+Uploading or deleting a template does not change a running brew or a report
+awaiting storage. The next brew uses the updated template registry.
 
 [Specialized workflows](../README.md) | [User guides](../../README.md)

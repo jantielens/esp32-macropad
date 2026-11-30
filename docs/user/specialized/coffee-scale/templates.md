@@ -8,9 +8,14 @@ brewing workflow. A user-authored JSON template lets you adapt that workflow,
 including when a stage advances manually, by weight, or by elapsed time.
 
 Open Brew Templates to inspect stages/Raw JSON or Download a template.
-Finish any active brew before Upload Template, reload, or deletion.
 Use a distinct internal name: a custom template with a built-in name overrides
 it; deleting that override restores the built-in.
+Changes affect the next brew. A running brew and a finished report awaiting
+storage keep their original template snapshots.
+If an upload or deletion fails, repair storage and retry the operation.
+The current registry is retained after a failed upload, but a completed file
+replacement can still appear after restart if only backup cleanup failed.
+Retrying after storage is repaired also cleans up preserved backups.
 
 ## Start with a small template
 

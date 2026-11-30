@@ -166,6 +166,9 @@ async function brewLoadList() {
         brewListData = await resp.json();
         brewRenderCards(brewListData.brews);
         brewUpdateStats(brewListData.brews);
+        if (brewListData.skipped && typeof showMessage === 'function') {
+            showMessage(brewListData.skipped + ' brew(s) could not be read', 'error');
+        }
     } catch (err) {
         console.error('brewLoadList error:', err);
         document.getElementById('brew-cards').innerHTML =
@@ -396,7 +399,15 @@ async function brewImport(file) {
         });
         if (!resp.ok) throw new Error('Import failed');
         const result = await resp.json();
-        if (typeof showMessage === 'function') showMessage('Imported ' + result.imported + ' brew(s)', 'success');
+        if (typeof showMessage === 'function') {
+            if (result.ok === false) {
+                showMessage('Imported ' + result.imported + ' brew(s); ' +
+                    result.invalid + ' invalid, ' + result.failed +
+                    ' failed. Retry only failed records; do not reimport successful records.', 'error');
+            } else {
+                showMessage('Imported ' + result.imported + ' brew(s)', 'success');
+            }
+        }
         brewLoadList();
     } catch (err) {
         console.error('brewImport error:', err);
