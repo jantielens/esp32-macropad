@@ -1,176 +1,1282 @@
 {
   "schema": 1,
-  "catalog_version": "coffee-scale-1",
-  "recipes": [{
-    "id": "coffee-brew-guide",
-    "name": "Coffee Scale Brew Guide",
-    "description": "A shared 4x8 guided brew pad for Coffee Scale firmware, with planned weight progress, flow guidance, positive flow history, stage time, and completion-only navigation. Requires separate template chooser and summary pads.",
-    "requires": ["display"],
-    "confirmation": "Requires Coffee Scale firmware with planned weight intervals, positive flow, and Gauge target visibility. Install at the top-left of an empty 4x8 pad. Existing pad settings and Overlay buttons are retained.",
-    "parameters": [
-      {"id": "chooser_screen", "label": "Template chooser screen ID", "type": "string", "default": "pad_1", "description": "Existing template chooser screen. Screen IDs use zero-based pad numbers."},
-      {"id": "summary_screen", "label": "Brew summary screen ID", "type": "string", "default": "pad_3", "description": "Existing summary screen containing a Table bound to [brew:summary_json]."},
-      {"id": "stage_portion", "label": "Stage-relative weight progress", "type": "number", "default": 1, "description": "Use 1 for the planned stage portion or 0 for cumulative scale weight."}
-    ],
-    "provision": {
-      "pad": {
-        "bindings": {
-          "stage_portion": "[expr:${stage_portion}]",
-          "weight_value": "[expr:[pad:stage_portion]?[brew:stage_weight_added]:[scale:weight]]",
-          "weight_target": "[expr:[pad:stage_portion]?[brew:stage_weight_amount]:[brew:stage_weight_target]]",
-          "weight_visible": "[expr:[pad:weight_target]>0?\"enabled\":\"hidden\"]",
-          "flow_visible": "[expr:[brew:stage_flow_target]>0?\"enabled\":\"hidden\"]",
-          "time_visible": "[expr:[brew:stage_time_target]>0?\"enabled\":\"hidden\"]",
-          "flow_guidance": "[brew:stage_flow_guidance_active]",
-          "flow_color": "[expr:[pad:flow_guidance]?\"#5EEAD4\":\"#94A3B8\"]",
-          "flow_caption": "[expr:[pad:flow_guidance]?[brew:stage_flow_target;Target %.1f g/s]:\"Flow only\"]",
-          "brew_finished": "[expr:[brew:active]?0:([brew:stage]==\"Done\"?1:0)]",
-          "end_actions_visible": "[expr:[pad:brew_finished]?\"enabled\":\"hidden\"]",
-          "primary_state": "[expr:[pad:brew_finished]?\"hidden\":([brew:advance_state]==\"automatic\"?\"disabled\":\"enabled\")]"
+  "catalog_version": "coffee-scale-3",
+  "recipes": [
+    {
+      "id": "coffee-brew-workflow",
+      "name": "Coffee Scale Brew Workflow",
+      "description": "Complete free-weighing Home, scale Settings, brew template chooser, guided brew, and summary pads with linked navigation, weight and flow visualizations, calibration controls, save retry, and a shared named-color palette.",
+      "mode": "full",
+      "device_classes": [
+        "SCALE"
+      ],
+      "requires": [
+        "display",
+        "ttf_fonts"
+      ],
+      "fonts": [
+        {
+          "name": "atkinsonhyperlegiblenext",
+          "url": "https://fonts.gstatic.com/s/atkinsonhyperlegiblenext/v7/NaP4cYPdHfdVxJw0IfIP0lvYFqijb-UxCtm5_wdGscKFt4tOOfV4ZmW37LQhtA.ttf"
         }
-      }
-    },
-    "post_install": {
-      "message": "In Pad Editor, use a 4x8 grid and set row heights to 1:80, 2:96, 3:80, 4:160, 5:64, 7:80, 8:52 for a 480x800 portrait display; row 6 stays Auto. Adjust sizes for other displays. Disable pad button shadows if desired. Verify the chooser and summary destinations. Templates and those destination pads are not installed.",
-      "links": [{"label": "Open Pad Editor", "fragment": "pad-editor"}, {"label": "Brew Templates", "fragment": "brew-templates"}]
-    },
-    "layout": {
-      "buttons": [
+      ],
+      "confirmation": "Replaces five complete pads and installs the coffee-* named colors. Sets the device-wide default font to Atkinson Hyperlegible Next with a 26 px base text size, and pad spacing/insets to match this design; other pads inheriting these settings also change. Reboot manually if typography changes; installation does not reboot automatically. Fixed grids target a 480x800 portrait display. Brew templates, records, and scale calibration are not changed.",
+      "provision": {
+        "components": {
+          "fonts": {
+            "default_font": "atkinsonhyperlegiblenext",
+            "base_text_size": 26
+          },
+          "pad-defaults": {
+            "button_spacing_px": 6,
+            "pad_inset_top_px": 0,
+            "pad_inset_right_px": 0,
+            "pad_inset_bottom_px": 0,
+            "pad_inset_left_px": 0,
+            "pixel_shift_distance_px": 4
+          },
+          "named-colors": {
+            "coffee-bg": "#000000",
+            "coffee-text": "#FFFFFF",
+            "coffee-muted": "#A1A1AA",
+            "coffee-line": "#303038",
+            "coffee-action": "#F4B860",
+            "coffee-nav": "#263B46",
+            "coffee-data": "#B8C99D",
+            "coffee-danger": "#FB7185",
+            "coffee-hero": "#7E633A"
+          }
+        }
+      },
+      "post_install": {
+        "message": "Open Home for free weighing or Guided brews to choose an installed template. All five pads use your selected destination mapping. Settings offers reference-mass adjustment, Tare, and confirmation-protected Calibrate; calibration is never run by installation. For calibration, empty and tare the platform, place the exact selected known mass, let it settle, then Calibrate and verify zero and reference readings. Atkinson Hyperlegible Next is installed or reused and selected as the device-wide default with a 26 px base text size. Reboot manually if typography changed. This recipe does not install brew templates or change calibration or records. Adjust row heights for displays other than 480x800.",
+        "links": [
+          {
+            "label": "Open Pad Editor",
+            "fragment": "pad-editor"
+          },
+          {
+            "label": "Brew Templates",
+            "fragment": "brew-templates"
+          },
+          {
+            "label": "Fonts and typography",
+            "fragment": "fonts"
+          }
+        ]
+      },
+      "pads": [
         {
-          "col_offset": 0, "row_offset": 0, "col_span": 4,
-          "label_top": "[brew:error]",
-          "label_center": "[brew:display_name|Guided brew]",
-          "label_bottom": "[expr:[brew:active]?[brew:stage]:\"\"]",
-          "label_top_style": "font_size:16;align:center;mode:wrap;color:#FDA4AF",
-          "label_center_style": "font_size:24;align:center;mode:wrap;color:#E2E8F0",
-          "label_bottom_style": "font_size:16;align:center;mode:wrap;color:#5EEAD4",
-          "bg_color": "#000000", "content_pad": "4"
+          "id": "home",
+          "config": {
+            "layout": "grid",
+            "cols": 4,
+            "rows": 8,
+            "row_heights_px": [
+              72,
+              140,
+              200,
+              0,
+              0,
+              0,
+              0,
+              80
+            ],
+            "name": "Scale - Home",
+            "button_shadow": "disabled",
+            "bg_color": "[color:coffee-bg]",
+            "action_format_version": 1,
+            "buttons": [
+              {
+                "col": 2,
+                "row": 2,
+                "col_span": 2,
+                "label_top": "TREND (g/s)",
+                "label_bottom": "Last 60 s",
+                "reserve_label_slots": false,
+                "label_top_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "widget_position": "overlay-top-left",
+                "group_size_pct": 44,
+                "icon_color": "[color:coffee-text]",
+                "widget_type": "sparkline",
+                "widget_data_binding": "[scale:flow_rate]",
+                "widget_sparkline_line_color": "[color:coffee-data]",
+                "widget_sparkline_ref_1_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_1_pattern": 0,
+                "widget_sparkline_line_color_2": "[color:coffee-data]",
+                "widget_sparkline_ref_2_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_2_pattern": 0,
+                "widget_sparkline_line_color_3": "[color:coffee-data]",
+                "widget_sparkline_ref_3_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_3_pattern": 0,
+                "widget_sparkline_min_label_color": "[color:coffee-muted]",
+                "widget_sparkline_max_label_color": "[color:coffee-muted]",
+                "widget_sparkline_height_pct": 100,
+                "widget_sparkline_line_width": 2,
+                "widget_sparkline_line_offset": 0,
+                "widget_sparkline_smooth": 0,
+                "widget_sparkline_fill_opacity": 12,
+                "widget_sparkline_marker_size_min": 0,
+                "widget_sparkline_marker_size_max": 0,
+                "widget_sparkline_current_dot": 4,
+                "widget_sparkline_label_width": 0,
+                "widget_sparkline_unified_scale": true,
+                "widget_sparkline_ref_in_view": false,
+                "widget_sparkline_window": 60,
+                "widget_sparkline_slots": 120,
+                "widget_sparkline_min": 0
+              },
+              {
+                "col": 0,
+                "row": 3,
+                "col_span": 4,
+                "label_top": "WEIGHT TREND (g)",
+                "label_bottom": "Last 60 s",
+                "reserve_label_slots": false,
+                "label_top_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "widget_position": "overlay-top-left",
+                "group_size_pct": 44,
+                "icon_color": "[color:coffee-text]",
+                "widget_type": "sparkline",
+                "widget_data_binding": "[scale:weight]",
+                "widget_sparkline_line_color": "[color:coffee-data]",
+                "widget_sparkline_ref_1_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_1_pattern": 0,
+                "widget_sparkline_line_color_2": "[color:coffee-data]",
+                "widget_sparkline_ref_2_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_2_pattern": 0,
+                "widget_sparkline_line_color_3": "[color:coffee-data]",
+                "widget_sparkline_ref_3_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_3_pattern": 0,
+                "widget_sparkline_min_label_color": "[color:coffee-muted]",
+                "widget_sparkline_max_label_color": "[color:coffee-muted]",
+                "widget_sparkline_height_pct": 100,
+                "widget_sparkline_line_width": 2,
+                "widget_sparkline_line_offset": 0,
+                "widget_sparkline_smooth": 0,
+                "widget_sparkline_fill_opacity": 12,
+                "widget_sparkline_marker_size_min": 0,
+                "widget_sparkline_marker_size_max": 0,
+                "widget_sparkline_current_dot": 4,
+                "widget_sparkline_label_width": 0,
+                "widget_sparkline_unified_scale": true,
+                "widget_sparkline_ref_in_view": false,
+                "widget_sparkline_window": 60,
+                "widget_sparkline_slots": 120,
+                "row_span": 4
+              },
+              {
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 7,
+                "col_span": 2,
+                "label_center": "Guided brews",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_chooser}"
+                    }
+                  }
+                ]
+              },
+              {
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 2,
+                "row": 7,
+                "col_span": 1,
+                "label_center": "Settings",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_settings}"
+                    }
+                  }
+                ]
+              },
+              {
+                "bg_color": "[color:coffee-action]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:22;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 3,
+                "row": 7,
+                "label_center": "Tare",
+                "btn_state": "[expr:[scale:available]==\"ON\"&&[scale:status]==\"idle\"?\"enabled\":\"disabled\"]",
+                "actions": [
+                  {
+                    "op": "scale.tare",
+                    "args": {}
+                  }
+                ]
+              },
+              {
+                "col": 0,
+                "row": 0,
+                "col_span": 4,
+                "row_span": 2,
+                "label_top": "WEIGHT",
+                "label_center": "[scale:weight;%.1f] g",
+                "label_bottom": "[scale:status]",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:120;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-text]",
+                "bg_color": "[color:coffee-hero]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 0,
+                "row": 2,
+                "col_span": 2,
+                "label_top": "FLOW (g/s)",
+                "label_center": "[scale:flow_rate;%.1f]",
+                "label_bottom": "Live flow",
+                "reserve_label_slots": true,
+                "label_top_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "label_center_style": "font_size:40;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "widget_position": "overlay-center",
+                "group_size_pct": 44,
+                "icon_color": "[color:coffee-text]",
+                "widget_type": "gauge",
+                "widget_data_binding": "[scale:positive_flow_rate]",
+                "widget_arc_color": "[color:coffee-data]",
+                "widget_arc_color_2": "[color:coffee-data]",
+                "widget_arc_color_3": "[color:coffee-data]",
+                "widget_arc_color_4": "[color:coffee-data]",
+                "widget_gauge_min": 0,
+                "widget_gauge_max": 20,
+                "widget_gauge_degrees": 280,
+                "widget_gauge_start_angle": 130,
+                "widget_gauge_zero_centered": false,
+                "widget_gauge_dual_binding_pair_1": false,
+                "widget_gauge_dual_binding_pair_2": false,
+                "widget_gauge_show_needle": true,
+                "widget_anim_ms": 100,
+                "widget_gauge_arc_width_pct": 16,
+                "widget_gauge_ticks": 3,
+                "widget_gauge_needle_width": 2,
+                "widget_gauge_needle_cutoff_pct": 80,
+                "widget_gauge_tick_width": 1,
+                "widget_gauge_marker_visible": "0",
+                "widget_gauge_marker_zone_deg": 0,
+                "widget_gauge_marker_tick_width": 2,
+                "widget_gauge_track_color": "[color:coffee-line]",
+                "widget_gauge_needle_color": "[color:coffee-text]",
+                "widget_gauge_tick_color": "[color:coffee-muted]",
+                "widget_gauge_marker_tick_color": "[color:coffee-action]",
+                "widget_gauge_marker_zone_color": "[color:coffee-action]"
+              }
+            ]
+          }
         },
         {
-          "col_offset": 0, "row_offset": 1, "col_span": 2,
-          "label_top": "WEIGHT",
-          "label_center": "[scale:weight;%.1f] g",
-          "label_bottom": "[expr:[brew:dose]>0?[brew:dose;Dose %.1f g]:\"\"]",
-          "label_top_style": "font_size:16;align:center;color:#94A3B8",
-          "label_center_style": "font_size:40;align:center;color:#E2E8F0",
-          "label_bottom_style": "font_size:18;align:center;color:#94A3B8",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "4"
+          "id": "chooser",
+          "config": {
+            "name": "Brew templates",
+            "layout": "grid",
+            "cols": 4,
+            "rows": 8,
+            "action_format_version": 1,
+            "button_shadow": "disabled",
+            "buttons": [
+              {
+                "col": 0,
+                "row": 1,
+                "col_span": 4,
+                "row_span": 6,
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:24;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "corner_radius": "12",
+                "content_pad": "0",
+                "actions": [
+                  {
+                    "op": "brew.template.set",
+                    "args": {
+                      "template": {
+                        "$template": "[item:id]"
+                      }
+                    }
+                  },
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_guide}"
+                    }
+                  }
+                ],
+                "widget_type": "list",
+                "widget_list_id": "brew_templates",
+                "widget_data_binding": "[brew:templates]",
+                "widget_list_label_top": "[item:title]",
+                "widget_list_label_bottom": "[item:stage_count] stages  -  [item:description]",
+                "widget_list_style_top": "font_size:27;align:left;mode:wrap;color:[color:coffee-bg]",
+                "widget_list_style_bottom": "font_size:17;align:left;mode:wrap;color:[color:coffee-bg]",
+                "widget_list_border_width": 0,
+                "widget_list_allow_selection": false,
+                "widget_list_visible_items": 5,
+                "widget_list_padding": 16,
+                "widget_list_spacing": 12,
+                "widget_list_radius": 14,
+                "widget_list_show_navigation": false,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "widget_list_bg_color": "[color:coffee-action]",
+                "widget_list_border_color": "[color:coffee-action]",
+                "widget_list_selected_bg_color": "[color:coffee-action]",
+                "widget_list_selected_border_color": "[color:coffee-data]",
+                "widget_list_selected_border_width": 2,
+                "widget_list_selected_top_color": "[color:coffee-bg]",
+                "widget_list_selected_bottom_color": "[color:coffee-bg]",
+                "widget_list_indicator_track_color": "[color:coffee-line]",
+                "widget_list_indicator_color": "[color:coffee-data]"
+              },
+              {
+                "col": 0,
+                "row": 0,
+                "col_span": 4,
+                "label_top": "PREPARE",
+                "label_center": "Choose your brew",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:wrap;color:[color:coffee-text]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "icon_color": "[color:coffee-text]",
+                "border_width": "0"
+              },
+              {
+                "col": 0,
+                "row": 7,
+                "label_center": "Home",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "corner_radius": "12",
+                "content_pad": "2",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_home}"
+                    }
+                  }
+                ],
+                "icon_color": "[color:coffee-text]",
+                "border_width": "0"
+              }
+            ],
+            "row_heights_px": [
+              104,
+              100,
+              80,
+              200,
+              64,
+              0,
+              0,
+              0
+            ],
+            "bg_color": "[color:coffee-bg]",
+            "overlay_buttons": [
+              {
+                "col": 1,
+                "row": 7,
+                "col_span": 3,
+                "label_center": "Resume brew",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_guide}"
+                    }
+                  }
+                ],
+                "btn_state": "[expr:[brew:active]?\"enabled\":\"hidden\"]",
+                "bg_color": "[color:coffee-action]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-bg]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "4",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "row_span": 1
+              }
+            ]
+          }
         },
         {
-          "col_offset": 2, "row_offset": 1, "col_span": 2,
-          "label_top": "BREW TIME",
-          "label_center": "[expr:duration([brew:timer_ms],\"ms\")]",
-          "label_top_style": "font_size:16;align:center;color:#94A3B8",
-          "label_center_style": "font_size:40;align:center;color:#E2E8F0",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "4"
+          "id": "guide",
+          "config": {
+            "layout": "grid",
+            "cols": 4,
+            "rows": 8,
+            "row_heights_px": [
+              104,
+              100,
+              80,
+              200,
+              64,
+              0,
+              0,
+              0
+            ],
+            "name": "Brew - Guide",
+            "button_shadow": "disabled",
+            "bindings": {
+              "stage_portion": "0",
+              "weight_value": "[expr:[pad:stage_portion]?[brew:stage_weight_added]:[scale:weight]]",
+              "weight_target": "[expr:[pad:stage_portion]?[brew:stage_weight_amount]:[brew:stage_weight_target]]",
+              "weight_visible": "[expr:[brew:stage_weight_target]>0?\"enabled\":\"hidden\"]",
+              "flow_visible": "[expr:[brew:stage_flow_target]>0?\"enabled\":\"hidden\"]",
+              "time_visible": "[expr:[brew:stage_time_target]>0?\"enabled\":\"hidden\"]",
+              "flow_guidance": "[brew:stage_flow_guidance_active]",
+              "flow_color": "[expr:[pad:flow_guidance]?[color:coffee-data]:[color:coffee-muted]]",
+              "flow_caption": "[expr:[pad:flow_guidance]?[brew:stage_flow_target;Aim %.1f]:\"Flow only\"]",
+              "brew_finished": "[expr:[brew:active]?0:([brew:stage]==\"Done\"?1:0)]",
+              "primary_state": "[expr:[pad:brew_finished]?\"hidden\":([brew:advance_state]==\"automatic\"?\"disabled\":\"enabled\")]",
+              "weight_max": "[expr:max(1,([pad:stage_portion]?[brew:stage_weight_amount]:[brew:stage_weight_target])*1.1)]"
+            },
+            "action_format_version": 1,
+            "buttons": [
+              {
+                "col": 0,
+                "row": 0,
+                "col_span": 4,
+                "label_top": "[brew:error|]",
+                "label_center": "[expr:[pad:brew_finished]?\"Brew complete\":[brew:display_name|Guided brew]]",
+                "label_bottom": "[expr:[pad:brew_finished]?[brew:display_name|Guided brew]:([brew:active]?[brew:stage]:\"\")]",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-danger]",
+                "label_center_style": "font_size:28;align:center;mode:wrap;color:[expr:[pad:brew_finished]?[color:coffee-data]:[color:coffee-text]]",
+                "label_bottom_style": "font_size:16;align:center;mode:wrap;color:[color:coffee-data]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "content_pad": "4",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12"
+              },
+              {
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:12;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:22;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:13;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 2,
+                "col_span": 4,
+                "label_center": "[pad:weight_value;%.0f] / [pad:weight_target;%.0f] g",
+                "label_bottom": "[brew:stage_weight_remaining;%.0f g left]",
+                "widget_type": "bar_chart",
+                "group_size_pct": 40,
+                "widget_data_binding": "[pad:weight_value]",
+                "widget_bar_min": 0,
+                "widget_bar_max": "[pad:weight_max]",
+                "widget_orientation": "horizontal",
+                "widget_bar_color": "[expr:[brew:stage_weight_remaining]>0?[color:coffee-action]:[color:coffee-data]]",
+                "widget_bar_bg_color": "[color:coffee-line]",
+                "widget_bar_marker_value": "[pad:weight_target]",
+                "widget_bar_marker_color": "[color:coffee-text]",
+                "widget_bar_marker_width": 2,
+                "widget_bar_width_pct": 65,
+                "widget_anim_ms": 100,
+                "btn_state": "[pad:weight_visible]",
+                "label_top": "[expr:[pad:stage_portion]?\"STAGE WEIGHT\":\"TOTAL WEIGHT\"]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "widget_bar_tick_color": "[color:coffee-muted]",
+                "widget_bar_marker_zone_color": "[color:coffee-action]",
+                "widget_bar_color_2": "[color:coffee-data]",
+                "widget_bar_color_3": "[color:coffee-data]",
+                "widget_bar_color_4": "[color:coffee-data]"
+              },
+              {
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "8",
+                "label_top_style": "font_size:12;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:20;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 4,
+                "col_span": 4,
+                "label_top": "[expr:[brew:stage_transition|]==\"time\"?\"AUTO STAGE TIME\":\"ADVISORY STAGE TIME\"]",
+                "label_center": "[expr:duration([brew:stage_time_remaining],\"s\")]",
+                "group_size_pct": 30,
+                "widget_type": "progress",
+                "widget_data_binding": "[brew:stage_time_pct]",
+                "widget_progress_min": "0",
+                "widget_progress_max": "100",
+                "widget_progress_units": "20",
+                "widget_progress_layout": "horizontal",
+                "widget_progress_shape": "circle",
+                "widget_progress_inactive_style": "filled",
+                "widget_progress_inactive_size": 45,
+                "widget_progress_active_color": "[color:coffee-data]",
+                "widget_progress_inactive_color": "[color:coffee-line]",
+                "widget_progress_partial": "fill",
+                "widget_progress_effect": "fade",
+                "widget_anim_ms": 100,
+                "btn_state": "[pad:time_visible]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "widget_progress_active_color_2": "[color:coffee-data]",
+                "widget_progress_active_color_3": "[color:coffee-data]",
+                "widget_progress_active_color_4": "[color:coffee-data]"
+              },
+              {
+                "col": 1,
+                "row": 7,
+                "col_span": 3,
+                "label_center": "[brew:next_label]",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "actions": [
+                  {
+                    "op": "brew.advance",
+                    "args": {}
+                  }
+                ],
+                "btn_state": "[pad:primary_state]",
+                "bg_color": "[expr:[brew:next_label|]==\"Stop\"?[color:coffee-danger]:[color:coffee-action]]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-bg]",
+                "icon_color": "[color:coffee-bg]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "4",
+                "row_span": 1
+              },
+              {
+                "col": 0,
+                "row": 7,
+                "col_span": 1,
+                "label_center": "Templates",
+                "content_pad": "2",
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_chooser}"
+                    }
+                  }
+                ]
+              },
+              {
+                "col": 0,
+                "row": 5,
+                "col_span": 4,
+                "row_span": 2,
+                "label_center": "[expr:[brew:instruction|]==\"Brew complete.\"?\"\":[brew:instruction|]]",
+                "label_center_style": "font_size:21;align:center;mode:wrap;color:[color:coffee-text]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "corner_radius": "12",
+                "content_pad": "8",
+                "icon_color": "[color:coffee-text]",
+                "icon_scale_pct": 50,
+                "btn_state": "[expr:[brew:instruction|]!=\"\"?\"enabled\":\"hidden\"]",
+                "border_width": "0"
+              },
+              {
+                "col": 2,
+                "row": 3,
+                "col_span": 2,
+                "label_top": "TREND (g/s)",
+                "label_center": "[scale:positive_flow_rate;%.1f]",
+                "label_bottom": "Last 60 s",
+                "reserve_label_slots": true,
+                "label_top_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "widget_position": "overlay-top-left",
+                "group_size_pct": 44,
+                "icon_color": "[color:coffee-text]",
+                "widget_type": "sparkline",
+                "widget_data_binding": "[scale:positive_flow_rate]",
+                "widget_sparkline_line_color": "[color:coffee-data]",
+                "widget_sparkline_ref_1_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_1_pattern": 0,
+                "widget_sparkline_line_color_2": "[color:coffee-data]",
+                "widget_sparkline_ref_2_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_2_pattern": 0,
+                "widget_sparkline_line_color_3": "[color:coffee-data]",
+                "widget_sparkline_ref_3_color": "[color:coffee-muted]",
+                "widget_sparkline_ref_3_pattern": 0,
+                "widget_sparkline_min": 0,
+                "widget_sparkline_min_label_color": "[color:coffee-muted]",
+                "widget_sparkline_max_label_color": "[color:coffee-muted]",
+                "widget_sparkline_height_pct": 100,
+                "widget_sparkline_line_width": 2,
+                "widget_sparkline_line_offset": 0,
+                "widget_sparkline_smooth": 0,
+                "widget_sparkline_fill_opacity": 12,
+                "widget_sparkline_marker_size_min": 0,
+                "widget_sparkline_marker_size_max": 0,
+                "widget_sparkline_current_dot": 4,
+                "widget_sparkline_label_width": 0,
+                "widget_sparkline_unified_scale": true,
+                "widget_sparkline_ref_in_view": false,
+                "widget_sparkline_window": 60,
+                "widget_sparkline_slots": 120,
+                "btn_state": "[expr:[brew:active]?\"enabled\":\"hidden\"]"
+              },
+              {
+                "col": 0,
+                "row": 3,
+                "col_span": 2,
+                "label_top": "FLOW (g/s)",
+                "label_center": "[scale:positive_flow_rate;%.1f]",
+                "label_bottom": "[pad:flow_caption]",
+                "reserve_label_slots": true,
+                "label_top_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:12;align:center;mode:clip;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "widget_position": "overlay-center",
+                "group_size_pct": 44,
+                "icon_color": "[color:coffee-text]",
+                "widget_type": "gauge",
+                "widget_data_binding": "[scale:positive_flow_rate]",
+                "widget_arc_color": "[pad:flow_color]",
+                "widget_arc_color_2": "[color:coffee-data]",
+                "widget_arc_color_3": "[color:coffee-data]",
+                "widget_arc_color_4": "[color:coffee-data]",
+                "widget_gauge_min": 0,
+                "widget_gauge_max": "[expr:max(1,[brew:stage_flow_target]*2)]",
+                "widget_gauge_degrees": 280,
+                "widget_gauge_start_angle": 130,
+                "widget_gauge_zero_centered": false,
+                "widget_gauge_dual_binding_pair_1": false,
+                "widget_gauge_dual_binding_pair_2": false,
+                "widget_gauge_show_needle": true,
+                "widget_anim_ms": 100,
+                "widget_gauge_arc_width_pct": 16,
+                "widget_gauge_ticks": 3,
+                "widget_gauge_needle_width": 2,
+                "widget_gauge_needle_cutoff_pct": 80,
+                "widget_gauge_tick_width": 1,
+                "widget_gauge_marker_value": "[brew:stage_flow_target]",
+                "widget_gauge_marker_visible": "[pad:flow_guidance]",
+                "widget_gauge_marker_zone_deg": 12,
+                "widget_gauge_marker_tick_width": 2,
+                "widget_gauge_track_color": "[color:coffee-line]",
+                "widget_gauge_needle_color": "[color:coffee-text]",
+                "widget_gauge_tick_color": "[color:coffee-muted]",
+                "widget_gauge_marker_tick_color": "[color:coffee-action]",
+                "widget_gauge_marker_zone_color": "[color:coffee-action]",
+                "btn_state": "[pad:flow_visible]"
+              },
+              {
+                "col": 0,
+                "row": 1,
+                "col_span": 2,
+                "label_top": "WEIGHT",
+                "label_center": "[scale:weight;%.1f] g",
+                "label_bottom": "[expr:[brew:dose]>0?[brew:dose;Dose %.1f g]:\"\"]",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:50;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-text]",
+                "bg_color": "[color:coffee-hero]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "icon_color": "[color:coffee-text]",
+                "content_pad": "4"
+              },
+              {
+                "col": 2,
+                "row": 1,
+                "col_span": 2,
+                "label_top": "BREW TIME",
+                "label_center": "[expr:duration([brew:timer_ms],\"ms\")]",
+                "reserve_label_slots": true,
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:50;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "icon_color": "[color:coffee-text]",
+                "content_pad": "4"
+              }
+            ],
+            "bg_color": "[color:coffee-bg]",
+            "overlay_buttons": [
+              {
+                "col": 1,
+                "row": 7,
+                "col_span": 3,
+                "label_center": "Review summary",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_summary}"
+                    }
+                  }
+                ],
+                "btn_state": "[expr:[pad:brew_finished]?\"enabled\":\"hidden\"]",
+                "bg_color": "[color:coffee-action]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-bg]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "4",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "row_span": 1
+              }
+            ]
+          }
         },
         {
-          "col_offset": 0, "row_offset": 2, "col_span": 4,
-          "label_top": "[expr:[pad:stage_portion]?\"STAGE WEIGHT\":\"TOTAL WEIGHT\"]",
-          "label_center": "[pad:weight_value;%.0f] / [pad:weight_target;%.0f] g",
-          "label_bottom": "[brew:stage_weight_remaining;%.0f g left]",
-          "label_top_style": "font_size:14;align:center;color:#94A3B8",
-          "label_center_style": "font_size:22;align:center;color:#E2E8F0",
-          "label_bottom_style": "font_size:14;align:center;color:#94A3B8",
-          "widget_type": "bar_chart", "group_size_pct": 40,
-          "widget_data_binding": "[pad:weight_value]",
-          "widget_bar_min": "0", "widget_bar_max": "[expr:max(1,[pad:weight_target]*1.1)]",
-          "widget_orientation": "horizontal",
-          "widget_bar_color": "[expr:[brew:stage_weight_remaining]>0?\"#FBBF24\":\"#5EEAD4\"]",
-          "widget_bar_bg_color": "#1E293B",
-          "widget_bar_marker_value": "[pad:weight_target]", "widget_bar_marker_color": "#F8FAFC",
-          "widget_bar_marker_width": 2, "widget_bar_width_pct": 65, "widget_anim_ms": 100,
-          "btn_state": "[pad:weight_visible]",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
+          "id": "summary",
+          "config": {
+            "name": "Brew - Summary",
+            "layout": "grid",
+            "cols": 4,
+            "rows": 8,
+            "action_format_version": 1,
+            "button_shadow": "disabled",
+            "buttons": [
+              {
+                "col": 0,
+                "row": 0,
+                "col_span": 4,
+                "row_span": 1,
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-data]",
+                "label_center_style": "font_size:25;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_top": "SUMMARY",
+                "label_center": "[brew:display_name|No brew selected]",
+                "label_bottom": "[expr:[pad:brew_finished]?\"Brew complete\":\"No completed brew\"]",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 0,
+                "row": 1,
+                "col_span": 2,
+                "row_span": 2,
+                "bg_color": "[color:coffee-hero]",
+                "bg_opacity": 100,
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:40;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_top": "COFFEE DOSE",
+                "label_center": "[brew:dose;%.1f] g",
+                "label_bottom": "",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 2,
+                "row": 1,
+                "col_span": 2,
+                "row_span": 2,
+                "bg_color": "[color:coffee-hero]",
+                "bg_opacity": 100,
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:40;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_top": "WATER",
+                "label_center": "[brew:water;%.0f] g",
+                "label_bottom": "",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 0,
+                "row": 3,
+                "col_span": 2,
+                "row_span": 2,
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:40;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_top": "RATIO (1:X)",
+                "label_center": "[brew:ratio;%.1f|---]",
+                "label_bottom": "",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 2,
+                "row": 3,
+                "col_span": 2,
+                "row_span": 2,
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:40;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_top": "BREW TIME",
+                "label_center": "[expr:duration([brew:timer_ms],\"ms\")]",
+                "label_bottom": "",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]"
+              },
+              {
+                "col": 0,
+                "row": 5,
+                "col_span": 4,
+                "row_span": 2,
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "10",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:20;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-danger]",
+                "label_top": "RECORD STATUS",
+                "label_center": "[expr:[brew:save_status]==\"failed\"?\"Save failed - retry below\":\"Brew error\"]",
+                "label_bottom": "[brew:error|]",
+                "border_color": "[color:coffee-line]",
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "btn_state": "[expr:[brew:save_status]==\"failed\"?\"enabled\":([brew:error|]!=\"\"?\"enabled\":\"hidden\")]"
+              },
+              {
+                "col": 0,
+                "row": 7,
+                "col_span": 1,
+                "label_center": "Templates",
+                "content_pad": "2",
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_chooser}"
+                    }
+                  }
+                ]
+              },
+              {
+                "col": 1,
+                "row": 7,
+                "col_span": 3,
+                "label_center": "New brew",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_chooser}"
+                    }
+                  }
+                ],
+                "btn_state": "[expr:[brew:save_status]==\"none\"?\"enabled\":\"hidden\"]",
+                "bg_color": "[color:coffee-action]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-bg]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "4",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "row_span": 1
+              }
+            ],
+            "row_heights_px": [
+              104,
+              100,
+              80,
+              200,
+              64,
+              0,
+              0,
+              0
+            ],
+            "bg_color": "[color:coffee-bg]",
+            "bindings": {
+              "brew_finished": "[expr:[brew:active]?0:([brew:stage]==\"Done\"?1:0)]"
+            },
+            "overlay_buttons": [
+              {
+                "col": 1,
+                "row": 7,
+                "col_span": 3,
+                "label_center": "Retry save",
+                "actions": [
+                  {
+                    "op": "brew.save.retry",
+                    "args": {}
+                  }
+                ],
+                "btn_state": "[expr:[brew:save_status]==\"failed\"?\"enabled\":\"hidden\"]",
+                "bg_color": "[color:coffee-danger]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-bg]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "4",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "row_span": 1
+              }
+            ]
+          }
         },
         {
-          "col_offset": 0, "row_offset": 3, "col_span": 2,
-          "label_top": "POUR FLOW",
-          "label_center": "[scale:positive_flow_rate;%.1f] g/s",
-          "label_bottom": "[pad:flow_caption]",
-          "label_top_style": "font_size:12;align:center;color:#94A3B8",
-          "label_center_style": "font_size:24;align:center;color:#E2E8F0",
-          "label_bottom_style": "font_size:12;align:center;color:#94A3B8",
-          "widget_type": "gauge", "group_size_pct": 35,
-          "widget_data_binding": "[scale:positive_flow_rate]",
-          "widget_gauge_min": "0", "widget_gauge_max": "[expr:max(1,[brew:stage_flow_target]*2)]",
-          "widget_gauge_degrees": 180, "widget_gauge_start_angle": 180,
-          "widget_gauge_arc_width_pct": 16, "widget_gauge_show_needle": true,
-          "widget_gauge_needle_width": 2, "widget_gauge_ticks": 3,
-          "widget_gauge_marker_value": "[brew:stage_flow_target]",
-          "widget_gauge_marker_visible": "[pad:flow_guidance]",
-          "widget_gauge_marker_zone_deg": 12,
-          "widget_gauge_marker_tick_color": "#FBBF24", "widget_gauge_marker_zone_color": "#FBBF24",
-          "widget_arc_color": "[pad:flow_color]", "widget_gauge_track_color": "#1E293B",
-          "widget_gauge_needle_color": "#F8FAFC", "widget_anim_ms": 100,
-          "btn_state": "[pad:flow_visible]",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
-        },
-        {
-          "col_offset": 2, "row_offset": 3, "col_span": 2,
-          "label_top": "FLOW TREND",
-          "label_center": "[scale:positive_flow_rate;%.1f] g/s",
-          "label_bottom": "Rolling 60 s",
-          "label_top_style": "font_size:12;align:center;color:#94A3B8",
-          "label_center_style": "font_size:24;align:center;color:#E2E8F0",
-          "label_bottom_style": "font_size:12;align:center;color:#94A3B8",
-          "widget_type": "sparkline", "group_size_pct": 35,
-          "widget_data_binding": "[scale:positive_flow_rate]",
-          "widget_sparkline_min": "0", "widget_sparkline_max": "",
-          "widget_sparkline_window": 60, "widget_sparkline_slots": 120,
-          "widget_sparkline_line_width": 2, "widget_sparkline_line_color": "#5EEAD4",
-          "widget_sparkline_current_dot": 4, "widget_sparkline_fill_opacity": 12,
-          "widget_sparkline_marker_size_min": 0, "widget_sparkline_marker_size_max": 0,
-          "btn_state": "[expr:[brew:active]?\"enabled\":\"hidden\"]",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "6"
-        },
-        {
-          "col_offset": 0, "row_offset": 4, "col_span": 4,
-          "label_top": "[expr:[brew:stage_transition|]==\"time\"?\"AUTO STAGE TIME\":\"ADVISORY STAGE TIME\"]",
-          "label_center": "[expr:duration([brew:stage_time_remaining],\"s\")]",
-          "label_top_style": "font_size:12;align:center;color:#94A3B8",
-          "label_center_style": "font_size:20;align:center;color:#E2E8F0",
-          "widget_type": "progress", "group_size_pct": 30,
-          "widget_data_binding": "[brew:stage_time_pct]",
-          "widget_progress_min": "0", "widget_progress_max": "100", "widget_progress_units": "20",
-          "widget_progress_layout": "horizontal", "widget_progress_shape": "circle",
-          "widget_progress_inactive_style": "filled", "widget_progress_inactive_size": 45,
-          "widget_progress_active_color": "#5EEAD4", "widget_progress_inactive_color": "#334155",
-          "widget_progress_partial": "fill", "widget_progress_effect": "fade", "widget_anim_ms": 100,
-          "btn_state": "[pad:time_visible]",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "corner_radius": "10", "content_pad": "8"
-        },
-        {
-          "col_offset": 0, "row_offset": 5, "col_span": 4,
-          "label_center": "[brew:instruction|]", "label_bottom": "[brew:stage_status|]",
-          "label_center_style": "font_size:22;align:center;mode:wrap;color:#E2E8F0",
-          "label_bottom_style": "font_size:16;align:center;mode:wrap;color:#5EEAD4",
-          "btn_state": "[expr:[brew:instruction|]!=\"\"?\"enabled\":([brew:stage_status|]!=\"\"?\"enabled\":([brew:stage_weight_target]>0?\"enabled\":\"hidden\"))]",
-          "bg_color": "#000000", "border_color": "#334155", "border_width": "1", "content_pad": "8"
-        },
-        {
-          "col_offset": 0, "row_offset": 6, "col_span": 4,
-          "label_center": "[brew:next_label]", "label_center_style": "font_size:42;align:center;mode:wrap",
-          "actions": [{"op": "brew.advance", "args": {}}], "btn_state": "[pad:primary_state]"
-        },
-        {
-          "col_offset": 0, "row_offset": 7,
-          "icon": {"catalog_id": "material-symbols:arrow-back", "kind": "mono"},
-          "actions": [{"op": "screen.back", "args": {}}]
-        },
-        {
-          "col_offset": 1, "row_offset": 7,
-          "label_center": "New brew", "label_center_style": "font_size:18;align:center;mode:wrap",
-          "content_pad": "2", "btn_state": "[pad:end_actions_visible]",
-          "actions": [{"op": "screen.open", "args": {"target": "${chooser_screen}"}}]
-        },
-        {
-          "col_offset": 2, "row_offset": 7, "col_span": 2,
-          "label_center": "Brew summary", "label_center_style": "font_size:18;align:center;mode:wrap",
-          "content_pad": "2", "btn_state": "[pad:end_actions_visible]",
-          "actions": [{"op": "screen.open", "args": {"target": "${summary_screen}"}}]
+          "id": "settings",
+          "config": {
+            "layout": "grid",
+            "cols": 4,
+            "rows": 8,
+            "row_heights_px": [
+              72,
+              104,
+              144,
+              0,
+              0,
+              0,
+              88,
+              72
+            ],
+            "name": "Scale - Settings",
+            "button_shadow": "disabled",
+            "bg_color": "[color:coffee-bg]",
+            "action_format_version": 1,
+            "buttons": [
+              {
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 0,
+                "col_span": 4,
+                "label_center": "Scale settings",
+                "label_bottom": "Calibrate with a known reference mass"
+              },
+              {
+                "bg_color": "[color:coffee-hero]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:40;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-text]",
+                "col": 0,
+                "row": 1,
+                "col_span": 4,
+                "label_top": "LIVE WEIGHT",
+                "label_center": "[scale:weight;%.1f] g",
+                "label_bottom": "[scale:status]"
+              },
+              {
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "2",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 2,
+                "col_span": 4,
+                "label_top": "REFERENCE MASS",
+                "label_center": "[scale:cal_weight;%.0f] g",
+                "label_bottom": "Inner: 1 g / Outer: 10 g",
+                "widget_type": "numericrocker",
+                "widget_numericrocker_axis": "horizontal",
+                "widget_numericrocker_small_step": 1,
+                "widget_numericrocker_large_step": 10,
+                "widget_numericrocker_zone_scale_pct": 100,
+                "widget_numericrocker_color": "#F4B860",
+                "widget_numericrocker_opacity": 255,
+                "widget_numericrocker_action": {
+                  "op": "scale.calibration.adjust_weight",
+                  "args": {
+                    "grams": {
+                      "$template": "[event:step]"
+                    }
+                  }
+                },
+                "btn_state": "[expr:[scale:available]==\"ON\"&&[scale:status]==\"idle\"?\"enabled\":\"disabled\"]"
+              },
+              {
+                "bg_color": "[color:coffee-bg]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "8",
+                "label_top_style": "font_size:18;align:left;mode:wrap;color:[color:coffee-text]",
+                "label_center_style": "font_size:18;align:left;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:16;align:left;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 3,
+                "col_span": 4,
+                "row_span": 3,
+                "label_top": "Calibration teaches the scale how sensor readings map to grams. Tare only sets zero; it does not correct weight accuracy.",
+                "label_center": "1. Empty platform, then Tare.\n2. Set the known mass above; place that exact mass on the scale.\n3. Let it settle, then Calibrate.\n4. Remove/reapply to check zero and weight.",
+                "label_bottom": "Calibrate on first setup, after mounting changes, or if a known mass reads incorrectly."
+              },
+              {
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:28;align:center;mode:wrap;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 6,
+                "col_span": 2,
+                "label_center": "1. Tare",
+                "btn_state": "[expr:[scale:available]==\"ON\"&&[scale:status]==\"idle\"?\"enabled\":\"disabled\"]",
+                "actions": [
+                  {
+                    "op": "scale.tare",
+                    "args": {}
+                  }
+                ]
+              },
+              {
+                "bg_color": "[color:coffee-action]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:24;align:center;mode:clip;color:[color:coffee-bg]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 2,
+                "row": 6,
+                "col_span": 2,
+                "label_center": "3. Calibrate",
+                "btn_state": "[expr:[scale:available]==\"ON\"&&[scale:status]==\"idle\"?\"enabled\":\"disabled\"]",
+                "actions": [
+                  {
+                    "op": "dialog.confirm",
+                    "args": {
+                      "message": {
+                        "$template": "Platform tared empty and [scale:cal_weight;%.0f] g reference mass placed and settled?"
+                      },
+                      "approve_text": "Calibrate",
+                      "cancel_text": "Cancel",
+                      "timeout_ms": 30000
+                    }
+                  },
+                  {
+                    "op": "scale.calibrate",
+                    "args": {}
+                  }
+                ]
+              },
+              {
+                "bg_color": "[color:coffee-nav]",
+                "bg_opacity": 100,
+                "fg_color": "[color:coffee-text]",
+                "icon_color": "[color:coffee-text]",
+                "border_color": "[color:coffee-line]",
+                "border_width": "0",
+                "corner_radius": "12",
+                "content_pad": "6",
+                "label_top_style": "font_size:14;align:center;mode:wrap;color:[color:coffee-muted]",
+                "label_center_style": "font_size:18;align:center;mode:clip;color:[color:coffee-text]",
+                "label_bottom_style": "font_size:15;align:center;mode:wrap;color:[color:coffee-muted]",
+                "col": 0,
+                "row": 7,
+                "col_span": 4,
+                "label_center": "Home",
+                "actions": [
+                  {
+                    "op": "screen.open",
+                    "args": {
+                      "target": "${pad_home}"
+                    }
+                  }
+                ]
+              }
+            ],
+            "overlay_buttons": []
+          }
         }
       ]
     }
-  }]
+  ]
 }

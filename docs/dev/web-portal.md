@@ -1104,7 +1104,7 @@ every component in that custom section to the same category ID.
   - **Button copy/paste**: Copy button settings from one position and paste into another in the selected layer; position-independent.
   - **Pad actions via "More ▾" menu**: Fill Pad operates on the selected layer. Copy/Paste Pad and Export/Import Pad preserve both layers and shared settings. Clear Pad clears the whole draft.
   - **Device config export**: Exports portable settings, appearance defaults, named colors, saved pads, and retained icon sources to JSON for reference. Device configuration import is not available.
-- **Recipes** (display boards): Installs a declared scenario into Main without changing Overlay buttons. Adaptive recipes use ordered row or column flow; each button declares a visual shape and size, and the portal selects spans from the target pad's actual rendered button dimensions. The clicked position is the recipe's top-left anchor. Recipe installation enforces the combined Main and Overlay button limit and refreshes layer-qualified icon IDs for both arrays. If an empty current grid cannot host a recipe, the portal offers the smallest supported rows/columns increase. If Main buttons block every placement, it offers a confirmed **Clear Main Buttons** action that retains Overlay and shared pad settings. The user can then select a placement and install the recipe separately. Optional parameter descriptions appear below their inputs. The portal derives an impact summary from the recipe, and unavailable recipes identify their missing device capability. A completed installation exposes **Show Pad** and **Navigate to Pad Editor** actions for the target pad. Recipes use declarative provisioning for pad bindings and existing component configuration, such as timer expiry actions. The **Recipe Catalog** page edits the device-persisted catalog served by `GET/POST /api/recipes/catalog`; a missing catalog is an empty valid envelope. The repository sample is [docs/samples/recipe-catalog.json](../samples/recipe-catalog.json).
+- **Recipes** (display boards): Partial recipes install into Main without changing existing buttons, Overlay, or pad settings. Full recipes replace one or more complete pads using declared grids and explicit destination mappings; they do not use placement or adaptive packing. Partial adaptive recipes use ordered row or column flow and select spans from actual rendered button dimensions. Partial placement offers grid growth or confirmed **Clear Main Buttons** when needed. Both modes enforce combined layer capacity and use existing layer-qualified icon preparation/persistence. Completion exposes **Show Pad** and **Navigate to Pad Editor**, with an installed-pad selector for full recipes. The **Recipe Catalog** page edits the device-persisted catalog served by `GET/POST /api/recipes/catalog`; a missing catalog is an empty valid envelope. See [recipe authoring](../user/pads/recipe-authoring.md) for both formats and [repository samples](../samples/recipe-catalog.json).
 - **Unsaved-changes protection**: Confirm dialog on page/pad switch and `beforeunload` event when edits are pending
 - Pad save controls: A workspace toolbar labels the pad list with Pads and provides pending-edit or saving status, Save Pad, Show on Device, and More. Clean drafts have no status label. The current pad is highlighted in the list, which shares navigation row styles with the shell. The Pad inspector scope opens pad settings. Clicking a selected button again deselects it without discarding its draft. The canvas has no dimensions toolbar or footer. Pad and button action slots share the same accented group styles. Save Pad is also available in the mobile inspector header.
 - Pad numeric inputs: Spinner buttons are hidden consistently within the editor. A delegated, non-passive wheel listener prevents native number stepping and scrolls the nearest available scroll container, including dynamically rendered action and widget fields. Input focus and values remain unchanged; browser zoom gestures retain their native behavior.
@@ -1566,6 +1566,10 @@ Display builds expose a user-managed recipe catalog at `/config/recipes.json`.
 The file is absent until the user first saves it; the read endpoint then returns
 an empty valid catalog envelope. Catalog writes are limited to 64 KiB, require
 valid JSON, and publish atomically on both LittleFS and SD storage.
+The native parser accepts up to 16 nested containers to accommodate full pads
+with dynamic action arguments. Excessive nesting returns HTTP 400 with a
+specific nesting-limit error; allocation failure returns HTTP 503 rather than
+being reported as invalid JSON.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -4538,10 +4542,27 @@ the Pads page section above.
 
 Recipes may declare a `provision` object for configuration that accompanies their
 buttons. `${parameter}` templates expand recursively throughout this object.
-The reserved `${target_pad}` value resolves to the selected pad's screen ID,
+For partial recipes, the reserved `${target_pad}` value resolves to the selected pad's screen ID,
 such as `pad_6`; it cannot be declared as a user parameter. Optional `requires`
 values are `display`, `mqtt`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
 uses `/api/info`'s `has_alarm`, derived from `ALARM_ENABLED`.
+Optional `device_classes` restricts either recipe mode to a nonempty allowlist
+of `/api/info`'s existing `device_class_slug` values; the shared installer contains
+no device-class-specific branches.
+
+An omitted `mode` or `mode: "partial"` retains the existing `layout.buttons`
+contract. `mode: "full"` instead requires a nonempty `pads` array of
+`{"id":"details","config":{...}}` entries and prohibits `layout` and
+`provision.pad`. Configs are complete native grid-pad payloads, including Main
+and Overlay, not destination patches. Local IDs use lowercase letters, digits,
+and underscores, beginning with a letter. `${pad_details}` resolves to that
+entry's selected screen ID throughout the recipe. Full recipes reserve all
+`pad_*` parameter IDs and require distinct destinations. Normal pad action
+validation and icon preparation/persistence remain authoritative; there is no
+new pad-saving endpoint or firmware ABI.
+Destination selectors initially map declaration order to Pad 1 onward, leaving
+entries beyond the device's pad limit unselected. Users can change the mapping;
+the complete replacement confirmation is still required.
 
 An optional recipe-level `fonts` array declares downloadable static TrueType
 fonts. Each entry needs a unique lowercase `name` (1-31 letters, digits,
@@ -4568,7 +4589,12 @@ downloads omit credentials. The device's existing font validation remains in
 effect. Font names are assumed to identify stable content: recipes do not
 compare hashes or replace installed fonts. A font failure stops installation
 before pad or component changes; fonts uploaded before a later failure remain
-available for retry. Use trusted sources and observe each font's license.
+available for retry. In full mode fonts precede shared components and pad saves.
+Use trusted sources and observe each font's license.
+After a successful partial or full installation, a font upload or a change to
+the `fonts` component's `default_font` or `base_text_size` raises the existing
+pending-reboot banner. Reusing an installed font with unchanged typography does
+not raise it. Only the user's reboot action restarts the device.
 
 An optional nonempty `confirmation` string prompts before installation. Optional
 `post_install` metadata contains a nonempty `message` and a `links` array of
@@ -4600,17 +4626,30 @@ only after the entire installation succeeds.
 ```
 
 The portal reads each component's existing configuration, then recursively merges
-the declared object. Arrays are replaced by the recipe value. Pad provisioning is
+the declared object. Arrays are replaced by the recipe value. Partial pad provisioning is
 intentionally limited to named bindings: a missing name is added, an identical
 name/value pair is accepted, and an existing name with a different value rejects
 the installation. This prevents a recipe from silently changing data sources used
 by existing buttons.
 
-Icons and the pad are saved before any component configuration is written. Each
+`provision.components["named-colors"]` uses the existing palette endpoint. The
+merged palette preserves unrelated entries and must fit the normal 32-entry
+limit. Conflicting definitions are listed before confirmation; accepted recipe
+values replace the shared definitions without automatic renaming.
+
+For partial recipes, icons and the pad are saved before any component configuration is written. Each
 component is then read, merged, and saved in sequence. Installation is not atomic
 across the pad and components: a later failure can leave the pad and earlier
 components installed. The portal reports incomplete setup and refreshes the pad
 instead of displaying successful-installation instructions.
+
+Full recipes preflight destination mappings, grids, layer occupancy, combined
+button limits, operation envelopes, and component availability. They confirm
+complete-pad replacement, install fonts, write merged shared components, and
+prepare/save pads sequentially in declaration order. Failures report the step
+and retain completed changes. Reapplication with the same destinations replaces
+pads rather than appending. No transaction, rollback, journal, or recipe-wide OTA
+lock is added; existing per-write storage/OTA protections remain in effect.
 
 The Alarm Clock sample replaces Alarm 1's `on_ring` and `on_stop` arrays after
 confirmation and sets `enabled` to `false`. It preserves the time, weekdays,

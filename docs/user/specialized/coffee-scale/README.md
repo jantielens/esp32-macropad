@@ -119,33 +119,52 @@ change the primary button's Start, Stop, Next, or Finish behavior.
 ### Reuse and tune the guided brew design
 
 The [Coffee Scale recipe catalog](../../../samples/coffee-scale-recipe-catalog.json)
-packages these four visualizations with named bindings and navigation.
-It requires Coffee Scale firmware with planned interval bindings, positive
-flow, and Gauge target visibility. The generic recipe requirements cannot
-automatically identify device classes; do not install it on other firmware.
+packages five complete pads: Home for free weighing, Settings for calibration,
+a brew template chooser, Guide, and Summary. The Guide
+contains these four visualizations with named bindings. The full recipe is
+restricted to Coffee Scale firmware and includes both button layers, fixed
+grids, pad appearance, and nine shared `coffee-*` named colors. Weight readouts
+use a warm amber background with white text.
 
-1. Prepare an empty 4 x 8 pad with no inherited or Overlay buttons. Keep
-   separate template chooser and summary pads; the recipe does not create them.
-2. Follow [recipe installation](../../pads/recipes.md). Supply the chooser and
-   summary screen IDs (`pad_1` and `pad_3` by default; IDs are zero-based).
-   Stage-relative weight progress defaults to 1; use 0 for cumulative weight.
-3. Install at the top-left position. For a 480 x 800 portrait display, set
-   row heights in Pad Editor to
-   `1:80, 2:96, 3:80, 4:160, 5:64, 7:80, 8:52`.
-   Row 6 stays Auto for instructions. Adjust dimensions for other displays.
-   The recipe preserves shared pad settings; save layout changes separately.
+1. Follow [full recipe installation](../../pads/recipes.md#install-complete-pads)
+   and review the five distinct destination pads, preselected as Pad 1 through
+   Pad 5 (Home, chooser, Guide, Summary, Settings). Installing replaces every
+   setting and both layers on those pads.
+2. Review shared setting changes before confirming. The recipe downloads
+   Atkinson Hyperlegible Next only when its font ID is missing, then selects
+   it as the device-wide default with a 26 px base text size. It also sets
+   6 px button spacing, zero pad insets, and 4 px pixel-shift distance.
+   Other pads inheriting these settings are affected. After installation,
+   use the offered **Reboot Now** button if a font was uploaded or typography
+   changed; installation never reboots automatically.
+3. Review any named-color conflicts. All pads use fixed 4 x 8 grids targeting
+   a 480 x 800 portrait display; adjust track sizes for other displays.
+   All navigation follows your five destination choices, including Home
+   and Settings, without an external Home parameter.
 4. Open the pad's Bindings inspector to tune `weight_visible`, `flow_visible`,
    `time_visible`, `flow_color`, and `flow_caption`. Gauge target visibility
    uses `flow_guidance`. Widget fields reference these names instead of
-   repeating expressions. Change `stage_portion` to switch weight progress.
+   repeating expressions. `stage_portion` defaults to `0` for cumulative
+   weight; set it to `1` for stage-relative progress.
 
-The bottom row contains Back, New brew, and Brew summary. Back always
-navigates without stopping or resetting the brew. The other two controls
-appear only after completion or Stop, leaving their positions empty before
-then. New brew opens the template chooser; it does not start a brew.
-The large primary control hides after completion rather than becoming a second
-New brew button. Captured coffee dose appears below the live weight.
-The named `brew_finished` binding centralizes completion detection.
+Home shows live weight, a flow gauge, and weight/flow trends for free weighing;
+it does not record a brew. Settings explains calibration versus tare, offers
+1 g and 10 g reference-mass adjustments, and has separate Tare and
+confirmation-protected Calibrate controls. Follow the
+[calibration procedure](#calibrate-mass) with a known reference mass.
+Installing the recipe does not tare or calibrate the scale.
+
+The chooser lists templates already installed on the device. Selecting one opens
+the Guide; **Resume brew** appears while a brew is active. The recipe does not
+install templates, including custom ones, or change scale calibration.
+
+On the Guide, **Templates** navigates without stopping or resetting the brew.
+The primary control uses `[brew:next_label]` and hides after completion,
+revealing **Review summary** in Overlay at the same position. The Summary
+shows coffee dose, water, ratio, and brew time. **New brew** returns to the
+chooser without starting a brew; **Retry save** occupies that position in
+Overlay when saving fails. The named `brew_finished` binding centralizes
+completion detection.
 
 ## Review and preserve records
 

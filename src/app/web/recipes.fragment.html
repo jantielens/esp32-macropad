@@ -1,7 +1,7 @@
 <section id="recipes-root">
   <div class="section-header">
     <h2><span class="portal-icon" aria-hidden="true">auto_awesome</span>Recipes</h2>
-    <p>Install a complete setup into an existing pad without changing its current buttons.</p>
+    <p>Add buttons to an existing pad, or install a recipe that replaces complete pads.</p>
   </div>
 
   <section class="portal-section" aria-labelledby="recipes-available-heading">
@@ -13,10 +13,11 @@
 
   <section id="recipe-detail" class="card mb-3" hidden>
     <div class="card-header"><h5 id="recipe-detail-name" class="mb-0"></h5></div>
-    <div class="card-body">
+    <fieldset id="recipe-inputs" class="card-body">
       <p id="recipe-detail-description" class="mb-3"></p>
       <div id="recipe-impact-summary" class="recipe-impact-summary mb-3"></div>
       <div id="recipe-parameters"></div>
+      <div id="recipe-partial-controls">
       <div class="form-group mb-3">
         <label for="recipe-pad-select">Target Pad</label>
         <select id="recipe-pad-select" class="form-select"></select>
@@ -27,11 +28,16 @@
         <button type="button" id="recipe-resize-grid-btn" class="btn btn-outline-secondary" hidden></button>
         <button type="button" id="recipe-clear-buttons-btn" class="btn btn-outline-danger" hidden>Clear Main Buttons</button>
       </div>
+      </div>
+      <div id="recipe-full-controls" hidden>
+        <p>Destinations default to Pad 1 onward in recipe order. Review or change each destination before installing. Installation replaces all settings and both button layers on those pads.</p>
+        <div id="recipe-full-destinations"></div>
+      </div>
       <div class="d-flex gap-2 mt-3">
         <button type="button" id="recipe-install-btn" class="btn btn-primary" disabled>Install Recipe</button>
         <button type="button" id="recipe-cancel-btn" class="btn btn-outline-secondary">Cancel</button>
       </div>
-    </div>
+    </fieldset>
   </section>
 
   <section id="recipe-progress" class="card mb-3" hidden>
@@ -43,6 +49,10 @@
         <div id="recipe-followup-links" class="d-flex flex-wrap gap-2"></div>
       </div>
       <div id="recipe-post-install-actions" class="d-flex flex-wrap gap-2 mt-3" hidden>
+        <div id="recipe-installed-pad-group" hidden>
+          <label for="recipe-installed-pad-select">Installed pad</label>
+          <select id="recipe-installed-pad-select" class="form-select"></select>
+        </div>
         <button type="button" id="recipe-show-pad-btn" class="btn btn-outline-secondary">Show Pad</button>
         <button type="button" id="recipe-open-pad-editor-btn" class="btn btn-primary">Navigate to Pad Editor</button>
       </div>

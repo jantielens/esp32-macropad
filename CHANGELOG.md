@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Support full-pad recipes with fixed grids, Main and Overlay buttons, pad
+  settings, bindings, and linked navigation that follows selected destinations.
+  Add device-class requirements, sequential destination defaults, and confirmation
+  before replacing complete pads or conflicting shared named colors.
+* Add a five-pad Coffee Scale recipe for free weighing, brew template selection,
+  guided brewing, summaries, and calibration controls. Include its shared palette,
+  pad defaults, and Atkinson Hyperlegible Next font, downloading only when missing
+  and selecting it as the device-wide default.
+  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
+* Offer **Reboot Now** after successful recipe installation when a font was
+  uploaded or the default font or base text size changed, without rebooting
+  automatically.
 * Add reusable, device-wide named colors for pad backgrounds, buttons, and
   supported widget color fields. Store references such as `[color:media-bg]`
   and update their definitions without editing each pad or rebooting.
@@ -70,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Accept recipe catalogs with nested full-pad action arguments by increasing
+  the JSON nesting limit to 16. Distinguish excessive nesting and memory
+  allocation failures from malformed JSON in catalog upload errors.
 * Restore collection sources in Binding Reference with one entry per available
   collection, searchable item fields, types, descriptions, and optionality.
 * Verify Coffee Scale brew records before publishing them. Keep saved records
