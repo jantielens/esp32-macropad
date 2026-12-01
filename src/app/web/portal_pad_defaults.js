@@ -34,9 +34,10 @@ let PAD_TYPOGRAPHY_STATUS = {};
 async function padLoadTypographyFonts() {
     var select = document.getElementById('pad-def-default-font');
     if (!select) return;
-    var selected = padState.buttonDefaults.default_font || '@builtin';
+    var selected = select.dataset.loaded ? select.value : (padState.buttonDefaults.default_font || '@builtin');
     select.replaceChildren(new Option('Montserrat (built-in)', '@builtin'));
     var available = false;
+    // @portal-if HAS_TTF_FONTS
     if (PAD_TYPOGRAPHY_STATUS.ttf_supported) {
         try {
             var response = await fetch('/api/fonts/list');
@@ -51,8 +52,10 @@ async function padLoadTypographyFonts() {
             console.error('Typography font list:', error);
         }
     }
+    // @portal-endif
     if (selected !== '@builtin' && !available) select.add(new Option(selected + ' (unavailable)', selected));
     select.value = selected;
+    select.dataset.loaded = '1';
 }
 
 // Load device-level button defaults from the REST API
@@ -71,7 +74,7 @@ async function padLoadButtonDefaultsFromDevice() {
                 .every(key => /^#[0-9a-f]{6}$/i.test(firmware[key] || ''))) {
             throw new Error('Invalid firmware appearance defaults');
         }
-        padLoadButtonDefaults(defs);
+        await padLoadButtonDefaults(defs);
         padState.appearanceDefaultsReady = true;
     } catch (e) {
         console.error('Failed to load pad and button defaults:', e);
@@ -86,13 +89,7 @@ function padLoadButtonDefaults(defs) {
     delete defs.firmware_defaults;
     delete defs.typography_status;
     padState.buttonDefaults = defs;
-    // NOTE: This function does double duty. It always caches button defaults in
-    // padState (used by the pad-editor grid renderer), and also populates the
-    // form fields below — but those fields only exist in the button-defaults
-    // fragment. When called from the pad-editor fragment, every getElementById
-    // returns null and the `if (el)` guards turn the form-population code into
-    // safe no-ops. This is intentional and harmless; splitting into two
-    // functions was considered but rejected as cosmetic-only churn.
+    // Cache defaults for previews and populate only the active section's fields.
     // Init bindable color controls
     ['pad-def-pad-bg-color-wrap', 'pad-def-bg-color-wrap', 'pad-def-fg-color-wrap', 'pad-def-border-color-wrap', 'pad-def-icon-color-wrap', 'pad-def-icon-badge-color-wrap'].forEach(id => {
         var el = document.getElementById(id);
@@ -113,7 +110,6 @@ function padLoadButtonDefaults(defs) {
     if (el) el.textContent = 'Automatic: ' + (PAD_TYPOGRAPHY_STATUS.board_medium_size || 24) + ' px';
     el = document.getElementById('pad-def-typography-status');
     if (el) el.textContent = PAD_TYPOGRAPHY_STATUS.reboot_required ? 'Typography changes pending reboot.' : 'Typography is active.';
-    padLoadTypographyFonts();
     el = document.getElementById('pad-def-border-width'); if (el) el.value = defs.border_width ?? '';
     el = document.getElementById('pad-def-corner-radius'); if (el) el.value = defs.corner_radius ?? '';
     el = document.getElementById('pad-def-content-pad'); if (el) el.value = defs.content_pad ?? '';
@@ -140,7 +136,9 @@ function padLoadButtonDefaults(defs) {
     el = document.getElementById('pad-def-label-bottom-style'); if (el) el.value = defs.label_bottom_style || '';
     var ipSel = document.getElementById('pad-def-icon-position');
     if (ipSel) ipSel.value = padGetEffectiveDefault('icon_position') || 'left';
-
+    var font = document.getElementById('pad-def-default-font');
+    if (font) delete font.dataset.loaded;
+    return padLoadTypographyFonts();
 }
 
 function padCollectButtonDefaults() {
@@ -164,9 +162,9 @@ function padCollectButtonDefaults() {
     if (badgeColor) d.icon_badge_color = badgeColor;
     var el;
     el = document.getElementById('pad-def-icon-badge-padding');
-    if (el) {
+    if (el && el.value !== '') {
         const padding = Number(el.value);
-        if (el.value === '' || !Number.isInteger(padding) || padding < 0 || padding > 64)
+        if (!Number.isInteger(padding) || padding < 0 || padding > 64)
             throw new Error('Badge padding must be a whole number from 0 to 64');
         d.icon_badge_padding = padding;
     }
@@ -188,16 +186,19 @@ function padCollectButtonDefaults() {
     el = document.getElementById('pad-def-button-shadow-type'); if (el) d.button_shadow_type = el.value;
     el = document.getElementById('pad-def-button-shadow-color-mode'); if (el) d.button_shadow_color_mode = el.value;
     el = document.getElementById('pad-def-button-shadow-color'); if (el) d.button_shadow_color = el.value;
-    el = document.getElementById('pad-def-button-shadow-darken'); if (el) d.button_shadow_darken_pct = Number(el.value) || 0;
-    el = document.getElementById('pad-def-button-shadow-offset-x'); if (el) d.button_shadow_offset_x_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-button-shadow-offset-y'); if (el) d.button_shadow_offset_y_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-button-shadow-drop-blur'); if (el) d.button_shadow_drop_blur_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-button-spacing'); if (el) d.button_spacing_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-pixel-shift-distance'); if (el) d.pixel_shift_distance_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-inset-top'); if (el) d.pad_inset_top_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-inset-right'); if (el) d.pad_inset_right_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-inset-bottom'); if (el) d.pad_inset_bottom_px = Number(el.value) || 0;
-    el = document.getElementById('pad-def-inset-left'); if (el) d.pad_inset_left_px = Number(el.value) || 0;
+    [
+        ['button-shadow-darken', 'button_shadow_darken_pct'],
+        ['button-shadow-offset-x', 'button_shadow_offset_x_px'],
+        ['button-shadow-offset-y', 'button_shadow_offset_y_px'],
+        ['button-shadow-drop-blur', 'button_shadow_drop_blur_px'],
+        ['button-spacing', 'button_spacing_px'],
+        ['pixel-shift-distance', 'pixel_shift_distance_px'],
+        ['inset-top', 'pad_inset_top_px'], ['inset-right', 'pad_inset_right_px'],
+        ['inset-bottom', 'pad_inset_bottom_px'], ['inset-left', 'pad_inset_left_px']
+    ].forEach(function([id, field]) {
+        var input = document.getElementById('pad-def-' + id);
+        if (input && input.value !== '') d[field] = Number(input.value) || 0;
+    });
 
     Object.keys(d).forEach(function(field) {
         if (!(field in padState.buttonDefaults) && String(d[field]).toLowerCase() === String(PAD_FIRMWARE_DEFAULTS[field]).toLowerCase()) {
@@ -247,8 +248,8 @@ function padLayoutNumber(id) {
 }
 
 function padLayoutHexColor(id, fallback) {
-    var value = padGetBindableColor(id);
-    return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+    var value = padColorPreview(padGetBindableColor(id));
+    return /^#[0-9a-f]{6}$/i.test(value) ? value : padColorPreview(fallback);
 }
 
 function padUpdateLayoutDiagram() {
@@ -302,15 +303,15 @@ function padIconSizingDefaultsChanged(previous, next) {
     return fields.some(field => effectiveValue(previous, field) !== effectiveValue(next, field));
 }
 
-async function padSaveButtonDefaults() {
-    return portalOperation.run({ title: 'Saving Pad and Button Defaults' }, async operation => {
+async function padSaveButtonDefaults(section = 'button-defaults') {
+    return portalOperation.run({ title: 'Saving defaults' }, async operation => {
         let defaultsSaved = false;
         const previousDefaults = { ...(padState.buttonDefaults || {}) };
         try {
             if (!padState.appearanceDefaultsReady) throw new Error('Reload pad and button defaults before saving.');
             var d = padCollectButtonDefaults();
             operation.stage('Saving defaults');
-            var resp = await fetch('/api/component/button-defaults/config', {
+            var resp = await fetch('/api/component/' + section + '/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(d),
@@ -320,16 +321,15 @@ async function padSaveButtonDefaults() {
                 throw new Error(err.error || 'HTTP ' + resp.status);
             }
             defaultsSaved = true;
-            padState.buttonDefaults = d;
             operation.stage('Refreshing defaults');
             await padLoadButtonDefaultsFromDevice();
-            if (padIconSizingDefaultsChanged(previousDefaults, d)) {
+            if (padIconSizingDefaultsChanged(previousDefaults, padState.buttonDefaults)) {
                 await padRegenerateAllSavedIcons(operation);
             }
             if (PAD_TYPOGRAPHY_STATUS.reboot_required) {
                 setPendingReboot();
             } else {
-                showMessage('Pad and button defaults saved', 'success');
+                showMessage('Defaults saved', 'success');
             }
             // Re-render current pad grid to reflect updated defaults
             padRenderGrid();

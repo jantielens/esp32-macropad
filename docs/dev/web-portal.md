@@ -1081,7 +1081,7 @@ every component in that custom section to the same category ID.
     checkpoints. See [button images](../user/media/images.md#follow-a-changing-url)
     for source, failure, authentication, and refresh semantics.
   - Patterned fills: Button backgrounds, four independent bar-series slots, and the shared bar track support five patterns plus None (`none`, default; unknown names normalize to None), with separate bindable colors and shared static spacing/stroke.
-    Supported color pickers use Base Color and Pattern sections, staging both colors and the pattern until Apply. Base Color opens for unpatterned fills; Pattern opens for existing patterns. Both sections retain the threshold generator. Badges preview the combined fill using representative bound colors and a binding indicator.
+    Supported color pickers use Base Color and Pattern sections, staging both colors and the pattern until Apply. Base Color opens for unpatterned fills; Pattern opens for existing patterns. Both sections offer used pad colors, the literal palette, and named colors in that order, followed by the color/expression input. Literal-only fields hide named colors and binding tools. Badges preview the combined fill using representative bound colors and a binding indicator.
     Appearance starts with always-visible Background/Text, Button Shadow, UI Offset, and bindable Button State. Borders & Geometry opens by default, with border color/width together and button radius/padding next. Patterns follows, initially open only when an applicable pattern is active; active-pattern transitions update it, routine refreshes preserve manual toggles, and loading another button resets its default.
     Spacing and stroke stay inside Patterns, with unused stroke disabled. The Patterns note explains shared spacing, stroke thickness/dot diameter, and the disabled state for None and Checkerboard.
     Bar/gauge track outlines have static width and bindable color in Content beside their track settings, reusing one outline input group when the widget type changes. Bars also have static `widget_bar_track_radius` there (0-64, default 4), clamped to half the smaller track dimension, with square dual baseline joins.
@@ -1096,13 +1096,14 @@ every component in that custom section to the same category ID.
   - **Table Content controls**: Data Binding, Font Style Override, and Scroll share an initially open **Table Binding & Styling** disclosure, using the standard `editor-group` framing without an outer Settings disclosure. The table-schema binding remains an exact single token; the generic client validator does not reject valid tokens surrounded by static text, but the Table renderer does
   - **Camera Preview widget**: Available only on camera-enabled boards. It displays the shared camera feed with Cover, Letterbox, or Center crop scaling.
   - **Numeric rocker tap areas**: The numeric rocker settings include a per-button Tap Area Scale control from 50% to 150%. It scales both fine and coarse zones while the firmware reserves a center action area.
-  - **Pad and Button Defaults**: Separate Button Appearance, Pad Appearance and Layout, Button Labels and Icon, and Button Shadow sections on the Pads page. Pad Appearance and Layout provides device-wide button spacing, `default_pad_bg_color`, Burn-in Pixel Shift Distance (`pixel_shift_distance_px`, 0-8 px), and extra top, right, bottom, and left edge insets inside that distance. A live 2×2 diagram updates with those controls and labels their current pixel values. A value of 0 disables pixel shifting and its layout reserve. A pad without an explicit background inherits the device default. Shadows can be opaque backing plates or LVGL drop shadows, with free-form offsets and blur that may overlap or clip. Shadow color can use either a specific color or a darker tint of each button's background, including dynamic background bindings. Pads and buttons can enable or disable the device shadow setting. Stored as a separate JSON file on LittleFS (`/config/button_defaults.json`) with a dedicated REST API (`GET/POST /api/component/button-defaults/config`)
+  - **Appearance defaults**: Pads has separate **Pad defaults** (background, button spacing, burn-in pixel shift, edge insets, and the live layout diagram) and **Button defaults** (surface, labels/icons, and shadows) fragments. Typography lives under **Display > Fonts and typography**. Each section saves only its owned fields into `/config/button_defaults.json` on the selected storage backend; clearing an owned field restores inheritance without resetting another section. A pad without an explicit background inherits the device default. Pixel shift distance 0 disables shifting and its layout reserve. Shadows can be backing plates or LVGL drop shadows, with fixed or darkened-background color, offsets, and blur.
+  - **Named colors**: Pads has a device-wide palette editor. The shared picker stores `[color:name]` references in existing bindable color fields, not expanded hex snapshots. Definitions are literal colors; absent names resolve to magenta. See the [named colors API](#named-colors-api).
   - **Template Pad**: Dropdown to inherit source Main buttons into empty destination Main positions. Source Overlay buttons are not inherited, and local Overlay buttons do not suppress Main inheritance. Template buttons appear as ghost overlays in the editor. Merge includes bindings (target wins on conflict, no chaining) and rejects combined-capacity overflow.
-  - Board appearance defaults: `GET /api/component/button-defaults/config` returns saved device overrides plus a read-only `firmware_defaults` object containing the board-selected pad, button, layout, shadow, and widget palette defaults. `POST` accepts device overrides only. The portal uses the firmware defaults for controls, widget colors, previews, and appearance resets; unchanged inherited values are omitted from device-default saves. Device exports exclude `firmware_defaults`. E-paper interactive boards use high-contrast defaults and pixel shift distance 0; other boards retain their existing defaults.
+  - Board appearance defaults: `GET /api/component/button-defaults/config` returns saved device overrides plus a read-only `firmware_defaults` object containing the board-selected pad, button, layout, shadow, and widget palette defaults. Each section's `POST` replaces only its owned device overrides. The portal uses the firmware defaults for controls, widget colors, previews, and appearance resets; unchanged inherited values are omitted from device-default saves. Device exports exclude `firmware_defaults`. E-paper interactive boards use high-contrast defaults and pixel shift distance 0; other boards retain their existing defaults.
   - **Building Blocks**: Pre-configured button groups available in the More ▾ menu under "━━ Blocks ━━". Select a block to enter placement mode; green/red ghost outlines show valid/invalid positions. Placement checks occupancy in the selected layer and enforces combined button capacity. Uses extensible registration API (`pad_block_register()`) so feature branches add blocks independently. Catalog served by `GET /api/pad/blocks`.
   - **Button copy/paste**: Copy button settings from one position and paste into another in the selected layer; position-independent.
   - **Pad actions via "More ▾" menu**: Fill Pad operates on the selected layer. Copy/Paste Pad and Export/Import Pad preserve both layers and shared settings. Clear Pad clears the whole draft.
-  - **Device config export**: Exports portable settings, pad defaults, saved pads, and retained icon sources to JSON for reference. Device configuration import is not available.
+  - **Device config export**: Exports portable settings, appearance defaults, named colors, saved pads, and retained icon sources to JSON for reference. Device configuration import is not available.
 - **Recipes** (display boards): Installs a declared scenario into Main without changing Overlay buttons. Adaptive recipes use ordered row or column flow; each button declares a visual shape and size, and the portal selects spans from the target pad's actual rendered button dimensions. The clicked position is the recipe's top-left anchor. Recipe installation enforces the combined Main and Overlay button limit and refreshes layer-qualified icon IDs for both arrays. If an empty current grid cannot host a recipe, the portal offers the smallest supported rows/columns increase. If Main buttons block every placement, it offers a confirmed **Clear Main Buttons** action that retains Overlay and shared pad settings. The user can then select a placement and install the recipe separately. Optional parameter descriptions appear below their inputs. The portal derives an impact summary from the recipe, and unavailable recipes identify their missing device capability. A completed installation exposes **Show Pad** and **Navigate to Pad Editor** actions for the target pad. Recipes use declarative provisioning for pad bindings and existing component configuration, such as timer expiry actions. The **Recipe Catalog** page edits the device-persisted catalog served by `GET/POST /api/recipes/catalog`; a missing catalog is an empty valid envelope. The repository sample is [docs/samples/recipe-catalog.json](../samples/recipe-catalog.json).
 - **Unsaved-changes protection**: Confirm dialog on page/pad switch and `beforeunload` event when edits are pending
 - Pad save controls: A workspace toolbar labels the pad list with Pads and provides pending-edit or saving status, Save Pad, Show on Device, and More. Clean drafts have no status label. The current pad is highlighted in the list, which shares navigation row styles with the shell. The Pad inspector scope opens pad settings. Clicking a selected button again deselects it without discarding its draft. The canvas has no dimensions toolbar or footer. Pad and button action slots share the same accented group styles. Save Pad is also available in the mobile inspector header.
@@ -4147,11 +4148,47 @@ Returns saved device-level pad and button overrides and the board-selected firmw
 
 #### `POST /api/component/button-defaults/config`
 
-Replace saved device-level pad and button overrides on the selected storage backend.
+Replace only saved button surface, label/icon, and shadow overrides on the selected storage backend.
 
-- **Body:** JSON object with any subset of the override fields listed above. Do not include read-only metadata; send `{}` to clear all device overrides. Invalid typography values are rejected before writing.
-- **Response:** `{"ok": true}` on success; JSON error on failure.
-- Appearance changes rebuild pad caches immediately. Typography changes require reboot and retain the current active font owner until then. The portal exposes both typography controls in Button Defaults, including a preserved unavailable-font selection.
+- **Body:** JSON object with the endpoint's owned override fields. Omitted owned fields are cleared; `{}` clears only button defaults. Fields owned by other sections are preserved.
+- **Response:** `{"success":true}` on success; JSON error on failure.
+- `GET/POST /api/component/pad-defaults/config` owns `default_pad_bg_color`, `button_spacing_px`, `pixel_shift_distance_px`, and `pad_inset_{top,right,bottom,left}_px`.
+- `GET/POST /api/component/fonts/config` owns `default_font` and `base_text_size`.
+- All three GET routes return the combined saved overrides, `firmware_defaults`, and `typography_status`.
+- Appearance changes rebuild pad caches immediately. Typography changes require reboot and retain the current active font owner until then. **Display > Fonts and typography** preserves unavailable-font selections.
+
+### Named colors API
+
+`GET/POST /api/component/named-colors/config` requires `HAS_DISPLAY` and uses the
+normal portal authentication. GET returns a name-to-color JSON object; POST
+replaces it, and `{}` clears the palette:
+
+```json
+{"media-bg":"#263238","warning":"#EF4444"}
+```
+
+Names contain 1-24 lowercase ASCII letters, digits, `_`, or `-`. Up to 32 entries
+are accepted, each with a literal `#RRGGBB` value; aliases and dynamic definitions
+are not supported. POST accepts at most 4096 bytes and returns
+`{"success":true}` or an explicit error. Definitions persist atomically at
+`/config/named_colors.json` through `StorageMutationGuard`.
+
+The `[color:name]` binding resolves against a bounded PSRAM table (33 bytes per
+entry, at most 1056 bytes). Lookup copies one value under a short spinlock;
+publication swaps the table under the same lock and frees the old table outside
+it. No filesystem access, allocation, or background task is added to rendering.
+Request bodies, bounded JSON pools, and runtime entries use strict PSRAM
+allocations with no internal-heap fallback. Small request/control objects still
+use the portal's normal allocation path. Resource failures leave the previous
+palette intact.
+
+Saved pad caches keep references. Existing button/pad color polling and widget
+ticks pick up edits during their normal refresh, including on other cached pads
+when shown. Missing names resolve to `#FF00FF`; deletion needs no consumer scan.
+Portal pickers show a warning for missing names, keep local literals/bindings and
+reset behavior, and disable references longer than the destination field allows.
+Literal-only widget fields are unchanged. Device exports include `named_colors`;
+pad exports/imports preserve only their reference strings.
 
 ---
 
@@ -4364,16 +4401,19 @@ Delete a specific icon file from `/icons/`.
 
 ### Font File API
 
-The `fonts` component belongs to category `pads`. Its fragment, JavaScript
-chunk, and API routes are gated by `HAS_TTF_FONTS`; detected runtime PSRAM also
-controls availability. The component is aggregated in `portal_components.cpp`,
-the fragment is served through the generated asset registry, and
-`portal_fonts.js` initializes it through the existing shell. Configured portal
+The `fonts` component belongs to category `display`. Its **Fonts and typography**
+fragment and scoped typography config API require `HAS_DISPLAY`; font library
+controls, `portal_fonts.js`, and file API routes require `HAS_TTF_FONTS`.
+Detected runtime PSRAM also controls font-file availability. The component is
+aggregated in `portal_components.cpp`, and the fragment is served through the
+generated asset registry. Configured portal
 authentication and OPTIONS registration apply to all routes.
 
-The fragment heading is **TTF Fonts**. Format and pad-style notes precede a
-Music Library-style catalog and responsive upload row, with the required font
-ID field and byte-transfer progress retained.
+The fragment combines device typography selection and its own Save changes
+button with a separate font library card. Format and pad-style notes accompany
+the catalog and responsive upload row, with the required font ID field and
+byte-transfer progress retained. Uploading refreshes the selection list without
+selecting the uploaded font.
 
 | Method | Route | Response |
 |--------|-------|----------|

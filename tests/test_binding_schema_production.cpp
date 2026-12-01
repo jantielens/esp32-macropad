@@ -21,6 +21,7 @@
 #endif
 
 extern unsigned long binding_test_now_ms;
+extern char binding_test_color[8];
 extern WifiNetworkSnapshot binding_test_network;
 
 #if IS_VOICE_ASSISTANT
@@ -941,6 +942,19 @@ int main(int argc, char** argv) {
     }
 #endif
 #if HAS_DISPLAY || HAS_BUTTON
+    {
+        char value[192] = {};
+        binding_template_resolve("[color:media-bg]", value, sizeof(value));
+        expect(std::strcmp(value, "#263238") == 0, "named color resolves without expanding saved references");
+        std::strcpy(binding_test_color, "#123456");
+        binding_template_resolve("[color:media-bg]", value, sizeof(value));
+        expect(std::strcmp(value, "#123456") == 0, "named color references see palette updates");
+        binding_template_resolve("[color:missing]", value, sizeof(value));
+        expect(std::strcmp(value, "#FF00FF") == 0, "missing named colors are magenta");
+        binding_template_resolve("[expr:1 ? [color:media-bg] : \"#FFFFFF\"]", value, sizeof(value));
+        expect(std::strcmp(value, "#123456") == 0, "named colors compose inside expressions");
+        std::strcpy(binding_test_color, "#263238");
+    }
     expect(scheme_is_registered("var"),
            "runtime variables are registered independently of network bindings");
 #else

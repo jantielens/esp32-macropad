@@ -28,8 +28,8 @@ function padWidgetSelectType(select, type) {
 function padWidgetSetGroupColor(groupId, field, resolved) {
     const raw = document.getElementById(field.id).value;
     const fallback = typeof field.default === 'function' ? field.default() : field.default;
-    const color = padColorNormalizeLiteral(raw) || (raw.includes('[') && padColorNormalizeLiteral(resolved)) ||
-        padColorNormalizeLiteral(fallback);
+    const color = padColorNormalizeLiteral(namedColorPreview(raw)) || (raw.includes('[') && padColorNormalizeLiteral(resolved)) ||
+        padColorNormalizeLiteral(namedColorPreview(fallback));
     document.getElementById(groupId).style.setProperty('--pad-source-color', color || 'var(--portal-border-light)');
 }
 

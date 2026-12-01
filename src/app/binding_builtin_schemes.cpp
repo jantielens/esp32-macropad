@@ -7,6 +7,7 @@
 #include "battery_binding.h"
 #endif
 #include "camera_binding.h"
+#include "color_binding.h"
 #include "expr_binding.h"
 #if HAS_DISPLAY || HAS_BUTTON
 #include "event_binding.h"
@@ -55,6 +56,7 @@ void binding_builtin_schemes_init() {
     ha_binding_init();
 #endif
 #if HAS_DISPLAY
+    color_binding_init();
     pad_binding_init();
 #endif
     timer_binding_init();

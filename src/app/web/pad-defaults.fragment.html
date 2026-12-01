@@ -1,0 +1,73 @@
+<div class="section-header">
+    <h2><span class="portal-icon" aria-hidden="true">palette</span>Pad defaults</h2>
+    <p>Set device-wide pad background and layout defaults. Individual pads can override their background.</p>
+</div>
+<section class="card mb-3" aria-labelledby="pad-background-heading">
+    <div class="card-header"><h5 id="pad-background-heading" class="mb-0">Background</h5></div>
+    <div class="card-body">
+        <div id="pad-def-pad-bg-color-wrap" class="form-group" style="max-width:280px; margin-bottom:10px;">
+            <label for="pad-def-pad-bg-color" style="font-size:13px;">Default pad background</label>
+            <div class="bindable-color">
+                <div class="bc-swatch"></div>
+                <input type="text" id="pad-def-pad-bg-color" class="bc-input" maxlength="191" spellcheck="false" placeholder="(firmware default)">
+            </div>
+        </div>
+    </div>
+</section>
+<section class="card mb-3" aria-labelledby="pad-layout-heading">
+    <div class="card-header"><h5 id="pad-layout-heading" class="mb-0">Layout and burn-in protection</h5></div>
+    <div class="card-body">
+        <div class="form-group" style="max-width:180px; margin-bottom:10px;">
+            <label for="pad-def-button-spacing" style="font-size:13px;">Button spacing</label>
+            <input type="number" id="pad-def-button-spacing" class="form-control form-control-sm" min="0" max="64" value="6">
+            <small class="form-text">Gap between adjacent buttons.</small>
+        </div>
+        <div class="form-group" style="max-width:220px; margin-bottom:10px;">
+            <label for="pad-def-pixel-shift-distance" style="font-size:13px;">Burn-in pixel shift distance</label>
+            <input type="number" id="pad-def-pixel-shift-distance" class="form-control form-control-sm" min="0" max="8" value="4">
+            <small class="form-text">Pixels moved in each direction to prevent burn-in. Set 0 to disable.</small>
+        </div>
+        <div class="form-label">Extra edge insets</div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap;">
+            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
+                <label for="pad-def-inset-top" style="font-size:13px;">Top</label>
+                <input type="number" id="pad-def-inset-top" class="form-control form-control-sm" min="0" max="64" value="0">
+            </div>
+            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
+                <label for="pad-def-inset-right" style="font-size:13px;">Right</label>
+                <input type="number" id="pad-def-inset-right" class="form-control form-control-sm" min="0" max="64" value="0">
+            </div>
+            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
+                <label for="pad-def-inset-bottom" style="font-size:13px;">Bottom</label>
+                <input type="number" id="pad-def-inset-bottom" class="form-control form-control-sm" min="0" max="64" value="0">
+            </div>
+            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
+                <label for="pad-def-inset-left" style="font-size:13px;">Left</label>
+                <input type="number" id="pad-def-inset-left" class="form-control form-control-sm" min="0" max="64" value="0">
+            </div>
+        </div>
+        <small class="form-text">Insets add space inside the burn-in pixel-shift distance.</small>
+        <div class="pad-layout-diagram" id="pad-layout-diagram" aria-label="Pad layout preview">
+            <div class="pad-layout-screen">
+                <span class="pad-layout-label pad-layout-label-shift">Pixel shift <b id="pad-layout-shift-value">4 px</b></span>
+                <div class="pad-layout-shift">
+                    <span class="pad-layout-label pad-layout-label-top">Top <b id="pad-layout-top-value">0 px</b></span>
+                    <span class="pad-layout-label pad-layout-label-right">Right <b id="pad-layout-right-value">0 px</b></span>
+                    <span class="pad-layout-label pad-layout-label-bottom">Bottom <b id="pad-layout-bottom-value">0 px</b></span>
+                    <span class="pad-layout-label pad-layout-label-left">Left <b id="pad-layout-left-value">0 px</b></span>
+                    <div class="pad-layout-insets">
+                        <div class="pad-layout-grid">
+                            <div></div><div></div><div></div><div></div>
+                        </div>
+                    </div>
+                </div>
+                <span class="pad-layout-label pad-layout-label-gap">Spacing <b id="pad-layout-gap-value">6 px</b></span>
+            </div>
+        </div>
+    </div>
+</section>
+<div class="save-bar">
+    <button type="button" id="pad-defaults-save-btn" class="btn btn-primary btn-sm">Save changes</button>
+</div>
+
+{{BINDING_HELP}}

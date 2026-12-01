@@ -201,8 +201,8 @@ color; at/above the last, use the last color.
 ```
 
 This is green below 28, orange from 28 to below 35, and red from 35.
-The color picker's Generate Color by Threshold helper builds the same language.
-It can be used in supported button, label, and widget color fields.
+Enter the expression in the color picker's **Color or expression** input for
+supported button, label, and widget color fields.
 
 ## Handle unavailable and invalid inputs
 

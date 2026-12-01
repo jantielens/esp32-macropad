@@ -21,6 +21,14 @@ assert.strictEqual(norm('4CAF50'), '#4CAF50');
 assert.strictEqual(norm('0xff0000'), '#FF0000');
 assert.strictEqual(norm('#fff'), '#FFFFFF');
 assert.strictEqual(norm(' #1a2 '), '#11AA22');
+context.namedColors['media-bg'] = '#263238';
+assert.strictEqual(context.padColorPreview('[color:media-bg]', '#000000'), '#263238');
+assert.strictEqual(context.padColorPreview('[color:unknown]', '#000000'), '#FF00FF');
+assert.strictEqual(context.padColorToHex('[color:media-bg]', '#000000'), '[color:media-bg]');
+assert.strictEqual(context.padColorValue('[color:media-bg]'), '[color:media-bg]');
+context.namedColors['media-bg'] = '#123456';
+assert.strictEqual(context.padColorPreview('[color:media-bg]'), '#123456');
+context.namedColors = Object.create(null);
 for (const bad of ['', 'red', '#12', '#1234', '#GGGGGG', '#FF000080', '[mqtt:a]']) {
     assert.strictEqual(norm(bad), null, bad);
 }
@@ -48,41 +56,11 @@ assert.strictEqual(check('[bad:x]', 0).error, 'Unknown binding scheme');
 assert.match(check('[expr:threshold([mqtt:t],"#000000",1,"#FFFFFF")]', 20).error, /Too long/);
 
 const expr = '[expr:threshold([mqtt:sensor;$.a,b], "#4CAF50", 25, "#ff9800", [pad:hi], "#F44336")]';
-const parsed = context.padThresholdGenParse(expr);
-assert.strictEqual(parsed.source, '[mqtt:sensor;$.a,b]');
-assert.deepStrictEqual(JSON.parse(JSON.stringify(parsed.stops)), [
-    { color: '#4CAF50', threshold: '' },
-    { color: '#FF9800', threshold: '25' },
-    { color: '#F44336', threshold: '[pad:hi]' }
-]);
-for (const bad of [
-    '#FF0000',
-    '[expr:1+2]',
-    '[expr:threshold([mqtt:t], "#000000")]',
-    '[expr:threshold([mqtt:t], "#000000", 5)]',
-    '[expr:threshold([mqtt:t], [pad:c], 5, "#FFFFFF")]',
-    '[expr:threshold([mqtt:t], "#000000", , "#FFFFFF")]'
-]) {
-    assert.strictEqual(context.padThresholdGenParse(bad), null, bad);
-}
-
-const source = { value: '' };
-const sourceError = { style: { display: 'none' } };
-context._cpPopover = { pop: { querySelector(selector) {
-    return selector === '#cp-gen-source' ? source : sourceError;
-} } };
-assert.strictEqual(context.padThresholdSourceValidate(), false);
-assert.strictEqual(sourceError.style.display, '');
-source.value = '[mqtt:sensor;$.temp]';
-assert.strictEqual(context.padThresholdSourceValidate(), true);
-assert.strictEqual(sourceError.style.display, 'none');
-source.value = '   ';
-assert.strictEqual(context.padThresholdSourceValidate(), false);
-assert.strictEqual(sourceError.style.display, '');
+assert.deepStrictEqual({ ...check(expr, 191) }, { value: expr, error: '' });
 
 const elements = {};
-for (const selector of ['#cp-base', '#cp-base-summary', '#cp-base-body', '#cp-color-editor', '#cp-fill', '#cp-fill-geometry', '#cp-gen', '#cp-fx', '#cp-input-label', '#cp-input', '#cp-recent-grid', '#cp-recent-heading', '#cp-gen-source', '#cp-opacity-wrap', '#cp-opacity', '#cp-opacity-value']) {
-    elements[selector] = { style: {}, children: [], value: '', focus() {}, appendChild(child) { this.children.push(child); } };
+for (const selector of ['#cp-named-section', '#cp-named-grid', '#cp-base', '#cp-base-summary', '#cp-base-body', '#cp-color-editor', '#cp-fill', '#cp-fill-geometry', '#cp-fx', '#cp-input-label', '#cp-input', '#cp-recent-grid', '#cp-recent-heading', '#cp-opacity-wrap', '#cp-opacity', '#cp-opacity-value']) {
+    elements[selector] = { style: {}, children: [], value: '', focus() {}, replaceChildren() { this.children = []; }, appendChild(child) { this.children.push(child); } };
 }
 Object.defineProperty(elements['#cp-recent-grid'], 'innerHTML', { set() { this.children = []; } });
 const dialog = { pop: {
@@ -93,14 +71,12 @@ context.document = { activeElement: null, body };
 context.padState = { editCol: 1, editRow: 1 };
 context.padGetEffectiveDefault = () => 100;
 context.padColorPopoverCreate = () => dialog;
-context.padThresholdGenLoad = () => {};
 context.padColorPopoverValidate = () => {};
 context.padColorPopoverReposition = () => {};
 context.padColorSwatchButton = value => ({ value });
 context.padCollectUsedColors = () => ['#FFFFFF', '[expr:1]'];
 context.padColorPopoverOpen({}, { value: '#FFFFFF', dataset: { allowBindings: 'false' }, closest() { return null; } });
 assert.strictEqual(dialog.pop.parentNode, body);
-assert.strictEqual(elements['#cp-gen'].style.display, 'none');
 assert.strictEqual(elements['#cp-fx'].hidden, true);
 assert.strictEqual(elements['#cp-input-label'].textContent, 'Color');
 assert.strictEqual(elements['#cp-input'].placeholder, '#RRGGBB');
@@ -109,7 +85,6 @@ const modalHost = { appendChild(child) { child.parentNode = this; } };
 context.padColorPopoverOpen({}, { value: '[expr:1]', dataset: {}, closest() { return modalHost; } });
 assert.strictEqual(dialog.pop.parentNode, modalHost, 'The shared picker must be interactive inside a native modal');
 assert.strictEqual(dialog.bd.parentNode, modalHost);
-assert.strictEqual(elements['#cp-gen'].style.display, '');
 assert.strictEqual(elements['#cp-fx'].hidden, false);
 assert.strictEqual(elements['#cp-input-label'].textContent, 'Color or expression');
 assert.strictEqual(elements['#cp-recent-grid'].children.length, 2);
@@ -292,7 +267,7 @@ assert.deepStrictEqual({ ...pickerContext.padFillBackground('none', '#123456', 1
     { image: 'none', size: 'auto' });
 
 const pickerNodes = {};
-for (const id of ['cp-input', 'cp-preview', 'cp-apply', 'cp-error', 'cp-opacity', 'cp-opacity-value']) {
+for (const id of ['cp-warning', 'cp-input', 'cp-preview', 'cp-apply', 'cp-error', 'cp-opacity', 'cp-opacity-value']) {
     pickerNodes['#' + id] = { value: '#FFFFFF', style: {},
         setAttribute() {},
         focus() { this.focused = true; }, classList: { add() {}, remove() {}, toggle() {} } };
@@ -309,7 +284,7 @@ function plainDraft() {
         querySelector: selector => pickerNodes[selector], querySelectorAll: () => [] },
     bd: { style: { display: '' } } };
 }
-for (const color of ['#2196F3', '[expr:1]']) {
+for (const color of ['#2196F3', expr]) {
     pickerContext._cpPopover = plainDraft();
     pickerContext.padColorSwatchButton(color).click();
     assert.strictEqual(pickerNodes['#cp-input'].value, color);
@@ -345,18 +320,6 @@ pickerContext.padColorPopoverDismiss();
 assert.strictEqual(plainTarget.value, '#FF9800');
 assert.strictEqual(pickerContext._cpPopover.pop.style.display, '');
 assert.strictEqual(pickerNodes['#cp-input'].focused, true);
-
-pickerNodes['#cp-gen-source'] = { value: '', focus() { this.focused = true; } };
-pickerContext._cpPopover = plainDraft();
-pickerContext._cpPopover.edited = true;
-pickerContext._cpPopover.generatorInvalid = true;
-pickerNodes['#cp-input'].value = '#FFFFFF';
-pickerContext.padColorPopoverDismiss();
-assert.strictEqual(plainTarget.value, '#FF9800', 'An incomplete generator must not apply its previous value');
-assert.strictEqual(pickerContext._cpPopover.pop.style.display, '');
-assert.strictEqual(pickerNodes['#cp-gen-source'].focused, true);
-pickerContext.padColorPopoverClose();
-assert.strictEqual(plainTarget.value, '#FF9800', 'Cancel discards an incomplete edit');
 
 pickerContext._cpPopover = plainDraft();
 pickerNodes['#cp-input'].value = 'transparent';
@@ -411,6 +374,7 @@ context.document = { getElementById: id => defaultInputs.get(id) || null, addEve
 context.window = {};
 context.Event = class {};
 vm.runInContext(fs.readFileSync('src/app/web/portal_pad_defaults.js', 'utf8'), context);
+const updateLayoutDiagram = context.padUpdateLayoutDiagram;
 context.padInitLayoutDiagram = () => {};
 context.padUpdateLayoutDiagram = () => {};
 for (const id of ['pad-def-pad-bg-color', 'pad-def-bg-color', 'pad-def-fg-color', 'pad-def-border-color',
@@ -424,6 +388,24 @@ assert.strictEqual(defaultInputs.get('pad-def-fg-color').value, '#000000');
 assert.strictEqual(defaultInputs.get('pad-def-pixel-shift-distance').value, 0);
 assert.strictEqual(context.padGetEffectiveDefault('widget_series_color'), '#000000');
 assert.strictEqual(context.padGetEffectiveDefault('pixel_shift_distance_px'), 0);
+const diagramProperties = {};
+defaultInputs.set('pad-layout-diagram', { style: {
+    setProperty(name, value) { diagramProperties[name] = value; }
+} });
+context.namedColors['media-bg'] = '#123456';
+defaultInputs.get('pad-def-pad-bg-color').value = '[color:media-bg]';
+context.padState.buttonDefaults.bg_color = '[color:media-bg]';
+const buttonBackgroundInput = defaultInputs.get('pad-def-bg-color');
+defaultInputs.delete('pad-def-bg-color');
+updateLayoutDiagram();
+assert.strictEqual(diagramProperties['--layout-pad-bg'], '#123456',
+    'Draft named colors must resolve in the layout diagram');
+assert.strictEqual(diagramProperties['--layout-button-bg'], '#123456',
+    'Named defaults must resolve even when their controls are in another fragment');
+defaultInputs.set('pad-def-bg-color', buttonBackgroundInput);
+defaultInputs.delete('pad-layout-diagram');
+context.namedColors = Object.create(null);
+context.padLoadButtonDefaults({ firmware_defaults: monoDefaults });
 defaultInputs.get('pad-def-pixel-shift-distance').value = '0';
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.padCollectButtonDefaults())), {});
 context.padLoadButtonDefaults({ firmware_defaults: defaultsFixture.firmware_defaults,
@@ -437,6 +419,9 @@ assert.strictEqual(saved.bg_color, '#ABCDEF');
 assert.strictEqual(saved.pixel_shift_distance_px, 0);
 assert.strictEqual(saved.button_shadow_enabled, false);
 assert.strictEqual(saved.firmware_defaults, undefined);
+defaultInputs.get('pad-def-pixel-shift-distance').value = '';
+assert.strictEqual(context.padCollectButtonDefaults().pixel_shift_distance_px, undefined,
+    'Cleared numeric overrides must inherit rather than save zero');
 
 for (const id of ['pad-def-border-width', 'pad-def-corner-radius', 'pad-def-content-pad']) {
     defaultInputs.set(id, { value: '', checked: false, dispatchEvent() {} });
@@ -544,6 +529,12 @@ assert.strictEqual(backgroundReset.style.display, 'none');
     assert.strictEqual(inputs.get('pad-edit-option-2-bg_color').swatch.style.background, '#334455');
     assert.strictEqual(inputs.get('pad-edit-option-2-fg_color').swatch.style.background, '#222222');
     assert.strictEqual(inputs.get('pad-edit-option-group-color').swatch.classList.contains('bc-binding'), true);
+    selectorContext.namedColors.warning = '#EF4444';
+    selectorContext.padSetBindableColor('pad-edit-option-group-color', '[color:warning]');
+    assert.strictEqual(inputs.get('pad-edit-option-group-color').swatch.style.background, '#EF4444');
+    const namedWidget = {};
+    selectorContext.padWidgetEditorBuild(namedWidget, editor);
+    assert.strictEqual(namedWidget.widget_option_group_color, '[color:warning]');
     for (const id of ['pad-edit-option-group-color', 'pad-edit-option-selected-fg',
         'pad-edit-option-selected-bg', 'pad-edit-option-1-bg_color', 'pad-edit-option-background-color']) {
         const color = inputs.get(id);
@@ -666,6 +657,42 @@ assert.strictEqual(backgroundReset.style.display, 'none');
 }
 
 (async function testDefaultsSaveRebootWarning() {
+    const controls = Array.from({ length: 4 }, () => ({ disabled: false }));
+    const [saveColor, addColor] = controls;
+    let submitColors;
+    let finishColorSave;
+    const colorMessages = [];
+    const colorList = { children: [], replaceChildren() {} };
+    const colorForm = {
+        isConnected: true, reportValidity: () => true,
+        querySelectorAll: () => controls,
+        addEventListener(type, handler) { if (type === 'submit') submitColors = handler; }
+    };
+    addColor.addEventListener = () => {};
+    const colorElements = {
+        'named-colors-form': colorForm, 'named-colors-list': colorList,
+        'named-colors-save': saveColor, 'named-colors-add': addColor
+    };
+    const colorContext = {
+        window: {}, Object, document: { getElementById: id => colorElements[id] },
+        padColorPopoverClose() {},
+        showMessage: (message, type) => colorMessages.push({ message, type }),
+        fetch: () => new Promise(resolve => { finishColorSave = resolve; })
+    };
+    vm.createContext(colorContext);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_named_colors.js', 'utf8'), colorContext);
+    colorContext.namedColorsLoad = async () => { colorContext.namedColors = {}; };
+    colorContext.namedColorsApply = () => {};
+    await colorContext.window.init_named_colors_fragment();
+    for (const ok of [true, false]) {
+        const pending = submitColors({ preventDefault() {} });
+        assert(controls.every(control => control.disabled), 'All palette editing controls must lock during a save');
+        finishColorSave({ ok, status: 500, json: async () => ({ error: 'Storage unavailable' }) });
+        await pending;
+        assert(controls.every(control => !control.disabled), 'Palette controls must unlock after success or failure');
+        assert.strictEqual(colorMessages.pop().type, ok ? 'success' : 'error');
+    }
+
     const loadDefaultsFromDevice = context.padLoadButtonDefaultsFromDevice;
     context.console = { error() {} };
     context.fetch = async () => ({ ok: false, status: 503 });
@@ -697,7 +724,6 @@ assert.strictEqual(backgroundReset.style.display, 'none');
     const operationErrors = [];
     context.portalOperation = {
         async run(options, action) {
-            assert.strictEqual(options.title, 'Saving Pad and Button Defaults');
             try {
                 return await action({ stage: message => stages.push(message) });
             } catch (error) {
@@ -714,11 +740,13 @@ assert.strictEqual(backgroundReset.style.display, 'none');
     context.setPendingReboot = () => { ++pendingCalls; };
     context.showMessage = (message, type) => messages.push({ message, type });
     context.padState.appearanceDefaultsReady = true;
-    context.fetch = async () => ({ ok: true });
+    const savedSections = [];
+    context.fetch = async (url) => { savedSections.push(url); return { ok: true }; };
     context.padLoadButtonDefaultsFromDevice = async () => context.padLoadButtonDefaults({
         typography_status: { reboot_required: false }
     });
-    await context.padSaveButtonDefaults();
+    await context.padSaveButtonDefaults('fonts');
+    assert.strictEqual(savedSections.pop(), '/api/component/fonts/config');
     assert.strictEqual(pendingCalls, 0);
     assert.strictEqual(regenerationCalls, 0);
     assert.strictEqual(messages.pop().type, 'success');
@@ -740,6 +768,9 @@ assert.strictEqual(backgroundReset.style.display, 'none');
 
     context.fetch = async () => ({ ok: true });
     context.padCollectButtonDefaults = () => ({ content_pad: '12' });
+    context.padLoadButtonDefaultsFromDevice = async () => context.padLoadButtonDefaults({
+        content_pad: '12', typography_status: { reboot_required: true }
+    });
     context.padRegenerateAllSavedIcons = async operation => {
         assert.strictEqual(typeof operation.stage, 'function');
         throw new Error('Icon upload failed');

@@ -14,7 +14,7 @@ Frame text.
 
 ## Upload a font
 
-1. Open **Pads > Fonts**.
+1. Open **Display > Fonts and typography > Font library**.
 2. Choose a trusted static TrueType-outline `.ttf` file.
 3. Give it an ID of 1-31 lowercase letters, digits, `_`, or `-`, without `.ttf`.
 4. Select **Upload** and wait for the success result, not only transfer progress.
@@ -31,10 +31,13 @@ There is no conversion service or font preview.
 
 ## Set the device default
 
-Open **Pads > Pad and Button Defaults > Device Typography**.
+Open **Display > Fonts and typography > Device Typography**.
 Choose Montserrat or an uploaded font and leave Base Text Size blank for
 Automatic, or enter 1-65535 px.
-Save the defaults and reboot to apply device-default typography changes.
+Select **Save changes** and reboot to apply device-default typography changes.
+Uploading a font refreshes the choices but does not select it automatically.
+Typography controls remain available when uploaded fonts are unsupported;
+only the font library requires font-upload support.
 
 Family and size inherit independently. Automatic text roles scale from the
 device's medium text size; an explicit size remains absolute.

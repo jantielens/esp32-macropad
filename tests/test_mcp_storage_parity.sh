@@ -41,6 +41,9 @@ require "$MCP" "MCP_STORAGE_FILE_RESULT_CAPACITY = 96 * 1024"
 require "$MCP" "storage_browser_path_is_safe"
 require "$MCP" "storage_browser_list"
 require "$MCP" "base64::encode"
+require "$MCP" '{ "named-colors",    "/config/named_colors.json",    named_colors_save_raw,    4096 }'
+require "$MCP" 'named_colors_load(document)'
+require "$MCP" 'return named_colors_validate(cfg)'
 require "$DISPATCHER" "tool->result_json_capacity"
 
 echo "PASS: portal and MCP storage surfaces share browser rules and bounded file reads."

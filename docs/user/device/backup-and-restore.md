@@ -16,7 +16,7 @@ controls and separate file backups; this menu is not a universal backup service.
 
 > [!IMPORTANT]
 > **Export Device Config is not a full-device backup.** It contains the main
-> exported settings, saved pads, and device-wide pad/button defaults. It does
+> exported settings, saved pads, device-wide pad/button defaults, and named colors. It does
 > not archive all stored files, every feature's configuration, or saved secrets.
 > Device configuration exports cannot be imported back into the device.
 
@@ -26,7 +26,7 @@ Record critical feature settings before an erase, reset, or layout change.
 | Data                                                                                 | Backup expectation                                                             |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | One pad                                                                              | Export Pad captures the current editor draft, including unsaved edits          |
-| Main settings, saved pads, device-wide defaults                                      | Export Device Config reads saved device state, not unsaved form/pad drafts     |
+| Main settings, saved pads, device-wide defaults, named colors                        | Export Device Config reads saved device state, not unsaved form/pad drafts     |
 | Wi-Fi, device name, static IP/DNS                                                    | Deliberately excluded from device export                                       |
 | Saved main-setting passwords/tokens/API keys                                         | Not exported for recovery; retain your own secure record                       |
 | Images, sounds, music, fonts, snapshots, instrument logs/sessions                    | Separate files, not embedded in the device export                              |
@@ -36,6 +36,9 @@ Record critical feature settings before an erase, reset, or layout change.
 Template pads and local assets can be dependencies of an exported pad. Include
 them in your backup plan. A downloaded JSON file does not guarantee every
 referenced file or service is available on another device.
+Pad exports preserve named-color references but do not include their definitions.
+Recreate those names under **Pads > Named colors** on the destination; unresolved
+names display bright magenta.
 Camera settings and motion actions also need separate backup; they are not
 collected by Export Device Config.
 
@@ -72,7 +75,8 @@ More**, choose **Export Device Config**.
 Store the file alongside your separate asset/feature backups and note the
 firmware version and target.
 
-Export reports a failure if it cannot read a pad or the device-wide defaults.
+Export reports a failure if it cannot read a pad, the device-wide defaults, or
+the named-color palette.
 Keep individual pad exports for restoring pads. Device configuration exports
 are for reference; they cannot be imported as device configurations or pads.
 

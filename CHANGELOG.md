@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-30
+ms.date: 2026-12-01
 ms.topic: reference
 ---
 
@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add reusable, device-wide named colors for pad backgrounds, buttons, and
+  supported widget color fields. Store references such as `[color:media-bg]`
+  and update their definitions without editing each pad or rebooting.
+  Manage up to 32 colors under **Pads > Named colors** or through MCP
+  component configuration tools. Missing definitions display bright magenta.
+  See [named colors](docs/user/pads/appearance.md#reuse-named-colors).
 * Support shared Coffee Scale brew visualizations with planned pour intervals,
   template-controlled flow guidance, positive-only flow readings, and stage
   transition bindings. Add independent Gauge target visibility.
@@ -43,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
+  and **Named colors**. Combine typography selection and font management under
+  **Display > Fonts and typography**; each defaults section saves only its own
+  settings.
 * Keep running Coffee Scale brews on their original template snapshots when
   templates are uploaded or deleted; edits apply to subsequent brews.
 * Use shared calibration persistence and atomic template writes for Coffee

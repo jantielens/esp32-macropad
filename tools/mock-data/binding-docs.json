@@ -2282,6 +2282,59 @@
       ]
     },
     {
+      "name": "color",
+      "min_params": 1,
+      "max_params": 1,
+      "widget_max_params": 1,
+      "format_param": -1,
+      "validation_mode": 0,
+      "free_form": true,
+      "first_param_pattern": "^[a-z0-9_-]{1,24}$",
+      "category": "Appearance",
+      "summary": "Resolve a persistent, device-wide named color to #RRGGBB.",
+      "note": "Manage definitions in Named colors. Missing names resolve to bright magenta (#FF00FF). Definitions are literal colors only; changing a definition updates its references.",
+      "params": [
+        {
+          "name": "name",
+          "desc": "Immutable named color name: 1-24 lowercase letters, digits, _ or -.",
+          "required": true
+        }
+      ],
+      "key_docs": [
+        {
+          "key": "*",
+          "desc": "A device-wide named color."
+        }
+      ],
+      "examples": [
+        {
+          "code": "[color:media-bg]",
+          "desc": "Use a reusable background color."
+        },
+        {
+          "code": "[color:warning]",
+          "desc": "Reuse the warning color in a button or supported widget."
+        }
+      ],
+      "authoring": {
+        "keys": [
+          {
+            "key": "*",
+            "kind": "text",
+            "unit": "",
+            "example_value": "#263238",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          }
+        ]
+      }
+    },
+    {
       "name": "pad",
       "min_params": 1,
       "max_params": 2,

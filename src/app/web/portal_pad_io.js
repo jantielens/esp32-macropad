@@ -494,12 +494,16 @@ async function deviceExportConfig() {
             throw new Error('Invalid pad and button defaults response');
         delete buttonDefaults.firmware_defaults;
         delete buttonDefaults.typography_status;
+        const colorsResponse = await fetch('/api/component/named-colors/config');
+        if (!colorsResponse.ok) throw new Error('Failed to fetch named colors: HTTP ' + colorsResponse.status);
+        const colors = await colorsResponse.json();
 
         const exportData = {
             _format: DEVICE_CONFIG_FORMAT,
             _version: DEVICE_CONFIG_VERSION,
             config: config,
             button_defaults: buttonDefaults,
+            named_colors: colors,
             pads: pads,
             _icon_sources: await padCollectExportIconSources(
                 pads.map((payload, page) => ({ page, payload })).filter(entry => entry.payload),

@@ -29,8 +29,8 @@ OWNERS = {
         ota_update manual_upload version_info sensor_data thresholds portal portal_all""",
     "!IS_EPAPER_FRAME": "mode",
     "ALARM_ENABLED": "alarm_schedule alarm_behavior portal_alarms",
-    "HAS_DISPLAY": """pad_editor swipe_actions boot_actions system_screens button_defaults
-        dialog_appearance timers brightness rotation screen_preview recipes recipe_catalog""",
+    "HAS_DISPLAY": """pad_editor swipe_actions boot_actions system_screens button_defaults pad_defaults fonts
+        dialog_appearance named_colors portal_named_colors timers brightness rotation screen_preview recipes recipe_catalog""",
     "HAS_DISPLAY && !SCREENSAVER_BACKLIGHT_ONLY": "screensaver",
     "HAS_IMAGE_LIBRARY": "image_library",
     "HAS_MQTT": "mqtt",
@@ -49,7 +49,7 @@ OWNERS = {
     "HAS_VOICE_NOTES": "voice_notes voice_notes_settings portal_voice_notes",
     "HAS_AUDIO_INPUT": "microphone portal_microphone",
     "HAS_MICROPHONE_STREAMING": "portal_live_microphone",
-    "HAS_TTF_FONTS": "fonts portal_fonts",
+    "HAS_TTF_FONTS": "portal_fonts",
     "HAS_STORAGE_BROWSER": "storage",
     "HAS_REMOTE_LOG": "logs portal_logs",
     "HAS_EXTERNAL_DATA": "external_data portal_external_data",

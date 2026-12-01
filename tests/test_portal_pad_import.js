@@ -308,6 +308,7 @@ async function testDeviceExportDefaults() {
         showMessage(message, type) { messages.push({ message, type }); },
         fetch: async url => {
             if (url === '/api/config') return response(true, { mqtt_enabled: true });
+            if (url === '/api/component/named-colors/config') return response(true, { warning: '#EF4444' });
             if (url.startsWith('/api/pad?')) return { ok: false, status: 404 };
             if (url === '/api/component/button-defaults/config')
                 return fail ? response(false) : response(true, {
@@ -323,6 +324,7 @@ async function testDeviceExportDefaults() {
     vm.runInContext(fs.readFileSync('src/app/web/portal_pad_io.js', 'utf8'), context);
     await context.deviceExportConfig();
     assert.deepStrictEqual(JSON.parse(await download.text()).button_defaults, { icon_badge_padding: 7 });
+    assert.deepStrictEqual(JSON.parse(await download.text()).named_colors, { warning: '#EF4444' });
     download = null;
     fail = true;
     await context.deviceExportConfig();
@@ -686,7 +688,9 @@ async function testClearPad() {
         'padState.buttonDefaults = { content_pad: "4" };',
     ].join('\n'), success.context);
     success.context.padCollectButtonDefaults = () => ({ content_pad: '6' });
-    success.context.padLoadButtonDefaultsFromDevice = async () => {};
+    success.context.padLoadButtonDefaultsFromDevice = async () => {
+        vm.runInContext('padState.buttonDefaults = { content_pad: "6" };', success.context);
+    };
     success.context.padRenderGrid = () => {};
     success.context.showMessage = () => {};
     const importFetch = success.context.fetch;

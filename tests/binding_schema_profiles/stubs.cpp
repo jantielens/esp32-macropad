@@ -1,5 +1,14 @@
 #include "platform_stubs.h"
+#include "named_colors.h"
 #include <cstring>
+
+char binding_test_color[8] = "#263238";
+void named_colors_init() {}
+bool named_color_get(const char* name, char* out, size_t size) {
+    if (strcmp(name, "media-bg") || size < 8) return false;
+    memcpy(out, binding_test_color, 8);
+    return true;
+}
 
 #include <WiFi.h>
 #include "audio.h"

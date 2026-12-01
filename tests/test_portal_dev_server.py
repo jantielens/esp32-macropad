@@ -40,6 +40,7 @@ class PortalDevServerTest(unittest.TestCase):
             "audio_volume": 70, "current_audio_volume": 70, "keyboard_transport": "none",
             "keyboard_layout": "us", "keyboard_active_layout": "us",
             "keyboard_active_transport": "none", "device_name": "Mock",
+            "bluetooth_tx_power_dbm": 9,
             "wifi_failure_mode": "ap", "ap_password": "",
         }
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -1348,8 +1349,26 @@ class PortalDevServerTest(unittest.TestCase):
             self.assertEqual(self.request("/api/config")[1], before)
         self.assertEqual(self.request("/api/component/dialog-appearance/test", "POST", {"type": "unknown"})[0], 400)
 
+    def test_named_colors(self):
+        path = "/api/component/named-colors/config"
+        palette = {"media-bg": "#263238"}
+        self.assertEqual(self.request(path, "POST", palette)[0], 200)
+        self.assertEqual(self.request(path)[1], palette)
+        schemes = self.request("/api/bindings")[1]["schemes"]
+        self.assertTrue(any(scheme["name"] == "color" for scheme in schemes))
+        resolve = "/api/pad/resolve"
+        payload = {"button": {"bg_color": "[color:media-bg]"}, "bindings": []}
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#263238")
+        self.assertEqual(self.request(path, "POST", {"media-bg": "#123456"})[0], 200)
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#123456")
+        self.assertEqual(self.request(path, "POST", {})[0], 200)
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#FF00FF")
+        self.assertEqual(self.request(path, "POST", {"media-bg": "[color:other]"})[0], 400)
+
     def test_epaper_appearance_defaults(self):
         profile = "crowpanel-4.2-interactive"
+        self.request("/api/component/pad-defaults/config", "POST", {}, profile=profile)
+        self.request("/api/component/fonts/config", "POST", {}, profile=profile)
         self.assertEqual(self.request("/api/component/button-defaults/config", "POST", {}, profile=profile)[0], 200)
         defaults = self.request("/api/component/button-defaults/config", profile=profile)[1]
         self.assertEqual(set(defaults), {"firmware_defaults", "typography_status"})
@@ -1362,7 +1381,7 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(self.request("/api/info", profile=profile)[1]["display_coord_width"], 400)
 
     def test_typography_defaults(self):
-        path = "/api/component/button-defaults/config"
+        path = "/api/component/fonts/config"
         settings = {"default_font": "missing-font", "base_text_size": 60}
         self.assertEqual(self.request(path, "POST", settings)[0], 200)
         saved = self.request(path)[1]
@@ -1379,6 +1398,36 @@ class PortalDevServerTest(unittest.TestCase):
                          {"base_text_size": True}, {"default_font": "../font"}):
             self.assertEqual(self.request(path, "POST", settings)[0], 400)
         self.assertEqual(self.request(path)[1]["default_font"], "missing-font")
+
+    def test_scoped_defaults_and_typography_without_ttf(self):
+        profile = "crowpanel-4.2-interactive"
+        def request(section, values=None):
+            return self.request("/api/component/" + section + "/config",
+                                "GET" if values is None else "POST", values, profile=profile)
+        self.assertEqual(request("fonts", {"base_text_size": 30})[0], 200)
+        self.assertEqual(request("pad-defaults", {"default_pad_bg_color": "#123456", "base_text_size": 80})[0], 200)
+        self.assertEqual(request("button-defaults", {"bg_color": "#654321", "default_pad_bg_color": "#000000"})[0], 200)
+        saved = request("fonts")[1]
+        self.assertEqual(saved["base_text_size"], 30)
+        self.assertEqual(saved["default_pad_bg_color"], "#123456")
+        self.assertEqual(saved["bg_color"], "#654321")
+        self.assertFalse(saved["typography_status"]["ttf_supported"])
+        self.assertEqual(request("pad-defaults", {})[0], 200)
+        saved = request("pad-defaults")[1]
+        self.assertNotIn("default_pad_bg_color", saved)
+        self.assertEqual(saved["base_text_size"], 30)
+        self.assertEqual(saved["bg_color"], "#654321")
+        self.assertEqual(self.request("/api/section/fonts", profile=profile, raw=True)[0], 200)
+        self.assertEqual(self.request("/portal_fonts.js", profile=profile, raw=True)[0], 404)
+        categories = self.request("/api/portal/nav", profile=profile)[1]["categories"]
+        display = next(category for category in categories if category["id"] == "display")["items"]
+        pads = next(category for category in categories if category["id"] == "pads")["items"]
+        fonts = next(item for item in display if item["id"] == "fonts")
+        self.assertNotIn("portal_script", fonts)
+        self.assertFalse(any(item["id"] == "fonts" for item in pads))
+        ids = [item["id"] for item in pads]
+        self.assertLess(ids.index("pad-editor"), ids.index("pad-defaults"))
+        self.assertLess(ids.index("pad-defaults"), ids.index("button-defaults"))
 
     def test_failure_scenarios(self):
         self.request("/__mock/reset", "POST", {"scenario": "load-error"})

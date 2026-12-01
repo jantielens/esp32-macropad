@@ -37,6 +37,7 @@ const context = vm.createContext({
     padGetEffectiveDefault: () => '#ffffff',
     padColorNormalizeLiteral: value => /^#[0-9a-f]{6}$/i.test(value) ? value : null,
     padColorValue: value => value || '',
+    namedColorPreview: value => value,
     padGetBindableColor: id => document.getElementById(id).value.trim(),
     padSetBindableColor(id, value, fallback) {
         const el = document.getElementById(id);

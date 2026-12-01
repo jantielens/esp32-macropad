@@ -83,7 +83,8 @@ void component_registry_reset() {
 
 void component_handle_save_body(AsyncWebServerRequest* request,
     uint8_t* data, size_t len, size_t index, size_t total,
-    ComponentSaveRawFn save_fn, size_t max_size, const char* failure_response, int failure_status) {
+    ComponentSaveRawFn save_fn, size_t max_size, const char* failure_response, int failure_status,
+    ComponentBodyAllocFn alloc_fn, ComponentBodyFreeFn free_fn) {
     if (total > max_size) {
         component_body_cleanup(request);
         request->send(413, "application/json", "{\"error\":\"payload too large\"}");
@@ -97,14 +98,14 @@ void component_handle_save_body(AsyncWebServerRequest* request,
             return;
         }
         ComponentBodyState* state = static_cast<ComponentBodyState*>(
-            s_body_alloc(sizeof(ComponentBodyState) + total));
+            (alloc_fn ? alloc_fn : s_body_alloc)(sizeof(ComponentBodyState) + total));
         if (!state) {
             request->send(500, "application/json", "{\"error\":\"out of memory\"}");
             return;
         }
         state->total = total;
         state->received = 0;
-        state->free_fn = s_body_free;
+        state->free_fn = free_fn ? free_fn : s_body_free;
         request->_tempObject = state;
     }
 

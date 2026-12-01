@@ -902,6 +902,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/camera_binding.cpp
   - src/app/camera_motion.cpp
   - src/app/camera_motion.h
+  - src/app/color_binding.cpp
   - src/app/components/camera_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
@@ -989,6 +990,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mqtt_wake.cpp
   - src/app/mqtt_wake.h
   - src/app/music_binding.cpp
+  - src/app/named_colors.cpp
   - src/app/net_binding.cpp
   - src/app/pad_background.cpp
   - src/app/pad_background.h
@@ -1595,6 +1597,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/text_reader_widget.cpp
 - **HAS_TTF_FONTS**
   - src/app/board_config.h
+  - src/app/components/fonts_component.cpp
   - src/app/display_manager.cpp
   - src/app/display_task.cpp
   - src/app/font_store.cpp
@@ -1604,7 +1607,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mcp_tools_pads.cpp
   - src/app/pad_font_cache.cpp
   - src/app/pad_font_cache.h
-  - src/app/portal_components.cpp
   - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp

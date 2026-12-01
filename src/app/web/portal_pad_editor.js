@@ -462,7 +462,7 @@ async function padLoadInitialPage(page) {
     const section = document.getElementById('pad-config-section');
     const blockItems = document.getElementById('pad-block-items');
     if (blockItems) blockItems.textContent = 'Loading building blocks...';
-    const defaultsReady = padLoadButtonDefaultsFromDevice();
+    const defaultsReady = Promise.all([padLoadButtonDefaultsFromDevice(), namedColorsLoad()]);
     await padLoadPage(page, defaultsReady);
     if (document.getElementById('pad-config-section') !== section) return;
     // @portal-if HAS_SOUND_PLAYER

@@ -190,7 +190,8 @@ try {
             ['HAS_VOICE_NOTES', 'voice_notes_fragment_html_gz'],
             ['HAS_VOICE_NOTES', 'voice_notes_settings_fragment_html_gz'],
             ['HAS_AUDIO_INPUT', 'microphone_fragment_html_gz'],
-            ['HAS_TTF_FONTS', 'fonts_fragment_html_gz'],
+            ['HAS_DISPLAY', 'fonts_fragment_html_gz'],
+            ['HAS_DISPLAY', 'pad_defaults_fragment_html_gz'],
             ['HAS_BLE || HAS_BLE_HID', 'bluetooth_fragment_html_gz']
         ]) {
             assert.equal(assets.has(symbol), conditions[gate], board + '/' + symbol);
@@ -212,6 +213,8 @@ try {
             ['const haButtonBuilderProvider=', conditions.HAS_HA_LIVE]
         ]) assert.equal(js.includes(marker), enabled, board + '/' + marker);
         if (conditions.HAS_DISPLAY) {
+            assert(assets.get('fonts_fragment_html_gz').includes('id="pad-def-base-text-size"'));
+            assert(js.includes('window.init_fonts_fragment='));
             const shared = js.indexOf('const BUTTON_BUILDER_PROVIDERS=');
             const templates = js.indexOf('const padButtonBuilders=');
             const dialog = js.indexOf('function padButtonBuilderOpen(');

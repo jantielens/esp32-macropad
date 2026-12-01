@@ -6,11 +6,12 @@ size_t heap_caps_get_largest_free_block(uint32_t) { return 4096; }
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <esp_heap_caps.h>
 #include "../src/app/button_defaults.h"
 #include "../src/app/pad_layout.h"
+#include "../src/app/named_colors.h"
 
 bool psramFound() { return true; }
-void* heap_caps_realloc(void* data, size_t size, uint32_t) { return realloc(data, size); }
 void* config_psram_alloc(size_t size, const char*) { return calloc(1, size); }
 void pad_config_rebuild_all_caches() {}
 
@@ -26,8 +27,22 @@ bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) 
 }
 bool ota_activity_is_active() { return false; }
 static bool psram_available = true;
+static bool palette_allocation_checks = false;
+static bool palette_allocation_fails = false;
+static size_t checked_allocation_count = 0;
+static int allocation_fail_after = -1;
 size_t heap_caps_get_total_size(uint32_t) { return psram_available ? 1024 * 1024 : 0; }
-void* heap_caps_malloc(size_t size, uint32_t) { return malloc(size); }
+void* heap_caps_malloc(size_t size, uint32_t caps) {
+    if (palette_allocation_checks) {
+        assert(caps & MALLOC_CAP_SPIRAM);
+        assert(!(caps & MALLOC_CAP_INTERNAL));
+        ++checked_allocation_count;
+        if (palette_allocation_fails) return nullptr;
+    }
+    if (allocation_fail_after == 0) return nullptr;
+    if (allocation_fail_after > 0) --allocation_fail_after;
+    return malloc(size);
+}
 void heap_caps_free(void* pointer) { free(pointer); }
 bool portal_auth_gate(AsyncWebServerRequest* request) {
     if (!request->authorized) request->send(401);
@@ -44,6 +59,47 @@ static AsyncWebServerRequest upload_request(const char* name) {
 }
 int main() {
     lv_init();
+    palette_allocation_checks = true;
+    auto save_colors = [](const char* text) {
+        return named_colors_save_raw(reinterpret_cast<const uint8_t*>(text), strlen(text));
+    };
+    char color[8];
+    named_colors_init();
+    assert(!named_color_get("media-bg", color, sizeof(color)));
+    assert(save_colors("{\"media-bg\":\"#263238\",\"warning\":\"#EF4444\"}"));
+    assert(named_color_get("media-bg", color, sizeof(color)) && strcmp(color, "#263238") == 0);
+    assert(!named_color_get("media-bg", color, 7));
+    named_colors_init();
+    assert(named_color_get("warning", color, sizeof(color)) && strcmp(color, "#EF4444") == 0);
+    assert(save_colors("{\"media-bg\":\"#123456\"}"));
+    assert(named_color_get("media-bg", color, sizeof(color)) && strcmp(color, "#123456") == 0);
+    assert(!named_color_get("warning", color, sizeof(color)));
+    const auto palette_saved = Storage.files["/config/named_colors.json"];
+    for (const char* invalid : {"[]", "{\"Bad Name\":\"#FFFFFF\"}", "{\"x\":\"[color:y]\"}",
+                                "{\"x\":123}", "{\"x\":\"#FFF\"}"}) assert(!save_colors(invalid));
+    defaults_write_fails = true;
+    assert(!save_colors("{\"media-bg\":\"#FFFFFF\"}"));
+    defaults_write_fails = false;
+    palette_allocation_fails = true;
+    assert(!save_colors("{\"media-bg\":\"#FFFFFF\"}"));
+    palette_allocation_fails = false;
+    assert(Storage.files["/config/named_colors.json"] == palette_saved);
+    assert(named_color_get("media-bg", color, sizeof(color)) && strcmp(color, "#123456") == 0);
+    assert(save_colors("{}"));
+    assert(!named_color_get("media-bg", color, sizeof(color)));
+    std::string full_palette = "{";
+    for (size_t i = 0; i < NAMED_COLOR_MAX_COUNT; ++i) {
+        if (i) full_palette += ',';
+        full_palette += "\"color-" + std::to_string(i) + "\":\"#123456\"";
+    }
+    full_palette += '}';
+    assert(save_colors(full_palette.c_str()));
+    assert(named_color_get("color-31", color, sizeof(color)));
+    full_palette.pop_back();
+    full_palette += ",\"overflow\":\"#FFFFFF\"}";
+    assert(!save_colors(full_palette.c_str()));
+    assert(save_colors("{}"));
+    palette_allocation_checks = false;
     JsonDocument overrides;
     assert(button_defaults_load_overrides(overrides));
     assert(overrides.is<JsonObject>() && overrides.size() == 0);
@@ -120,6 +176,47 @@ int main() {
     assert(device_typography_get().base_size == 30);
     device_typography_fonts().clear();
     device_typography_init("@builtin", 0);
+    auto save_section = [](DefaultsSection section, const char* text) {
+        return button_defaults_save_section(reinterpret_cast<const uint8_t*>(text), strlen(text), section);
+    };
+    assert(save_defaults(R"({"default_font":"custom","base_text_size":32,"bg_color":"#112233","default_pad_bg_color":"#445566","label_top_style":"font_size:24"})"));
+    assert(save_section(DefaultsSection::Pad, R"({"button_spacing_px":12,"bg_color":"#000000","base_text_size":64})"));
+    assert(strcmp(button_defaults_get()->bg_color, "#112233") == 0);
+    assert(button_defaults_get()->base_text_size == 32);
+    assert(button_defaults_get()->layout.spacing_px == 12);
+    assert(strcmp(button_defaults_get()->default_pad_bg_color, "") == 0);
+    assert(save_section(DefaultsSection::Button, "{}"));
+    assert(strcmp(button_defaults_get()->bg_color, "") == 0);
+    assert(strcmp(button_defaults_get()->label_top_style, "") == 0);
+    assert(button_defaults_get()->layout.spacing_px == 12);
+    assert(button_defaults_get()->base_text_size == 32);
+    defaults_write_fails = true;
+    assert(!save_section(DefaultsSection::Typography, R"({"base_text_size":40})"));
+    defaults_write_fails = false;
+    assert(button_defaults_get()->base_text_size == 32);
+    assert(save_section(DefaultsSection::Typography, "{}"));
+    assert(button_defaults_get()->base_text_size == 0);
+    assert(strcmp(button_defaults_get()->default_font, "@builtin") == 0);
+    assert(button_defaults_get()->layout.spacing_px == 12);
+    Storage.short_read_path = "/config/button_defaults.json";
+    assert(!save_section(DefaultsSection::Pad, "{}"));
+    Storage.short_read_path.clear();
+    assert(button_defaults_get()->layout.spacing_px == 12);
+    palette_allocation_checks = true;
+    const size_t previous_allocations = checked_allocation_count;
+    assert(save_section(DefaultsSection::Pad, R"({"button_spacing_px":12})"));
+    const size_t scoped_allocations = checked_allocation_count - previous_allocations;
+    assert(scoped_allocations > 1);
+    const auto scoped_saved_defaults = Storage.files["/config/button_defaults.json"];
+    // Fail the first JSON pool, then the final serialized buffer.
+    for (int fail_after : {0, static_cast<int>(scoped_allocations - 1)}) {
+        allocation_fail_after = fail_after;
+        assert(!save_section(DefaultsSection::Pad, R"({"button_spacing_px":12})"));
+        allocation_fail_after = -1;
+        assert(Storage.files["/config/button_defaults.json"] == scoped_saved_defaults);
+        assert(button_defaults_get()->layout.spacing_px == 12);
+    }
+    palette_allocation_checks = false;
     const uint32_t initial_generation = font_store_generation();
     auto first = upload_request("first");
     auto second = upload_request("second");

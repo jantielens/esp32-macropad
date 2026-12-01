@@ -89,6 +89,7 @@ portal_extensions.js
 # [chunk:image_library HAS_IMAGE_LIBRARY]
 portal_image_library.js
 # [chunk:pad_editor HAS_DISPLAY]
+portal_named_colors.js
 portal_pad_colors.js
 portal_pad_io.js
 portal_pad_paste.js

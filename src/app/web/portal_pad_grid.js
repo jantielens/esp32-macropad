@@ -263,8 +263,8 @@ function padUpdateGridBackground() {
     const grid = document.getElementById('pad-grid');
     if (!grid) return;
     const input = document.getElementById('pad-edit-page-bg-color');
-    grid.style.background = input && /^#[0-9a-fA-F]{6}$/.test(input.value.trim())
-        ? input.value.trim() : padGetEffectiveDefault('default_pad_bg_color');
+    grid.style.background = padColorPreview(input && input.value.trim(),
+        padGetEffectiveDefault('default_pad_bg_color'));
     // @portal-if HAS_IMAGE_LIBRARY
     grid.style.backgroundImage = 'none';
     if (deviceInfoCache && deviceInfoCache.has_image_library === true && padState.backgroundImagePath) {

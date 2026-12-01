@@ -7,6 +7,7 @@
 #include "json_key_validation.h"
 #include "pad_config.h"
 #include "psram_json_allocator.h"
+#include "bounded_psram_json_allocator.h"
 #include "config_psram.h"
 #include "pad_layout.h"
 #include "font_store.h"
@@ -242,11 +243,7 @@ static bool parse_validated_defaults(const uint8_t* json, size_t len, JsonDocume
     return true;
 }
 
-bool button_defaults_save_raw(const uint8_t* json, size_t len) {
-    const StorageMutationGuard guard;
-    if (!guard) return false;
-    BasicJsonDocument<PsramJsonAllocator> document(2048);
-    if (!parse_validated_defaults(json, len, document)) return false;
+static bool save_defaults_document(JsonDocument& document, const uint8_t* json, size_t len) {
     if (!ensure_defaults()) return false;
 
     auto* replacement = static_cast<ButtonDefaults*>(
@@ -268,6 +265,72 @@ bool button_defaults_save_raw(const uint8_t* json, size_t len) {
 
     LOGI(TAG, "Saved (%u bytes)", (unsigned)len);
     return true;
+}
+
+bool button_defaults_save_raw(const uint8_t* json, size_t len) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
+    BasicJsonDocument<PsramJsonAllocator> document(2048);
+    if (!parse_validated_defaults(json, len, document)) return false;
+    return save_defaults_document(document, json, len);
+}
+
+bool button_defaults_save_section(const uint8_t* json, size_t len, DefaultsSection section) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
+    BoundedPsramJsonAllocator allocator(32 * 1024);
+    JsonDocument incoming(&allocator);
+    JsonDocument merged(&allocator);
+    if (!parse_validated_defaults(json, len, incoming)) {
+        LOGE(TAG, "Scoped defaults rejected: invalid settings or insufficient PSRAM");
+        return false;
+    }
+    if (!button_defaults_load_overrides(merged)) {
+        LOGE(TAG, "Scoped defaults load failed: storage or PSRAM unavailable");
+        return false;
+    }
+
+    static const char* const pad_fields[] = {
+        "default_pad_bg_color", "button_spacing_px", "pixel_shift_distance_px",
+        "pad_inset_top_px", "pad_inset_right_px", "pad_inset_bottom_px", "pad_inset_left_px"
+    };
+    static const char* const button_fields[] = {
+        "bg_color", "bg_opacity", "fg_color", "border_color", "border_width",
+        "corner_radius", "content_pad", "icon_color", "icon_badge_color",
+        "icon_badge_padding", "icon_position", "label_top_style", "label_center_style",
+        "label_bottom_style", "button_shadow_enabled", "button_shadow_type",
+        "button_shadow_color_mode", "button_shadow_color", "button_shadow_darken_pct",
+        "button_shadow_offset_x_px", "button_shadow_offset_y_px", "button_shadow_drop_blur_px"
+    };
+    static const char* const typography_fields[] = {"default_font", "base_text_size"};
+    const char* const* fields = button_fields;
+    size_t count = sizeof(button_fields) / sizeof(*button_fields);
+    if (section == DefaultsSection::Pad) {
+        fields = pad_fields;
+        count = sizeof(pad_fields) / sizeof(*pad_fields);
+    } else if (section == DefaultsSection::Typography) {
+        fields = typography_fields;
+        count = sizeof(typography_fields) / sizeof(*typography_fields);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        merged.remove(fields[i]);
+        if (incoming.containsKey(fields[i])) merged[fields[i]] = incoming[fields[i]];
+    }
+    if (merged.overflowed()) {
+        LOGE(TAG, "Insufficient PSRAM merging scoped defaults");
+        return false;
+    }
+    const size_t size = measureJson(merged);
+    if (size > 4096) return false;
+    std::unique_ptr<char, decltype(&heap_caps_free)> buffer(
+        static_cast<char*>(heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+        heap_caps_free);
+    if (!buffer) {
+        LOGE(TAG, "Insufficient PSRAM serializing scoped defaults");
+        return false;
+    }
+    if (serializeJson(merged, buffer.get(), size + 1) != size) return false;
+    return save_defaults_document(merged, reinterpret_cast<const uint8_t*>(buffer.get()), size);
 }
 
 #endif // HAS_DISPLAY

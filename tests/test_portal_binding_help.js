@@ -1996,7 +1996,7 @@ delete context.testHelpSchemes;
                 scheme.name + ' format presets');
             continue;
         }
-        if (scheme.name === 'var' || scheme.name === 'item') {
+        if (scheme.name === 'var' || scheme.name === 'item' || scheme.name === 'color') {
             assert.ok(catalogKeys.some(candidate => candidate.reference.scheme === scheme.name &&
                 candidate.reference.params[0] === 'id'), scheme.name + ' exposes a dynamic-name placeholder');
             continue;

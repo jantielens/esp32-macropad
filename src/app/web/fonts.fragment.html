@@ -1,11 +1,37 @@
 <div id="fonts-panel">
     <div class="section-header">
-        <h2><span class="portal-icon" aria-hidden="true">text_fields</span>TTF Fonts</h2>
-        <p>Upload trusted, static, single-face TrueType (.ttf) fonts with TrueType outlines. Variable fonts, font collections, CFF/OpenType outlines, and WOFF/WOFF2 files are not supported.</p>
-        <p>In the pad editor, set a button label or widget's text style to <code>font:my-font;font_size:32</code>, using the uploaded font ID. Omit <code>font_size</code> for automatic sizing. Missing or unloadable fonts use the built-in bitmap fallback.</p>
+        <h2><span class="portal-icon" aria-hidden="true">text_fields</span>Fonts and typography</h2>
+        <p>Choose device-wide typography for pads, widgets, system screens, and notifications. Typography changes take effect after reboot.</p>
     </div>
-    <div class="card mb-3">
+    <section class="card mb-3" aria-labelledby="device-typography-heading">
+        <div class="card-header"><h5 id="device-typography-heading" class="mb-0">Device typography</h5></div>
         <div class="card-body">
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                <div class="form-group" style="flex:1;min-width:180px;">
+                    <label for="pad-def-default-font">Default font</label>
+                    <select id="pad-def-default-font" name="default_font" class="form-select">
+                        <option value="@builtin">Montserrat (built-in)</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex:1;min-width:180px;">
+                    <label for="pad-def-base-text-size">Base text size (px)</label>
+                    <input id="pad-def-base-text-size" name="base_text_size" type="number" class="form-control" min="1" max="65535" step="1" placeholder="Automatic">
+                    <small id="pad-def-base-text-size-hint" class="form-text"></small>
+                </div>
+            </div>
+            <p id="pad-def-typography-status" class="form-text" role="status"></p>
+            <p id="fonts-unavailable" class="form-text" hidden>This device uses built-in fonts; uploading TTF fonts is not supported.</p>
+        </div>
+    </section>
+    <div class="save-bar">
+        <button type="button" id="typography-save-btn" class="btn btn-primary btn-sm">Save changes</button>
+    </div>
+    <div id="fonts-library" hidden>
+    <section class="card mb-3" aria-labelledby="font-library-heading">
+        <div class="card-header"><h5 id="font-library-heading" class="mb-0">Font library</h5></div>
+        <div class="card-body">
+            <p class="form-text">Upload trusted, static, single-face TrueType (.ttf) fonts with TrueType outlines. Variable fonts, font collections, CFF/OpenType outlines, and WOFF/WOFF2 files are not supported.</p>
+            <p class="form-text">In the pad editor, set a button label or widget's text style to <code>font:my-font;font_size:32</code>, using the uploaded font ID. Omit <code>font_size</code> for automatic sizing. Missing or unloadable fonts use the built-in bitmap fallback.</p>
             <div class="d-flex justify-content-end align-items-center gap-2 mb-2">
                 <button id="font-refresh" class="btn btn-secondary btn-sm" type="button" title="Refresh fonts" aria-label="Refresh fonts"><span class="portal-icon" aria-hidden="true">refresh</span><span class="portal-icon-fallback">Refresh</span></button>
             </div>
@@ -28,7 +54,8 @@
             </form>
             <div id="font-status" class="form-text mt-2" role="status" aria-live="polite" style="overflow-wrap:anywhere;"></div>
             <div id="font-id-help" class="form-text mt-1">1-31 lowercase letters, digits, underscores, or hyphens. Files are stored under <code>/fonts</code>.</div>
+            <p class="form-text"><strong>PSRAM:</strong> Each distinct TTF size or metrics setting needs a separate cached font instance. Reuse sizes and metrics settings where possible; many instances or very large sizes consume more PSRAM.</p>
         </div>
+    </section>
     </div>
-    <p class="form-text"><strong>PSRAM:</strong> Each distinct TTF size or metrics setting needs a separate cached font instance. Reuse sizes and metrics settings where possible; many instances or very large sizes consume more PSRAM.</p>
 </div>
