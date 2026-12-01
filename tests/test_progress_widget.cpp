@@ -84,7 +84,557 @@ protected:
     State& state() { return *reinterpret_cast<State*>(runtime.data); }
     Config& settings() { return *reinterpret_cast<Config*>(config.data); }
     auto render() { lv_refr_now(display); return pixels; }
+    uint32_t rgb(int x, int y) const {
+        const size_t pixel = (y * width + x) * 3;
+        return (uint32_t(pixels[pixel + 2]) << 16) | (uint32_t(pixels[pixel + 1]) << 8) | pixels[pixel];
+    }
+    void save_preview(const char* name, const std::array<uint8_t, width * height * 3>& image) {
+        const char* directory = getenv("PROGRESS_WIDGET_PREVIEW_DIR");
+        if (!directory) return;
+        const std::string path = std::string(directory) + "/" + name +
+            (HAS_LVGL_EPAPER ? "-mono.ppm" : "-color.ppm");
+        std::ofstream file(path, std::ios::binary);
+        ASSERT_TRUE(file.is_open()) << path;
+        file << "P6\n" << width << " " << height << "\n255\n";
+        for (size_t i = 0; i < image.size(); i += 3) {
+            const unsigned intensity = 299u * image[i + 2] + 587u * image[i + 1] + 114u * image[i];
+            const char mono = intensity >= 128000 ? static_cast<char>(255) : 0;
+            const char rgb[] = {
+                HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i + 2]),
+                HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i + 1]),
+                HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i])
+            };
+            file.write(rgb, sizeof(rgb));
+        }
+        ASSERT_TRUE(file.good()) << path;
+    }
 };
+
+TEST_F(ProgressWidget, ScaleAutomaticallyChoosesOrdinaryOrDivergingProgress) {
+    struct Example { int minimum, maximum, value; bool diverging; double target, negative; };
+    const Example examples[] = {
+        {0, 100, 25, false, 5, 0},
+        {20, 100, 40, false, 5, 0},
+        {-60, 60, 12, true, 12, 10},
+        {-60, 60, -12, true, 10, 8},
+        {-60, -10, -35, false, 10, 0},
+        {-60, 0, -30, false, 10, 0}
+    };
+    json["widget_progress_units"] = 20;
+    for (const auto& example : examples) {
+        SCOPED_TRACE(std::to_string(example.minimum) + ".." + std::to_string(example.maximum));
+        if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+        json["widget_progress_min"] = example.minimum;
+        json["widget_progress_max"] = example.maximum;
+        json["widget_data_binding"] = std::to_string(example.value);
+        create();
+        ASSERT_TRUE(state().valid);
+        EXPECT_EQ(state().diverging, example.diverging);
+        EXPECT_NEAR(state().target, example.target, 1e-6);
+        EXPECT_NEAR(state().negative_target, example.negative, 1e-6);
+    }
+}
+
+TEST_F(ProgressWidget, BoundMaximumSwitchesInterpretationAndRecoversWithoutStaleAnimation) {
+    ASSERT_TRUE(binding_template_register("progress_range", [](const char*, char* out, size_t size) {
+        if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
+        strlcpy(out, bound_value, size);
+        return BINDING_RESOLVER_RESOLVED;
+    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    json["widget_progress_min"] = -60;
+    json["widget_progress_max"] = "[progress_range:value]";
+    json["widget_progress_units"] = 20;
+    json["widget_data_binding"] = "-35";
+    bound_value = "-10";
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_FALSE(state().diverging);
+    EXPECT_EQ(state().target, 10);
+    bound_value = "0";
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_FALSE(state().diverging);
+    EXPECT_NEAR(state().target, 25.0 / 3, 1e-6);
+    bound_value = "60";
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_TRUE(state().diverging);
+    EXPECT_EQ(state().target, 10);
+    EXPECT_NEAR(state().negative_target, 25.0 / 6, 1e-6);
+    EXPECT_EQ(state().motion, nullptr);
+    bound_value = nullptr;
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    bound_value = "-10";
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_FALSE(state().diverging);
+    EXPECT_EQ(state().target, 10);
+    EXPECT_EQ(state().negative_target, 0);
+    EXPECT_EQ(state().motion, nullptr);
+    EXPECT_FALSE(state().negative_colors.running);
+}
+
+TEST_F(ProgressWidget, BoundMinimumEnforcesSignedStackOrderAndInversionRulesAtRuntime) {
+    ASSERT_TRUE(binding_template_register("progress_min", [](const char*, char* out, size_t size) {
+        if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
+        strlcpy(out, bound_value, size);
+        return BINDING_RESOLVER_RESOLVED;
+    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    json["widget_progress_min"] = "[progress_min:value]";
+    json["widget_progress_max"] = 60;
+    json["widget_data_binding"] = "12";
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        SCOPED_TRACE(scenario);
+        if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+        json["widget_data_binding_2"] = scenario == 0 ? "-6" : "";
+        json["widget_progress_order"] = scenario == 1 ? "random" : "rows";
+        json["widget_progress_invert"] = scenario == 2;
+        bound_value = scenario == 0 ? "-60" : "0";
+        create();
+        ASSERT_TRUE(state().valid);
+        const auto initial = render();
+        bound_value = scenario == 0 ? "0" : "-60";
+        tick(0);
+        EXPECT_FALSE(state().valid);
+        bound_value = scenario == 0 ? "-60" : "0";
+        tick(0);
+        ASSERT_TRUE(state().valid);
+        EXPECT_EQ(state().diverging, scenario == 0);
+        EXPECT_EQ(render(), initial);
+        EXPECT_EQ(state().motion, nullptr);
+    }
+}
+
+TEST_F(ProgressWidget, DivergingValidationKeepsOrdinaryStackRulesAndRejectsAmbiguousOrders) {
+    json["widget_data_binding_2"] = "-0.6";
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_min"] = -3;
+    json["widget_progress_max"] = 3;
+    json["widget_data_binding"] = "0.4";
+    json["widget_data_binding_2"] = "-0.6";
+    EXPECT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_invert"] = true;
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_invert"] = false;
+    json["widget_progress_order"] = "random";
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_order"] = "columns";
+    EXPECT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_min"] = 0;
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json.clear();
+    json["widget_progress_ref_1_value"] = "bad";
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_ref_1_value"] = "";
+    json["widget_progress_order"] = "random";
+    EXPECT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_ref_1_value"] = 0;
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_order"] = "rows";
+    json["widget_progress_ref_1_pattern"] = 3;
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+}
+
+TEST_F(ProgressWidget, DivergingGridUsesTheSameStartingEdgeForBothSignsAndTheirReferences) {
+    json["widget_progress_min"] = -60;
+    json["widget_progress_max"] = 60;
+    json["widget_progress_units"] = 120;
+    json["widget_progress_columns"] = 10;
+    json["widget_progress_shape"] = "circle";
+    json["widget_progress_match_spacing"] = false;
+    json["widget_progress_active_color"] = "#FF9800";
+    json["widget_progress_active_color_2"] = "#2196F3";
+    json["widget_progress_active_color_3"] = "#9C27B0";
+    json["widget_data_binding"] = "2";
+    json["widget_data_binding_2"] = "4";
+    json["widget_progress_ref_1_value"] = "0";
+    json["widget_progress_ref_1_color"] = "#FFFFFF";
+    json["widget_progress_ref_2_color"] = "#00FFFF";
+    json["widget_anim_ms"] = 0;
+    for (const char* order : {"rows", "columns"}) {
+        const bool rows_order = !strcmp(order, "rows");
+        const char* negative = rows_order ? "-12" : "-14";
+        json["widget_progress_order"] = order;
+        json["widget_data_binding_3"] = negative;
+        json["widget_progress_ref_2_value"] = negative;
+        for (const char* origin : origins) {
+            SCOPED_TRACE(std::string(order) + " " + origin);
+            if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+            json["widget_progress_origin"] = origin;
+            create();
+            ASSERT_TRUE(state().valid);
+            const auto image = render();
+            const int dx = state().cell_w + state().gap_x, dy = state().cell_h + state().gap_y;
+            const bool right = settings().origin == Origin::TopRight || settings().origin == Origin::BottomRight;
+            const bool bottom = settings().origin == Origin::BottomLeft || settings().origin == Origin::BottomRight;
+            auto color = [&](int col, int row) {
+                return rgb(state().left + col * dx + state().cell_w / 2,
+                           state().top + row * dy + state().cell_h / 2);
+            };
+            const int first = rows_order ? (right ? 9 : 0) : (bottom ? 11 : 0);
+            const int step = rows_order ? (right ? -1 : 1) : (bottom ? -1 : 1);
+            const int positive_lane = rows_order ? (bottom ? 5 : 6) : (right ? 4 : 5);
+            const int negative_lane = rows_order ? (bottom ? 7 : 4) : (right ? 6 : 3);
+            auto lane_color = [&](int offset, int lane) {
+                return rows_order ? color(first + offset * step, lane) : color(lane, first + offset * step);
+            };
+            EXPECT_EQ(lane_color(0, positive_lane), 0xFF9800u);
+            EXPECT_EQ(lane_color(2, positive_lane), 0x2196F3u);
+            EXPECT_EQ(lane_color(0, negative_lane), 0x9C27B0u);
+            EXPECT_EQ(lane_color(1, negative_lane), 0x9C27B0u);
+            EXPECT_NE(lane_color(rows_order ? 9 : 11, negative_lane), 0x9C27B0u);
+            if (rows_order) {
+                const int x = state().left + (right ? 8 : 2) * dx - state().gap_x / 2;
+                const int y = state().top + negative_lane * dy + state().cell_h / 2;
+                EXPECT_EQ(rgb(x, y), 0x00FFFFu);
+            } else {
+                const int x = state().left + negative_lane * dx + state().cell_w / 2;
+                const int y = state().top + (bottom ? 10 : 2) * dy - state().gap_y / 2;
+                EXPECT_EQ(rgb(x, y), 0x00FFFFu);
+            }
+            const std::string name = std::string("same-edge-") + order + "-" + origin;
+            save_preview(name.c_str(), image);
+        }
+    }
+}
+
+TEST_F(ProgressWidget, NegativeGridStaggerFollowsTheStartingEdgeAndReversesOnDecrease) {
+    if (DISPLAY_DISABLE_ANIMATIONS || HAS_LVGL_EPAPER) return;
+    json["widget_progress_min"] = -60;
+    json["widget_progress_max"] = 60;
+    json["widget_progress_units"] = 120;
+    json["widget_progress_columns"] = 10;
+    json["widget_progress_origin"] = "bottom_left";
+    json["widget_progress_stagger_ms"] = 400;
+    create();
+    ASSERT_TRUE(state().valid);
+    strlcpy(config.data_binding[0], "-12", sizeof(config.data_binding[0]));
+    tick(0);
+    ASSERT_NE(state().motion, nullptr);
+    EXPECT_EQ(state().motion[50].delay, 0);
+    EXPECT_EQ(state().motion[41].delay, 400);
+    tick(1000);
+    strlcpy(config.data_binding[0], "0", sizeof(config.data_binding[0]));
+    tick(0);
+    EXPECT_EQ(state().motion[41].delay, 0);
+    EXPECT_EQ(state().motion[50].delay, 400);
+}
+
+TEST_F(ProgressWidget, DivergingStacksEachSignWithoutNettingAndClipsEachSideInSeriesOrder) {
+    json["widget_progress_min"] = -3;
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 60;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_origin"] = "bottom_left";
+    json["widget_progress_shape"] = "block";
+    json["widget_data_binding"] = "0.14";
+    json["widget_data_binding_2"] = "0.26";
+    json["widget_data_binding_3"] = "-0.75";
+    json["widget_data_binding_4"] = "-0.25";
+    json["widget_progress_active_color"] = "#FF9800";
+    json["widget_progress_active_color_2"] = "#F44336";
+    json["widget_progress_active_color_3"] = "#4CAF50";
+    json["widget_progress_active_color_4"] = "#2196F3";
+    json["widget_anim_ms"] = 0;
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_DOUBLE_EQ(state().zero, 30);
+    EXPECT_NEAR(state().target, 34, 1e-5);
+    EXPECT_NEAR(state().negative_target, 20, 1e-5);
+    render();
+    auto unit_color = [&](unsigned rank) {
+        const unsigned slot = state().slots[rank];
+        return rgb(state().left + slot % state().columns * (state().cell_w + state().gap_x) + state().cell_w / 2,
+                   state().top + slot / state().columns * (state().cell_h + state().gap_y) + state().cell_h / 2);
+    };
+    EXPECT_EQ(unit_color(30), 0xFF9800u);
+    EXPECT_EQ(unit_color(33), 0xF44336u);
+    EXPECT_EQ(unit_color(29), 0x4CAF50u);
+    EXPECT_EQ(unit_color(20), 0x4CAF50u);
+    EXPECT_EQ(unit_color(24), 0x2196F3u);
+    strlcpy(config.data_binding[0], "1e308", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[2], "-1e308", sizeof(config.data_binding[2]));
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_EQ(state().target, 60);
+    EXPECT_EQ(state().negative_target, 0);
+    render();
+    EXPECT_EQ(unit_color(59), 0xFF9800u);
+    EXPECT_EQ(unit_color(0), 0x4CAF50u);
+    strlcpy(config.data_binding[2], "unavailable", sizeof(config.data_binding[2]));
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    strlcpy(config.data_binding[2], "-1", sizeof(config.data_binding[2]));
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_EQ(state().motion, nullptr);
+}
+
+TEST_F(ProgressWidget, AsymmetricZeroSharesAUnitWithoutRoundingOrOverlappingSigns) {
+    json["widget_progress_min"] = -1;
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 6;
+    json["widget_progress_columns"] = 3;
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_partial"] = "fill";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_progress_active_color"] = "#FF9800";
+    json["widget_progress_active_color_2"] = "#4CAF50";
+    json["widget_data_binding"] = "0.2";
+    json["widget_data_binding_2"] = "-0.8";
+    json["widget_anim_ms"] = 0;
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_DOUBLE_EQ(state().zero, 1.5);
+    EXPECT_NEAR(state().target, 1.8, 1e-6);
+    EXPECT_NEAR(state().negative_target, 0.3, 1e-6);
+    render();
+    const int x = state().left + state().cell_w + state().gap_x;
+    const int y = state().top + state().cell_h / 2;
+    EXPECT_EQ(rgb(x + state().cell_w / 10, y), 0x4CAF50u);
+    EXPECT_EQ(rgb(x + state().cell_w / 3, y), 0x102030u);
+    EXPECT_EQ(rgb(x + state().cell_w * 2 / 3, y), 0xFF9800u);
+    strlcpy(settings().minimum, "-3", sizeof(settings().minimum));
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_EQ(state().zero, 3);
+    EXPECT_EQ(state().motion, nullptr);
+}
+
+TEST_F(ProgressWidget, DivergingRaggedGridPreservesFractionalZeroWithoutOverlappingSigns) {
+    json["widget_progress_min"] = -2;
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 17;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_partial"] = "fill";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_progress_active_color"] = "#FF9800";
+    json["widget_progress_active_color_2"] = "#4CAF50";
+    json["widget_data_binding"] = "0.2";
+    json["widget_data_binding_2"] = "-0.4";
+    json["widget_anim_ms"] = 0;
+    const unsigned first_slots[2][4] = {{5, 9, 10, 14}, {1, 2, 16, 12}};
+    const unsigned second_slots[2][4] = {{6, 8, 11, 13}, {6, 3, 11, 13}};
+    for (unsigned order = 0; order < 2; ++order) {
+        json["widget_progress_order"] = order ? "columns" : "rows";
+        for (unsigned origin = 0; origin < 4; ++origin) {
+            SCOPED_TRACE(std::to_string(order) + " " + origins[origin]);
+            if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+            json["widget_progress_origin"] = origins[origin];
+            create();
+            ASSERT_TRUE(state().valid);
+            EXPECT_NEAR(state().zero, 6.8, 1e-6);
+            render();
+            auto color = [&](unsigned slot, float fraction) {
+                int x = state().left + slot % state().columns * (state().cell_w + state().gap_x);
+                int y = state().top + slot / state().columns * (state().cell_h + state().gap_y);
+                if (order) {
+                    x += state().cell_w / 2;
+                    y += state().cell_h * (origin >= 2 ? 1 - fraction : fraction);
+                } else {
+                    x += state().cell_w * (origin % 2 ? 1 - fraction : fraction);
+                    y += state().cell_h / 2;
+                }
+                return rgb(x, y);
+            };
+            EXPECT_EQ(color(first_slots[order][origin], 0.5f), 0x4CAF50u);
+            EXPECT_EQ(color(second_slots[order][origin], 0.2f), 0x4CAF50u);
+            EXPECT_NE(color(second_slots[order][origin], 0.65f), 0x4CAF50u);
+            EXPECT_EQ(color(state().slots[6], 0.9f), 0xFF9800u);
+        }
+    }
+}
+
+TEST_F(ProgressWidget, DivergingSignChangesAnimateContinuouslyAndReferencesStayFixed) {
+    json["widget_progress_min"] = -3;
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 30;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_origin"] = "bottom_left";
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_effect"] = "grow";
+    json["widget_data_binding"] = "1.8";
+    json["widget_progress_ref_1_value"] = "0";
+    json["widget_progress_ref_1_color"] = "#FFFFFF";
+    json["widget_progress_ref_2_value"] = "2.3";
+    json["widget_progress_ref_2_color"] = "#FF00FF";
+    create();
+    ASSERT_TRUE(state().valid);
+    const auto initial = render();
+    strlcpy(config.data_binding[0], "-1.2", sizeof(config.data_binding[0]));
+    tick(0);
+    if (!DISPLAY_DISABLE_ANIMATIONS && !HAS_LVGL_EPAPER) { EXPECT_EQ(render(), initial); }
+    tick(100);
+    const auto before = render();
+    strlcpy(config.data_binding[0], "0.6", sizeof(config.data_binding[0]));
+    tick(0);
+    if (!DISPLAY_DISABLE_ANIMATIONS && !HAS_LVGL_EPAPER) { EXPECT_EQ(render(), before); }
+    tick(400);
+    EXPECT_NEAR(state().target, 18, 1e-6);
+    EXPECT_EQ(state().negative_target, 15);
+    const size_t allocations = allocation_calls;
+    for (int i = 0; i < 10; ++i) tick(33);
+    EXPECT_EQ(allocation_calls, allocations);
+}
+
+TEST_F(ProgressWidget, ReferenceBoundaryStepsAndFractionalCutsStayVisibleWithoutActiveUnits) {
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 30;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_origin"] = "bottom_left";
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_progress_ref_1_value"] = "2.3";
+    json["widget_progress_ref_1_color"] = "#FFFFFF";
+    create();
+    ASSERT_TRUE(state().valid);
+    const auto stepped = render();
+    const int pitch_x = state().cell_w + state().gap_x;
+    const int pitch_y = state().cell_h + state().gap_y;
+    const int upper = state().top + pitch_y - state().gap_y / 2;
+    const int lower = upper + pitch_y;
+    EXPECT_EQ(rgb(state().left + state().cell_w / 2, upper), 0xFFFFFFu);
+    EXPECT_EQ(rgb(state().left + 4 * pitch_x + state().cell_w / 2, lower), 0xFFFFFFu);
+    const int step_x = state().left + 3 * pitch_x - state().gap_x / 2;
+    EXPECT_EQ(rgb(step_x, (upper + lower) / 2), 0xFFFFFFu);
+    strlcpy(settings().references[0].value, "2.5", sizeof(settings().references[0].value));
+    tick(0);
+    const auto straight = render();
+    EXPECT_NE(straight, stepped);
+    EXPECT_EQ(rgb(state().left + 4 * pitch_x + state().cell_w / 2, upper), 0xFFFFFFu);
+    strlcpy(settings().references[0].value, "2.35", sizeof(settings().references[0].value));
+    tick(0);
+    render();
+    const int fractional_x = state().left + 3 * pitch_x + state().cell_w / 2;
+    EXPECT_EQ(rgb(fractional_x, state().top + pitch_y + state().cell_h / 2), 0xFFFFFFu);
+    settings().invert = true;
+    tick(0);
+    EXPECT_NEAR(state().reference_position[0], 6.5, 1e-6);
+    strlcpy(settings().references[0].value, "4", sizeof(settings().references[0].value));
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_TRUE(isnan(state().reference_position[0]));
+}
+
+TEST_F(ProgressWidget, ReferenceBindingsAreVisitedAndFailuresRecoverRatherThanBecomingZero) {
+    ASSERT_TRUE(binding_template_register("progress_ref", [](const char* param, char* out, size_t size) {
+        if (!strcmp(param, "color")) strlcpy(out, "#abcdef", size);
+        else if (bound_value) strlcpy(out, bound_value, size);
+        else return BINDING_RESOLVER_UNAVAILABLE;
+        return BINDING_RESOLVER_RESOLVED;
+    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    bound_value = "40";
+    json["widget_progress_ref_1_value"] = "[progress_ref:value]";
+    json["widget_progress_ref_1_color"] = "[progress_ref:color]";
+    json["widget_progress_ref_2_color"] = "[missing:unused]";
+    create();
+    ASSERT_TRUE(state().valid) << state().error;
+    EXPECT_EQ(state().reference_position[0], 10);
+    EXPECT_EQ(state().reference_color[0], 0xabcdefu);
+    unsigned visited = 0;
+    progress_widget_type.visitResources(config.data,
+        [](WidgetResourceKind kind, const char*, uint8_t, const char* text, void* context) {
+            if (kind == WidgetResourceKind::Binding && strstr(text, "[progress_ref:"))
+                ++*static_cast<unsigned*>(context);
+        }, &visited);
+    EXPECT_EQ(visited, 2u);
+    bound_value = nullptr;
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    bound_value = "60";
+    tick(0);
+    EXPECT_TRUE(state().valid);
+    EXPECT_EQ(state().reference_position[0], 15);
+    strlcpy(settings().references[0].color, "[missing:color]", sizeof(settings().references[0].color));
+    tick(0);
+    EXPECT_FALSE(state().valid);
+}
+
+TEST_F(ProgressWidget, CoincidentReferencesUseOnlyTheLastStyle) {
+    json["widget_progress_units"] = 30;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_ref_1_value"] = "75";
+    json["widget_progress_ref_1_color"] = "#FFFFFF";
+    json["widget_progress_ref_2_value"] = "75";
+    json["widget_progress_ref_2_color"] = "#FF00FF";
+    json["widget_progress_ref_2_pattern"] = 2;
+    create();
+    ASSERT_TRUE(state().valid);
+    const auto duplicate = render();
+    settings().references[0].value[0] = '\0';
+    tick(0);
+    EXPECT_EQ(render(), duplicate);
+}
+
+TEST_F(ProgressWidget, HiddenReferencesDoNotChangeOrdinaryColumnFill) {
+    json["widget_progress_units"] = 4;
+    json["widget_progress_columns"] = 2;
+    json["widget_progress_order"] = "columns";
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_partial"] = "fill";
+    json["widget_data_binding"] = "10";
+    create();
+    const auto ordinary = render();
+    progress_widget_type.destroyUI(&runtime);
+    created = false;
+    json["widget_progress_ref_1_value"] = "-1";
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(render(), ordinary);
+}
+
+TEST_F(ProgressWidget, SignedReferencePreviewsCoverOriginsOrdersPartialsAndPatterns) {
+    if (HAS_LVGL_EPAPER) {
+        lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_text_color(button, lv_color_hex(0), 0);
+    }
+    json["widget_progress_min"] = -3;
+    json["widget_progress_max"] = 3;
+    json["widget_progress_units"] = 60;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_rounding"] = 25;
+    json["widget_progress_match_spacing"] = false;
+    json["widget_progress_active_color"] = HAS_LVGL_EPAPER ? "#000000" : "#FF9800";
+    json["widget_progress_active_color_2"] = HAS_LVGL_EPAPER ? "#000000" : "#F44336";
+    json["widget_progress_active_color_3"] = HAS_LVGL_EPAPER ? "#000000" : "#4CAF50";
+    json["widget_data_binding"] = "0.8";
+    json["widget_data_binding_2"] = "0.3";
+    json["widget_data_binding_3"] = "-1.4";
+    json["widget_progress_ref_1_value"] = "0";
+    json["widget_progress_ref_1_color"] = HAS_LVGL_EPAPER ? "#000000" : "#FFFFFF";
+    json["widget_progress_ref_2_value"] = "2.3";
+    json["widget_progress_ref_2_color"] = "#FF00FF";
+    json["widget_progress_ref_3_value"] = "-2.15";
+    json["widget_progress_ref_3_color"] = HAS_LVGL_EPAPER ? "#000000" : "#00FFFF";
+    json["widget_anim_ms"] = 0;
+    for (const char* origin : {"bottom_left", "top_right"}) {
+        for (const char* order : {"rows", "columns"}) {
+            for (const char* partial : {"size", "fill"}) {
+                if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+                json["widget_progress_origin"] = origin;
+                json["widget_progress_order"] = order;
+                json["widget_progress_partial"] = partial;
+                create();
+                ASSERT_TRUE(state().valid);
+                for (uint8_t pattern = 0; pattern < 3; ++pattern) {
+                    settings().references[1].pattern = pattern;
+                    lv_obj_invalidate(state().object);
+                    const auto image = render();
+                    unsigned marker_pixels = 0;
+                    for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x)
+                        marker_pixels += rgb(x, y) == 0xFF00FFu;
+                    EXPECT_GT(marker_pixels, 0u);
+                    char name[128];
+                    snprintf(name, sizeof(name), "signed-%s-%s-%s-%u", origin, order, partial, pattern);
+                    save_preview(name, image);
+                }
+            }
+        }
+    }
+}
 
 TEST_F(ProgressWidget, InvalidNumbersAndRecoveryDoNotShowZero) {
     json["widget_data_binding"] = "23";
@@ -410,7 +960,8 @@ TEST_F(ProgressWidget, CatalogDescribesBindableInputsAndGeometryLimits) {
     JsonObject object = schema.to<JsonObject>();
     progress_widget_type.describeSchema(object);
     JsonArray fields = object["config_fields"];
-    bool source = false, units = false, gap = false, spacing = false;
+    bool source = false, units = false, gap = false, spacing = false, diverging = false;
+    unsigned references = 0;
     for (JsonObject field : fields) {
         const char* name = field["name"] | "";
         if (!strcmp(name, "widget_data_binding")) source = field["bindable"] | false;
@@ -421,11 +972,17 @@ TEST_F(ProgressWidget, CatalogDescribesBindableInputsAndGeometryLimits) {
             gap = field["minimum"] == 0 && field["maximum"] == 256;
         if (!strcmp(name, "widget_progress_match_spacing"))
             spacing = !strcmp(field["type"] | "", "boolean") && field["default"] == true;
+        if (!strcmp(name, "widget_progress_diverging")) diverging = true;
+        for (const char* reference : reference_values)
+            if (!strcmp(name, reference) && field["bindable"] == true && field["max_length"] == 63)
+                ++references;
     }
     EXPECT_TRUE(source);
     EXPECT_TRUE(units);
     EXPECT_TRUE(gap);
     EXPECT_TRUE(spacing);
+    EXPECT_FALSE(diverging);
+    EXPECT_EQ(references, 3u);
 }
 
 TEST_F(ProgressWidget, RangeAndCountChangeWithoutCurrentChange) {
@@ -932,26 +1489,8 @@ TEST_F(ProgressWidget, NineReferenceFamiliesRenderAtRepresentativeValues) {
             if (!strcmp(value, "100")) {
                 EXPECT_NE(image, empty) << recipe.name;
             }
-            const char* directory = getenv("PROGRESS_WIDGET_PREVIEW_DIR");
-            if (directory) {
-                char path[512];
-                snprintf(path, sizeof(path), "%s/%s-%s-%s.ppm", directory, recipe.name,
-                         value, HAS_LVGL_EPAPER ? "mono" : "color");
-                std::ofstream file(path, std::ios::binary);
-                ASSERT_TRUE(file.is_open()) << path;
-                file << "P6\n" << width << " " << height << "\n255\n";
-                for (size_t i = 0; i < image.size(); i += 3) {
-                    const unsigned intensity = 299u * image[i + 2] + 587u * image[i + 1] + 114u * image[i];
-                    const char mono = intensity >= 128000 ? static_cast<char>(255) : 0;
-                    const char rgb[] = {
-                        HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i + 2]),
-                        HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i + 1]),
-                        HAS_LVGL_EPAPER ? mono : static_cast<char>(image[i])
-                    };
-                    file.write(rgb, sizeof(rgb));
-                }
-                ASSERT_TRUE(file.good()) << path;
-            }
+            const std::string name = std::string(recipe.name) + "-" + value;
+            save_preview(name.c_str(), image);
         }
     }
 }

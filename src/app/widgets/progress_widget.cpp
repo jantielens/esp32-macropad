@@ -52,6 +52,21 @@ constexpr const char* color_fields[] = {
 constexpr const char* color_defaults[] = {
     "auto", DEFAULT_WIDGET_SERIES_COLOR_2, DEFAULT_WIDGET_SERIES_COLOR_3, DEFAULT_WIDGET_SERIES_COLOR_4
 };
+constexpr unsigned reference_count = 3;
+constexpr const char* reference_values[] = {
+    "widget_progress_ref_1_value", "widget_progress_ref_2_value", "widget_progress_ref_3_value"
+};
+constexpr const char* reference_colors[] = {
+    "widget_progress_ref_1_color", "widget_progress_ref_2_color", "widget_progress_ref_3_color"
+};
+constexpr const char* reference_patterns[] = {
+    "widget_progress_ref_1_pattern", "widget_progress_ref_2_pattern", "widget_progress_ref_3_pattern"
+};
+
+struct Reference {
+    char value[CONFIG_BINDABLE_SHORT_LEN], color[CONFIG_BINDABLE_SHORT_LEN];
+    uint8_t pattern;
+};
 
 struct Config {
     char minimum[CONFIG_BINDABLE_SHORT_LEN];
@@ -59,6 +74,7 @@ struct Config {
     char units[CONFIG_BINDABLE_SHORT_LEN];
     char active_color[MAX_WIDGET_BINDINGS][CONFIG_COLOR_MAX_LEN];
     char inactive_color[CONFIG_COLOR_MAX_LEN];
+    Reference references[reference_count];
     float aspect;
     uint32_t seed;
     uint16_t columns, duration, stagger;
@@ -83,7 +99,7 @@ struct Motion {
 };
 
 struct ColorMotion {
-    float from[MAX_WIDGET_BINDINGS - 1], to[MAX_WIDGET_BINDINGS - 1];
+    float from[MAX_WIDGET_BINDINGS], to[MAX_WIDGET_BINDINGS];
     uint32_t started;
     bool running;
 };
@@ -98,10 +114,14 @@ struct State {
     int32_t width, height, cell_w, cell_h, gap_x, gap_y, left, top;
     uint32_t active_color[MAX_WIDGET_BINDINGS], inactive_color, last_frame;
     ColorMotion colors;
-    double target;
+    ColorMotion negative_colors;
+    // Positions in the ordered unit field, not source values.
+    double target, negative_target, zero;
+    float reference_position[reference_count];
+    uint32_t reference_color[reference_count];
     const char* error;
     uint8_t series_count;
-    bool active, valid, layout_dirty, monochrome;
+    bool active, valid, layout_dirty, monochrome, diverging;
 };
 
 static_assert(sizeof(Config) <= WIDGET_CONFIG_MAX_BYTES, "Progress config too large");
@@ -203,22 +223,42 @@ const char* validate(JsonObjectConst btn) {
             return "Progress series value must be a number or binding";
         if (i && *value.as<const char*>()) stacked = true;
     }
-    double min_value, max_value;
-    if (literal_number(btn["widget_progress_min"], 0, &min_value) &&
-        literal_number(btn["widget_progress_max"], 100, &max_value) &&
-        max_value <= min_value)
+    double min_value = 0, max_value = 100;
+    const bool min_literal = literal_number(btn["widget_progress_min"], 0, &min_value);
+    const bool max_literal = literal_number(btn["widget_progress_max"], 100, &max_value);
+    if (min_literal && max_literal && max_value <= min_value)
         return "Progress maximum must be greater than minimum";
-    if (stacked) {
-        if (literal_number(btn["widget_progress_min"], 0, &min_value) && min_value != 0)
+    const bool diverging = min_literal && max_literal && min_value < 0 && max_value > 0;
+    const bool ordinary = (min_literal && min_value >= 0) || (max_literal && max_value <= 0);
+    bool references = false;
+    for (unsigned i = 0; i < reference_count; ++i) {
+        JsonVariantConst value = btn[reference_values[i]];
+        if (!value.isNull() && !(value.is<const char*>() && !*value.as<const char*>())) {
+            if (!valid_binding_field(value, CONFIG_BINDABLE_SHORT_LEN, false))
+                return "Progress references must be numbers or bindings of at most 63 bytes";
+            references = true;
+        }
+        if (!valid_binding_field(btn[reference_colors[i]], CONFIG_BINDABLE_SHORT_LEN, true))
+            return "Progress reference colors must be Auto, colors, or bindings of at most 63 bytes";
+        if (!valid_integer(btn[reference_patterns[i]], 0, 2))
+            return "Progress reference pattern must be solid (0), dotted (1), or dashed (2)";
+    }
+    if (diverging) {
+        if (btn["widget_progress_invert"] == true)
+            return "Diverging Progress cannot be inverted";
+    } else if (stacked) {
+        if (ordinary && min_literal && min_value != 0)
             return "Stacked Progress requires minimum zero";
         if (btn["widget_progress_invert"] == true)
             return "Stacked Progress cannot be inverted";
-        for (const char* field : value_fields) {
-            JsonVariantConst value = btn[field];
-            if (value.isNull() || !*value.as<const char*>()) continue;
-            double amount;
-            if (literal_number(value, 0, &amount) && amount < 0)
-                return "Stacked Progress requires nonnegative series";
+        if (ordinary) {
+            for (const char* field : value_fields) {
+                JsonVariantConst value = btn[field];
+                if (value.isNull() || !*value.as<const char*>()) continue;
+                double amount;
+                if (literal_number(value, 0, &amount) && amount < 0)
+                    return "Stacked Progress requires nonnegative series";
+            }
         }
     }
     if (!valid_choice(btn["widget_progress_layout"], layouts) ||
@@ -230,6 +270,9 @@ const char* validate(JsonObjectConst btn) {
         !valid_choice(btn["widget_progress_fill_direction"], directions) ||
         !valid_choice(btn["widget_progress_effect"], effects))
         return "Invalid Progress option";
+    const char* order = btn["widget_progress_order"] | "rows";
+    if ((diverging || references) && strcmp(order, "rows") && strcmp(order, "columns"))
+        return "Diverging Progress and reference boundaries require Rows or Columns order";
     if (!valid_integer(btn["widget_progress_columns"], 1, candidate_limit, true) ||
         !valid_integer(btn["widget_progress_gap_x"], 0, 256, true) ||
         !valid_integer(btn["widget_progress_gap_y"], 0, 256, true) ||
@@ -291,6 +334,12 @@ void parse(const JsonObject& btn, uint8_t* data) {
     for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
         widget_parse_field(btn[color_fields[i]], cfg->active_color[i], sizeof(cfg->active_color[i]), color_defaults[i]);
     widget_parse_field(btn["widget_progress_inactive_color"], cfg->inactive_color, sizeof(cfg->inactive_color), "auto");
+    for (unsigned i = 0; i < reference_count; ++i) {
+        parse_number_field(btn[reference_values[i]], cfg->references[i].value, sizeof(cfg->references[i].value), "");
+        widget_parse_field(btn[reference_colors[i]], cfg->references[i].color, sizeof(cfg->references[i].color),
+                           DEFAULT_WIDGET_REFERENCE_COLOR);
+        cfg->references[i].pattern = btn[reference_patterns[i]] | 0;
+    }
     cfg->layout = static_cast<Layout>(choice(btn["widget_progress_layout"] | "grid", layouts));
     cfg->shape = static_cast<Shape>(choice(btn["widget_progress_shape"] | "circle", shapes));
     cfg->inactive = static_cast<Inactive>(choice(btn["widget_progress_inactive_style"] | "auto", inactive_styles));
@@ -323,6 +372,16 @@ void visit(const uint8_t* data, WidgetResourceVisitor visitor, void* context) {
     for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
         visitor(WidgetResourceKind::Binding, color_fields[i], i, cfg.active_color[i], context);
     visitor(WidgetResourceKind::Binding, "widget_progress_inactive_color", 0, cfg.inactive_color, context);
+    for (unsigned i = 0; i < reference_count; ++i) {
+        visitor(WidgetResourceKind::Binding, reference_values[i], i, cfg.references[i].value, context);
+        if (cfg.references[i].value[0])
+            visitor(WidgetResourceKind::Binding, reference_colors[i], i, cfg.references[i].color, context);
+    }
+}
+
+bool has_references(const Config& cfg) {
+    for (const auto& reference : cfg.references) if (reference.value[0]) return true;
+    return false;
 }
 
 struct SortSlot { uint16_t slot; uint32_t key, tie; };
@@ -393,6 +452,9 @@ bool make_order(State* state) {
     for (unsigned rank = 0; rank < used; ++rank) {
         const unsigned source = order == Order::SpiralOut ? used - 1 - rank : rank;
         state->slots[rank] = entries[source].slot;
+        // References compare neighboring regions through this inverse map.
+        if (has_references(*state->config))
+            state->slots[state->count + entries[source].slot] = rank;
     }
     lv_free(entries);
     return used == state->count;
@@ -459,7 +521,8 @@ bool layout(State* state, uint16_t count) {
         lv_free(state->slots); state->slots = nullptr;
         lv_free(state->motion); state->motion = nullptr;
         state->count = count;
-        state->slots = static_cast<uint16_t*>(lv_malloc(sizeof(uint16_t) * count));
+        state->slots = static_cast<uint16_t*>(lv_malloc(sizeof(uint16_t) * count *
+            (has_references(cfg) ? 2 : 1)));
         if (!state->slots || !make_order(state)) {
             lv_free(state->slots); state->slots = nullptr;
             fail(state, "Progress allocation failed");
@@ -471,8 +534,54 @@ bool layout(State* state, uint16_t count) {
     return true;
 }
 
-float target_for(const State& state, unsigned rank, double target) {
-    const double amount = clamp_val(target - rank, 0.0, 1.0);
+struct UnitRange { double first, last; };
+
+double negative_mirror(const State& state, unsigned rank) {
+    if (state.config->layout != Layout::Grid) return 0;
+    const unsigned slot = state.slots[rank], col = slot % state.columns, row = slot / state.columns;
+    unsigned length, offset;
+    if (state.config->order == Order::Rows) {
+        length = LV_MIN(state.columns, state.count - row * state.columns);
+        const bool right = state.config->origin == Origin::TopRight || state.config->origin == Origin::BottomRight;
+        offset = right ? length - 1 - col : col;
+    } else {
+        length = (state.count - 1 - col) / state.columns + 1;
+        const bool bottom = state.config->origin == Origin::BottomLeft || state.config->origin == Origin::BottomRight;
+        offset = bottom ? length - 1 - row : row;
+    }
+    const unsigned first = rank - offset;
+    return first + fmin(first + length, state.zero);
+}
+
+UnitRange unit_range(const State& state, unsigned rank, double first, double last, bool negative = false) {
+    if (negative) {
+        if (rank >= state.zero) return {double(rank), double(rank)};
+        first = fmax(0, first);
+        last = fmin(state.zero, last);
+        // Reverse within each negative row/column, not across the whole field.
+        // Keep fractional zero capacity in its original physical unit.
+        const double mirror = negative_mirror(state, rank);
+        if (mirror > 0) {
+            const double reflected = mirror - last;
+            last = mirror - first;
+            first = reflected;
+        }
+        last = fmin(last, state.zero);
+    }
+    first = fmax(first, rank);
+    last = fmin(last, rank + 1.0);
+    return {first, fmax(first, last)};
+}
+
+float target_for(const State& state, unsigned rank, double target, double negative = 0) {
+    double amount;
+    if (state.diverging) {
+        const UnitRange positive = unit_range(state, rank, state.zero, target);
+        const UnitRange below = unit_range(state, rank, negative, state.zero, true);
+        amount = clamp_val(positive.last - positive.first + below.last - below.first, 0.0, 1.0);
+    } else {
+        amount = clamp_val(target - rank, 0.0, 1.0);
+    }
     if (state.config->partial == Partial::Whole) return amount >= 1 ? 1 : 0;
     return static_cast<float>(amount);
 }
@@ -497,56 +606,70 @@ bool animate(const State& state) {
         !DISPLAY_DISABLE_ANIMATIONS && !HAS_LVGL_EPAPER;
 }
 
-float color_boundary(const State& state, unsigned series, uint32_t now) {
-    const ColorMotion& motion = state.colors;
+float color_boundary(const State& state, unsigned series, uint32_t now, bool negative = false) {
+    const ColorMotion& motion = negative ? state.negative_colors : state.colors;
     const float t = motion.running ? transition(now - motion.started, state.config->duration) : 1;
     return motion.from[series] + (motion.to[series] - motion.from[series]) * t;
 }
 
-bool retarget_colors(State* state, const float* boundaries, uint32_t now) {
+bool retarget_colors(State* state, const float* boundaries, uint32_t now, bool negative = false) {
+    ColorMotion& colors = negative ? state->negative_colors : state->colors;
     bool changed = false;
-    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS - 1; ++i)
-        changed |= boundaries[i] != state->colors.to[i];
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
+        changed |= boundaries[i] != colors.to[i];
     if (!changed && state->valid) return false;
-    bool visible = state->target > 0;
+    bool visible = state->target > state->negative_target;
     for (unsigned i = 0; !visible && state->motion && i < state->count; ++i) {
         const Sample current = sample(state->motion[i], now, state->config->duration);
         visible = current.value > 0 && current.phase > 0;
     }
-    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS - 1; ++i) {
-        state->colors.from[i] = color_boundary(*state, i, now);
-        state->colors.to[i] = boundaries[i];
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
+        colors.from[i] = color_boundary(*state, i, now, negative);
+        colors.to[i] = boundaries[i];
     }
-    state->colors.started = now;
-    state->colors.running = changed && visible && animate(*state);
+    colors.started = now;
+    colors.running = changed && visible && animate(*state);
     return true;
 }
 
-void retarget(State* state, double target, uint32_t now) {
+void retarget(State* state, double target, uint32_t now, double negative = 0) {
     const Config& cfg = *state->config;
     if (!animate(*state)) {
         lv_free(state->motion); state->motion = nullptr;
         state->target = target;
+        state->negative_target = negative;
         return;
     }
     if (!state->motion) {
         state->motion = static_cast<Motion*>(lv_malloc(sizeof(Motion) * state->count));
         if (!state->motion) { fail(state, "Progress animation allocation failed"); return; }
         for (unsigned i = 0; i < state->count; ++i) {
-            const float value = target_for(*state, i, state->target);
+            const float value = target_for(*state, i, state->target, state->negative_target);
             state->motion[i] = {value, value, value > 0 ? 1.0f : 0.0f,
                                 value > 0 ? 1.0f : 0.0f, now, 0, false};
         }
     }
     unsigned changed = 0;
     for (unsigned i = 0; i < state->count; ++i)
-        if (target_for(*state, i, state->target) != target_for(*state, i, target)) ++changed;
+        if (target_for(*state, i, state->target, state->negative_target) != target_for(*state, i, target, negative)) ++changed;
     unsigned sequence = 0;
     const bool decreasing = target < state->target;
     for (unsigned j = 0; j < state->count; ++j) {
-        const unsigned i = decreasing ? state->count - 1 - j : j;
-        const float old_target = target_for(*state, i, state->target);
-        const float new_target = target_for(*state, i, target);
+        unsigned i = decreasing ? state->count - 1 - j : j;
+        if (state->diverging) {
+            const unsigned pivot = static_cast<unsigned>(floor(state->zero));
+            const unsigned positive_count = state->count - pivot;
+            if (j < positive_count)
+                i = decreasing ? state->count - 1 - j : pivot + j;
+            else {
+                const unsigned step = j - positive_count;
+                i = negative > state->negative_target ? step : pivot - 1 - step;
+                const double mirror = negative_mirror(*state, i);
+                if (mirror > 0) i = static_cast<unsigned>(floor(mirror)) - 1 - i;
+            }
+        }
+        const float old_target = target_for(*state, i, state->target, state->negative_target);
+        const float new_target = target_for(*state, i, target, negative);
         if (old_target == new_target) continue;
         Motion& motion = state->motion[i];
         const Sample current = sample(motion, now, cfg.duration);
@@ -561,11 +684,13 @@ void retarget(State* state, double target, uint32_t now) {
                   now, delay, true};
     }
     state->target = target;
+    state->negative_target = negative;
 }
 
-Direction fill_direction(const Config& cfg) {
+Direction fill_direction(const State& state) {
+    const Config& cfg = *state.config;
     if (cfg.direction != Direction::Auto) return cfg.direction;
-    if (cfg.layout == Layout::Vertical)
+    if (cfg.layout == Layout::Vertical || (cfg.layout == Layout::Grid && cfg.order == Order::Columns && state.diverging))
         return cfg.origin == Origin::BottomLeft || cfg.origin == Origin::BottomRight ? Direction::Up : Direction::Down;
     return cfg.origin == Origin::TopRight || cfg.origin == Origin::BottomRight ? Direction::Left : Direction::Right;
 }
@@ -615,6 +740,140 @@ void clip_fill(lv_layer_t* layer, const lv_area_t& area, float amount, Direction
     clip_segment(layer, area, 0, amount, direction);
 }
 
+struct ReferenceArea { float x1, y1, x2, y2; };
+
+UnitRange reference_range(const State& state, unsigned rank, float position) {
+    return unit_range(state, rank, 0, position, state.diverging && position < state.zero);
+}
+
+ReferenceArea reference_area(const State& state, unsigned slot, float position, bool tile = false) {
+    const unsigned col = slot % state.columns, row = slot / state.columns;
+    const int x = state.left + col * (state.cell_w + state.gap_x);
+    const int y = state.top + row * (state.cell_h + state.gap_y);
+    // Tiles meet halfway across gaps, independently of the drawn unit size.
+    ReferenceArea area{
+        float(col ? x - state.gap_x / 2 : x),
+        float(row ? y - state.gap_y / 2 : y),
+        float(x + state.cell_w + (col + 1 < state.columns ? state.gap_x - state.gap_x / 2 : 0)),
+        float(y + state.cell_h + (row + 1 < state.rows ? state.gap_y - state.gap_y / 2 : 0))
+    };
+    if (tile) return area;
+    const unsigned rank = state.slots[state.count + slot];
+    const UnitRange range = reference_range(state, rank, position);
+    const float first = range.first - rank, last = range.last - rank;
+    if (last <= first) { area.x2 = area.x1; area.y2 = area.y1; }
+    else {
+        switch (fill_direction(state)) {
+            case Direction::Right:
+                if (first > 0) area.x1 = x + state.cell_w * first;
+                if (last < 1) area.x2 = x + state.cell_w * last;
+                break;
+            case Direction::Left:
+                if (first > 0) area.x2 = x + state.cell_w * (1 - first);
+                if (last < 1) area.x1 = x + state.cell_w * (1 - last);
+                break;
+            case Direction::Down:
+                if (first > 0) area.y1 = y + state.cell_h * first;
+                if (last < 1) area.y2 = y + state.cell_h * last;
+                break;
+            default:
+                if (first > 0) area.y2 = y + state.cell_h * (1 - first);
+                if (last < 1) area.y1 = y + state.cell_h * (1 - last);
+                break;
+        }
+    }
+    return area;
+}
+
+void draw_reference(lv_layer_t* layer, const lv_area_t& bounds, const State& state, unsigned index) {
+    const float position = state.reference_position[index];
+    if (!isfinite(position)) return;
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = lv_color_hex(state.reference_color[index]);
+    line.width = 2;
+    const uint8_t pattern = state.config->references[index].pattern;
+    line.dash_width = pattern == 1 ? 2 : pattern == 2 ? 6 : 0;
+    line.dash_gap = pattern ? 4 : 0;
+    auto segment = [&](float x1, float y1, float x2, float y2) {
+        if (x1 == x2 && y1 == y2) return;
+        line.p1 = {lv_value_precise_t(bounds.x1 + x1), lv_value_precise_t(bounds.y1 + y1)};
+        line.p2 = {lv_value_precise_t(bounds.x1 + x2), lv_value_precise_t(bounds.y1 + y2)};
+        lv_draw_line(layer, &line);
+    };
+    auto edge = [&](const ReferenceArea& a, const ReferenceArea& b, float coordinate, bool vertical) {
+        auto coverage = [&](const ReferenceArea& area, float& first, float& last) {
+            if (area.x2 <= area.x1 || area.y2 <= area.y1 ||
+                (vertical ? coordinate < area.x1 || coordinate > area.x2 :
+                            coordinate < area.y1 || coordinate > area.y2)) {
+                first = last = 0;
+                return;
+            }
+            first = vertical ? area.y1 : area.x1;
+            last = vertical ? area.y2 : area.x2;
+        };
+        float a1, a2, b1, b2;
+        coverage(a, a1, a2);
+        coverage(b, b1, b2);
+        auto difference = [&](float first, float last, float other_first, float other_last) {
+            auto emit = [&](float start, float end) {
+                if (end <= start) return;
+                if (vertical) segment(coordinate, start, coordinate, end);
+                else segment(start, coordinate, end, coordinate);
+            };
+            if (other_last <= first || other_first >= last) emit(first, last);
+            else {
+                emit(first, fminf(last, other_first));
+                emit(fmaxf(first, other_last), last);
+            }
+        };
+        difference(a1, a2, b1, b2);
+        difference(b1, b2, a1, a2);
+    };
+    const Config& cfg = *state.config;
+    const bool vertical = cfg.layout == Layout::Vertical ||
+        (cfg.layout == Layout::Grid && cfg.order == Order::Rows);
+    for (unsigned slot = 0; slot < state.count; ++slot) {
+        const unsigned col = slot % state.columns;
+        const ReferenceArea tile = reference_area(state, slot, position, true);
+        const ReferenceArea area = reference_area(state, slot, position);
+        if (col + 1 < state.columns && slot + 1 < state.count)
+            edge(area, reference_area(state, slot + 1, position), tile.x2, true);
+        if (slot + state.columns < state.count)
+            edge(area, reference_area(state, slot + state.columns, position), tile.y2, false);
+        const unsigned rank = state.slots[state.count + slot];
+        const UnitRange range = reference_range(state, rank, position);
+        if (range.last > range.first) {
+            const Direction direction = fill_direction(state);
+            auto cut = [&](double position, bool first) {
+                if (position <= rank || position >= rank + 1.0) return;
+                if (direction == Direction::Right || direction == Direction::Left) {
+                    const float x = first == (direction == Direction::Right) ? area.x1 : area.x2;
+                    segment(x, tile.y1, x, tile.y2);
+                } else {
+                    const float y = first == (direction == Direction::Down) ? area.y1 : area.y2;
+                    segment(tile.x1, y, tile.x2, y);
+                }
+            };
+            cut(range.first, true);
+            cut(range.last, false);
+        }
+        if (position == 0 || position == state.count) {
+            const bool start = position == 0;
+            const unsigned end_slot = state.slots[start ? 0 : state.count - 1];
+            const bool reverse = vertical ? cfg.origin == Origin::BottomLeft || cfg.origin == Origin::BottomRight :
+                cfg.origin == Origin::TopRight || cfg.origin == Origin::BottomRight;
+            if (vertical && slot / state.columns == end_slot / state.columns) {
+                const float y = start != reverse ? tile.y1 : tile.y2;
+                segment(tile.x1, y, tile.x2, y);
+            } else if (!vertical && col == end_slot % state.columns) {
+                const float x = start != reverse ? tile.x1 : tile.x2;
+                segment(x, tile.y1, x, tile.y2);
+            }
+        }
+    }
+}
+
 void draw(lv_event_t* event) {
     auto* state = static_cast<State*>(lv_event_get_user_data(event));
     lv_layer_t* layer = lv_event_get_layer(event);
@@ -643,7 +902,7 @@ void draw(lv_event_t* event) {
         lv_area_t area{bounds.x1 + state->left + col * (state->cell_w + state->gap_x),
                        bounds.y1 + state->top + row * (state->cell_h + state->gap_y), 0, 0};
         area.x2 = area.x1 + state->cell_w - 1; area.y2 = area.y1 + state->cell_h - 1;
-        Sample value{target_for(*state, rank, state->target), 1};
+        Sample value{target_for(*state, rank, state->target, state->negative_target), 1};
         if (state->motion) value = sample(state->motion[rank], now, cfg.duration);
         const float phase = clamp_val(value.phase, 0.0f, 1.0f);
         const bool flip_back = cfg.effect == Effect::Flip && phase < 0.5f;
@@ -689,10 +948,42 @@ void draw(lv_event_t* event) {
             active_area = scaled_area(active_area, phase * 2 - 1, 1);
         }
         const lv_area_t saved = layer->_clip_area;
-        if (cfg.partial == Partial::Fill) clip_fill(layer, active_area, active, fill_direction(cfg));
-        if (cfg.effect == Effect::Wipe) clip_fill(layer, active_area, phase, fill_direction(cfg));
+        if (cfg.partial == Partial::Fill && !state->diverging) clip_fill(layer, active_area, active, fill_direction(*state));
+        if (cfg.effect == Effect::Wipe && !state->diverging) clip_fill(layer, active_area, phase, fill_direction(*state));
         const uint8_t opacity = cfg.effect == Effect::Fade ? static_cast<uint8_t>(lroundf(phase * 255)) : 255;
         const lv_area_t visible = layer->_clip_area;
+        if (state->diverging) {
+            const UnitRange positive = unit_range(*state, rank, state->zero,
+                color_boundary(*state, state->series_count - 1, now));
+            const UnitRange negative = unit_range(*state, rank,
+                color_boundary(*state, state->series_count - 1, now, true), state->zero, true);
+            const double negative_size = negative.last - negative.first;
+            const double total = positive.last - positive.first + negative_size;
+            if (total <= 0) { layer->_clip_area = saved; continue; }
+            for (unsigned side = 0; side < 2; ++side) {
+                float previous = state->zero;
+                for (unsigned series = 0; series < state->series_count; ++series) {
+                    const float next = color_boundary(*state, series, now, side != 0);
+                    const UnitRange range = unit_range(*state, rank, fminf(previous, next),
+                        fmaxf(previous, next), side != 0);
+                    previous = next;
+                    if (range.last <= range.first) continue;
+                    const double base = cfg.partial == Partial::Fill ? rank :
+                        side ? negative.first : positive.first - negative_size;
+                    const double span = cfg.partial == Partial::Fill ? 1 : total;
+                    float start = (range.first - base) / span, end = (range.last - base) / span;
+                    if (cfg.effect == Effect::Wipe) {
+                        if (side && cfg.layout != Layout::Grid) start = end - (end - start) * phase;
+                        else end = start + (end - start) * phase;
+                    }
+                    layer->_clip_area = visible;
+                    clip_segment(layer, active_area, start, end, fill_direction(*state));
+                    draw_shape(layer, active_area, cfg, state->active_color[series], opacity, false);
+                }
+            }
+            layer->_clip_area = saved;
+            continue;
+        }
         float start = 0;
         for (unsigned series = 0; series < state->series_count; ++series) {
             // Size partitions the scaled shape; Fill partitions the full shape before clipping.
@@ -701,12 +992,18 @@ void draw(lv_event_t* event) {
                     (cfg.partial == Partial::Size ? active : 1), 0.0f, 1.0f);
             if (end > start) {
                 layer->_clip_area = visible;
-                clip_segment(layer, active_area, start, end, fill_direction(cfg));
+                clip_segment(layer, active_area, start, end, fill_direction(*state));
                 draw_shape(layer, active_area, cfg, state->active_color[series], opacity, false);
             }
             start = end;
         }
         layer->_clip_area = saved;
+    }
+    for (unsigned i = 0; i < reference_count; ++i) {
+        bool superseded = false;
+        for (unsigned j = i + 1; j < reference_count; ++j)
+            superseded |= state->reference_position[i] == state->reference_position[j];
+        if (!superseded) draw_reference(layer, bounds, *state, i);
     }
 }
 
@@ -745,6 +1042,17 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
     }
 }
 
+double scale_position(double value, double minimum, double maximum, uint16_t count) {
+    if (value <= minimum) return 0;
+    if (value >= maximum) return count;
+    const double denominator = maximum - minimum;
+    const double numerator = value - minimum;
+    const double position = isfinite(denominator) && isfinite(numerator) && numerator <= DBL_MAX / count
+        ? numerator * count / denominator
+        : ((value / 2 - minimum / 2) / (maximum / 2 - minimum / 2)) * count;
+    return clamp_val(position, 0.0, static_cast<double>(count));
+}
+
 void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     auto* state = reinterpret_cast<State*>(runtime->data);
     if (!state->object || !state->parent || !state->active) return;
@@ -762,26 +1070,47 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     for (unsigned i = 1; i < MAX_WIDGET_BINDINGS; ++i)
         if (widget->data_binding[i][0]) state->series_count = i + 1;
     const bool stacked = state->series_count > 1;
-    if (stacked && (minimum != 0 || cfg.invert)) {
+    const bool diverging = minimum < 0 && maximum > 0;
+    if (diverging && cfg.invert) {
+        fail(state, "Diverging Progress cannot be inverted"); return;
+    }
+    if (diverging && cfg.order != Order::Rows && cfg.order != Order::Columns) {
+        fail(state, "Diverging Progress requires Rows or Columns order"); return;
+    }
+    if (!diverging && stacked && (minimum != 0 || cfg.invert)) {
         fail(state, "Stacked Progress requires minimum zero and no inversion"); return;
     }
-    double value = 0;
-    float boundaries[MAX_WIDGET_BINDINGS - 1]{};
+    const double zero = diverging ? scale_position(0, minimum, maximum, count) : 0;
+    if (diverging != state->diverging || zero != state->zero) {
+        state->valid = false;
+        state->diverging = diverging;
+        state->zero = zero;
+    }
+    double value = 0, negative_value = 0;
+    float boundaries[MAX_WIDGET_BINDINGS]{}, negative_boundaries[MAX_WIDGET_BINDINGS]{};
     for (unsigned i = 0; i < state->series_count; ++i) {
         double amount = 0;
         if (widget->data_binding[i][0] && !resolve_number(widget->data_binding[i], &amount)) {
             fail(state, "Progress unavailable"); return;
         }
-        if (stacked && amount < 0) {
+        if (!diverging && stacked && amount < 0) {
             fail(state, "Stacked Progress requires nonnegative series"); return;
         }
         // Saturate before adding so large finite contributions cannot overflow.
-        value = stacked ? value + fmin(amount, maximum - value) : amount;
-        if (i < MAX_WIDGET_BINDINGS - 1)
+        if (diverging) {
+            if (amount < 0) negative_value += fmin(-amount, -minimum - negative_value);
+            else value += fmin(amount, maximum - value);
+            boundaries[i] = zero + (count - zero) * (value / maximum);
+            negative_boundaries[i] = zero - zero * (negative_value / -minimum);
+        } else {
+            value = stacked ? value + fmin(amount, maximum - value) : amount;
             boundaries[i] = stacked ? static_cast<float>(value / maximum * count) : 0;
+        }
     }
-    for (unsigned i = state->series_count; i < MAX_WIDGET_BINDINGS - 1; ++i)
-        boundaries[i] = static_cast<float>(count);
+    for (unsigned i = state->series_count; i < MAX_WIDGET_BINDINGS; ++i) {
+        boundaries[i] = diverging ? boundaries[state->series_count - 1] : static_cast<float>(count);
+        negative_boundaries[i] = diverging ? negative_boundaries[state->series_count - 1] : 0;
+    }
     bool monochrome = false;
 #if HAS_LVGL_EPAPER
     monochrome = display_manager_get_presentation_mode() == EPAPER_RENDER_MODE_BW;
@@ -805,45 +1134,60 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     }
     color_changed |= state->inactive_color != inactive || state->monochrome != monochrome;
     state->inactive_color = inactive; state->monochrome = monochrome;
+    for (unsigned i = 0; i < reference_count; ++i) {
+        float position = NAN;
+        uint32_t color = lv_color_to_u32(foreground) & 0xFFFFFFu;
+        const auto& reference = cfg.references[i];
+        if (reference.value[0]) {
+            double reference_value;
+            if (!resolve_number(reference.value, &reference_value)) {
+                fail(state, "Progress reference unavailable"); return;
+            }
+            if (strcmp(reference.color, "auto") && !resolve_color(reference.color, &color)) {
+                fail(state, "Progress reference color unavailable"); return;
+            }
+            if (reference_value >= minimum && reference_value <= maximum) {
+                position = scale_position(reference_value, minimum, maximum, count);
+                if (cfg.invert) position = count - position;
+            }
+        }
+        color_changed |= (!(isnan(position) && isnan(state->reference_position[i])) &&
+            position != state->reference_position[i]) || color != state->reference_color[i];
+        state->reference_position[i] = position;
+        state->reference_color[i] = color;
+    }
     const int w = lv_obj_get_content_width(state->parent), h = lv_obj_get_content_height(state->parent);
     if (state->layout_dirty || count != state->count || w != state->width || h != state->height || !state->slots) {
         const bool resized = w != state->width || h != state->height || count != state->count;
         if (!layout(state, count)) return;
         if (resized) state->valid = false;
     }
-    double target;
-    if (value <= minimum) target = 0;
-    else if (value >= maximum) target = count;
-    else {
-        const double denominator = maximum - minimum;
-        const double numerator = value - minimum;
-        if (isfinite(denominator) && isfinite(numerator) && numerator <= DBL_MAX / count)
-            target = numerator * count / denominator;
-        else
-            target = ((value / 2 - minimum / 2) / (maximum / 2 - minimum / 2)) * count;
-        if (!isfinite(target)) { fail(state, "Progress unavailable"); return; }
-        target = clamp_val(target, 0.0, static_cast<double>(count));
-    }
+    double target = diverging ? boundaries[state->series_count - 1] : scale_position(value, minimum, maximum, count);
+    const double negative_target = diverging ? negative_boundaries[state->series_count - 1] : 0;
+    if (!isfinite(target) || !isfinite(negative_target)) { fail(state, "Progress unavailable"); return; }
     if (cfg.invert) target = count - target;
     const bool first = !state->valid;
-    bool changed = first || target != state->target;
-    if (changed && !first && cfg.partial == Partial::Whole &&
+    bool changed = first || target != state->target || negative_target != state->negative_target;
+    if (!diverging && changed && !first && cfg.partial == Partial::Whole &&
         floor(target) == floor(state->target)) {
         state->target = target;
         changed = false;
     }
-    const bool boundaries_changed = retarget_colors(state, boundaries, lv_tick_get());
-    if (changed) retarget(state, target, lv_tick_get());
+    bool boundaries_changed = retarget_colors(state, boundaries, lv_tick_get());
+    boundaries_changed |= retarget_colors(state, negative_boundaries, lv_tick_get(), true);
+    if (changed) retarget(state, target, lv_tick_get(), negative_target);
     if (state->error && !state->valid && !first) return;
     if (first) { state->valid = true; state->error = nullptr; }
     if (changed || color_changed || boundaries_changed) lv_obj_invalidate(state->object);
-    if (!state->motion && !state->colors.running) return;
+    if (!state->motion && !state->colors.running && !state->negative_colors.running) return;
     const uint32_t now = lv_tick_get();
     if (now - state->last_frame < frame_interval) return;
     state->last_frame = now;
-    bool moving = state->colors.running;
+    bool moving = state->colors.running || state->negative_colors.running;
     if (state->colors.running && now - state->colors.started >= cfg.duration)
         state->colors.running = false;
+    if (state->negative_colors.running && now - state->negative_colors.started >= cfg.duration)
+        state->negative_colors.running = false;
     for (unsigned i = 0; state->motion && i < state->count; ++i) {
         Motion& motion = state->motion[i];
         if (!motion.running) continue;
@@ -899,6 +1243,8 @@ void describe(JsonObject& out) {
         if (!strcmp(name, "widget_progress_units")) {
             field["minimum"] = 1; field["maximum"] = candidate_limit;
             field["description"] = "Positive integer or binding; the field must fit the available space and memory.";
+        } else {
+            field["description"] = "Finite number or binding. A resolved range with min < 0 < max automatically stacks each sign independently around zero; requires no inversion and Rows or Columns order.";
         }
     }
     for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
@@ -937,6 +1283,16 @@ void describe(JsonObject& out) {
     }
     JsonObject invert = fields.createNestedObject();
     invert["name"] = "widget_progress_invert"; invert["type"] = "boolean"; invert["default"] = false;
+    for (unsigned i = 0; i < reference_count; ++i) {
+        JsonObject value = fields.createNestedObject();
+        value["name"] = reference_values[i]; value["type"] = "string"; value["bindable"] = true;
+        value["max_length"] = CONFIG_BINDABLE_SHORT_LEN - 1; value["default"] = "";
+        value["description"] = "Optional numeric reference or binding. Blank disables it; out-of-range references are hidden. Requires Rows or Columns order.";
+        JsonObject color = fields.createNestedObject();
+        color["name"] = reference_colors[i]; color["type"] = "color"; color["bindable"] = true;
+        color["max_length"] = CONFIG_BINDABLE_SHORT_LEN - 1; color["default"] = DEFAULT_WIDGET_REFERENCE_COLOR;
+        numeric(reference_patterns[i], 0, 2, 0);
+    }
     JsonObject match_spacing = fields.createNestedObject();
     match_spacing["name"] = "widget_progress_match_spacing"; match_spacing["type"] = "boolean";
     match_spacing["default"] = true;
@@ -948,7 +1304,7 @@ void describe(JsonObject& out) {
         current["default"] = "";
         current["description"] = "Finite numeric value or binding; blank contributes zero. Additional sources enable stacking.";
     }
-    out["note"] = "Passive Progress with up to four ordered series. Stacking requires nonnegative values, minimum zero, and no inversion. Overflow clips in series order; fractional boundaries share one shape. Count is independent of range. E-paper and disabled animations snap. Unavailable inputs and insufficient space are reported.";
+    out["note"] = "Passive Progress with up to four ordered series. Ordinary stacking requires nonnegative values, minimum zero, and no inversion. A resolved range with min < 0 < max automatically stacks each sign independently around zero and disallows inversion. Other ranges use ordinary minimum-to-maximum progress. Crossing-zero ranges and three optional styled reference boundaries require Rows or Columns order. References never rescale the field. Overflow clips in series order; fractional boundaries share one shape. Count is independent of range. E-paper and disabled animations snap. Unavailable inputs and insufficient space are reported.";
 }
 #endif
 

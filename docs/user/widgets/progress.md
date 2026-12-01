@@ -1,11 +1,12 @@
 ---
 title: Progress
-description: Show a numeric value as ordered units with configurable layout, appearance, and transitions.
+description: Show numeric contributions as ordered units, with optional signed stacking and reference boundaries.
 ---
 
 Progress shows a numeric value, or stacked contributions to a total, as an
-ordered field of units. It is a display,
-not a timer: a binding or another source supplies the value. Unit count is
+ordered field of units. A range crossing zero shows positive and negative
+contributions independently around zero. It is a display, not a timer: a binding
+or another source supplies the value. Unit count is
 independent of the minimum and maximum, so a countdown of 900 seconds can use
 25 units, while a year can use 365 or 366.
 
@@ -17,13 +18,13 @@ that still contain them. Back up or update those pads before switching builds.
 
 1. Select a button in **Pads**, then choose **Progress** in **Content**.
 2. In **Data sources**, open **Series 1** and set **Current value** and its
-   **Color**. Set **Maximum / goal** and **Unit count** under **Scale**. Values accept
-   a literal number or a binding. The minimum defaults to 0; you can change it
-   under **Range and interpretation**. The maximum must exceed the minimum,
+   **Color**. Set **Minimum**, **Maximum / goal**, and **Unit count** under
+   **Scale**. Values accept a literal number or a binding. Minimum defaults to 0.
+   The maximum must exceed the minimum,
    and unit count must be a whole number from 1 to 1024.
 3. Optionally open **Sample looks**, select a look, and confirm. This replaces
    visual settings, including color bindings, but keeps the value source,
-   range, inversion, and unit count.
+   range, inversion, unit count, and reference boundaries.
 4. Open the tuning groups to adjust units, appearance, fill and order, and
    animation. Each reset icon restores its individual default; Auto adapts
    geometry, color, or treatment.
@@ -54,7 +55,19 @@ values when they resolve successfully.
   independent of the range. The supported limit is 1–1024, subject to space and
   memory.
 * **Invert progress** reverses the mapping: the minimum fills all units and the
-  maximum empties them. It is available only with one series.
+  maximum empties them. It is available under **Interpretation**, only with one
+  series and a range that does not cross zero.
+
+A range with minimum below 0 and maximum above 0 automatically uses diverging
+progress: each sign fills away from zero, even with one series. For example, a
+value of 10 on a `-20` to `40` scale fills the positive side from 0 to 10, not
+from -20 to 10. Ranges wholly above or below zero, or with zero at an endpoint,
+use ordinary minimum-to-maximum progress.
+
+Bindable ranges use their resolved values on the device, so changing a bound
+limit can switch the interpretation. Crossing-zero ranges require Rows or
+Columns order and inversion off. Incompatible settings report an error rather
+than being silently changed.
 
 ## Stack contributions
 
@@ -63,8 +76,9 @@ another value and color. The collapsible sections have colored cues, as in
 Gauge and Bar Chart. A blank additional value contributes nothing; entering
 `0` keeps that series configured.
 
-Additional sources enable stacking automatically. All configured values must
-be nonnegative, the minimum must resolve to 0, and inversion must be off.
+Additional sources enable stacking automatically. For ranges that do not cross
+zero, all configured values must be nonnegative, the minimum must resolve to 0,
+and inversion must be off.
 Series fill consecutively in series-number order, following the selected
 activation pattern and starting corner. They share one maximum and unit count.
 Values beyond the maximum are clipped in series order, not rescaled. A negative
@@ -92,6 +106,75 @@ grid import. Label the yellow contribution as solar used, not solar production.
 Use a separate label for measured total consumption; the stack total comes
 from its source values. Sensors updating at different times can temporarily
 disagree. Do not hide inconsistent readings with a zero fallback.
+
+## Stack signed contributions around zero
+
+Set **Minimum** below zero and **Maximum / goal** above zero under **Scale**
+to show opposing contributions without subtracting one from the other.
+This automatically selects diverging progress, without a separate switch.
+It suits income and expenses, stock received and dispatched, or consumption
+and export. Keeping the default minimum of 0 retains ordinary Progress.
+
+Turn inversion off and choose **Rows** or **Columns** for **Activation pattern**. The range
+determines zero's position and how much of the total unit count belongs to each
+sign. Zero is not rounded to a row or unit boundary; a fractional zero can
+split one unit between the two signs.
+
+The **Starting corner** is the minimum end of the field. Positive contributions
+fill from zero toward the maximum; negative contributions fill from zero
+toward the minimum. Each side stacks its sources in series-number order and
+clips independently at its capacity. Contributions are never netted or
+rescaled. Unavailable configured values still make the widget unavailable.
+
+In a grid, both signs start each row from the same horizontal edge (Rows
+order), or each column from the same vertical edge (Columns order), selected
+by **Starting corner**. Negative values reverse the progression between rows
+or columns, not the direction within them. In horizontal or vertical strips,
+the signs extend in opposite directions from zero.
+
+For a combined consumption/export display, keep the solar-used and grid-import
+expressions above as the first two sources. Add a third, green source with
+negative export:
+
+```text
+[expr:min(0,[ha:sensor.utility_meter_total_active_power])]
+```
+
+Set minimum `-3`, maximum `3`, unit count `60`, columns `5`, Rows order, and
+Bottom left starting corner. Each unit represents 0.1 kW. Consumption stacks
+upward from zero and export fills downward, with capacity for 30 units on
+each side. Use the same physical units for every source and the range.
+This example assumes no battery or other source and consistent sensor readings.
+
+## Mark reference values
+
+Open **Reference boundaries** to configure up to three independent markers.
+Each has a **Value**, **Color**, and **Pattern** (Solid, Dotted, or Dashed).
+All are disabled by default; leave Value blank to disable a marker. Values
+accept finite numbers or bindings, including negative values. Value and color
+bindings may contain at most 63 bytes; use a named pad binding for a longer
+expression. Auto color inherits the button foreground; the default reference
+color follows the device's shared reference palette.
+
+References work in ordinary and diverging Progress with Rows or Columns order.
+They annotate the configured scale, never expand it, and disappear when their
+value falls outside the range. Inversion also reverses reference placement.
+A configured reference value or color that cannot resolve reports an error
+rather than drawing at zero. Disabled references do not resolve their colors.
+
+A boundary separates the unit positions up to the reference from the rest.
+It is straight at complete row or column boundaries and steps when the
+reference ends partway through a row or column. Fractional references cut
+through the appropriate full-size unit footprint, following the within-unit
+fill direction and the corresponding sign's activation order. The two-pixel
+boundary is drawn above the units and remains visible while units are inactive,
+grow, fill, or animate.
+
+For the combined example, set one reference to `0` for a zero divider and
+another to `2.5` for a consumption limit. The limit applies to the combined
+positive stack, not to an individual source. A reference marks a value; it
+does not imply that higher or lower is better and does not change series
+colors. When references coincide, the later reference draws on top.
 
 ## Units and layout
 

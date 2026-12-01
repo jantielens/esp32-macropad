@@ -32,6 +32,14 @@
         field('duration', 'widget_anim_ms', 'number', 300),
         field('stagger', 'widget_progress_stagger_ms', 'number', 0)
     ];
+    for (let reference = 1; reference <= 3; reference++) {
+        fields.push(
+            field('ref-' + reference + '-value', 'widget_progress_ref_' + reference + '_value', 'text', '', { isWidgetBinding: true }),
+            field('ref-' + reference + '-color', 'widget_progress_ref_' + reference + '_color', 'color',
+                () => PAD_FIRMWARE_DEFAULTS.widget_reference_color, {}),
+            field('ref-' + reference + '-pattern', 'widget_progress_ref_' + reference + '_pattern', 'number', 0)
+        );
+    }
     const seriesFields = [];
     const seriesName = (name, source) => name + (source === 1 ? '' : '-' + source);
     for (let source = 1; source <= 4; source++) {
@@ -70,7 +78,7 @@
             el.dataset.colorFallback = defaultValue === 'auto' ? fallback : defaultValue;
             padRefreshBindableColor(el);
             const swatch = el.closest('.bindable-color').querySelector('.bc-swatch');
-            swatch.title = el.value.trim() ? '' : (name.startsWith('active-color')
+            swatch.title = el.value.trim() ? '' : (name.startsWith('active-color') || name.startsWith('ref-')
                 ? 'Automatic: button foreground'
                 : 'Automatic: muted foreground or panel ink');
             if (name.startsWith('active-color')) {
@@ -104,6 +112,31 @@
         input('inactive-options').hidden = input('inactive-style').value === 'hidden';
         input('inactive-outline-width-wrap').hidden = !['auto', 'outline'].includes(input('inactive-style').value);
         input('reshuffle-wrap').hidden = input('order').value !== 'random';
+        const range = ['min', 'max'].map(name => {
+            const value = input(name).value.trim();
+            return value && Number.isFinite(Number(value)) ? Number(value) : null;
+        });
+        const ordinary = (range[0] !== null && range[0] >= 0) || (range[1] !== null && range[1] <= 0);
+        const diverging = ordinary ? false : range.includes(null) ? null : true;
+        const references = [1, 2, 3].some(reference => input('ref-' + reference + '-value').value.trim());
+        input('scale-help').hidden = diverging === false;
+        input('scale-help').textContent = diverging === null
+            ? 'The resolved range determines the behavior: minimum below 0 and maximum above 0 stack each sign independently around zero. Crossing-zero ranges require Rows or Columns order and no inversion.'
+            : 'Positive and negative values stack independently around zero. Use Rows or Columns order and turn inversion off.';
+        input('order-help').hidden = diverging === false && !references;
+        input('min-help').textContent = diverging
+            ? 'Negative capacity. Must be below zero; zero position follows the range.'
+            : 'The value at which no units are active, before inversion.';
+        input('max-help').textContent = diverging
+            ? 'Positive capacity. Must be above zero; each sign clips independently.'
+            : 'The value at which all units are active, before inversion.';
+        input('sources-help').textContent = diverging
+            ? 'Positive and negative values stack independently away from zero, in series order. They are never netted together.'
+            : diverging === null
+            ? 'A resolved range crossing zero allows signed contributions. Otherwise, additional sources require minimum 0 and nonnegative values. Stacking requires inversion off.'
+            : 'Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Fractional boundaries share a unit.';
+        for (const option of input('order').options || [])
+            option.disabled = (diverging || references) && !['rows', 'columns'].includes(option.value);
         syncResets();
     }
     function setValues(values) {
@@ -124,6 +157,8 @@
             syncColors();
         };
     });
+    for (const name of ['min', 'max'])
+        fields.find(f => f.id === prefix + name).preview = sync;
     fields[fields.length - 1].preview = sync;
     function numberOrBinding(name, allowBlank) {
         const value = input(name).value.trim();
@@ -143,19 +178,37 @@
         button[key] = Number(value);
     }
     function build(button) {
+        delete button.widget_progress_diverging;
         button.widget_progress_match_spacing = input('gaps-linked').checked;
         const stacked = [2, 3, 4].some(source => input(seriesName('current', source)).value.trim());
-        for (let source = 1; source <= 4; source++) {
-            const name = seriesName('current', source);
-            const value = numberOrBinding(name, true);
-            if (stacked && value !== null && value < 0) fail(name, 'Stacked Progress requires nonnegative series');
-        }
         const min = numberOrBinding('min', false);
         const max = numberOrBinding('max', false);
         const units = numberOrBinding('units', false);
         if (min !== null && max !== null && max <= min) fail('max', 'Maximum must exceed minimum');
-        if (stacked && min !== null && min !== 0) fail('min', 'Stacked Progress requires minimum zero');
-        if (stacked && input('invert').checked) fail('invert', 'Stacked Progress cannot be inverted');
+        const diverging = min !== null && max !== null && min < 0 && max > 0;
+        const ordinary = (min !== null && min >= 0) || (max !== null && max <= 0);
+        for (let source = 1; source <= 4; source++) {
+            const name = seriesName('current', source);
+            const value = numberOrBinding(name, true);
+            if (ordinary && stacked && value !== null && value < 0) fail(name, 'Stacked Progress requires nonnegative series');
+        }
+        if (diverging) {
+            if (input('invert').checked) fail('invert', 'Diverging Progress cannot be inverted');
+        } else {
+            if (ordinary && stacked && min !== null && min !== 0) fail('min', 'Stacked Progress requires minimum zero');
+            if (stacked && input('invert').checked) fail('invert', 'Stacked Progress cannot be inverted');
+        }
+        let references = false;
+        for (let reference = 1; reference <= 3; reference++) {
+            const name = 'ref-' + reference;
+            numberOrBinding(name + '-value', true);
+            references ||= !!input(name + '-value').value.trim();
+            const pattern = Number(input(name + '-pattern').value);
+            if (!Number.isInteger(pattern) || pattern < 0 || pattern > 2)
+                fail(name + '-pattern', 'Choose Solid, Dotted, or Dashed');
+        }
+        if ((diverging || references) && !['rows', 'columns'].includes(input('order').value))
+            fail('order', 'Diverging Progress and reference boundaries require Rows or Columns order');
         if (units !== null && (!Number.isInteger(units) || units < 1 || units > 1024))
             fail('units', 'Unit count must be a whole number from 1 to 1024');
         for (const [name, key, minValue, maxValue] of [
@@ -167,7 +220,7 @@
         for (const f of fields.filter(f => f.kind === 'color')) {
             const name = f.id.slice(prefix.length);
             const value = input(name).value.trim();
-            if (new TextEncoder().encode(value).length > 191 ||
+            if (new TextEncoder().encode(value).length > (name.startsWith('ref-') ? 63 : 191) ||
                 (value && value !== 'auto' && !/^#[0-9a-f]{6}$/i.test(value) && !value.includes('[')))
                 fail(name, 'Enter Auto, a #RRGGBB color, or a binding');
         }
@@ -232,6 +285,10 @@
             }
             for (const name of ['layout', 'shape', 'inactive-style', 'order', 'gaps-linked'])
                 input(name).addEventListener('change', sync);
+            for (const name of ['min', 'max'])
+                input(name).addEventListener('input', sync);
+            for (let reference = 1; reference <= 3; reference++)
+                input('ref-' + reference + '-value').addEventListener('input', sync);
             input('gap-x').addEventListener('input', () => {
                 if (input('gaps-linked').checked) input('gap-y').value = input('gap-x').value;
             });
@@ -248,7 +305,7 @@
             input('preset').addEventListener('change', () => {
                 const recipe = recipes[input('preset').value];
                 input('preset').value = '';
-                if (!recipe || !confirm('Apply this sample look? Visual settings, including color bindings, will be replaced. Current value, range, inversion, and unit count will be kept.')) return;
+                if (!recipe || !confirm('Apply this sample look? Unit styles, including series and inactive color bindings, will be replaced. Sources, range, inversion, unit count, and reference boundaries will be kept.')) return;
                 const colors = Object.fromEntries(seriesFields.filter(f => f.kind === 'color').map(f =>
                     [f.id.slice(prefix.length), typeof f.default === 'function' ? f.default() : f.default]));
                 setValues({ ...base, ...colors, ...recipe });

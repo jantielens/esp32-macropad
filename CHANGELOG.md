@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+* Interpret Progress ranges with `min < 0 < max` as diverging, filling each
+  sign from zero rather than from the minimum. These ranges now require Rows
+  or Columns order and inversion off. Other ranges retain ordinary progress.
 * Remove Coffee Scale `tpl_N_*` and `template_count` bindings. Choose templates
   through the `[brew:templates]` List source and pass `[item:id]` to
   **Set brew template**. Remove the duplicate `brew:weight`,
@@ -24,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add automatic diverging Progress for ranges crossing zero, stacking positive
+  and negative contributions independently. Group minimum and maximum under
+  Scale. Add three individually colored, solid/dotted/dashed
+  reference boundaries with bindable values, including zero dividers and limits.
+  See the [Progress guide](docs/user/widgets/progress.md).
 * Support full-pad recipes with fixed grids, Main and Overlay buttons, pad
   settings, bindings, and linked navigation that follows selected destinations.
   Add device-class requirements, sequential destination defaults, and confirmation

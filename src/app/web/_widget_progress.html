@@ -34,7 +34,7 @@
                     <div class="form-group"><label for="pad-edit-progress-active-color-4">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-active-color-4" class="bc-input" maxlength="191" placeholder="#hex or [binding]"></div></div>
                 </div>
             </details>
-            <small>Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Fractional boundaries share a unit.</small>
+            <small id="pad-edit-progress-sources-help">Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Fractional boundaries share a unit.</small>
         </div>
     </details>
     <div class="editor-group" id="pad-edit-progress-value-group">
@@ -42,15 +42,21 @@
         <div class="editor-group-body">
             <div class="widget-row">
                 <div class="form-group">
-                    <label for="pad-edit-progress-max">Maximum / goal <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
-                    <input type="text" id="pad-edit-progress-max" class="binding-mono" maxlength="63" value="100">
-                    <small>The value at which all units are active, before inversion.</small>
+                    <label for="pad-edit-progress-min">Minimum <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
+                    <input type="text" id="pad-edit-progress-min" class="binding-mono" maxlength="63" value="0">
+                    <small id="pad-edit-progress-min-help">The value at which no units are active, before inversion.</small>
                 </div>
                 <div class="form-group">
-                    <label for="pad-edit-progress-units">Unit count <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
-                    <input type="text" id="pad-edit-progress-units" class="binding-mono" maxlength="63" value="25">
-                    <small>Visual units, independent of the range: 1–1024, if space and memory permit.</small>
+                    <label for="pad-edit-progress-max">Maximum / goal <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
+                    <input type="text" id="pad-edit-progress-max" class="binding-mono" maxlength="63" value="100">
+                    <small id="pad-edit-progress-max-help">The value at which all units are active, before inversion.</small>
                 </div>
+            </div>
+            <small id="pad-edit-progress-scale-help" hidden>Positive and negative values stack independently around zero. Use Rows or Columns order and turn inversion off.</small>
+            <div class="form-group">
+                <label for="pad-edit-progress-units">Unit count <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
+                <input type="text" id="pad-edit-progress-units" class="binding-mono" maxlength="63" value="25">
+                <small>Visual units, independent of the range: 1–1024, if space and memory permit.</small>
             </div>
         </div>
     </div>
@@ -70,15 +76,44 @@
                     <option value="fine_strip">Fine block strip</option>
                     <option value="vertical_stack">Vertical stack</option>
                 </select>
-                <small>Applying a look replaces visual settings, including color bindings, but keeps your value, range, inversion, and unit count.</small>
+                <small>Applying a look replaces unit styles, including series and inactive color bindings, but keeps your sources, range, inversion, unit count, and reference boundaries.</small>
             </div>
         </div>
     </details>
     <details class="editor-group" id="pad-edit-progress-range">
-        <summary>Range and interpretation</summary>
+        <summary>Interpretation</summary>
         <div class="editor-group-body">
-            <div class="form-group"><label for="pad-edit-progress-min">Minimum <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-min" class="binding-mono" maxlength="63" value="0"><small>The value at which no units are active, before inversion.</small></div>
             <div class="form-group"><label><input type="checkbox" id="pad-edit-progress-invert"> Invert progress</label><small>Show more active units as the value decreases.</small></div>
+        </div>
+    </details>
+    <details class="editor-group" id="pad-edit-progress-references">
+        <summary>Reference boundaries</summary>
+        <div class="editor-group-body">
+            <small>Optional markers on the existing scale. Enter 0 for a zero divider. Boundaries step between unit positions and become straight at complete row or column boundaries. They stay fixed while units grow or fill. Out-of-range references are hidden; they never change the scale.</small>
+            <details class="pad-content-source" id="pad-edit-progress-reference-1">
+                <summary>Reference 1</summary>
+                <div class="pad-content-source-body">
+                    <div class="form-group"><label for="pad-edit-progress-ref-1-value">Value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-ref-1-value" class="binding-mono" maxlength="63" placeholder="Off, number, or [binding]"><small>Blank disables this reference.</small></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-1-color">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-ref-1-color" class="bc-input" maxlength="63" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-1-pattern">Pattern</label><select id="pad-edit-progress-ref-1-pattern"><option value="0">Solid</option><option value="1">Dotted</option><option value="2">Dashed</option></select></div>
+                </div>
+            </details>
+            <details class="pad-content-source" id="pad-edit-progress-reference-2">
+                <summary>Reference 2</summary>
+                <div class="pad-content-source-body">
+                    <div class="form-group"><label for="pad-edit-progress-ref-2-value">Value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-ref-2-value" class="binding-mono" maxlength="63" placeholder="Off, number, or [binding]"><small>Blank disables this reference.</small></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-2-color">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-ref-2-color" class="bc-input" maxlength="63" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-2-pattern">Pattern</label><select id="pad-edit-progress-ref-2-pattern"><option value="0">Solid</option><option value="1">Dotted</option><option value="2">Dashed</option></select></div>
+                </div>
+            </details>
+            <details class="pad-content-source" id="pad-edit-progress-reference-3">
+                <summary>Reference 3</summary>
+                <div class="pad-content-source-body">
+                    <div class="form-group"><label for="pad-edit-progress-ref-3-value">Value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-ref-3-value" class="binding-mono" maxlength="63" placeholder="Off, number, or [binding]"><small>Blank disables this reference.</small></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-3-color">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-ref-3-color" class="bc-input" maxlength="63" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label for="pad-edit-progress-ref-3-pattern">Pattern</label><select id="pad-edit-progress-ref-3-pattern"><option value="0">Solid</option><option value="1">Dotted</option><option value="2">Dashed</option></select></div>
+                </div>
+            </details>
         </div>
     </details>
     <details class="editor-group" id="pad-edit-progress-layout-group">
@@ -114,6 +149,7 @@
         <div class="editor-group-body">
             <div class="form-group"><label for="pad-edit-progress-partial">Partial unit</label><select id="pad-edit-progress-partial"><option value="whole">Whole</option><option value="size" selected>Size</option><option value="fill">Fill</option></select><small>Whole waits for a complete unit; Size grows it; Fill reveals part of its shape.</small></div>
             <div class="form-group"><label for="pad-edit-progress-order">Activation pattern</label><select id="pad-edit-progress-order"><option value="rows">Rows</option><option value="columns">Columns</option><option value="snake_rows">Snake rows</option><option value="snake_columns">Snake columns</option><option value="spiral_in">Spiral inward</option><option value="spiral_out">Spiral outward</option><option value="center_out">Center outward</option><option value="edges_in">Edges inward</option><option value="diagonal">Diagonal</option><option value="random">Random</option></select><small>Choose the order in which units activate; decreases reverse it.</small></div>
+            <small id="pad-edit-progress-order-help" hidden>Diverging progress and reference boundaries support Rows or Columns order only. Change the selected pattern explicitly if it is incompatible.</small>
             <div class="form-group"><label for="pad-edit-progress-origin">Starting corner</label><select id="pad-edit-progress-origin"><option value="top_left">Top left</option><option value="top_right">Top right</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option></select><small>Orients the activation pattern and automatic fill direction.</small></div>
             <div class="form-group" id="pad-edit-progress-reshuffle-wrap"><input type="hidden" id="pad-edit-progress-seed" value="84721"><button type="button" class="btn btn-outline-secondary btn-sm" id="pad-edit-progress-reshuffle">Reshuffle</button><small>The random order remains stable until reshuffled.</small></div>
             <div class="form-group"><label for="pad-edit-progress-direction">Within-unit fill direction</label><select id="pad-edit-progress-direction"><option value="auto">Auto</option><option value="left">Left</option><option value="right">Right</option><option value="up">Up</option><option value="down">Down</option></select><small>Controls color boundaries, partial Fill, and Wipe; Auto follows arrangement and starting corner.</small></div>

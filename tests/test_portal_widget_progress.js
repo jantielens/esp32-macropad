@@ -31,7 +31,8 @@ const document = {
 let confirmed = false;
 const context = vm.createContext({
     document, TextEncoder, confirm: () => confirmed,
-    PAD_FIRMWARE_DEFAULTS: { widget_series_color_2: '#2196F3', widget_series_color_3: '#9C27B0', widget_series_color_4: '#FF9800' },
+    PAD_FIRMWARE_DEFAULTS: { widget_series_color_2: '#2196F3', widget_series_color_3: '#9C27B0', widget_series_color_4: '#FF9800',
+        widget_reference_color: '#888888' },
     Event: class { constructor(type) { this.type = type; } preventDefault() {} },
     padInitBindableColor() {}, padRefreshBindableColor() {},
     padGetEffectiveDefault: () => '#ffffff',
@@ -209,4 +210,117 @@ get('inactive-outline-width-reset').dispatchEvent(new context.Event('click'));
 draft = {};
 context.padWidgetEditorBuild(draft, editor);
 assert.strictEqual(draft.widget_progress_inactive_outline_width, 2);
+
+context.padWidgetEditorsLoad({ widget_type: 'progress' });
+assert.strictEqual(get('min').value, '0');
+assert.strictEqual(get('scale-help').hidden, true);
+assert.strictEqual(get('order-help').hidden, true);
+for (let reference = 1; reference <= 3; reference++)
+    assert.strictEqual(get('ref-' + reference + '-value').value, '');
+const signed = {
+    widget_type: 'progress',
+    widget_progress_min: '-3', widget_progress_max: '3', widget_progress_units: '60',
+    widget_data_binding: '0.4', widget_data_binding_2: '-0.6',
+    widget_progress_ref_1_value: '0', widget_progress_ref_1_color: '#FFFFFF', widget_progress_ref_1_pattern: 0,
+    widget_progress_ref_2_value: '[pad:limit]', widget_progress_ref_2_color: '[pad:color]', widget_progress_ref_2_pattern: 2,
+    widget_progress_ref_3_value: '-2', widget_progress_ref_3_color: '#00FFFF', widget_progress_ref_3_pattern: 1
+};
+get('order').options = ['rows', 'columns', 'random', 'snake_rows'].map(value => ({ value }));
+context.padWidgetEditorsLoad(signed);
+assert.strictEqual(get('scale-help').hidden, false);
+assert.strictEqual(get('order-help').hidden, false);
+assert.strictEqual(get('order').options.find(option => option.value === 'random').disabled, true);
+draft = { widget_progress_diverging: true };
+context.padWidgetEditorBuild(draft, editor);
+assert.strictEqual(draft.widget_progress_diverging, undefined);
+for (const key of Object.keys(signed).filter(key => key !== 'widget_type'))
+    assert.strictEqual(draft[key], signed[key]);
+get('min').value = '0';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /nonnegative/);
+get('min').value = '-3';
+get('max').value = '-1';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /nonnegative/);
+get('max').value = '3';
+get('invert').checked = true;
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /cannot be inverted/);
+get('invert').checked = false;
+get('order').value = 'random';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /Rows or Columns/);
+get('order').value = 'rows';
+get('ref-2-value').value = '12oops';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /finite number/);
+get('ref-2-value').value = '[pad:limit]';
+get('ref-2-pattern').value = '3';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /Solid, Dotted, or Dashed/);
+get('ref-2-pattern').value = '2';
+get('ref-2-color').value = '[' + 'x'.repeat(63) + ']';
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /color/);
+get('ref-2-color').value = '[pad:color]';
+get('preset').value = 'soft_waffle';
+get('preset').dispatchEvent(new context.Event('change'));
+draft = {};
+context.padWidgetEditorBuild(draft, editor);
+assert.strictEqual(draft.widget_progress_min, '-3');
+assert.strictEqual(draft.widget_progress_max, '3');
+assert.strictEqual(draft.widget_progress_diverging, undefined);
+assert.strictEqual(draft.widget_progress_ref_2_value, '[pad:limit]');
+assert.strictEqual(draft.widget_progress_ref_2_color, '[pad:color]');
+assert.strictEqual(draft.widget_progress_ref_2_pattern, 2);
+for (let reference = 1; reference <= 3; reference++)
+    get('ref-' + reference + '-value-reset').dispatchEvent(new context.Event('click'));
+draft = {};
+context.padWidgetEditorBuild(draft, editor);
+assert.strictEqual(draft.widget_progress_ref_1_value, undefined);
+context.padWidgetEditorsLoad({
+    widget_type: 'progress', widget_progress_ref_1_value: '0', widget_progress_order: 'random'
+});
+assert.strictEqual(get('order').value, 'random');
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /Rows or Columns/);
+get('ref-1-value-reset').dispatchEvent(new context.Event('click'));
+assert.strictEqual(get('order-help').hidden, true);
+assert.strictEqual(get('order').options.find(option => option.value === 'random').disabled, false);
+context.padWidgetEditorBuild({}, editor);
+
+context.padWidgetEditorsLoad({
+    widget_type: 'progress', widget_progress_min: '-60', widget_progress_max: '-10',
+    widget_data_binding: '-35', widget_progress_invert: true, widget_progress_order: 'random'
+});
+assert.strictEqual(get('scale-help').hidden, true);
+assert.strictEqual(get('order').options.find(option => option.value === 'random').disabled, false);
+context.padWidgetEditorBuild({}, editor);
+get('max').value = '60';
+get('max').dispatchEvent(new context.Event('input'));
+assert.strictEqual(get('scale-help').hidden, false);
+assert.strictEqual(get('order').options.find(option => option.value === 'random').disabled, true);
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /cannot be inverted/);
+get('invert').checked = false;
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /Rows or Columns/);
+get('order').value = 'rows';
+context.padWidgetEditorBuild({}, editor);
+get('min-reset').dispatchEvent(new context.Event('click'));
+assert.strictEqual(get('min').value, '0');
+assert.strictEqual(get('scale-help').hidden, true);
+assert.strictEqual(get('order').options.find(option => option.value === 'random').disabled, false);
+
+context.padWidgetEditorsLoad({ widget_type: 'progress', widget_progress_max: '[pad:maximum]' });
+assert.strictEqual(get('scale-help').hidden, true);
+assert.strictEqual(get('order-help').hidden, true);
+context.padWidgetEditorBuild({}, editor);
+
+for (const range of [
+    { widget_progress_min: '[pad:minimum]', widget_progress_max: '60' },
+    { widget_progress_min: '-60', widget_progress_max: '[pad:maximum]' },
+    { widget_progress_min: '[pad:minimum]', widget_progress_max: '[pad:maximum]' }
+]) {
+    context.padWidgetEditorsLoad({
+        widget_type: 'progress', ...range, widget_data_binding: '12', widget_data_binding_2: '-6'
+    });
+    assert.strictEqual(get('scale-help').hidden, false);
+    draft = {};
+    context.padWidgetEditorBuild(draft, editor);
+    assert.strictEqual(draft.widget_data_binding_2, '-6');
+    assert.strictEqual(draft.widget_progress_min, range.widget_progress_min);
+    assert.strictEqual(draft.widget_progress_max, range.widget_progress_max);
+    assert.strictEqual(draft.widget_progress_diverging, undefined);
+}
 console.log('portal_widget_progress: PASS');
