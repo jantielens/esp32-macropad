@@ -10,6 +10,35 @@
 #include "widgets/progress_widget.cpp"
 
 void widget_register(const WidgetType*) {}
+static bool fail_icon_allocation;
+static unsigned icon_allocations, icon_frees, icon_lookups;
+static lv_image_dsc_t test_icons[MAX_WIDGET_BINDINGS]{};
+bool psramFound() { return false; }
+void* heap_caps_malloc(size_t size, uint32_t caps) {
+    EXPECT_EQ(caps, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (fail_icon_allocation) return nullptr;
+    ++icon_allocations;
+    return malloc(size);
+}
+void heap_caps_free(void* memory) {
+    if (memory) ++icon_frees;
+    free(memory);
+}
+uint32_t pad_widget_icon_render_key(JsonObjectConst, JsonObjectConst, uint8_t, unsigned, unsigned) {
+    return 1;
+}
+void icon_store_build_option_key(uint8_t page, const char* layer, uint8_t col, uint8_t row,
+                                 uint8_t slot, char* output, size_t size) {
+    snprintf(output, size, "pad_%u_%s_%u_%u_opt_%u", page, layer, col, row, slot);
+}
+bool icon_store_lookup(const char* key, IconRef* ref) {
+    ++icon_lookups;
+    const unsigned slot = key[strlen(key) - 1] - '1';
+    if (slot >= MAX_WIDGET_BINDINGS || !test_icons[slot].data) return false;
+    ref->dsc = &test_icons[slot];
+    ref->kind = ICON_KIND_MONO;
+    return true;
+}
 extern "C" void* __real_lv_malloc_core(size_t size);
 static size_t fail_allocation_size;
 static size_t allocation_calls;
@@ -38,6 +67,9 @@ protected:
     bool created = false;
 
     void SetUp() override {
+        fail_icon_allocation = false;
+        icon_allocations = icon_frees = icon_lookups = 0;
+        for (auto& icon : test_icons) icon = {};
         static bool initialized = false;
         if (!initialized) { lv_init(); initialized = true; }
         display = lv_display_create(width, height);
@@ -63,16 +95,20 @@ protected:
     void TearDown() override {
         fail_allocation_size = 0;
         if (created) progress_widget_type.destroyUI(&runtime);
+        progress_widget_type.releaseConfig(config.data);
+        EXPECT_EQ(icon_allocations, icon_frees);
         lv_display_delete(display);
     }
 
     void create() {
         ASSERT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
-        progress_widget_type.parseConfig(json.as<JsonObject>(), config.data);
+        progress_widget_type.releaseConfig(config.data);
+        ASSERT_TRUE(progress_widget_type.parseOwnedConfig(json.as<JsonObject>(), config.data));
         for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
             strlcpy(config.data_binding[i], json[value_fields[i]] | "", sizeof(config.data_binding[i]));
         progress_widget_type.createUI(button, &config, &source, nullptr, nullptr, &runtime);
         created = true;
+        progress_widget_type.attachIcons(&runtime, 0, false, 0, 0);
         tick(0);
     }
 
@@ -109,6 +145,148 @@ protected:
         ASSERT_TRUE(file.good()) << path;
     }
 };
+
+TEST_F(ProgressWidget, MaterialIconsUseSeriesColorsAndClipFractionalBoundaries) {
+    std::array<uint8_t, 16 * 16 * 4> artwork[2]{};
+    for (unsigned series = 0; series < 2; ++series) {
+        for (unsigned y = 0; y < 16; ++y) {
+            for (unsigned x = 0; x < 16; ++x) {
+                const unsigned pixel = (y * 16 + x) * 4;
+                artwork[series][pixel] = artwork[series][pixel + 1] = artwork[series][pixel + 2] = 255;
+                artwork[series][pixel + 3] = (series ? y >= 8 : y < 8) ? 255 : 0;
+            }
+        }
+        auto& icon = test_icons[series];
+        icon.header.magic = LV_IMAGE_HEADER_MAGIC;
+        icon.header.cf = LV_COLOR_FORMAT_ARGB8888;
+        icon.header.w = icon.header.h = 16;
+        icon.header.stride = 16 * 4;
+        icon.data = artwork[series].data();
+        icon.data_size = artwork[series].size();
+        json[icon_fields[series]]["source_id"] = "s_0123456789abcdef01234567";
+        json[icon_fields[series]]["catalog_id"] = "material-symbols:favorite";
+        json[icon_fields[series]]["kind"] = "mono";
+    }
+    json["widget_progress_units"] = 1;
+    json["widget_progress_max"] = 1;
+    json["widget_data_binding"] = "0.5";
+    json["widget_data_binding_2"] = "0.5";
+    json["widget_progress_active_color"] = "#ff0000";
+    json["widget_progress_active_color_2"] = "#00ff00";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_anim_ms"] = 0;
+    create();
+    ASSERT_TRUE(state().valid) << state().error;
+    render();
+    const int left = state().left + state().cell_w / 4;
+    const int right = state().left + state().cell_w * 3 / 4;
+    const int top = state().top + state().cell_h / 4;
+    const int bottom = state().top + state().cell_h * 3 / 4;
+    EXPECT_GE(rgb(left, top) >> 16, 250u);
+    EXPECT_EQ(rgb(left, top) & 0xffff, 0u);
+    EXPECT_GE((rgb(right, bottom) >> 8) & 0xff, 250u);
+    EXPECT_EQ(rgb(right, bottom) & 0xff00ff, 0u);
+    EXPECT_EQ(rgb(right, top), 0x102030u);
+    EXPECT_EQ(rgb(left, bottom), 0x102030u);
+    const unsigned lookups = icon_lookups;
+    tick(500);
+    render();
+    EXPECT_EQ(icon_lookups, lookups) << "Binding updates must not reload icon assets";
+
+    settings().partial = Partial::Whole;
+    lv_obj_invalidate(state().object);
+    render();
+    EXPECT_GE(rgb(right, top) >> 16, 250u) << "Whole ties use the earlier series' entire icon";
+    EXPECT_EQ(rgb(right, bottom), 0x102030u);
+    strlcpy(config.data_binding[0], "0.25", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[1], "0.75", sizeof(config.data_binding[1]));
+    tick(0);
+    render();
+    EXPECT_GE((rgb(left, bottom) >> 8) & 0xff, 250u);
+    EXPECT_EQ(rgb(left, top), 0x102030u);
+
+    strlcpy(config.data_binding[0], "0", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[1], "0", sizeof(config.data_binding[1]));
+    settings().inactive = Inactive::Filled;
+    settings().inactive_size = 100;
+    strlcpy(settings().inactive_color, "#ffffff", sizeof(settings().inactive_color));
+    tick(0);
+    render();
+    EXPECT_EQ(rgb(left, bottom), 0xffffffu) << "Inactive positions keep the shared circle";
+
+    settings().effect = Effect::Flip;
+    settings().duration = 400;
+    settings().partial = Partial::Fill;
+    strlcpy(config.data_binding[0], "1", sizeof(config.data_binding[0]));
+    tick(0);
+    tick(300);
+    if (state().motion) {
+        render();
+        EXPECT_GE(rgb(state().left + state().cell_w / 2,
+                      state().top + state().cell_h / 8) >> 16, 250u)
+            << "Flip compresses icon width without shrinking its height";
+    }
+    test_icons[0].data = nullptr;
+    progress_widget_type.attachIcons(&runtime, 0, true, 0, 0);
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    EXPECT_STREQ(state().error, "Progress icon unavailable");
+    test_icons[0].data = artwork[0].data();
+    progress_widget_type.attachIcons(&runtime, 0, true, 0, 0);
+    tick(0);
+    EXPECT_TRUE(state().valid);
+}
+
+TEST_F(ProgressWidget, IconResourcesRetainOwnershipAndPreserveSparseSeriesSlots) {
+    json["widget_progress_icon_4"]["source_id"] = "s_0123456789abcdef01234567";
+    json["widget_progress_icon_4"]["catalog_id"] = "material-symbols:favorite";
+    json["widget_progress_icon_4"]["kind"] = "mono";
+    ASSERT_TRUE(progress_widget_type.parseOwnedConfig(json.as<JsonObject>(), config.data));
+    Config copy = settings();
+    progress_widget_type.retainConfig(reinterpret_cast<uint8_t*>(&copy));
+    progress_widget_type.releaseConfig(config.data);
+    EXPECT_EQ(icon_frees, 0u);
+    unsigned visited = 0;
+    progress_widget_type.visitResources(reinterpret_cast<uint8_t*>(&copy),
+        [](WidgetResourceKind kind, const char* field, uint8_t slot, const char* value, void* context) {
+            if (kind != WidgetResourceKind::MonoIcon) return;
+            EXPECT_STREQ(field, "widget_progress_icon_4");
+            EXPECT_EQ(slot, 4);
+            EXPECT_STREQ(value, "s_0123456789abcdef01234567");
+            ++*static_cast<unsigned*>(context);
+        }, &visited);
+    EXPECT_EQ(visited, 1u);
+    visited = 0;
+    progress_widget_type.visitIconMetadata(json.as<JsonObject>(),
+        [](uint8_t slot, JsonObjectConst icon, void* context) {
+            EXPECT_EQ(slot, 4);
+            EXPECT_STREQ(icon["catalog_id"], "material-symbols:favorite");
+            ++*static_cast<unsigned*>(context);
+        }, &visited);
+    EXPECT_EQ(visited, 1u);
+    progress_widget_type.releaseConfig(reinterpret_cast<uint8_t*>(&copy));
+    EXPECT_EQ(icon_frees, 1u);
+}
+
+TEST_F(ProgressWidget, IconValidationAndPsramFailuresAreExplicit) {
+    json["widget_progress_icon"]["source_id"] = "s_0123456789abcdef01234567";
+    json["widget_progress_icon"]["catalog_id"] = "noto:red-heart";
+    json["widget_progress_icon"]["kind"] = "color";
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    json["widget_progress_icon"]["catalog_id"] = "material-symbols:favorite";
+    json["widget_progress_icon"]["kind"] = "mono";
+    ASSERT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+    fail_icon_allocation = true;
+    EXPECT_FALSE(progress_widget_type.parseOwnedConfig(json.as<JsonObject>(), config.data));
+    EXPECT_EQ(settings().icons, nullptr);
+    fail_icon_allocation = false;
+    ASSERT_TRUE(progress_widget_type.parseOwnedConfig(json.as<JsonObject>(), config.data));
+    fail_icon_allocation = true;
+    progress_widget_type.createUI(button, &config, &source, nullptr, nullptr, &runtime);
+    created = true;
+    EXPECT_EQ(state().object, nullptr);
+    EXPECT_EQ(state().icons, nullptr);
+}
 
 TEST_F(ProgressWidget, ScaleAutomaticallyChoosesOrdinaryOrDivergingProgress) {
     struct Example { int minimum, maximum, value; bool diverging; double target, negative; };
@@ -867,7 +1045,7 @@ TEST_F(ProgressWidget, InactiveOutlineUsesConfiguredPixelWidthAndCapsTinyShapes)
     for (int thickness : {1, 5, 10}) {
         json["widget_progress_inactive_outline_width"] = thickness;
         ASSERT_EQ(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
-        progress_widget_type.parseConfig(json.as<JsonObject>(), config.data);
+        ASSERT_TRUE(progress_widget_type.parseOwnedConfig(json.as<JsonObject>(), config.data));
         lv_obj_invalidate(state().object);
         EXPECT_EQ(drawnWidth(), thickness);
     }
@@ -1401,16 +1579,255 @@ TEST_F(ProgressWidget, CheckedBindingsColorsAndResourceVisits) {
     EXPECT_TRUE(state().valid);
 }
 
-TEST_F(ProgressWidget, WholeUnitsNeverRoundAnIncompleteValueUp) {
+TEST_F(ProgressWidget, WholeUnitsRoundAtHalfCoverage) {
     json["widget_progress_partial"] = "whole";
-    json["widget_data_binding"] = "12.999999999999";
+    json["widget_data_binding"] = "12.499999999999";
     json["widget_progress_units"] = "100";
     create();
     ASSERT_TRUE(state().valid);
     EXPECT_EQ(target_for(state(), 12, state().target), 0);
-    strlcpy(config.data_binding[0], "13", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[0], "12.5", sizeof(config.data_binding[0]));
     tick(0);
     EXPECT_EQ(target_for(state(), 12, state().target), 1);
+    strlcpy(config.data_binding[0], "12.999999999999", sizeof(config.data_binding[0]));
+    tick(0);
+    EXPECT_EQ(target_for(state(), 12, state().target), 1);
+    EXPECT_EQ(target_for(state(), 13, state().target), 0);
+}
+
+TEST_F(ProgressWidget, WholeStackedRoundingShowsThePartialSeriesAtHalfCoverage) {
+    json["widget_progress_partial"] = "whole";
+    json["widget_progress_units"] = 30;
+    json["widget_progress_auto_fit"] = false;
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_max"] = 3;
+    json["widget_data_binding"] = ".9";
+    json["widget_data_binding_2"] = ".04";
+    json["widget_progress_active_color"] = "#2196f3";
+    json["widget_progress_active_color_2"] = "#ff9800";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_anim_ms"] = 0;
+    create();
+    ASSERT_TRUE(state().valid);
+    ASSERT_EQ(state().count, 30);
+    for (const char* value : {".04", ".05", ".09", ".1"}) {
+        strlcpy(config.data_binding[1], value, sizeof(config.data_binding[1]));
+        tick(0);
+        render();
+        const bool sun = strcmp(value, ".04") != 0;
+        for (unsigned rank = 0; rank < state().count; ++rank) {
+            const unsigned slot = state().slots[rank];
+            const int x = state().left + slot % state().columns * (state().cell_w + state().gap_x) + state().cell_w / 2;
+            const int y = state().top + slot / state().columns * (state().cell_h + state().gap_y) + state().cell_h / 2;
+            const uint32_t expected = rank < 9 ? 0x2196f3u : rank == 9 && sun ? 0xff9800u : 0x102030u;
+            EXPECT_EQ(rgb(x, y), expected) << value << " at rank " << rank;
+        }
+    }
+}
+
+TEST_F(ProgressWidget, WholeUnitAnimationRetargetsAtHalfCoverage) {
+    json["widget_progress_partial"] = "whole";
+    json["widget_progress_units"] = 1;
+    json["widget_progress_max"] = 1;
+    json["widget_data_binding"] = ".49";
+    json["widget_progress_effect"] = "grow";
+    json["widget_anim_ms"] = 400;
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(target_for(state(), 0, state().target), 0);
+    strlcpy(config.data_binding[0], ".5", sizeof(config.data_binding[0]));
+    tick(0);
+    EXPECT_EQ(target_for(state(), 0, state().target), 1);
+    if (!DISPLAY_DISABLE_ANIMATIONS && !HAS_LVGL_EPAPER) {
+        ASSERT_NE(state().motion, nullptr);
+        EXPECT_EQ(state().motion[0].to, 1);
+        EXPECT_TRUE(state().motion[0].running);
+    }
+    tick(100);
+    const Sample before = state().motion ? sample(state().motion[0], lv_tick_get(), settings().duration) : Sample{1, 1};
+    strlcpy(config.data_binding[0], ".9", sizeof(config.data_binding[0]));
+    tick(0);
+    if (state().motion) {
+        const Sample after = sample(state().motion[0], lv_tick_get(), settings().duration);
+        EXPECT_EQ(after.value, before.value);
+        EXPECT_EQ(after.phase, before.phase);
+    }
+    tick(300);
+    if (state().motion) {
+        EXPECT_EQ(sample(state().motion[0], lv_tick_get(), settings().duration).phase, 1);
+    }
+    strlcpy(config.data_binding[0], ".49", sizeof(config.data_binding[0]));
+    tick(0);
+    EXPECT_EQ(target_for(state(), 0, state().target), 0);
+    if (state().motion) {
+        EXPECT_EQ(state().motion[0].to, 0);
+        EXPECT_TRUE(state().motion[0].running);
+    }
+    tick(400);
+    if (state().motion) {
+        EXPECT_EQ(sample(state().motion[0], lv_tick_get(), settings().duration).value, 0);
+    }
+}
+
+TEST_F(ProgressWidget, WholeSignedRoundingCombinesCoverageAcrossZero) {
+    json["widget_progress_partial"] = "whole";
+    json["widget_progress_units"] = 1;
+    json["widget_progress_min"] = -1;
+    json["widget_progress_max"] = 1;
+    json["widget_data_binding"] = ".4";
+    json["widget_data_binding_2"] = "-.4";
+    json["widget_progress_active_color"] = "#ff0000";
+    json["widget_progress_active_color_2"] = "#00ff00";
+    json["widget_progress_inactive_style"] = "hidden";
+    json["widget_anim_ms"] = 0;
+    create();
+    ASSERT_TRUE(state().valid);
+    for (const char* value : {".4", ".5", ".6"}) {
+        strlcpy(config.data_binding[0], value, sizeof(config.data_binding[0]));
+        snprintf(config.data_binding[1], sizeof(config.data_binding[1]), "-%s", value);
+        tick(0);
+        render();
+        const uint32_t expected = !strcmp(value, ".4") ? 0x102030u : 0xff0000u;
+        EXPECT_EQ(rgb(state().left + state().cell_w / 2, state().top + state().cell_h / 2), expected);
+    }
+}
+
+TEST_F(ProgressWidget, WholeUnitsPreserveCombinedCountsAndUseTheLargestContributor) {
+    struct Example {
+        const char* values[4];
+        unsigned count;
+        uint32_t colors[3];
+    };
+    const Example examples[] = {
+        {{"1.6", "1.4", "", ""}, 3, {0xff0000, 0xff0000, 0x00ff00}},
+        {{"1.4", "1.6", "", ""}, 3, {0xff0000, 0x00ff00, 0x00ff00}},
+        {{"1.5", "1.5", "", ""}, 3, {0xff0000, 0xff0000, 0x00ff00}},
+        {{"0.14", "0.43", "0.43", ""}, 1, {0x00ff00}},
+        {{"0.14", "0.42999", "0.43001", ""}, 1, {0x0000ff}},
+        {{"0.4", "0.3", "0.3", ""}, 1, {0xff0000}},
+        {{"0.2", "0.3", "0.1", "0.4"}, 1, {0xffff00}}
+    };
+    for (const auto& example : examples) {
+        if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+        json["widget_progress_partial"] = "whole";
+        json["widget_progress_units"] = example.count;
+        json["widget_progress_max"] = example.count;
+        json["widget_progress_layout"] = "horizontal";
+        json["widget_progress_shape"] = "block";
+        json["widget_anim_ms"] = 0;
+        for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
+            json[value_fields[i]] = example.values[i];
+            json[color_fields[i]] = i == 0 ? "#ff0000" : i == 1 ? "#00ff00" : i == 2 ? "#0000ff" : "#ffff00";
+        }
+        create();
+        ASSERT_TRUE(state().valid);
+        render();
+        for (unsigned rank = 0; rank < example.count; ++rank) {
+            const int slot = state().slots[rank];
+            const int x = state().left + slot * (state().cell_w + state().gap_x);
+            const int y = state().top + state().cell_h / 2;
+            EXPECT_EQ(rgb(x + state().cell_w / 4, y), example.colors[rank]);
+            EXPECT_EQ(rgb(x + state().cell_w * 3 / 4, y), example.colors[rank]);
+        }
+    }
+}
+
+TEST_F(ProgressWidget, WholeSignedUnitsChooseOneSeriesAcrossBothSidesOfZero) {
+    json["widget_progress_partial"] = "whole";
+    json["widget_progress_units"] = 2;
+    json["widget_progress_min"] = -1;
+    json["widget_progress_max"] = 1;
+    json["widget_progress_layout"] = "horizontal";
+    json["widget_progress_shape"] = "block";
+    json["widget_anim_ms"] = 0;
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
+        json[value_fields[i]] = i == 0 ? "0.6" : i == 1 ? "0.4" : i == 2 ? "-0.4" : "-0.6";
+        json[color_fields[i]] = i == 0 ? "#ff0000" : i == 1 ? "#00ff00" : i == 2 ? "#0000ff" : "#ffff00";
+    }
+    create();
+    ASSERT_TRUE(state().valid);
+    render();
+    const int y = state().top + state().cell_h / 2;
+    for (unsigned rank = 0; rank < state().count; ++rank) {
+        const int x = state().left + state().slots[rank] * (state().cell_w + state().gap_x);
+        const uint32_t expected = rank == 0 ? 0xffff00 : 0xff0000;
+        EXPECT_EQ(rgb(x + state().cell_w / 4, y), expected);
+        EXPECT_EQ(rgb(x + state().cell_w * 3 / 4, y), expected);
+    }
+
+    progress_widget_type.destroyUI(&runtime);
+    created = false;
+    json["widget_progress_units"] = 1;
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
+        json[value_fields[i]] = i < 2 ? "0.5" : "-0.5";
+    create();
+    ASSERT_TRUE(state().valid);
+    render();
+    EXPECT_EQ(rgb(state().left + state().cell_w / 4, state().top + state().cell_h / 2), 0xff0000u);
+    EXPECT_EQ(rgb(state().left + state().cell_w * 3 / 4, state().top + state().cell_h / 2), 0xff0000u);
+}
+
+TEST_F(ProgressWidget, WholeSeriesOwnershipSwitchesWithoutSplittingDuringBoundaryAnimation) {
+    json["widget_progress_partial"] = "whole";
+    json["widget_progress_units"] = 1;
+    json["widget_progress_max"] = 1;
+    json["widget_data_binding"] = "0.75";
+    json["widget_data_binding_2"] = "0.25";
+    json["widget_progress_active_color"] = "#ff0000";
+    json["widget_progress_active_color_2"] = "#00ff00";
+    json["widget_progress_effect"] = "grow";
+    json["widget_anim_ms"] = 400;
+    create();
+    const auto first = render();
+    strlcpy(config.data_binding[0], "0.25", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[1], "0.75", sizeof(config.data_binding[1]));
+    tick(0);
+    tick(400);
+    const auto second = render();
+    ASSERT_NE(first, second);
+    strlcpy(config.data_binding[0], "0.75", sizeof(config.data_binding[0]));
+    strlcpy(config.data_binding[1], "0.25", sizeof(config.data_binding[1]));
+    tick(0);
+    for (unsigned step = 0; step < 5; ++step) {
+        const auto frame = render();
+        EXPECT_TRUE(frame == first || frame == second) << "Boundary animation split a Whole unit";
+        tick(100);
+    }
+    EXPECT_EQ(render(), first);
+}
+
+TEST_F(ProgressWidget, WholeFadeOutKeepsTheContributingSeries) {
+    const char* sources[][2] = {{"1", ""}, {"1", "0"}, {"0", "1"}};
+    for (const auto& values : sources) {
+        if (created) { progress_widget_type.destroyUI(&runtime); created = false; }
+        const unsigned active = !strcmp(values[0], "0") ? 1 : 0;
+        json["widget_progress_partial"] = "whole";
+        json["widget_progress_units"] = 1;
+        json["widget_progress_max"] = 1;
+        json["widget_data_binding"] = values[0];
+        json["widget_data_binding_2"] = values[1];
+        json["widget_progress_active_color"] = active == 0 ? "#ff0000" : "#00ff00";
+        json["widget_progress_active_color_2"] = active == 1 ? "#ff0000" : "#00ff00";
+        json["widget_progress_effect"] = "fade";
+        json["widget_progress_inactive_style"] = "hidden";
+        json["widget_anim_ms"] = 400;
+        create();
+        ASSERT_TRUE(state().valid);
+        render();
+        const int x = state().left + state().cell_w / 2;
+        const int y = state().top + state().cell_h / 2;
+        ASSERT_EQ(rgb(x, y), 0xff0000u);
+        strlcpy(config.data_binding[active], "0", sizeof(config.data_binding[active]));
+        tick(0);
+        tick(300);
+        render();
+        if (DISPLAY_DISABLE_ANIMATIONS || HAS_LVGL_EPAPER) {
+            EXPECT_EQ(rgb(x, y), 0x102030u);
+        } else {
+            EXPECT_GT(rgb(x, y) >> 16, 0x10u);
+            EXPECT_LE((rgb(x, y) >> 8) & 0xff, 0x20u);
+        }
+    }
 }
 
 TEST_F(ProgressWidget, AllocationFailureReportsUnavailableAndRecovers) {

@@ -678,7 +678,9 @@ foreach(profile 0 1 2)
         ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
     target_include_directories(${progress_target} PRIVATE ${HOST_ARDUINOJSON_DIR})
-    target_compile_definitions(${progress_target} PRIVATE HAS_MCP=1
+    # Host pointers are twice the size of ESP32 pointers; keep the firmware's 256-byte budget unchanged.
+    target_compile_definitions(${progress_target} PRIVATE HAS_MCP=1 TEST_HEAP_CAPS_ALLOCATOR=1
+        WIDGET_STATE_MAX_BYTES=272
         DISPLAY_DISABLE_ANIMATIONS=$<STREQUAL:${profile},1>
         HAS_LVGL_EPAPER=$<STREQUAL:${profile},2> EPAPER_RENDER_MODE_BW=0)
     target_compile_options(${progress_target} PRIVATE -Wno-deprecated-declarations

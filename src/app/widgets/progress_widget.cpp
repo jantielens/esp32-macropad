@@ -4,7 +4,11 @@
 
 #include "widget.h"
 
+#include "../icon_store.h"
 #include "../log_manager.h"
+#include "../pad_validate.h"
+#include <esp_heap_caps.h>
+#include <atomic>
 #include <ctype.h>
 #include <float.h>
 #include <math.h>
@@ -52,6 +56,14 @@ constexpr const char* color_fields[] = {
 constexpr const char* color_defaults[] = {
     "auto", DEFAULT_WIDGET_SERIES_COLOR_2, DEFAULT_WIDGET_SERIES_COLOR_3, DEFAULT_WIDGET_SERIES_COLOR_4
 };
+constexpr const char* icon_fields[] = {
+    "widget_progress_icon", "widget_progress_icon_2",
+    "widget_progress_icon_3", "widget_progress_icon_4"
+};
+struct IconSources {
+    std::atomic<uint32_t> references{1};
+    char source[MAX_WIDGET_BINDINGS][CONFIG_ICON_SOURCE_ID_MAX_LEN]{};
+};
 constexpr unsigned reference_count = 3;
 constexpr const char* reference_values[] = {
     "widget_progress_ref_1_value", "widget_progress_ref_2_value", "widget_progress_ref_3_value"
@@ -69,6 +81,7 @@ struct Reference {
 };
 
 struct Config {
+    IconSources* icons;
     char minimum[CONFIG_BINDABLE_SHORT_LEN];
     char maximum[CONFIG_BINDABLE_SHORT_LEN];
     char units[CONFIG_BINDABLE_SHORT_LEN];
@@ -105,6 +118,7 @@ struct ColorMotion {
 };
 
 struct State {
+    const lv_image_dsc_t** icons;
     lv_obj_t* object;
     lv_obj_t* parent;
     const Config* config;
@@ -206,6 +220,14 @@ bool valid_choice(JsonVariantConst value, const char* const (&choices)[N]) {
 }
 
 const char* validate(JsonObjectConst btn) {
+    for (const char* field : icon_fields) {
+        if (btn[field].isNull()) continue;
+        if (!btn[field].is<JsonObjectConst>()) return "Progress icon must be an object";
+        const JsonObjectConst icon = btn[field];
+        if (const char* error = pad_validate_icon_metadata(icon)) return error;
+        if (strcmp(icon["kind"] | "", "mono"))
+            return "Progress supports Material icons only";
+    }
     for (const char* field : {"widget_progress_min", "widget_progress_max", "widget_progress_units"}) {
         if (!strcmp(field, "widget_progress_units") && is_auto(btn[field])) continue;
         if (!valid_binding_field(btn[field], CONFIG_BINDABLE_SHORT_LEN, false))
@@ -376,6 +398,40 @@ void parse(const JsonObject& btn, uint8_t* data) {
     cfg->valid = true;
 }
 
+bool parse_owned(const JsonObject& btn, uint8_t* data) {
+    parse(btn, data);
+    auto& cfg = *reinterpret_cast<Config*>(data);
+    if (!cfg.valid) return false;
+    bool has_icons = false;
+    for (const char* field : icon_fields) has_icons |= !btn[field].isNull();
+    if (!has_icons) return true;
+    void* memory = heap_caps_malloc(sizeof(IconSources), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!memory) {
+        LOGE("Progress", "PSRAM allocation failed for icon sources");
+        cfg.valid = false;
+        return false;
+    }
+    cfg.icons = new (memory) IconSources{};
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
+        strlcpy(cfg.icons->source[i], btn[icon_fields[i]]["source_id"] | "",
+                sizeof(cfg.icons->source[i]));
+    return true;
+}
+
+void retain(uint8_t* data) {
+    auto* icons = reinterpret_cast<Config*>(data)->icons;
+    if (icons) icons->references.fetch_add(1, std::memory_order_relaxed);
+}
+
+void release(uint8_t* data) {
+    auto& icons = reinterpret_cast<Config*>(data)->icons;
+    if (icons && icons->references.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        icons->~IconSources();
+        heap_caps_free(icons);
+    }
+    icons = nullptr;
+}
+
 void visit(const uint8_t* data, WidgetResourceVisitor visitor, void* context) {
     const auto& cfg = *reinterpret_cast<const Config*>(data);
     visitor(WidgetResourceKind::Binding, "widget_progress_min", 0, cfg.minimum, context);
@@ -383,11 +439,42 @@ void visit(const uint8_t* data, WidgetResourceVisitor visitor, void* context) {
     visitor(WidgetResourceKind::Binding, "widget_progress_units", 0, cfg.units, context);
     for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
         visitor(WidgetResourceKind::Binding, color_fields[i], i, cfg.active_color[i], context);
+    if (cfg.icons) {
+        for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
+            if (cfg.icons->source[i][0])
+                visitor(WidgetResourceKind::MonoIcon, icon_fields[i], i + 1,
+                        cfg.icons->source[i], context);
+    }
     visitor(WidgetResourceKind::Binding, "widget_progress_inactive_color", 0, cfg.inactive_color, context);
     for (unsigned i = 0; i < reference_count; ++i) {
         visitor(WidgetResourceKind::Binding, reference_values[i], i, cfg.references[i].value, context);
         if (cfg.references[i].value[0])
             visitor(WidgetResourceKind::Binding, reference_colors[i], i, cfg.references[i].color, context);
+    }
+}
+
+void visit_metadata(JsonObjectConst button, WidgetIconMetadataVisitor visitor, void* context) {
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
+        if (button[icon_fields[i]].is<JsonObjectConst>())
+            visitor(i + 1, button[icon_fields[i]], context);
+}
+
+uint32_t render_key(JsonObjectConst pad, JsonObjectConst button, uint8_t slot) {
+    const uint32_t hash = pad_widget_icon_render_key(pad, button, slot, 0, 0);
+    return hash ? hash : 1;
+}
+
+void attach(WidgetState* runtime, uint8_t page, bool overlay, uint8_t col, uint8_t row) {
+    auto& state = *reinterpret_cast<State*>(runtime->data);
+    if (!state.icons) return;
+    for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
+        state.icons[i] = nullptr;
+        if (!state.config->icons->source[i][0]) continue;
+        char key[CONFIG_ICON_KEY_MAX_LEN];
+        icon_store_build_option_key(page, overlay ? "overlay" : "main", col, row, i + 1, key, sizeof(key));
+        IconRef ref{};
+        if (icon_store_lookup(key, &ref) && ref.kind == ICON_KIND_MONO) state.icons[i] = ref.dsc;
+        else LOGW("Progress", "Icon unavailable for series %u", i + 1);
     }
 }
 
@@ -664,7 +751,7 @@ float target_for(const State& state, unsigned rank, double target, double negati
     } else {
         amount = clamp_val(target - rank, 0.0, 1.0);
     }
-    if (state.config->partial == Partial::Whole) return amount >= 1 ? 1 : 0;
+    if (state.config->partial == Partial::Whole) return amount >= 0.5 ? 1 : 0;
     return static_cast<float>(amount);
 }
 
@@ -692,6 +779,30 @@ float color_boundary(const State& state, unsigned series, uint32_t now, bool neg
     const ColorMotion& motion = negative ? state.negative_colors : state.colors;
     const float t = motion.running ? transition(now - motion.started, state.config->duration) : 1;
     return motion.from[series] + (motion.to[series] - motion.from[series]) * t;
+}
+
+unsigned whole_series(const State& state, unsigned rank, uint32_t now) {
+    unsigned selected = 0;
+    double largest = 0;
+    // Overlaps subtract rounded float boundaries; allow for both endpoints.
+    const double tolerance = 2.0 * FLT_EPSILON * state.count;
+    for (unsigned series = 0; series < state.series_count; ++series) {
+        double amount = 0;
+        for (unsigned side = 0; side < (state.diverging ? 2u : 1u); ++side) {
+            const double previous = series ? color_boundary(state, series - 1, now, side != 0) :
+                state.diverging ? state.zero : 0;
+            const double next = !state.diverging && state.series_count == 1 ? state.count :
+                color_boundary(state, series, now, side != 0);
+            const UnitRange range = unit_range(state, rank, fmin(previous, next),
+                fmax(previous, next), side != 0);
+            amount += range.last - range.first;
+        }
+        if (amount > largest && (largest == 0 || amount - largest > tolerance)) {
+            largest = amount;
+            selected = series;
+        }
+    }
+    return selected;
 }
 
 bool retarget_colors(State* state, const float* boundaries, uint32_t now, bool negative = false) {
@@ -791,6 +902,39 @@ void draw_shape(lv_layer_t* layer, lv_area_t area, const Config& cfg, uint32_t c
     dsc.border_width = outline ? LV_MIN(cfg.inactive_outline_width,
         LV_MIN(lv_area_get_width(&area), lv_area_get_height(&area))) : 0;
     lv_draw_rect(layer, &dsc, &area);
+}
+
+void draw_series(lv_layer_t* layer, const lv_area_t& area, const State& state,
+                 unsigned series, uint8_t opacity) {
+    if (!state.config->icons || !state.config->icons->source[series][0]) {
+        draw_shape(layer, area, *state.config, state.active_color[series], opacity, false);
+        return;
+    }
+    const lv_image_dsc_t* icon = state.icons ? state.icons[series] : nullptr;
+    if (!icon || !icon->header.w || !icon->header.h ||
+        area.x2 < area.x1 || area.y2 < area.y1 || !opacity) return;
+    lv_draw_image_dsc_t dsc;
+    lv_draw_image_dsc_init(&dsc);
+    dsc.src = icon;
+    dsc.recolor = lv_color_hex(state.active_color[series]);
+    dsc.recolor_opa = LV_OPA_COVER;
+    dsc.opa = opacity;
+    const uint32_t scale = LV_MIN(
+        static_cast<uint32_t>(state.cell_w) * LV_SCALE_NONE / icon->header.w,
+        static_cast<uint32_t>(state.cell_h) * LV_SCALE_NONE / icon->header.h);
+    dsc.scale_x = LV_MAX(1U, static_cast<uint32_t>(
+        static_cast<uint64_t>(scale) * lv_area_get_width(&area) / state.cell_w));
+    dsc.scale_y = LV_MAX(1U, static_cast<uint32_t>(
+        static_cast<uint64_t>(scale) * lv_area_get_height(&area) / state.cell_h));
+    dsc.pivot = {0, 0};
+    lv_area_t image_area = area;
+    const int width = icon->header.w * dsc.scale_x / LV_SCALE_NONE;
+    const int height = icon->header.h * dsc.scale_y / LV_SCALE_NONE;
+    image_area.x1 += (lv_area_get_width(&area) - width) / 2;
+    image_area.y1 += (lv_area_get_height(&area) - height) / 2;
+    image_area.x2 = image_area.x1 + icon->header.w - 1;
+    image_area.y2 = image_area.y1 + icon->header.h - 1;
+    lv_draw_image(layer, &dsc, &image_area);
 }
 
 lv_area_t scaled_area(lv_area_t area, float sx, float sy) {
@@ -1031,8 +1175,17 @@ void draw(lv_event_t* event) {
         }
         const lv_area_t saved = layer->_clip_area;
         if (cfg.partial == Partial::Fill && !state->diverging) clip_fill(layer, active_area, active, fill_direction(*state));
-        if (cfg.effect == Effect::Wipe && !state->diverging) clip_fill(layer, active_area, phase, fill_direction(*state));
+        if (cfg.effect == Effect::Wipe && (!state->diverging || cfg.partial == Partial::Whole)) {
+            const bool reverse = state->diverging && rank < state->zero && cfg.layout != Layout::Grid;
+            clip_segment(layer, active_area, reverse ? 1 - phase : 0,
+                         reverse ? 1 : phase, fill_direction(*state));
+        }
         const uint8_t opacity = cfg.effect == Effect::Fade ? static_cast<uint8_t>(lroundf(phase * 255)) : 255;
+        if (cfg.partial == Partial::Whole) {
+            draw_series(layer, active_area, *state, whole_series(*state, rank, now), opacity);
+            layer->_clip_area = saved;
+            continue;
+        }
         const lv_area_t visible = layer->_clip_area;
         if (state->diverging) {
             const UnitRange positive = unit_range(*state, rank, state->zero,
@@ -1060,7 +1213,7 @@ void draw(lv_event_t* event) {
                     }
                     layer->_clip_area = visible;
                     clip_segment(layer, active_area, start, end, fill_direction(*state));
-                    draw_shape(layer, active_area, cfg, state->active_color[series], opacity, false);
+                    draw_series(layer, active_area, *state, series, opacity);
                 }
             }
             layer->_clip_area = saved;
@@ -1075,7 +1228,7 @@ void draw(lv_event_t* event) {
             if (end > start) {
                 layer->_clip_area = visible;
                 clip_segment(layer, active_area, start, end, fill_direction(*state));
-                draw_shape(layer, active_area, cfg, state->active_color[series], opacity, false);
+                draw_series(layer, active_area, *state, series, opacity);
             }
             start = end;
         }
@@ -1106,6 +1259,15 @@ void create(lv_obj_t* parent, const WidgetConfig* widget, const ScreenButtonConf
     auto* state = new (runtime->data) State{};
     state->parent = parent;
     state->config = reinterpret_cast<const Config*>(widget->data);
+    if (state->config->icons) {
+        state->icons = static_cast<const lv_image_dsc_t**>(heap_caps_malloc(
+            MAX_WIDGET_BINDINGS * sizeof(lv_image_dsc_t*), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!state->icons) {
+            LOGE("Progress", "PSRAM allocation failed for icon references");
+            return;
+        }
+        memset(state->icons, 0, MAX_WIDGET_BINDINGS * sizeof(lv_image_dsc_t*));
+    }
     state->active = true;
     state->layout_dirty = true;
     state->object = lv_obj_create(parent);
@@ -1140,6 +1302,14 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     if (!state->object || !state->parent || !state->active) return;
     const Config& cfg = *state->config;
     if (!cfg.valid) { fail(state, "Invalid Progress configuration"); return; }
+    if (cfg.icons) {
+        for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i) {
+            if ((i == 0 || widget->data_binding[i][0]) && cfg.icons->source[i][0] &&
+                (!state->icons || !state->icons[i])) {
+                fail(state, "Progress icon unavailable"); return;
+            }
+        }
+    }
     double minimum, maximum, units = 0;
     const bool automatic = !strcmp(cfg.units, "auto");
     if (!resolve_number(cfg.minimum, &minimum) || !resolve_number(cfg.maximum, &maximum) ||
@@ -1253,7 +1423,7 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     const bool first = !state->valid;
     bool changed = first || target != state->target || negative_target != state->negative_target;
     if (!diverging && changed && !first && cfg.partial == Partial::Whole &&
-        floor(target) == floor(state->target)) {
+        round(target) == round(state->target)) {
         state->target = target;
         changed = false;
     }
@@ -1302,6 +1472,7 @@ void destroy(WidgetState* runtime) {
     lv_free(state->slots); state->slots = nullptr;
     lv_free(state->motion); state->motion = nullptr;
     state->active = false;
+    heap_caps_free(state->icons); state->icons = nullptr;
 }
 
 #if HAS_MCP
@@ -1312,6 +1483,7 @@ void describe(JsonObject& out) {
         field["name"] = name; field["type"] = "string"; field["default"] = initial;
         JsonArray values = field.createNestedArray("enum");
         for (const char* option : options) values.add(option);
+        return field;
     };
     auto numeric = [&](const char* name, double low, double high, double initial) {
         JsonObject field = fields.createNestedObject();
@@ -1336,6 +1508,9 @@ void describe(JsonObject& out) {
         JsonObject field = fields.createNestedObject();
         field["name"] = color_fields[i]; field["type"] = "color"; field["bindable"] = true;
         field["default"] = color_defaults[i]; field["max_length"] = CONFIG_COLOR_MAX_LEN - 1;
+        JsonObject icon = fields.createNestedObject();
+        icon["name"] = icon_fields[i]; icon["type"] = "object";
+        icon["description"] = "Optional Material icon metadata (source_id, catalog_id, kind: mono). Overrides the shared active shape for this series; inactive units retain Circle/Block. Size and Fill clip icons at fractional series boundaries; Whole uses the largest contributor's entire icon.";
     }
     for (const char* name : {"widget_progress_inactive_color"}) {
         JsonObject field = fields.createNestedObject();
@@ -1345,7 +1520,8 @@ void describe(JsonObject& out) {
     add_choice("widget_progress_layout", "grid", layouts);
     add_choice("widget_progress_shape", "circle", shapes);
     add_choice("widget_progress_inactive_style", "auto", inactive_styles);
-    add_choice("widget_progress_partial", "size", partials);
+    add_choice("widget_progress_partial", "size", partials)["description"] =
+        "Whole rounds each position's combined coverage to the nearest full unit (50% rounds up), using its largest contributing series' full shape/icon and color; contributor ties go to the earlier series. Size and Fill retain fractional series boundaries. Animation effects still apply.";
     add_choice("widget_progress_order", "rows", orders);
     add_choice("widget_progress_origin", "top_left", origins);
     add_choice("widget_progress_fill_direction", "auto", directions);
@@ -1392,7 +1568,7 @@ void describe(JsonObject& out) {
         current["default"] = "";
         current["description"] = "Finite numeric value or binding; blank contributes zero. Additional sources enable stacking.";
     }
-    out["note"] = "Passive Progress with up to four ordered series. Ordinary stacking requires nonnegative values, minimum zero, and no inversion. A resolved range with min < 0 < max automatically stacks each sign independently around zero and disallows inversion. Other ranges use ordinary minimum-to-maximum progress. Crossing-zero ranges and three optional styled reference boundaries require Rows or Columns order. References never rescale the field. Overflow clips in series order; fractional boundaries share one shape. Count is independent of range. E-paper and disabled animations snap. Unavailable inputs and insufficient space are reported.";
+    out["note"] = "Passive Progress with up to four ordered series. Ordinary stacking requires nonnegative values, minimum zero, and no inversion. A resolved range with min < 0 < max automatically stacks each sign independently around zero and disallows inversion. Other ranges use ordinary minimum-to-maximum progress. Crossing-zero ranges and three optional styled reference boundaries require Rows or Columns order. References never rescale the field. Overflow clips in series order; Size and Fill share shapes at fractional boundaries, while Whole rounds each position's combined coverage to the nearest full unit (50% rounds up) and assigns it to its largest contributor (ties to earlier series). Count is independent of range. E-paper and disabled animations snap. Unavailable inputs and insufficient space are reported.";
 }
 #endif
 
@@ -1400,7 +1576,7 @@ const WidgetPreview preview{"Progress", "more_horiz"};
 } // namespace progress_widget
 
 static const WidgetType progress_widget_type{
-    "progress", progress_widget::parse, progress_widget::create, nullptr,
+    "progress", nullptr, progress_widget::create, nullptr,
     progress_widget::destroy, progress_widget::tick, nullptr, true,
 #if HAS_MCP
     progress_widget::describe,
@@ -1408,8 +1584,10 @@ static const WidgetType progress_widget_type{
     nullptr,
 #endif
     progress_widget::show, progress_widget::hide, progress_widget::validate,
-    &progress_widget::preview, nullptr, nullptr, nullptr, nullptr,
-    progress_widget::visit, nullptr, nullptr, false, nullptr, nullptr, nullptr
+    &progress_widget::preview, nullptr, progress_widget::parse_owned,
+    progress_widget::retain, progress_widget::release,
+    progress_widget::visit, nullptr, nullptr, false, progress_widget::visit_metadata,
+    progress_widget::render_key, progress_widget::attach
 };
 static struct ProgressRegistration {
     ProgressRegistration() { widget_register(&progress_widget_type); }

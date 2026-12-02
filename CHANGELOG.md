@@ -16,9 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-* Interpret Progress ranges with `min < 0 < max` as diverging, filling each
-  sign from zero rather than from the minimum. These ranges now require Rows
-  or Columns order and inversion off. Other ranges retain ordinary progress.
 * Remove Coffee Scale `tpl_N_*` and `template_count` bindings. Choose templates
   through the `[brew:templates]` List source and pass `[item:id]` to
   **Set brew template**. Remove the duplicate `brew:weight`,
@@ -27,14 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Allow a different Material icon shape for each Progress series, using the
+  existing icon picker, saved artwork regeneration, and PSRAM cache. Keep the
+  shared Circle/Block shape for inactive positions. Whole rounds each position's
+  combined coverage to the nearest full unit (50% rounds up) and uses its
+  largest contributor's full shape/icon and color, with ties going to the
+  earlier series. Size and Fill clip icons at fractional boundaries.
 * Default Progress unit count to Auto, choosing density from the available
   pixels and filling complete grids. Add optional complete-grid fitting for
   numeric counts, with even signed layouts and proportional zero placement.
   Default to independent Auto spacing to spread units across both dimensions.
   Keep existing saved numeric counts exact unless auto-fit is enabled.
 * Add automatic diverging Progress for ranges crossing zero, stacking positive
-  and negative contributions independently. Group minimum and maximum under
-  Scale. Add three individually colored, solid/dotted/dashed
+  and negative contributions independently away from zero. These ranges require
+  Rows or Columns order and inversion off; other ranges use ordinary progress.
+  Group minimum and maximum under Scale. Add three individually colored, solid/dotted/dashed
   reference boundaries with bindable values, including zero dividers and limits.
   See the [Progress guide](docs/user/widgets/progress.md).
 * Support full-pad recipes with fixed grids, Main and Overlay buttons, pad

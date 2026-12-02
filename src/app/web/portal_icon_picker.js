@@ -378,7 +378,8 @@ async function padIconNormalizeImageFile(file, maxResolution = 256) {
 }
 
 async function padIconPickerLoadCollections(session) {
-    const collections = await Promise.all(PAD_ICON_FAMILIES.map(async family => {
+    const collections = await Promise.all(PAD_ICON_FAMILIES.filter(family =>
+        !session.monoOnly || family.kind === 'mono').map(async family => {
         const data = await padIconifyRequest('/collection?prefix=' + family.prefix, session.metadataController.signal);
         const categories = data.categories || {};
         const names = new Set(data.uncategorized || []);
@@ -608,6 +609,7 @@ async function padIconPickerRenderResults(session) {
 
 function padIconPickerActivateSource(session, source) {
     if (padIconPickerSession !== session) return;
+    if (session.monoOnly && source !== 'mono') return;
     session.activeSource = source;
     session.dialog.querySelector('[data-icon-source]').value = source;
     const catalogActive = source !== 'image';
@@ -753,6 +755,7 @@ function padOpenIconPicker(options) {
     const workspace = typeof padWorkspace !== 'undefined' ? padWorkspace : null;
     const session = {
         dialog,
+        monoOnly: !!(target && target.monoOnly),
         opener: document.activeElement,
         section: document.getElementById('pad-config-section'),
         page: padState.page,
@@ -780,6 +783,12 @@ function padOpenIconPicker(options) {
         colors: typeof padIconEditorColors === 'function' ? padIconEditorColors() : { background: '#ffffff', foreground: '#222222' },
     };
     padIconPickerSession = session;
+    if (session.monoOnly) {
+        const source = dialog.querySelector('[data-icon-source]');
+        for (const option of Array.from(source.options)) {
+            if (option.value !== 'mono') option.remove();
+        }
+    }
     dialog.querySelector('[data-icon-preview]').style.backgroundColor = session.colors.background;
     const signal = session.eventController.signal;
     const close = () => padIconPickerClose(session);
@@ -888,7 +897,8 @@ function padOpenIconPicker(options) {
 
     dialog.showModal();
     const currentIcon = target ? target.currentIcon : padIconEditorReadDraft();
-    const initialSource = currentIcon ? currentIcon.catalog_id ? currentIcon.kind : 'image' : 'all';
+    const initialSource = session.monoOnly ? 'mono' :
+        currentIcon ? currentIcon.catalog_id ? currentIcon.kind : 'image' : 'all';
     padIconPickerActivateSource(session, initialSource);
     if (currentIcon) padIconPickerStartCurrentSelection(session, currentIcon);
     dialog.querySelector(initialSource === 'image' ? '[data-icon-choose]' : '[data-icon-search]').focus();

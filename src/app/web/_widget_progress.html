@@ -11,6 +11,7 @@
                 <small>A number or binding; blank starts at 0.</small>
             </div>
             <div class="form-group"><label for="pad-edit-progress-active-color">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-active-color" class="bc-input" maxlength="191" placeholder="Auto"></div><small>Auto inherits the button foreground.</small></div>
+            <div class="form-group"><label>Shape override</label><input type="hidden" id="pad-edit-progress-icon"><div><button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-choose" aria-label="Choose Material icon for series 1">Choose Material icon</button> <button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-remove" aria-label="Remove icon for series 1">Remove</button></div><small id="pad-edit-progress-icon-name"></small></div>
                 </div>
             </details>
             <details class="pad-content-source" id="pad-edit-progress-source-2">
@@ -18,6 +19,7 @@
                 <div class="pad-content-source-body">
                     <div class="form-group"><label for="pad-edit-progress-current-2">Current value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-current-2" class="binding-mono" maxlength="191" placeholder="Optional number or [binding]"></div>
                     <div class="form-group"><label for="pad-edit-progress-active-color-2">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-active-color-2" class="bc-input" maxlength="191" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label>Shape override</label><input type="hidden" id="pad-edit-progress-icon-2"><div><button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-choose-2" aria-label="Choose Material icon for series 2">Choose Material icon</button> <button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-remove-2" aria-label="Remove icon for series 2">Remove</button></div><small id="pad-edit-progress-icon-name-2"></small></div>
                 </div>
             </details>
             <details class="pad-content-source" id="pad-edit-progress-source-3">
@@ -25,6 +27,7 @@
                 <div class="pad-content-source-body">
                     <div class="form-group"><label for="pad-edit-progress-current-3">Current value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-current-3" class="binding-mono" maxlength="191" placeholder="Optional number or [binding]"></div>
                     <div class="form-group"><label for="pad-edit-progress-active-color-3">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-active-color-3" class="bc-input" maxlength="191" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label>Shape override</label><input type="hidden" id="pad-edit-progress-icon-3"><div><button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-choose-3" aria-label="Choose Material icon for series 3">Choose Material icon</button> <button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-remove-3" aria-label="Remove icon for series 3">Remove</button></div><small id="pad-edit-progress-icon-name-3"></small></div>
                 </div>
             </details>
             <details class="pad-content-source" id="pad-edit-progress-source-4">
@@ -32,9 +35,11 @@
                 <div class="pad-content-source-body">
                     <div class="form-group"><label for="pad-edit-progress-current-4">Current value <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><input type="text" id="pad-edit-progress-current-4" class="binding-mono" maxlength="191" placeholder="Optional number or [binding]"></div>
                     <div class="form-group"><label for="pad-edit-progress-active-color-4">Color <span class="fx-hint" onclick="showBindingHelp()">fx</span></label><div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-progress-active-color-4" class="bc-input" maxlength="191" placeholder="#hex or [binding]"></div></div>
+                    <div class="form-group"><label>Shape override</label><input type="hidden" id="pad-edit-progress-icon-4"><div><button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-choose-4" aria-label="Choose Material icon for series 4">Choose Material icon</button> <button type="button" class="btn btn-secondary" id="pad-edit-progress-icon-remove-4" aria-label="Remove icon for series 4">Remove</button></div><small id="pad-edit-progress-icon-name-4"></small></div>
                 </div>
             </details>
             <small id="pad-edit-progress-sources-help">Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Fractional boundaries share a unit.</small>
+            <small>Optional Material icons replace active shapes and use each series' color. Inactive positions keep the shared Circle/Block shape. Size and Fill can combine parts of different icons; Whole keeps one icon per unit.</small>
         </div>
     </details>
     <div class="editor-group" id="pad-edit-progress-value-group">
@@ -148,7 +153,7 @@
     <details class="editor-group" id="pad-edit-progress-fill-group">
         <summary>Fill and order</summary>
         <div class="editor-group-body">
-            <div class="form-group"><label for="pad-edit-progress-partial">Partial unit</label><select id="pad-edit-progress-partial"><option value="whole">Whole</option><option value="size" selected>Size</option><option value="fill">Fill</option></select><small>Whole waits for a complete unit; Size grows it; Fill reveals part of its shape.</small></div>
+            <div class="form-group"><label for="pad-edit-progress-partial">Partial unit</label><select id="pad-edit-progress-partial"><option value="whole">Whole</option><option value="size" selected>Size</option><option value="fill">Fill</option></select><small>Whole rounds combined coverage to the nearest full unit (50% rounds up), using its largest contributor's full shape/icon and color; contributor ties go to the earlier series. Size grows partial units; Fill reveals part of their shape. Animation effects still apply.</small></div>
             <div class="form-group"><label for="pad-edit-progress-order">Activation pattern</label><select id="pad-edit-progress-order"><option value="rows">Rows</option><option value="columns">Columns</option><option value="snake_rows">Snake rows</option><option value="snake_columns">Snake columns</option><option value="spiral_in">Spiral inward</option><option value="spiral_out">Spiral outward</option><option value="center_out">Center outward</option><option value="edges_in">Edges inward</option><option value="diagonal">Diagonal</option><option value="random">Random</option></select><small>Choose the order in which units activate; decreases reverse it.</small></div>
             <small id="pad-edit-progress-order-help" hidden>Diverging progress and reference boundaries support Rows or Columns order only. Change the selected pattern explicitly if it is incompatible.</small>
             <div class="form-group"><label for="pad-edit-progress-origin">Starting corner</label><select id="pad-edit-progress-origin"><option value="top_left">Top left</option><option value="top_right">Top right</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option></select><small>Orients the activation pattern and automatic fill direction.</small></div>

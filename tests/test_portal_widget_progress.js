@@ -29,12 +29,17 @@ const document = {
     createElement() { return new Element(''); }
 };
 let confirmed = false;
+let picker;
+let workspaceEdits = 0;
 const context = vm.createContext({
     document, TextEncoder, confirm: () => confirmed,
     PAD_FIRMWARE_DEFAULTS: { widget_series_color_2: '#2196F3', widget_series_color_3: '#9C27B0', widget_series_color_4: '#FF9800',
         widget_reference_color: '#888888' },
     Event: class { constructor(type) { this.type = type; } preventDefault() {} },
     padInitBindableColor() {}, padRefreshBindableColor() {},
+    padOpenIconPicker: options => { picker = options; },
+    padWorkspaceEdit: () => { workspaceEdits++; },
+    padPruneDraftIconSources() {},
     padGetEffectiveDefault: () => '#ffffff',
     padColorNormalizeLiteral: value => /^#[0-9a-f]{6}$/i.test(value) ? value : null,
     padColorValue: value => value || '',
@@ -52,7 +57,37 @@ const editor = context.padWidgetEditor('progress');
 editor.groups = [];
 editor.init();
 const get = name => document.getElementById('pad-edit-progress-' + name);
+const material = { source_id: 's_0123456789abcdef01234567', kind: 'mono', catalog_id: 'material-symbols:favorite' };
+context.padWidgetEditorsLoad({ widget_type: 'progress', widget_progress_icon_3: material });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(editor.icons.draft())), [material]);
+let iconDraft = {};
+context.padWidgetEditorBuild(iconDraft, editor);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(iconDraft.widget_progress_icon_3)), material);
+assert.strictEqual(iconDraft.widget_progress_icon, undefined);
+get('icon-choose-2').dispatchEvent(new context.Event('click'));
+assert.strictEqual(picker.monoOnly, true);
+picker.onSelect(material);
+iconDraft = {};
+context.padWidgetEditorBuild(iconDraft, editor);
+assert.strictEqual(iconDraft.widget_progress_icon_2.catalog_id, material.catalog_id);
+get('icon-remove-3').dispatchEvent(new context.Event('click'));
+assert.strictEqual(workspaceEdits, 1);
+context.padWidgetEditorBuild(iconDraft, editor);
+assert.strictEqual(iconDraft.widget_progress_icon_3, undefined);
+picker.onSelect({ kind: 'color', catalog_id: 'noto:red-heart' });
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /Choose a Material icon/);
+editor.dispose();
+assert.strictEqual(editor.icons.draft().length, 0);
 context.padWidgetEditorsLoad({ widget_type: 'progress' });
+get('icon').value = JSON.stringify(material);
+editor.refresh();
+assert.strictEqual(get('icon-name').textContent, material.catalog_id);
+assert.strictEqual(get('icon-remove').disabled, false);
+assert.strictEqual(workspaceEdits, 1, 'Refreshing a restored draft must not mark it edited');
+get('icon').value = '';
+editor.refresh();
+assert.strictEqual(get('icon-name').textContent, 'Use shared Circle/Block shape');
+assert.strictEqual(get('icon-remove').disabled, true);
 assert.strictEqual(get('units').value, 'auto');
 assert.strictEqual(get('auto-fit').checked, true);
 assert.strictEqual(get('auto-fit').disabled, true);

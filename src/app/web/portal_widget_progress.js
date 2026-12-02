@@ -44,6 +44,13 @@
     }
     const seriesFields = [];
     const seriesName = (name, source) => name + (source === 1 ? '' : '-' + source);
+    const iconKey = source => 'widget_progress_icon' + (source === 1 ? '' : '_' + source);
+    const readIcon = source => JSON.parse(input(seriesName('icon', source)).value || 'null');
+    function setIcon(source, icon) {
+        input(seriesName('icon', source)).value = icon ? JSON.stringify(icon) : '';
+        input(seriesName('icon-name', source)).textContent = icon ? icon.catalog_id : 'Use shared Circle/Block shape';
+        input(seriesName('icon-remove', source)).disabled = !icon;
+    }
     for (let source = 1; source <= 4; source++) {
         const suffix = source === 1 ? '' : '_' + source;
         const value = field(seriesName('current', source), 'widget_data_binding' + suffix, 'text', '', { isWidgetBinding: true });
@@ -144,7 +151,7 @@
             ? 'Positive and negative values stack independently away from zero, in series order. They are never netted together.'
             : diverging === null
             ? 'A resolved range crossing zero allows signed contributions. Otherwise, additional sources require minimum 0 and nonnegative values. Stacking requires inversion off.'
-            : 'Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Fractional boundaries share a unit.';
+            : 'Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Size and Fill share units at fractional boundaries; Whole rounds combined coverage to the nearest full unit (50% rounds up) and uses its largest contributor.';
         for (const option of input('order').options || [])
             option.disabled = (diverging || references) && !['rows', 'columns'].includes(option.value);
         syncResets();
@@ -207,6 +214,12 @@
         const diverging = min !== null && max !== null && min < 0 && max > 0;
         const ordinary = (min !== null && min >= 0) || (max !== null && max <= 0);
         for (let source = 1; source <= 4; source++) {
+            const icon = readIcon(source);
+            if (icon) {
+                if (icon.kind !== 'mono' || !/^material-symbols:[a-z0-9][a-z0-9-]*$/.test(icon.catalog_id || ''))
+                    fail(seriesName('icon-choose', source), 'Choose a Material icon');
+                button[iconKey(source)] = icon;
+            } else delete button[iconKey(source)];
             const name = seriesName('current', source);
             const value = numberOrBinding(name, true);
             if (ordinary && stacked && value !== null && value < 0) fail(name, 'Stacked Progress requires nonnegative series');
@@ -262,7 +275,13 @@
         sections: [{ id: prefix + 'section', tab: 'Content' }],
         fields,
         actions: { tap: true, longPress: true },
+        icons: {
+            draft: () => [1, 2, 3, 4].map(readIcon).filter(Boolean),
+            // Use the widget's available square as a safe upper bound for bound unit counts.
+            renderKey: (pad, button, slot) => padWidgetIconRenderKey(pad, button, slot, 0, 0)
+        },
         load(button) {
+            for (let source = 1; source <= 4; source++) setIcon(source, button[iconKey(source)]);
             const units = button.widget_progress_units;
             preserveExactCount = button.widget_progress_auto_fit === undefined &&
                 units !== undefined && String(units).trim().toLowerCase() !== 'auto';
@@ -273,6 +292,18 @@
             input('preset').value = '';
         },
         init() {
+            for (let source = 1; source <= 4; source++) {
+                input(seriesName('icon-choose', source)).addEventListener('click', () => padOpenIconPicker({
+                    monoOnly: true,
+                    currentIcon: readIcon(source),
+                    onSelect: icon => setIcon(source, icon)
+                }));
+                input(seriesName('icon-remove', source)).addEventListener('click', () => {
+                    setIcon(source, null);
+                    padWorkspaceEdit();
+                    padPruneDraftIconSources();
+                });
+            }
             fields.filter(f => f.id !== prefix + 'seed').forEach(f => {
                 const el = document.getElementById(f.id);
                 const label = document.querySelector('label[for="' + f.id + '"]') || el.closest('label');
@@ -336,6 +367,12 @@
                 setValues({ ...base, ...colors, ...recipe });
             });
         },
-        build
+        build,
+        refresh() {
+            for (let source = 1; source <= 4; source++) setIcon(source, readIcon(source));
+        },
+        dispose() {
+            for (let source = 1; source <= 4; source++) setIcon(source, null);
+        }
     });
 })();

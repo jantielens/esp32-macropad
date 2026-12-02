@@ -1158,8 +1158,26 @@ animations do not allocate per-unit motion records.
 override. The widget manifest gates both the native implementation and portal
 editor with this flag.
 
-On the jc1060p470c-sd target, Progress uses 608 bytes of the existing
-per-button configuration area and 96 bytes of runtime state. Traversal uses
+Progress optionally registers four Material icon overrides through the existing
+widget icon metadata/resource visitors, render-key callback, and attach hook.
+The portal's normal save preparation, source retention, export/import, and
+layout-triggered regeneration handle these assets. PNGs use the available
+widget square as an upper bound, avoiding duplicate layout calculations or
+regeneration for bound unit counts. The draw callback reuses one cached image
+per series and applies series recoloring. Size and Fill clip images at
+fractional boundaries. Whole activates each position at 50% combined coverage
+and draws it once, using the largest contributor's entire shape/icon and color,
+with contributor ties going to the earlier series. Animation retargeting uses
+the same nearest-unit threshold. Selection uses the existing animated boundaries
+and signed unit ranges without additional allocations. Inactive positions still
+use the shared Circle/Block renderer.
+
+Progress stays within the existing fixed per-button configuration and runtime
+areas. Only icon-bearing widgets allocate a reference-counted source block
+and a runtime image-reference array, both strictly in PSRAM without internal
+RAM fallback. On ESP32 these add 112 and 16 bytes respectively, excluding
+allocator overhead and the existing icon cache's decoded image buffers.
+Traversal uses
 2 bytes per unit; animation adds 24 bytes per unit after the first animated
 change and retains it while the widget remains visible. Building the order
 temporarily adds 12 bytes per unit, released before motion is allocated.

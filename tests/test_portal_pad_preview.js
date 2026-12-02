@@ -789,6 +789,21 @@ async function checkPickerResults() {
     assert.strictEqual(liveUrls.size, 0);
     assert.strictEqual(session.urls.size, 0);
     assert.strictEqual(resultGrid.children.length, 0);
+    session.monoOnly = true;
+    session.metadataController = new AbortController();
+    const prefixes = [];
+    context.Option = function(text, value) { return Object.assign(createElement(), { textContent: text, value }); };
+    pickerNode('[data-icon-category]').options = [];
+    context.padIconifyRequest = async url => {
+        prefixes.push(url);
+        return { uncategorized: ['favorite'], categories: {} };
+    };
+    await context.padIconPickerLoadCollections(session);
+    assert.deepStrictEqual(prefixes, ['/collection?prefix=material-symbols']);
+    assert.strictEqual(session.collections.length, 1);
+    assert.strictEqual(session.collections[0].kind, 'mono');
+    context.padIconPickerActivateSource(session, 'image');
+    assert.strictEqual(session.activeSource, 'all', 'A Material-only picker cannot activate image uploads');
 }
 
 checkPickerResults().then(() => console.log('portal_pad_preview: PASS')).catch(error => {

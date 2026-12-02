@@ -22,7 +22,8 @@ that still contain them. Back up or update those pads before switching builds.
    **Scale**. Minimum and maximum accept a literal number or a binding.
    Minimum defaults to 0, and the maximum must exceed it. Leave unit count on
    **Auto** for an automatically sized, complete grid, or enter a whole number
-   from 1 to 1024 or a binding.
+   from 1 to 1024 or a binding. Optionally select **Choose Material icon**
+   under a series' **Shape override** to replace its active shapes.
 3. Optionally open **Sample looks**, select a look, and confirm. This replaces
    visual settings, including color bindings, but keeps the value source,
    range, inversion, unit count, and reference boundaries.
@@ -99,12 +100,46 @@ Values beyond the maximum are clipped in series order, not rescaled. A negative
 or unavailable configured value makes the widget unavailable, even if earlier
 series already fill it.
 
-Fractional boundaries share one unit rather than rounding each series.
+In Size and Fill modes, fractional boundaries share one unit rather than
+rounding each series.
 For example, solar use of 0.14 kW plus grid import of 0.26 kW, with maximum
 3 kW and 60 units, fills eight units: two yellow, one 80% yellow and 20% red,
-then five red. Whole, Size, and Fill still control the final partial unit of
-the total. In Size mode, the scaled shape is partitioned between its sources;
+then five red. In Size mode, the scaled shape is partitioned between its sources;
 size is a visual cue, not an area-proportional measurement.
+
+Whole mode rounds each position's combined coverage to the nearest full unit:
+50% or more shows a full shape or icon, and less than 50% stays inactive.
+Each active position uses its largest contributing series' shape or icon and
+color. Contributor ties go to the earlier series. For example, 1.6 units from
+Series 1 plus 1.4 units from Series 2 display two Series 1 shapes and one
+Series 2 shape: three units in total, not two. Ordinary stacks round the
+combined total, not each series separately; both the total and the series
+breakdown can be approximate.
+
+With maximum 3 and 30 units, each position represents 0.1. A lightning series
+at 0.9 and a sun series at 0.09 cover 9.9 units, so Whole displays nine bolts
+and one sun. At a sun value of 0.04, the combined coverage is 9.4 units, so
+only the nine bolts appear.
+
+Ownership switches without splitting a unit as boundaries move. Signed stacks
+apply the same 50% threshold at each position, combining both signs' coverage
+when a unit is shared across zero.
+
+Each series can use a different Material icon, tinted with its **Color**.
+Choose an icon under that series' **Shape override**, or select **Remove**
+to return to the shared Circle/Block shape. Emoji and image files are not
+available for these overrides. Inactive positions always keep the shared
+shape and inactive treatment.
+
+Icons fit inside the unit positions without changing the layout. In Size and
+Fill modes, fractional boundaries clip each series' artwork into its portion, so a shared unit can
+combine part of one icon with part of another. Partial fill and animations
+also apply to icons. Sample looks keep your icon selections.
+
+**Save Pad** prepares the selected artwork using the existing icon workflow.
+Changed pad geometry regenerates artwork when needed; live value, color, and
+unit-count bindings reuse the cached images. Missing artwork reports
+**Progress icon unavailable**; reopen the pad and save it to prepare its icons.
 
 For power consumption, stack solar power used locally and grid import, not
 all solar production plus signed grid exchange. With positive grid readings
@@ -237,8 +272,12 @@ colors. When references coincide, the later reference draws on top.
 
 ## Fill and order
 
-* **Partial unit** chooses Whole, Size, or Fill. Whole activates only complete
-  units; Size scales a partial unit; Fill reveals part of its shape.
+* **Partial unit** chooses Whole, Size, or Fill. Whole rounds combined coverage
+  to the nearest full unit (50% rounds up), using its largest contributor's
+  full shape/icon and color; contributor ties go to the earlier series.
+  Size scales a partial unit; Fill reveals
+  part of its shape. Activation and deactivation animations still apply in
+  every mode.
 * **Activation pattern** orders units by rows, columns, alternating snake rows
   or columns, inward or outward spiral, center outward, edges inward, diagonal,
   or random. Decreases reverse the order. **Starting corner** orients the
