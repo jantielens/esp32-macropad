@@ -88,7 +88,7 @@ struct Config {
     Origin origin;
     Direction direction;
     Effect effect;
-    bool invert, match_spacing, valid;
+    bool invert, match_spacing, auto_fit, valid;
 };
 
 struct Motion {
@@ -111,6 +111,8 @@ struct State {
     uint16_t* slots;
     Motion* motion;
     uint16_t count, columns, rows;
+    uint16_t requested_count;
+    double layout_zero_fraction;
     int32_t width, height, cell_w, cell_h, gap_x, gap_y, left, top;
     uint32_t active_color[MAX_WIDGET_BINDINGS], inactive_color, last_frame;
     ColorMotion colors;
@@ -205,6 +207,7 @@ bool valid_choice(JsonVariantConst value, const char* const (&choices)[N]) {
 
 const char* validate(JsonObjectConst btn) {
     for (const char* field : {"widget_progress_min", "widget_progress_max", "widget_progress_units"}) {
+        if (!strcmp(field, "widget_progress_units") && is_auto(btn[field])) continue;
         if (!valid_binding_field(btn[field], CONFIG_BINDABLE_SHORT_LEN, false))
             return "Progress range and count must be numbers or bindings of at most 63 bytes";
     }
@@ -296,9 +299,15 @@ const char* validate(JsonObjectConst btn) {
         return "Progress inversion must be boolean";
     if (btn.containsKey("widget_progress_match_spacing") && !btn["widget_progress_match_spacing"].is<bool>())
         return "Progress spacing match must be boolean";
+    if (btn.containsKey("widget_progress_auto_fit") && !btn["widget_progress_auto_fit"].is<bool>())
+        return "Progress auto-fit must be boolean";
+    if (diverging && (is_auto(btn["widget_progress_units"]) || btn["widget_progress_auto_fit"] == true) &&
+        !strcmp(btn["widget_progress_layout"] | "grid", "grid") && !strcmp(order, "columns") &&
+        !is_auto(btn["widget_progress_columns"]) && btn["widget_progress_columns"].as<int>() % 2)
+        return "Progress auto-fit across zero requires Auto or even columns";
     for (const char* field : {"widget_progress_units"}) {
         JsonVariantConst value = btn[field];
-        if (!value.isNull() && !(value.is<const char*>() &&
+        if (!is_auto(value) && !(value.is<const char*>() &&
             binding_template_has_bindings(value.as<const char*>()))) {
             double count;
             char text[64];
@@ -330,7 +339,8 @@ void parse(const JsonObject& btn, uint8_t* data) {
     }
     parse_number_field(btn["widget_progress_min"], cfg->minimum, sizeof(cfg->minimum), "0");
     parse_number_field(btn["widget_progress_max"], cfg->maximum, sizeof(cfg->maximum), "100");
-    parse_number_field(btn["widget_progress_units"], cfg->units, sizeof(cfg->units), "25");
+    if (is_auto(btn["widget_progress_units"])) strlcpy(cfg->units, "auto", sizeof(cfg->units));
+    else parse_number_field(btn["widget_progress_units"], cfg->units, sizeof(cfg->units), "auto");
     for (unsigned i = 0; i < MAX_WIDGET_BINDINGS; ++i)
         widget_parse_field(btn[color_fields[i]], cfg->active_color[i], sizeof(cfg->active_color[i]), color_defaults[i]);
     widget_parse_field(btn["widget_progress_inactive_color"], cfg->inactive_color, sizeof(cfg->inactive_color), "auto");
@@ -360,7 +370,9 @@ void parse(const JsonObject& btn, uint8_t* data) {
     cfg->duration = btn["widget_anim_ms"] | 300;
     cfg->stagger = btn["widget_progress_stagger_ms"] | 0;
     cfg->invert = btn["widget_progress_invert"] | false;
-    cfg->match_spacing = btn["widget_progress_match_spacing"] | true;
+    cfg->match_spacing = btn["widget_progress_match_spacing"] | false;
+    // Omitted on older saved widgets, whose numeric counts must stay exact.
+    cfg->auto_fit = btn["widget_progress_auto_fit"] | false;
     cfg->valid = true;
 }
 
@@ -468,22 +480,11 @@ void fail(State* state, const char* message) {
     if (changed && state->object) lv_obj_invalidate(state->object);
 }
 
-bool layout(State* state, uint16_t count) {
-    const Config& cfg = *state->config;
-    const int width = lv_obj_get_content_width(state->parent);
-    const int height = lv_obj_get_content_height(state->parent);
-    if (width <= 0 || height <= 0) { fail(state, "Insufficient widget space"); return false; }
-    lv_obj_set_size(state->object, width, height);
-    lv_obj_set_pos(state->object, 0, 0);
-    int columns = cfg.layout == Layout::Horizontal ? count :
-        cfg.layout == Layout::Vertical ? 1 : cfg.columns;
-    if (!columns) {
-        const float aspect = cfg.shape == Shape::Circle ? 1 : cfg.aspect;
-        columns = static_cast<int>(lroundf(sqrtf(count * width / (height * aspect))));
-        columns = clamp_val(columns, 1, static_cast<int>(count));
-    }
-    columns = clamp_val(columns, 1, static_cast<int>(count));
-    const int rows = (count + columns - 1) / columns;
+struct Geometry {
+    int cell_w, cell_h, gap_x, gap_y;
+};
+
+bool geometry(const Config& cfg, int width, int height, int columns, int rows, Geometry* out) {
     const int auto_gap = static_cast<int>(fminf(width / static_cast<float>(columns),
                                                 height / static_cast<float>(rows)) * 0.2f);
     int gap_x = cfg.gap_x < 0 ? auto_gap : cfg.gap_x;
@@ -494,7 +495,7 @@ bool layout(State* state, uint16_t count) {
         gap_y = clamp_val(gap_y, 0, (height - rows) / (rows - 1) > 0 ? (height - rows) / (rows - 1) : 0);
     const int available_w = width - (columns - 1) * gap_x;
     const int available_h = height - (rows - 1) * gap_y;
-    if (available_w < columns || available_h < rows) { fail(state, "Insufficient widget space"); return false; }
+    if (available_w < columns || available_h < rows) return false;
     float cell_w = available_w / static_cast<float>(columns);
     float cell_h = available_h / static_cast<float>(rows);
     if (cfg.layout == Layout::Grid || cfg.shape == Shape::Circle) {
@@ -506,13 +507,93 @@ bool layout(State* state, uint16_t count) {
         else cell_w *= cfg.thickness / 100.0f;
     }
     int cw = static_cast<int>(floorf(cell_w)), ch = static_cast<int>(floorf(cell_h));
-    if (cw < 1 || ch < 1) { fail(state, "Insufficient widget space"); return false; }
+    if (cw < 1 || ch < 1) return false;
     if (!cfg.match_spacing && cfg.gap_x < 0 && cfg.gap_y < 0) {
         if (columns > 1) gap_x = (width - columns * cw) / (columns - 1);
         if (rows > 1) gap_y = (height - rows * ch) / (rows - 1);
     }
+    *out = {cw, ch, gap_x, gap_y};
+    return true;
+}
+
+bool layout(State* state, uint16_t requested, double zero_fraction) {
+    const Config& cfg = *state->config;
+    const int width = lv_obj_get_content_width(state->parent);
+    const int height = lv_obj_get_content_height(state->parent);
+    if (width <= 0 || height <= 0) { fail(state, "Insufficient widget space"); return false; }
+    const bool automatic = requested == 0;
+    const bool fit = automatic || cfg.auto_fit;
+    int count = requested, columns = 0, rows = 0;
+    Geometry dimensions{};
+    if (fit) {
+        if (zero_fraction > 0 && cfg.layout == Layout::Grid && cfg.order == Order::Columns &&
+            cfg.columns && cfg.columns % 2) {
+            fail(state, "Progress auto-fit across zero requires Auto or even columns");
+            return false;
+        }
+        // Grow the preferred pitch gently with the short side: 16..48 pixels.
+        const double pitch = clamp_val(2.0 * sqrt(double(LV_MIN(width, height))), 16.0, 48.0);
+        const double target = automatic ? clamp_val(
+            cfg.layout == Layout::Grid ? double(width) * height / (pitch * pitch) :
+            (cfg.layout == Layout::Horizontal ? width : height) / pitch,
+            1.0, double(candidate_limit)) : requested;
+        bool found = false, best_near = false, best_aligned = false;
+        double best_score = DBL_MAX;
+        for (int c = 1; c <= LV_MIN(width, int(candidate_limit)); ++c) {
+            if ((cfg.layout == Layout::Vertical && c != 1) ||
+                (cfg.layout == Layout::Grid && cfg.columns && c != cfg.columns)) continue;
+            const int max_rows = cfg.layout == Layout::Horizontal ? 1 :
+                LV_MIN(height, int(candidate_limit) / c);
+            for (int r = 1; r <= max_rows; ++r) {
+                const int n = c * r;
+                const int axis = cfg.layout == Layout::Horizontal ? c :
+                    cfg.layout == Layout::Vertical || cfg.order == Order::Rows ? r : c;
+                if (zero_fraction > 0 && axis % 2) continue;
+                Geometry candidate;
+                if (!geometry(cfg, width, height, c, r, &candidate)) continue;
+                const double distance = fabs(n - target) / target;
+                const bool near = fabs(n - target) <= fmax(1.0, target * 0.25);
+                if (!automatic && !near) continue;
+                const bool aligned = zero_fraction == 0 ||
+                    fabs(zero_fraction * axis - round(zero_fraction * axis)) < 1e-6;
+                const double utilization = double(n) * candidate.cell_w * candidate.cell_h /
+                    (double(width) * height);
+                const double score = near ? 2 * distance + 1 - utilization : distance;
+                if (!found || (near && !best_near) ||
+                    (near == best_near && near && aligned && !best_aligned) ||
+                    (near == best_near && (!near || aligned == best_aligned) && score < best_score)) {
+                    found = true; best_near = near; best_aligned = aligned; best_score = score;
+                    count = n; columns = c; rows = r; dimensions = candidate;
+                }
+            }
+        }
+        if (!found) {
+            fail(state, automatic ? "Insufficient widget space for Progress auto-fit" :
+                "Progress auto-fit cannot fit near the requested count; change count, columns, or spacing");
+            return false;
+        }
+    } else {
+        columns = cfg.layout == Layout::Horizontal ? count :
+            cfg.layout == Layout::Vertical ? 1 : cfg.columns;
+        if (!columns) {
+            const float aspect = cfg.shape == Shape::Circle ? 1 : cfg.aspect;
+            columns = static_cast<int>(lroundf(sqrtf(count * width / (height * aspect))));
+        }
+        columns = clamp_val(columns, 1, count);
+        rows = (count + columns - 1) / columns;
+        if (!geometry(cfg, width, height, columns, rows, &dimensions)) {
+            fail(state, "Insufficient widget space"); return false;
+        }
+    }
+    lv_obj_set_size(state->object, width, height);
+    lv_obj_set_pos(state->object, 0, 0);
+    const int cw = dimensions.cell_w, ch = dimensions.cell_h;
+    const int gap_x = dimensions.gap_x, gap_y = dimensions.gap_y;
     const bool rebuild = state->count != count || state->columns != columns || state->rows != rows || !state->slots;
+    const bool resized = state->width != width || state->height != height;
     state->width = width; state->height = height;
+    state->requested_count = requested;
+    state->layout_zero_fraction = zero_fraction;
     state->columns = columns; state->rows = rows;
     state->cell_w = cw; state->cell_h = ch; state->gap_x = gap_x; state->gap_y = gap_y;
     state->left = (width - (columns * cw + (columns - 1) * gap_x)) / 2;
@@ -530,6 +611,7 @@ bool layout(State* state, uint16_t count) {
         }
         state->valid = false;
     }
+    if (resized) state->valid = false;
     state->layout_dirty = false;
     return true;
 }
@@ -1058,14 +1140,15 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     if (!state->object || !state->parent || !state->active) return;
     const Config& cfg = *state->config;
     if (!cfg.valid) { fail(state, "Invalid Progress configuration"); return; }
-    double minimum, maximum, units;
+    double minimum, maximum, units = 0;
+    const bool automatic = !strcmp(cfg.units, "auto");
     if (!resolve_number(cfg.minimum, &minimum) || !resolve_number(cfg.maximum, &maximum) ||
-        !resolve_number(cfg.units, &units) || maximum <= minimum ||
-        units < 1 || units > candidate_limit || floor(units) != units) {
+        (!automatic && (!resolve_number(cfg.units, &units) ||
+            units < 1 || units > candidate_limit || floor(units) != units)) || maximum <= minimum) {
         fail(state, "Progress unavailable");
         return;
     }
-    const uint16_t count = static_cast<uint16_t>(units);
+    const uint16_t requested = static_cast<uint16_t>(units);
     state->series_count = 1;
     for (unsigned i = 1; i < MAX_WIDGET_BINDINGS; ++i)
         if (widget->data_binding[i][0]) state->series_count = i + 1;
@@ -1080,6 +1163,13 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
     if (!diverging && stacked && (minimum != 0 || cfg.invert)) {
         fail(state, "Stacked Progress requires minimum zero and no inversion"); return;
     }
+    const double zero_fraction = diverging ? scale_position(0, minimum, maximum, 1) : 0;
+    const int w = lv_obj_get_content_width(state->parent), h = lv_obj_get_content_height(state->parent);
+    if (state->layout_dirty || requested != state->requested_count ||
+        zero_fraction != state->layout_zero_fraction || w != state->width || h != state->height || !state->slots) {
+        if (!layout(state, requested, zero_fraction)) return;
+    }
+    const uint16_t count = state->count;
     const double zero = diverging ? scale_position(0, minimum, maximum, count) : 0;
     if (diverging != state->diverging || zero != state->zero) {
         state->valid = false;
@@ -1155,12 +1245,6 @@ void tick(lv_obj_t*, const WidgetConfig* widget, WidgetState* runtime) {
             position != state->reference_position[i]) || color != state->reference_color[i];
         state->reference_position[i] = position;
         state->reference_color[i] = color;
-    }
-    const int w = lv_obj_get_content_width(state->parent), h = lv_obj_get_content_height(state->parent);
-    if (state->layout_dirty || count != state->count || w != state->width || h != state->height || !state->slots) {
-        const bool resized = w != state->width || h != state->height || count != state->count;
-        if (!layout(state, count)) return;
-        if (resized) state->valid = false;
     }
     double target = diverging ? boundaries[state->series_count - 1] : scale_position(value, minimum, maximum, count);
     const double negative_target = diverging ? negative_boundaries[state->series_count - 1] : 0;
@@ -1239,10 +1323,11 @@ void describe(JsonObject& out) {
         field["name"] = name; field["type"] = "number"; field["bindable"] = true;
         field["max_length"] = CONFIG_BINDABLE_SHORT_LEN - 1;
         field["default"] = !strcmp(name, "widget_progress_min") ? 0 :
-            !strcmp(name, "widget_progress_max") ? 100 : 25;
+            !strcmp(name, "widget_progress_max") ? 100 : 0;
         if (!strcmp(name, "widget_progress_units")) {
+            field["default"] = "auto";
             field["minimum"] = 1; field["maximum"] = candidate_limit;
-            field["description"] = "Positive integer or binding; the field must fit the available space and memory.";
+            field["description"] = "Auto chooses density from available pixels and fits a complete grid. A positive integer or binding is exact unless widget_progress_auto_fit is true. Space and memory limits apply.";
         } else {
             field["description"] = "Finite number or binding. A resolved range with min < 0 < max automatically stacks each sign independently around zero; requires no inversion and Rows or Columns order.";
         }
@@ -1283,6 +1368,9 @@ void describe(JsonObject& out) {
     }
     JsonObject invert = fields.createNestedObject();
     invert["name"] = "widget_progress_invert"; invert["type"] = "boolean"; invert["default"] = false;
+    JsonObject auto_fit = fields.createNestedObject();
+    auto_fit["name"] = "widget_progress_auto_fit"; auto_fit["type"] = "boolean"; auto_fit["default"] = false;
+    auto_fit["description"] = "Adjust numeric unit counts to complete grids within 25% (at least one unit), or report an error if none fit. Auto units always fit. Crossing-zero layouts require an even row/column count along the activation axis; asymmetric scales keep proportional zero.";
     for (unsigned i = 0; i < reference_count; ++i) {
         JsonObject value = fields.createNestedObject();
         value["name"] = reference_values[i]; value["type"] = "string"; value["bindable"] = true;
@@ -1295,7 +1383,7 @@ void describe(JsonObject& out) {
     }
     JsonObject match_spacing = fields.createNestedObject();
     match_spacing["name"] = "widget_progress_match_spacing"; match_spacing["type"] = "boolean";
-    match_spacing["default"] = true;
+    match_spacing["default"] = false;
     match_spacing["description"] = "When false and both gaps are auto, spread units independently along each axis.";
     for (const char* name : value_fields) {
         JsonObject current = fields.createNestedObject();

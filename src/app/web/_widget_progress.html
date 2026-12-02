@@ -55,9 +55,10 @@
             <small id="pad-edit-progress-scale-help" hidden>Positive and negative values stack independently around zero. Use Rows or Columns order and turn inversion off.</small>
             <div class="form-group">
                 <label for="pad-edit-progress-units">Unit count <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
-                <input type="text" id="pad-edit-progress-units" class="binding-mono" maxlength="63" value="25">
-                <small>Visual units, independent of the range: 1–1024, if space and memory permit.</small>
+                <input type="text" id="pad-edit-progress-units" class="binding-mono" maxlength="63" value="auto" placeholder="Auto, number, or [binding]">
+                <small id="pad-edit-progress-units-help">Auto chooses density from the available pixels and always fits a complete grid.</small>
             </div>
+            <div class="form-group"><label><input type="checkbox" id="pad-edit-progress-auto-fit" checked> Auto-fit complete grid</label><small>Adjust numeric counts to complete rows and columns. Turn off when each unit must represent an exact amount. Always enabled for Auto unit count.</small></div>
         </div>
     </div>
     <details class="editor-group" id="pad-edit-progress-look-group">
@@ -120,11 +121,11 @@
         <summary>Units and layout</summary>
         <div class="editor-group-body">
             <div class="form-group"><label for="pad-edit-progress-layout">Arrangement</label><select id="pad-edit-progress-layout"><option value="grid">Grid</option><option value="horizontal">Horizontal strip</option><option value="vertical">Vertical stack</option></select><small>Place units in a grid, one row, or one column.</small></div>
-            <div class="form-group" id="pad-edit-progress-columns-wrap"><label for="pad-edit-progress-columns">Columns</label><input type="text" id="pad-edit-progress-columns" value="auto"><small>Auto fits the count and available space; or enter 1–1024.</small></div>
+            <div class="form-group" id="pad-edit-progress-columns-wrap"><label for="pad-edit-progress-columns">Columns</label><input type="text" id="pad-edit-progress-columns" value="auto"><small>Auto fits the count and available space; or enter 1–1024. With auto-fit across zero and Columns activation, use Auto or an even number.</small></div>
             <div class="form-group"><label for="pad-edit-progress-shape">Shape</label><select id="pad-edit-progress-shape"><option value="circle">Circle</option><option value="block">Block</option></select><small>Blocks can be square, rounded, or elongated.</small></div>
             <div class="form-group" id="pad-edit-progress-aspect-wrap"><label for="pad-edit-progress-aspect">Block width / height</label><input type="number" id="pad-edit-progress-aspect" min="0.1" max="10" step="any" value="1"><small>Width-to-height ratio: 1 is square; 0.1–10.</small></div>
             <div class="form-group" id="pad-edit-progress-thickness-wrap"><label for="pad-edit-progress-thickness">Strip thickness (%)</label><input type="text" id="pad-edit-progress-thickness" value="auto"><small>Block strips only: 1–100% of the available cross-axis space, or Auto.</small></div>
-            <div class="form-group"><label><input type="checkbox" id="pad-edit-progress-gaps-linked"> Match horizontal and vertical spacing</label>            <small>Matching copies horizontal spacing to vertical. With both on Auto, turn it off to spread units across the available space.</small></div>
+            <div class="form-group"><label><input type="checkbox" id="pad-edit-progress-gaps-linked"> Match horizontal and vertical spacing</label>            <small>Off by default so Auto spacing spreads units across the available width and height. Turn on to copy horizontal spacing to vertical.</small></div>
             <div class="widget-row">
                 <div class="form-group"><label for="pad-edit-progress-gap-x">Horizontal spacing</label><input type="text" id="pad-edit-progress-gap-x" value="auto"><small>Auto or 0–256 pixels between columns.</small></div>
                 <div class="form-group" id="pad-edit-progress-gap-y-wrap"><label for="pad-edit-progress-gap-y">Vertical spacing</label><input type="text" id="pad-edit-progress-gap-y" value="auto"><small>Auto or 0–256 pixels between rows.</small></div>

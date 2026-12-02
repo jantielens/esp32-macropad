@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Default Progress unit count to Auto, choosing density from the available
+  pixels and filling complete grids. Add optional complete-grid fitting for
+  numeric counts, with even signed layouts and proportional zero placement.
+  Default to independent Auto spacing to spread units across both dimensions.
+  Keep existing saved numeric counts exact unless auto-fit is enabled.
 * Add automatic diverging Progress for ranges crossing zero, stacking positive
   and negative contributions independently. Group minimum and maximum under
   Scale. Add three individually colored, solid/dotted/dashed

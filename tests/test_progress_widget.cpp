@@ -519,6 +519,7 @@ TEST_F(ProgressWidget, ReferenceBoundaryStepsAndFractionalCutsStayVisibleWithout
 }
 
 TEST_F(ProgressWidget, ReferenceBindingsAreVisitedAndFailuresRecoverRatherThanBecomingZero) {
+    json["widget_progress_units"] = 25;
     ASSERT_TRUE(binding_template_register("progress_ref", [](const char* param, char* out, size_t size) {
         if (!strcmp(param, "color")) strlcpy(out, "#abcdef", size);
         else if (bound_value) strlcpy(out, bound_value, size);
@@ -637,6 +638,7 @@ TEST_F(ProgressWidget, SignedReferencePreviewsCoverOriginsOrdersPartialsAndPatte
 }
 
 TEST_F(ProgressWidget, InvalidNumbersAndRecoveryDoNotShowZero) {
+    json["widget_progress_units"] = 25;
     json["widget_data_binding"] = "23";
     create();
     ASSERT_TRUE(state().valid);
@@ -656,6 +658,7 @@ TEST_F(ProgressWidget, InvalidNumbersAndRecoveryDoNotShowZero) {
 }
 
 TEST_F(ProgressWidget, RepeatedHideShowSnapsAndDestroyRemovesCallbacks) {
+    json["widget_progress_units"] = 25;
     json["widget_data_binding"] = "0";
     json["widget_progress_effect"] = "pop";
     create();
@@ -916,6 +919,7 @@ TEST_F(ProgressWidget, RepartitionAnimatesWithoutRestartingOccupancyAndRetargets
 }
 
 TEST_F(ProgressWidget, FourSeriesAndUnusedSlotsKeepColorsAndBindingsIndependent) {
+    json["widget_progress_units"] = 25;
     json["widget_data_binding"] = "10";
     json["widget_data_binding_3"] = "20";
     json["widget_data_binding_4"] = "30";
@@ -960,18 +964,20 @@ TEST_F(ProgressWidget, CatalogDescribesBindableInputsAndGeometryLimits) {
     JsonObject object = schema.to<JsonObject>();
     progress_widget_type.describeSchema(object);
     JsonArray fields = object["config_fields"];
-    bool source = false, units = false, gap = false, spacing = false, diverging = false;
+    bool source = false, units = false, gap = false, spacing = false, diverging = false, auto_fit = false;
     unsigned references = 0;
     for (JsonObject field : fields) {
         const char* name = field["name"] | "";
         if (!strcmp(name, "widget_data_binding")) source = field["bindable"] | false;
         if (!strcmp(name, "widget_progress_units"))
             units = (field["bindable"] | false) && field["minimum"] == 1 &&
-                field["maximum"] == candidate_limit;
+                field["maximum"] == candidate_limit && field["default"] == "auto";
+        if (!strcmp(name, "widget_progress_auto_fit"))
+            auto_fit = !strcmp(field["type"] | "", "boolean") && field["default"] == false;
         if (!strcmp(name, "widget_progress_gap_x"))
             gap = field["minimum"] == 0 && field["maximum"] == 256;
         if (!strcmp(name, "widget_progress_match_spacing"))
-            spacing = !strcmp(field["type"] | "", "boolean") && field["default"] == true;
+            spacing = !strcmp(field["type"] | "", "boolean") && field["default"] == false;
         if (!strcmp(name, "widget_progress_diverging")) diverging = true;
         for (const char* reference : reference_values)
             if (!strcmp(name, reference) && field["bindable"] == true && field["max_length"] == 63)
@@ -981,6 +987,7 @@ TEST_F(ProgressWidget, CatalogDescribesBindableInputsAndGeometryLimits) {
     EXPECT_TRUE(units);
     EXPECT_TRUE(gap);
     EXPECT_TRUE(spacing);
+    EXPECT_TRUE(auto_fit);
     EXPECT_FALSE(diverging);
     EXPECT_EQ(references, 3u);
 }
@@ -999,10 +1006,203 @@ TEST_F(ProgressWidget, RangeAndCountChangeWithoutCurrentChange) {
     EXPECT_FLOAT_EQ(state().target, 91.5f);
 }
 
+TEST_F(ProgressWidget, AutomaticDensityFitsCompleteGridsAndOnlyRebuildsForGeometryChanges) {
+    json["widget_data_binding"] = "50";
+    json["widget_progress_effect"] = "none";
+    json["widget_progress_inactive_size"] = 100;
+    json["widget_progress_partial"] = "fill";
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_FALSE(settings().match_spacing);
+    EXPECT_EQ(state().count, state().columns * state().rows);
+    const uint16_t* slots = state().slots;
+    const size_t allocations = allocation_calls;
+    strlcpy(config.data_binding[0], "60", sizeof(config.data_binding[0]));
+    tick(0);
+    EXPECT_EQ(state().slots, slots);
+    EXPECT_EQ(allocation_calls, allocations);
+    EXPECT_NEAR(state().target, state().count * 0.6, 1e-6);
+
+    struct Size { int w, h; };
+    const Size sizes[] = {{64, 64}, {192, 64}, {64, 160}, {192, 160}, {320, 240}, {800, 480}};
+    unsigned square_count = 0, medium_count = 0;
+    for (const auto& size : sizes) {
+        SCOPED_TRACE(std::to_string(size.w) + "x" + std::to_string(size.h));
+        lv_obj_set_size(button, size.w, size.h);
+        lv_obj_update_layout(button);
+        tick(0);
+        ASSERT_TRUE(state().valid);
+        EXPECT_EQ(state().count, state().columns * state().rows);
+        EXPECT_LE(state().count, candidate_limit);
+        EXPECT_EQ(state().cell_w, state().cell_h);
+        EXPECT_LE(state().left * 2, size.w / 4);
+        EXPECT_LE(state().top * 2, size.h / 4);
+        EXPECT_NEAR(state().target, state().count * 0.6, 1e-6);
+        if (size.w > size.h * 2) { EXPECT_GT(state().columns, state().rows); }
+        if (size.h > size.w * 2) { EXPECT_GT(state().rows, state().columns); }
+        if (size.w == 64 && size.h == 64) square_count = state().count;
+        if (size.w == 320) medium_count = state().count;
+        if (size.w == 800) { EXPECT_GT(state().count, medium_count); }
+        printf("Progress Auto %dx%d: %u units, %ux%u, %dx%d shapes, margins %d,%d\n",
+            size.w, size.h, state().count, state().columns, state().rows,
+            int(state().cell_w), int(state().cell_h), int(state().left), int(state().top));
+        if (size.w <= width && size.h <= height)
+            save_preview(("auto-" + std::to_string(size.w) + "x" + std::to_string(size.h)).c_str(), render());
+    }
+    EXPECT_GT(medium_count, square_count);
+}
+
+TEST_F(ProgressWidget, NumericAutoFitIsOptInAndUsesTheEffectiveCountForScaleAndReferences) {
+    json["widget_progress_units"] = 25;
+    json["widget_progress_columns"] = 6;
+    json["widget_data_binding"] = "50";
+    json["widget_progress_ref_1_value"] = 50;
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().count, 25);
+    EXPECT_EQ(state().rows, 5);
+    settings().auto_fit = true;
+    state().layout_dirty = true;
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().columns, 6);
+    EXPECT_EQ(state().count, 24);
+    EXPECT_EQ(state().rows, 4);
+    EXPECT_DOUBLE_EQ(state().target, 12);
+    EXPECT_FLOAT_EQ(state().reference_position[0], 12);
+    EXPECT_EQ(state().motion, nullptr);
+    save_preview("auto-fit-25-columns-6", render());
+}
+
+TEST_F(ProgressWidget, AutoFitAlignsSignedGridsAndStripsWithoutChangingTheScale) {
+    json["widget_progress_units"] = 25;
+    json["widget_progress_auto_fit"] = true;
+    json["widget_progress_min"] = -60;
+    json["widget_progress_max"] = 60;
+    json["widget_data_binding"] = "30";
+    json["widget_progress_ref_1_value"] = 0;
+    create();
+    for (Layout arrangement : {Layout::Grid, Layout::Horizontal, Layout::Vertical}) {
+        for (Order order : {Order::Rows, Order::Columns}) {
+            settings().layout = arrangement;
+            settings().order = order;
+            state().layout_dirty = true;
+            tick(0);
+            ASSERT_TRUE(state().valid);
+            const int axis = arrangement == Layout::Horizontal ? state().columns :
+                arrangement == Layout::Vertical || order == Order::Rows ? state().rows : state().columns;
+            EXPECT_EQ(axis % 2, 0);
+            EXPECT_EQ(state().count, state().rows * state().columns);
+            EXPECT_DOUBLE_EQ(state().zero, state().count / 2.0);
+            EXPECT_DOUBLE_EQ(state().target, state().count * 0.75);
+            EXPECT_FLOAT_EQ(state().reference_position[0], state().zero);
+            EXPECT_LE(abs(int(state().count) - 25), 6);
+            save_preview(("auto-fit-signed-" + std::to_string(int(arrangement)) +
+                "-" + std::to_string(int(order))).c_str(), render());
+        }
+    }
+    settings().layout = Layout::Grid;
+    settings().order = Order::Rows;
+    settings().columns = 5;
+    strlcpy(settings().units, "25", sizeof(settings().units));
+    strlcpy(settings().minimum, "-20", sizeof(settings().minimum));
+    strlcpy(settings().maximum, "40", sizeof(settings().maximum));
+    state().layout_dirty = true;
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().count, 30);
+    EXPECT_EQ(state().rows, 6);
+    EXPECT_DOUBLE_EQ(state().zero, 10);
+    EXPECT_DOUBLE_EQ(state().target, 25);
+    // An unalignable range keeps its fractional zero, not a rounded boundary.
+    strlcpy(settings().minimum, "-17", sizeof(settings().minimum));
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_NEAR(state().zero, state().count * 17.0 / 57, 1e-6);
+    EXPECT_NEAR(state().reference_position[0], state().zero, 1e-5);
+}
+
+TEST_F(ProgressWidget, BoundCountsAndRangesRefitAndRejectConflictingExplicitColumns) {
+    ASSERT_TRUE(binding_template_register("progress_fit", [](const char*, char* out, size_t size) {
+        if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
+        strlcpy(out, bound_value, size);
+        return BINDING_RESOLVER_RESOLVED;
+    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    json["widget_progress_units"] = "[progress_fit:value]";
+    json["widget_progress_auto_fit"] = true;
+    json["widget_progress_columns"] = 6;
+    bound_value = "25";
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().count, 24);
+    bound_value = "36";
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().count, 36);
+    bound_value = nullptr;
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    bound_value = "25";
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().count, 24);
+    settings().columns = 5;
+    settings().order = Order::Columns;
+    strlcpy(settings().minimum, "-60", sizeof(settings().minimum));
+    state().layout_dirty = true;
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    settings().columns = 6;
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().columns % 2, 0);
+    json["widget_progress_columns"] = 5;
+    json["widget_progress_order"] = "columns";
+    json["widget_progress_min"] = -60;
+    EXPECT_NE(progress_widget_type.validateConfig(json.as<JsonObject>()), nullptr);
+}
+
+TEST_F(ProgressWidget, AutoFitRespectsExplicitGeometryAndRecoversFromInsufficientSpace) {
+    json["widget_progress_units"] = "auto";
+    json["widget_progress_shape"] = "block";
+    json["widget_progress_aspect"] = 2;
+    json["widget_progress_gap_x"] = 3;
+    json["widget_progress_gap_y"] = 5;
+    json["widget_progress_columns"] = 6;
+    create();
+    ASSERT_TRUE(state().valid);
+    EXPECT_EQ(state().columns, 6);
+    EXPECT_EQ(state().count, state().columns * state().rows);
+    EXPECT_EQ(state().cell_w / 2, state().cell_h);
+    EXPECT_EQ(state().gap_x, 3);
+    EXPECT_EQ(state().gap_y, 5);
+    lv_obj_set_size(button, 1, 1);
+    lv_obj_update_layout(button);
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    lv_obj_set_size(button, width, height);
+    lv_obj_update_layout(button);
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    strlcpy(settings().units, "1024", sizeof(settings().units));
+    settings().auto_fit = true;
+    tick(0);
+    EXPECT_FALSE(state().valid);
+    settings().gap_x = 0;
+    settings().gap_y = 0;
+    state().layout_dirty = true;
+    tick(0);
+    ASSERT_TRUE(state().valid);
+    EXPECT_LE(state().count, candidate_limit);
+    EXPECT_GE(state().count, candidate_limit * 3 / 4);
+    EXPECT_EQ(state().count % 6, 0);
+}
+
 TEST_F(ProgressWidget, UnmatchedAutomaticSpacingSpreadsWithoutChangingUnitSize) {
     json["widget_data_binding"] = "100";
     json["widget_progress_units"] = "100";
     json["widget_progress_columns"] = 5;
+    json["widget_progress_match_spacing"] = true;
     create();
     ASSERT_TRUE(state().valid);
     EXPECT_TRUE(settings().match_spacing);
@@ -1164,6 +1364,7 @@ TEST_F(ProgressWidget, DensityFailureIsVisibleAndRecovers) {
 }
 
 TEST_F(ProgressWidget, CheckedBindingsColorsAndResourceVisits) {
+    json["widget_progress_units"] = 25;
     ASSERT_TRUE(binding_template_register("progress_test", [](const char*, char* out, size_t size) {
         if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, bound_value, size);

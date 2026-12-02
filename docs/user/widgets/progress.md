@@ -19,9 +19,10 @@ that still contain them. Back up or update those pads before switching builds.
 1. Select a button in **Pads**, then choose **Progress** in **Content**.
 2. In **Data sources**, open **Series 1** and set **Current value** and its
    **Color**. Set **Minimum**, **Maximum / goal**, and **Unit count** under
-   **Scale**. Values accept a literal number or a binding. Minimum defaults to 0.
-   The maximum must exceed the minimum,
-   and unit count must be a whole number from 1 to 1024.
+   **Scale**. Minimum and maximum accept a literal number or a binding.
+   Minimum defaults to 0, and the maximum must exceed it. Leave unit count on
+   **Auto** for an automatically sized, complete grid, or enter a whole number
+   from 1 to 1024 or a binding.
 3. Optionally open **Sample looks**, select a look, and confirm. This replaces
    visual settings, including color bindings, but keeps the value source,
    range, inversion, unit count, and reference boundaries.
@@ -33,7 +34,8 @@ that still contain them. Back up or update those pads before switching builds.
    and hold actions remain available.
 
 For example, enter `[mqtt:work/progress]` as the current value, `60` as the
-maximum, and `60` as the unit count to show sixty successive units. Bind both
+maximum, and `60` as the unit count, then turn off **Auto-fit complete grid**
+to show exactly sixty successive units. Bind both
 maximum and count to the same year-length source when the number of days can
 change. A named pad binding can shorten longer expressions. For clock minutes,
 `[time:%M]` with maximum and count `60` shows completed minutes (0–59);
@@ -41,9 +43,10 @@ change. A named pad binding can shorten longer expressions. For clock minutes,
 
 Unavailable or invalid values, an invalid range, insufficient space, and
 allocation failures are reported instead of appearing as zero. Increase the
-widget region or reduce spacing if the configured units do not fit. The unit
-count is never silently reduced; available space and memory may limit practical
-counts below 1024. A valid source resumes the display without
+widget region or reduce spacing if the configured units do not fit. Exact
+counts are never silently reduced. Auto and auto-fit choose their counts before
+mapping values and references onto the scale; available space and memory may
+limit practical counts below 1024. A valid source resumes the display without
 replaying missed transitions. Explicit binding fallbacks are treated as valid
 values when they resolve successfully.
 
@@ -51,9 +54,20 @@ values when they resolve successfully.
 
 * **Current value**, **Minimum**, and **Maximum / goal** accept finite numbers
   or bindings. Defaults are 0, 0, and 100. Values outside the range are clamped.
-* **Unit count** accepts a whole number or binding, defaults to 25, and is
-  independent of the range. The supported limit is 1–1024, subject to space and
-  memory.
+* **Unit count** defaults to Auto and is independent of the range. Auto chooses
+  density from the available pixels, keeping approximately square grid cells
+  for circles and square blocks. Larger regions generally get more units.
+  Explicit block proportions and spacing remain in effect. A number or binding
+  can request 1–1024 units, subject to space and memory.
+* **Auto-fit complete grid** is checked when you switch from Auto to a number.
+  It adjusts that number to a complete grid, balancing count proximity with
+  space utilization. Counts stay within 25% of your request (at least
+  one unit). If none fit, change the requested count, columns, or spacing;
+  the widget reports an error instead of making a large density change.
+  Explicit columns remain fixed. Turn it off when each unit represents an
+  exact amount, such as a minute or day. Existing saved numeric counts remain
+  exact unless you enable auto-fit. Auto unit count always enables auto-fit
+  and disables its checkbox.
 * **Invert progress** reverses the mapping: the minimum fills all units and the
   maximum empties them. It is available under **Interpretation**, only with one
   series and a range that does not cross zero.
@@ -141,7 +155,8 @@ negative export:
 ```
 
 Set minimum `-3`, maximum `3`, unit count `60`, columns `5`, Rows order, and
-Bottom left starting corner. Each unit represents 0.1 kW. Consumption stacks
+Bottom left starting corner. Turn off **Auto-fit complete grid** to keep each
+unit at exactly 0.1 kW. Consumption stacks
 upward from zero and export fills downward, with capacity for 30 units on
 each side. Use the same physical units for every source and the range.
 This example assumes no battery or other source and consistent sensor readings.
@@ -180,6 +195,17 @@ colors. When references coincide, the later reference draws on top.
 
 * **Arrangement** places units in a grid, horizontal strip, or vertical stack.
   **Columns** applies to grids: choose Auto or a whole number from 1 to 1024.
+  Auto-fit fills every grid position without stretching shapes; some outer
+  margin can remain. Auto columns give it freedom to improve both dimensions.
+  Auto density stays stable while the current value changes and adapts when
+  the available region changes.
+* With a range crossing zero, auto-fit uses even rows for Rows activation,
+  even columns for Columns activation, or an even unit count for strips.
+  Symmetric ranges put zero between complete rows or columns. Asymmetric
+  ranges prefer an aligned zero when a nearby count permits it, but always
+  preserve the range's proportions. Otherwise zero can still split a row,
+  column, or unit. For Columns activation in a grid, an explicitly odd column
+  count reports an error; choose Auto or an even number.
 * **Shape** selects circles or blocks. For blocks in a grid, **Block width /
   height** sets the width-to-height ratio from 0.1 to 10; 1 is square.
   **Corner rounding** ranges from 0% for square corners to 50% for rounded ends.
@@ -189,7 +215,7 @@ colors. When references coincide, the later reference draws on top.
   1–100%. The setting does not affect circles.
 * **Horizontal spacing** and **Vertical spacing** are Auto or 0–256 pixels
   between units. **Match horizontal and vertical spacing** copies the horizontal
-  setting to the vertical setting. With matching off and both spacings Auto,
+  setting to the vertical setting and is off by default. With matching off and both spacings Auto,
   units spread independently across the available width and height. With either
   spacing numeric, that spacing stays fixed and the other Auto spacing uses the
   standard adaptive gap.

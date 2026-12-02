@@ -6,9 +6,11 @@
     };
     const field = (name, key, kind, value, binding) =>
         ({ id: prefix + name, key, kind, default: value, binding });
+    let preserveExactCount = false;
     const fields = [
         field('max', 'widget_progress_max', 'text', '100', { isWidgetBinding: true }),
-        field('units', 'widget_progress_units', 'text', '25', { isWidgetBinding: true }),
+        field('units', 'widget_progress_units', 'text', 'auto', { isWidgetBinding: true }),
+        field('auto-fit', 'widget_progress_auto_fit', 'checkbox', true),
         field('min', 'widget_progress_min', 'text', '0', { isWidgetBinding: true }),
         field('invert', 'widget_progress_invert', 'checkbox', false),
         field('layout', 'widget_progress_layout', 'text', 'grid'),
@@ -98,10 +100,18 @@
             const isDefault = f.kind === 'color'
                 ? !value || String(value).toLowerCase() === String(fallback).toLowerCase()
                 : String(value) === String(fallback);
-            reset.style.display = isDefault ? 'none' : 'inline';
+            reset.style.display = isDefault || el.disabled ? 'none' : 'inline';
         });
     }
     function sync() {
+        const automatic = input('units').value.trim().toLowerCase() === 'auto';
+        input('auto-fit').disabled = automatic;
+        if (automatic) input('auto-fit').checked = true;
+        input('units-help').textContent = automatic
+            ? 'Auto chooses density from the available pixels and always fits a complete grid.'
+            : input('auto-fit').checked
+            ? 'Approximate units: fits a nearby complete grid. Use Auto columns for the best fit.'
+            : 'Exact visual units, independent of the range: 1–1024, if space and memory permit.';
         const grid = input('layout').value === 'grid';
         const block = input('shape').value === 'block';
         input('columns-wrap').hidden = !grid;
@@ -159,7 +169,13 @@
     });
     for (const name of ['min', 'max'])
         fields.find(f => f.id === prefix + name).preview = sync;
-    fields[fields.length - 1].preview = sync;
+    fields[fields.length - 1].preview = () => {
+        if (preserveExactCount) {
+            input('auto-fit').checked = false;
+            preserveExactCount = false;
+        }
+        sync();
+    };
     function numberOrBinding(name, allowBlank) {
         const value = input(name).value.trim();
         if (!value && allowBlank) return null;
@@ -183,7 +199,10 @@
         const stacked = [2, 3, 4].some(source => input(seriesName('current', source)).value.trim());
         const min = numberOrBinding('min', false);
         const max = numberOrBinding('max', false);
-        const units = numberOrBinding('units', false);
+        const automatic = input('units').value.trim().toLowerCase() === 'auto';
+        const units = automatic ? null : numberOrBinding('units', false);
+        button.widget_progress_auto_fit = automatic || input('auto-fit').checked;
+        if (automatic) button.widget_progress_units = 'auto';
         if (min !== null && max !== null && max <= min) fail('max', 'Maximum must exceed minimum');
         const diverging = min !== null && max !== null && min < 0 && max > 0;
         const ordinary = (min !== null && min >= 0) || (max !== null && max <= 0);
@@ -217,6 +236,10 @@
             ['gap-x', 'widget_progress_gap_x', 0, 256],
             ['gap-y', 'widget_progress_gap_y', 0, 256]
         ]) autoInteger(button, name, key, minValue, maxValue);
+        if (button.widget_progress_auto_fit && diverging && input('layout').value === 'grid' &&
+            input('order').value === 'columns' && Number.isInteger(button.widget_progress_columns) &&
+            button.widget_progress_columns % 2)
+            fail('columns', 'Auto-fit across zero requires Auto or even columns');
         for (const f of fields.filter(f => f.kind === 'color')) {
             const name = f.id.slice(prefix.length);
             const value = input(name).value.trim();
@@ -240,11 +263,13 @@
         fields,
         actions: { tap: true, longPress: true },
         load(button) {
+            const units = button.widget_progress_units;
+            preserveExactCount = button.widget_progress_auto_fit === undefined &&
+                units !== undefined && String(units).trim().toLowerCase() !== 'auto';
             const x = button.widget_progress_gap_x ?? 'auto';
             const y = button.widget_progress_gap_y ?? 'auto';
-            input('gaps-linked').checked = button.widget_progress_match_spacing !== undefined
-                ? button.widget_progress_match_spacing && String(x) === String(y)
-                : String(x) === String(y);
+            input('gaps-linked').checked = button.widget_progress_match_spacing === true &&
+                String(x) === String(y);
             input('preset').value = '';
         },
         init() {
@@ -283,9 +308,9 @@
                 foreground.dataset.progressColorsInit = '1';
                 foreground.addEventListener('input', syncColors);
             }
-            for (const name of ['layout', 'shape', 'inactive-style', 'order', 'gaps-linked'])
+            for (const name of ['layout', 'shape', 'inactive-style', 'order', 'gaps-linked', 'auto-fit'])
                 input(name).addEventListener('change', sync);
-            for (const name of ['min', 'max'])
+            for (const name of ['min', 'max', 'units'])
                 input(name).addEventListener('input', sync);
             for (let reference = 1; reference <= 3; reference++)
                 input('ref-' + reference + '-value').addEventListener('input', sync);

@@ -52,6 +52,45 @@ const editor = context.padWidgetEditor('progress');
 editor.groups = [];
 editor.init();
 const get = name => document.getElementById('pad-edit-progress-' + name);
+context.padWidgetEditorsLoad({ widget_type: 'progress' });
+assert.strictEqual(get('units').value, 'auto');
+assert.strictEqual(get('auto-fit').checked, true);
+assert.strictEqual(get('auto-fit').disabled, true);
+let automaticDraft = {};
+context.padWidgetEditorBuild(automaticDraft, editor);
+assert.strictEqual(automaticDraft.widget_progress_units, 'auto');
+assert.strictEqual(automaticDraft.widget_progress_auto_fit, true);
+get('units').value = '25';
+get('units').dispatchEvent(new context.Event('input'));
+assert.strictEqual(get('auto-fit').disabled, false);
+assert.strictEqual(get('auto-fit').checked, true);
+automaticDraft = {};
+context.padWidgetEditorBuild(automaticDraft, editor);
+assert.strictEqual(automaticDraft.widget_progress_units, '25');
+assert.strictEqual(automaticDraft.widget_progress_auto_fit, true);
+get('auto-fit').checked = false;
+get('auto-fit').dispatchEvent(new context.Event('change'));
+automaticDraft = {};
+context.padWidgetEditorBuild(automaticDraft, editor);
+assert.strictEqual(automaticDraft.widget_progress_auto_fit, false);
+context.padWidgetEditorsLoad({ ...automaticDraft, widget_type: 'progress' });
+assert.strictEqual(get('auto-fit').checked, false);
+get('units-reset').dispatchEvent(new context.Event('click'));
+assert.strictEqual(get('units').value, 'auto');
+assert.strictEqual(get('auto-fit').checked, true);
+assert.strictEqual(get('auto-fit').disabled, true);
+context.padWidgetEditorsLoad({
+    widget_type: 'progress', widget_progress_units: 'AUTO', widget_progress_auto_fit: false,
+    widget_progress_min: -60, widget_progress_max: 60,
+    widget_progress_order: 'columns', widget_progress_columns: 5
+});
+assert.strictEqual(get('auto-fit').checked, true);
+assert.throws(() => context.padWidgetEditorBuild({}, editor), /even columns/);
+get('columns').value = '6';
+automaticDraft = {};
+context.padWidgetEditorBuild(automaticDraft, editor);
+assert.strictEqual(automaticDraft.widget_progress_units, 'auto');
+assert.strictEqual(automaticDraft.widget_progress_auto_fit, true);
 const saved = {
     widget_type: 'progress', widget_data_binding: '[mqtt:work/progress]',
     widget_progress_min: '2', widget_progress_max: '100',
@@ -62,6 +101,8 @@ const saved = {
     widget_progress_seed: 0
 };
 context.padWidgetEditorsLoad(saved);
+assert.strictEqual(get('auto-fit').checked, false);
+assert.strictEqual(get('auto-fit').disabled, false);
 assert.strictEqual(get('gaps-linked').checked, false);
 let draft = {};
 context.padWidgetEditorBuild(draft, editor);
@@ -73,9 +114,8 @@ assert.strictEqual(draft.widget_progress_active_color, undefined);
 assert.strictEqual(get('active-color').value, '');
 assert.strictEqual(draft.widget_progress_seed, 0);
 context.padWidgetEditorsLoad({ widget_type: 'progress' });
-assert.strictEqual(get('gaps-linked').checked, true);
-get('gaps-linked').checked = false;
-get('gaps-linked').dispatchEvent(new context.Event('change'));
+assert.strictEqual(get('gaps-linked').checked, false);
+assert.strictEqual(get('gap-y-wrap').hidden, false);
 draft = {};
 context.padWidgetEditorBuild(draft, editor);
 assert.strictEqual(draft.widget_progress_match_spacing, false);
@@ -88,6 +128,8 @@ get('gaps-linked').dispatchEvent(new context.Event('change'));
 draft = {};
 context.padWidgetEditorBuild(draft, editor);
 assert.strictEqual(draft.widget_progress_match_spacing, true);
+context.padWidgetEditorsLoad({ ...draft, widget_type: 'progress' });
+assert.strictEqual(get('gaps-linked').checked, true);
 context.padWidgetEditorsLoad(saved);
 get('preset').value = 'soft_waffle';
 get('preset').dispatchEvent(new context.Event('change'));
