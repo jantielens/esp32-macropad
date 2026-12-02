@@ -218,6 +218,15 @@ P4 builds use the isolated LVGL revision described in
 [library management](library-management.md#installed-libraries). The resolved
 FQBN selects this dependency for every P4 target.
 
+All board builds link with `--wrap=vApplicationGetIdleTaskMemory`.
+The sketch-root allocator in `src/app/rtos_idle_stack.cpp` gives each core's
+idle task an independent internal-RAM stack of at least 4,096 bytes, preserving
+larger SDK defaults. This reserves headroom for deleted-task and libc cleanup.
+On the ESP32-S3 SDK with a 1,084-byte default allocation, the increase is
+3,012 bytes per core (6,024 bytes on a dual-core board).
+The linker redirection is required because Arduino ships precompiled FreeRTOS;
+changing a sketch-level stack-size define does not resize its idle stacks.
+
 Firmware builds require Node.js 18 or newer and npm for JavaScript minification.
 The asset generator installs the pinned Terser dependency with `npm ci --prefix tools`
 when it is missing. For an offline build, run that command beforehand. The version

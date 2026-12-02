@@ -111,6 +111,17 @@ function(add_host_command_test name)
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endfunction()
 
+foreach(idle_sdk_stack_size IN ITEMS 1084 8192)
+    set(idle_stack_target test_rtos_idle_stack_${idle_sdk_stack_size})
+    add_host_legacy_test(${idle_stack_target}
+        SOURCES test_rtos_idle_stack.cpp ${PROJECT_SOURCE_DIR}/src/app/rtos_idle_stack.cpp
+        DEFINITIONS TEST_HEAP_CAPS_ALLOCATOR=1 configSUPPORT_STATIC_ALLOCATION=1
+            configMINIMAL_STACK_SIZE=${idle_sdk_stack_size}
+        LIBRARIES GTest::gtest_main
+    )
+    target_link_options(${idle_stack_target} PRIVATE -Wl,--wrap=vApplicationGetIdleTaskMemory)
+endforeach()
+
 add_host_legacy_test(test_wifi_lifecycle
     SOURCES test_wifi_lifecycle.cpp ${PROJECT_SOURCE_DIR}/src/app/wifi_manager.cpp
         ${PROJECT_SOURCE_DIR}/src/app/wifi_reconnect.cpp

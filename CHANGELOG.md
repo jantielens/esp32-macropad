@@ -99,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Reserve at least 4 KiB of internal RAM for each core's idle-task stack,
+  preserving larger SDK defaults, to provide cleanup headroom after a retained
+  CrowPanel IDLE0 stack-overflow crash.
 * Accept recipe catalogs with nested full-pad action arguments by increasing
   the JSON nesting limit to 16. Distinguish excessive nesting and memory
   allocation failures from malformed JSON in catalog upload errors.

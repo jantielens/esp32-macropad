@@ -16,6 +16,7 @@ grep -q 'MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT' "$SOURCE"
 grep -q 'esp_ptr_internal(stackStart)' "$SOURCE"
 grep -q 'esp_ptr_internal(stackEnd)' "$SOURCE"
 grep -q 'rtos_create_task_internal_stack_pinned(' "$AUDIO"
+grep -Fq 'compiler.c.elf.extra_flags=-Wl,--wrap=vApplicationGetIdleTaskMemory' build.sh
 
 if grep -q 'xTaskCreatePinnedToCoreWithCaps(' "$AUDIO"; then
     echo "FAIL: audio task must use the shared internal-stack helper" >&2
