@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-01
+ms.date: 2026-12-02
 ms.topic: reference
 ---
 
@@ -99,6 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
+  background, respecting transparent and semi-transparent button backgrounds.
 * Reserve at least 4 KiB of internal RAM for each core's idle-task stack,
   preserving larger SDK defaults, to provide cleanup headroom after a retained
   CrowPanel IDLE0 stack-overflow crash.

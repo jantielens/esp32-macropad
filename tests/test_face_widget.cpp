@@ -296,6 +296,44 @@ TEST_F(FaceWidget, InheritsLiveButtonColorsAndDoesNotRedrawAtRest) {
     lv_display_remove_event_cb_with_user_data(display, observe, &invalidations);
 }
 
+TEST_F(FaceWidget, EyeCutoutsRevealTheBackgroundAtEveryButtonOpacity) {
+    lv_obj_set_style_bg_grad_color(lv_screen_active(), lv_color_hex(0x904020), 0);
+    lv_obj_set_style_bg_grad_dir(lv_screen_active(), LV_GRAD_DIR_VER, 0);
+    json["widget_face_liveliness"] = "still";
+    for (const char* style : {"robot", "doodle"}) {
+        for (const char* value : face_emotions) {
+            SCOPED_TRACE(std::string(style) + " " + value);
+            lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+            create(style, value);
+            tick(1000);
+            const auto opaque = render();
+            auto& state = *reinterpret_cast<FaceState*>(runtime.data);
+            for (lv_opa_t opacity : {LV_OPA_TRANSP, LV_OPA_50}) {
+                SCOPED_TRACE(static_cast<int>(opacity));
+                lv_obj_set_style_bg_opa(button, opacity, 0);
+                lv_obj_add_flag(state.object, LV_OBJ_FLAG_HIDDEN);
+                const auto background = render();
+                lv_obj_remove_flag(state.object, LV_OBJ_FLAG_HIDDEN);
+                const auto transparent = render();
+                size_t mismatches = 0, foreground = 0;
+                for (size_t offset = 0; offset < opaque.size(); offset += 3) {
+                    if (opaque[offset] == 0x30 && opaque[offset + 1] == 0x20 && opaque[offset + 2] == 0x10) {
+                        if (memcmp(&transparent[offset], &background[offset], 3) != 0) ++mismatches;
+                    } else if (opaque[offset] == 0xff && opaque[offset + 1] == 0xe8 && opaque[offset + 2] == 0x80) {
+                        ++foreground;
+                        if (memcmp(&transparent[offset], &opaque[offset], 3) != 0) ++mismatches;
+                    }
+                }
+                EXPECT_GT(foreground, 20u);
+                EXPECT_EQ(mismatches, 0u);
+                const lv_area_t partial = {20, 45, 80, 95};
+                lv_obj_invalidate_area(button, &partial);
+                EXPECT_EQ(transparent, render());
+            }
+        }
+    }
+}
+
 TEST_F(FaceWidget, PartialRedrawMatchesFullRedraw) {
     create("doodle", "worried");
     tick(1000);
