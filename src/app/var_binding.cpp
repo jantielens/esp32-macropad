@@ -25,6 +25,8 @@ BindingResolverStatus resolve_var(const char* params, char* out, size_t out_len)
     const RuntimeVariableLookupResult result = runtime_variable_get(params, out, out_len);
     if (result == RUNTIME_VARIABLE_FOUND) return BINDING_RESOLVER_RESOLVED;
     if (result == RUNTIME_VARIABLE_MISSING) return BINDING_RESOLVER_UNAVAILABLE;
+    if (result == RUNTIME_VARIABLE_OUTPUT_TOO_SMALL && binding_template_display_resolution_active())
+        return BINDING_RESOLVER_OVERFLOW;
     return BINDING_RESOLVER_UNKNOWN;
 }
 

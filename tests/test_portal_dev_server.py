@@ -99,6 +99,11 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertIn("Data binding", fragment)
         self.assertNotIn("pad-slider-preview", fragment)
         self.assertNotIn('id="binding-help-overlay"', fragment)
+        self.assertIn('id="pad-edit-template-id"', fragment)
+        template_fragment = self.request("/api/section/templates", raw=True)[1]
+        self.assertIn('id="templates-json"', template_fragment)
+        self.assertIn('aria-live="polite"', template_fragment)
+        self.assertIn("Download Saved Catalog", template_fragment)
 
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
@@ -562,6 +567,14 @@ class PortalDevServerTest(unittest.TestCase):
                 self.assertEqual(widget["any_gates"], ["HAS_USB_HID", "HAS_BLE_HID"])
                 condition += " && (HAS_USB_HID || HAS_BLE_HID)"
             self.assertIn(f"#if {condition}\n#include \"{widget['source']}\"", includes)
+        template = next(widget for widget in widgets if widget["type"] == "template")
+        self.assertEqual(template["gates"], ["HAS_DISPLAY", "HAS_PSRAM", "HAS_FILESYSTEM"])
+        self.assertEqual(template["portal"]["condition"], "HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM")
+        self.assertIn(
+            '#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM\n#include "widgets/template_widget.cpp"',
+            includes,
+        )
+        self.assertIn("portal_widget_template.js", portal_assets(widgets, "js"))
         invalid = [
             widgets + [widgets[0]],
             [{**widgets[0], "gates": ["HAS_MISSPELLED_FLAG"]}],
@@ -602,7 +615,8 @@ class PortalDevServerTest(unittest.TestCase):
         parser = WidgetParser()
         parser.feed(self.request("/api/section/pad-editor", raw=True)[1])
         widgets = portal_widgets(load_widgets(), {
-            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
+            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FILESYSTEM",
+            "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
             "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
@@ -1547,6 +1561,40 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertTrue(any(widget["type"] == "face" for widget in non_touch_info["widget_catalog"]))
         _, lcd_info = self.request("/api/info?catalog=1", profile="jc3248w535")
         self.assertTrue(any(widget["type"] == "face" for widget in lcd_info["widget_catalog"]))
+
+    def test_template_catalog_api_and_profile_gate(self):
+        status, saved = self.request("/api/templates")
+        self.assertEqual(status, 200)
+        self.assertEqual(saved, self.server.mock_template_catalog)
+
+        updated = {"schema": 1, "templates": []}
+        status, result = self.request("/api/templates", "POST", updated)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"success": True, "generation": 2})
+        self.assertEqual(self.request("/api/templates")[1], updated)
+
+        self.assertEqual(self.request("/api/templates", "POST", b"{" )[0], 400)
+        self.assertEqual(self.request("/api/templates", "POST", b"x" * 32769)[0], 413)
+        self.assertEqual(self.request("/api/templates", "GET", profile="reterminal-e1003-frame")[0], 404)
+        self.assertEqual(self.request("/api/templates", "POST", updated,
+                                      profile="reterminal-e1003-frame")[0], 404)
+
+        nav = self.request("/api/portal/nav")[1]
+        pads = next(category for category in nav["categories"] if category["id"] == "pads")
+        templates = next(item for item in pads["items"] if item["id"] == "templates")
+        self.assertEqual(templates["display_name"], "Widget Templates")
+        display = next(category for category in nav["categories"] if category["id"] == "display")
+        self.assertFalse(any(item["id"] == "templates" for item in display["items"]))
+        self.assertEqual(templates["portal_script"], "/portal_templates.js")
+        self.assertEqual(self.request("/portal_templates.js", raw=True)[0], 200)
+        unsupported_nav = self.request("/api/portal/nav", profile="reterminal-e1003-frame")[1]
+        self.assertFalse(any(item["id"] == "templates"
+                             for category in unsupported_nav["categories"] for item in category["items"]))
+
+        self.server.scenario = "load-error"
+        self.assertEqual(self.request("/api/templates")[0], 503)
+        self.server.scenario = "save-error"
+        self.assertEqual(self.request("/api/templates", "POST", updated)[0], 500)
 
     def test_binding_schema_source_parity(self):
         schema = self.server.pad_fixture["binding_schema"]["schemes"]

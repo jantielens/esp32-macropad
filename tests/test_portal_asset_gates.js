@@ -36,6 +36,17 @@ try {
         '-DHAS_STATE_ICON_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
     assert.equal(execFileSync('nm', ['--defined-only', disabledStateObject], {encoding: 'utf8'}).trim(), '',
         'State icon must emit no code or data when disabled');
+    for (const missing of ['HAS_DISPLAY', 'HAS_PSRAM', 'HAS_FILESYSTEM']) {
+        const flags = {HAS_DISPLAY: 1, HAS_PSRAM: 1, HAS_FILESYSTEM: 1};
+        flags[missing] = 0;
+        const object = path.join(directory, 'template-' + missing + '.o');
+        execFileSync('c++', ['-std=c++17', '-c', 'src/app/widgets/template_widget.cpp', '-o', object,
+            '-DBOARD_CONFIG_H',
+            ...Object.entries(flags).map(([name, value]) => '-D' + name + '=' + value),
+            '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
+        assert.equal(execFileSync('nm', ['--defined-only', object], {encoding: 'utf8'}).trim(), '',
+            'Template must emit no code or data when ' + missing + ' is disabled');
+    }
     for (const [flag, modules] of [
         ['HAS_EXTERNAL_DATA', ['external_data.cpp', 'external_data_config.cpp', 'ext_binding.cpp']],
         ['HAS_VOICE_NOTES', ['voice_notes.cpp', 'voice_notes_binding.cpp', 'voice_note_range.cpp', 'voice_notes_metadata.cpp',

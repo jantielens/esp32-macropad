@@ -1,0 +1,1011 @@
+#include "screens/pad_screen.h"
+#include "action_parse.h"
+#include "action_storage.h"
+#include "runtime_variables.h"
+#include "var_binding.h"
+#include "expr_binding.h"
+#include "pad_binding.h"
+#include "item_binding.h"
+#include "swipe_config.h"
+#include "template_catalog_service.h"
+#include "storage.h"
+#include <esp_heap_caps.h>
+#include <gtest/gtest.h>
+#include <fstream>
+#include <memory>
+#include <unordered_set>
+
+DisplayManager* displayManager = nullptr;
+unsigned refresh_requests = 0;
+FakeIndexedStorage LittleFS;
+void template_discovery_init();
+bool template_reconcile_mqtt();
+bool template_mqtt_saved(const char*);
+std::vector<std::string> template_discover_ha();
+
+namespace {
+PadConfig configs[2] = {};
+ScreenButtonConfig buttons[2] = {};
+uint32_t config_generation = 1;
+int pending_pad = -1;
+unsigned navigation_requests = 0;
+ActionStorage swipe_storage{};
+ButtonAction right_swipe{}, vertical_swipe{};
+uint32_t source_revision = 1;
+unsigned source_count = 20;
+bool source_error = false;
+bool reverse_items = false;
+bool fail_allocations = false;
+size_t fail_after = SIZE_MAX;
+std::unordered_set<void*> allocations;
+const ListSourceField fields[] = {
+    {"id", "ID", ListSourceFieldType::String, false},
+    {"title", "Title", ListSourceFieldType::String, false},
+    {"value", "Value", ListSourceFieldType::String, true},
+    {"unit", "Unit", ListSourceFieldType::String, false}
+};
+const ListSourceDescriptor source{
+    "[health:metrics]", "Metrics", fields, 4,
+    [] { return source_revision; },
+    [](void**, ListSourceSnapshot* snapshot, const char** error) {
+        if (source_error) { *error = "fixture source failure"; return ListSourceLoadStep::Failed; }
+        for (unsigned i = 0; i < source_count; ++i) {
+            unsigned index = reverse_items ? source_count - i : i + 1;
+            JsonDocument document;
+            auto item = document.to<JsonObject>();
+            char text[64];
+            snprintf(text, sizeof(text), "metric_%02u", index);
+            item["id"] = text;
+            snprintf(text, sizeof(text), "Metric %02u", index);
+            item["title"] = text;
+            item["value"] = "124";
+            item["unit"] = "KiB";
+            if (const char* failure = snapshot->append(item)) {
+                *error = failure;
+                return ListSourceLoadStep::Failed;
+            }
+        }
+        return ListSourceLoadStep::Complete;
+    }, [](void*) {}
+};
+
+std::string catalog_text() {
+    std::ifstream input(TEMPLATE_EXAMPLES);
+    std::string text(std::istreambuf_iterator<char>(input), {});
+    JsonDocument document;
+    EXPECT_FALSE(deserializeJson(document, text, DeserializationOption::NestingLimit(24)));
+    document["templates"][1]["view"]["style"]["font_size"] = 14;
+    text.clear();
+    serializeJson(document, text);
+    return text;
+}
+
+void save_catalog(const std::string& text) {
+    uint32_t admission;
+    ASSERT_EQ(template_catalog_service_begin_save(&admission), TemplateCatalogServiceResult::Ok);
+    TemplateCatalogError error;
+    const auto saved = template_catalog_service_save(admission, text.c_str(), text.size(), &error);
+    EXPECT_EQ(saved.result, TemplateCatalogServiceResult::Ok) << error.path << ": " << error.message;
+    ASSERT_TRUE(template_catalog_service_end_save(admission));
+}
+
+void parse_action(ButtonAction& action, ActionStorage& storage, const char* json) {
+    JsonDocument document;
+    ASSERT_FALSE(deserializeJson(document, json));
+    ActionStorageScope scope(&storage);
+    action_parse(document.as<JsonObject>(), action);
+    ASSERT_EQ(action.type[0], '@');
+    ASSERT_FALSE(storage.failed);
+}
+
+void setup_config(unsigned span = 1) {
+    for (unsigned i = 0; i < 2; ++i) {
+        ASSERT_EQ(configs[i].ref_count, 0);
+        action_storage_clear(configs[i].action_storage);
+        configs[i] = {};
+        buttons[i] = {};
+        auto& pad = configs[i];
+        auto& button = buttons[i];
+        strlcpy(pad.layout, "grid", sizeof(pad.layout));
+        strlcpy(pad.bg_color, "#000000", sizeof(pad.bg_color));
+        pad.cols = span;
+        pad.rows = 1;
+        pad.template_pad = -1;
+        pad.button_count = pad.main_button_count = pad.button_capacity = 1;
+        pad.buttons = &button;
+        button.col_span = span;
+        button.row_span = 1;
+        strlcpy(button.bg_color, "#202020", sizeof(button.bg_color));
+        strlcpy(button.fg_color, "#FFFFFF", sizeof(button.fg_color));
+        strlcpy(button.border_width, "0", sizeof(button.border_width));
+        strlcpy(button.corner_radius, "0", sizeof(button.corner_radius));
+        strlcpy(button.content_pad, "0", sizeof(button.content_pad));
+        button.bg_opacity = 100;
+        if (i) {
+            strlcpy(button.label_center, "Navigation target", sizeof(button.label_center));
+            continue;
+        }
+        strlcpy(button.widget.type, "template", sizeof(button.widget.type));
+        JsonDocument document;
+        document["widget_template_id"] = "health_overview";
+        ASSERT_TRUE(widget_find("template")->parseOwnedConfig(document.as<JsonObject>(), button.widget.data));
+        parse_action(button.actions[0], pad.action_storage,
+            R"({"op":"variable.set","args":{"name":"taps","value":{"$template":"[expr:[var:taps|0]+1;%.0f]"}}})");
+        button.action_count = 1;
+        parse_action(button.lp_actions[0], pad.action_storage,
+            R"({"op":"variable.set","args":{"name":"holds","value":{"$template":"[expr:[var:holds|0]+1;%.0f]"}}})");
+        button.lp_action_count = 1;
+    }
+    ++config_generation;
+}
+
+int counter(const char* name) {
+    char text[32] = {};
+    EXPECT_EQ(runtime_variable_get(name, text, sizeof(text)), RUNTIME_VARIABLE_FOUND);
+    return atoi(text);
+}
+void reset_counters() {
+    runtime_variable_set("taps", "0");
+    runtime_variable_set("holds", "0");
+    runtime_variable_set("verticals", "0");
+    navigation_requests = 0;
+}
+
+lv_obj_t* label(lv_obj_t* root, const char* text) {
+    if (text && lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), text)) return root;
+    for (unsigned i = 0; i < lv_obj_get_child_count(root); ++i)
+        if (auto* found = label(lv_obj_get_child(root, i), text)) return found;
+    return nullptr;
+}
+int top(lv_obj_t* object) { lv_area_t bounds; lv_obj_get_coords(object, &bounds); return bounds.y1; }
+
+class TemplateWidget : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() {
+        lv_init();
+        var_binding_init();
+        expr_binding_init();
+        pad_binding_init();
+        item_binding_init();
+        template_discovery_init();
+        ASSERT_TRUE(list_source_register(&source));
+        static const ListSourceDescriptor pads{"[pad:pads]", "Pads", fields, 2,
+            source.revision, source.step, source.finish};
+        ASSERT_TRUE(list_source_register(&pads));
+        auto unavailable = [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; };
+        ASSERT_TRUE(binding_template_register("time", unavailable, nullptr,
+            {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
+        ASSERT_TRUE(binding_template_register("health", unavailable, nullptr,
+            {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
+        parse_action(right_swipe, swipe_storage, R"({"op":"screen.open","args":{"target":"pad_1"}})");
+        parse_action(vertical_swipe, swipe_storage,
+            R"({"op":"variable.set","args":{"name":"verticals","value":{"$template":"[expr:[var:verticals|0]+1;%.0f]"}}})");
+    }
+    static void TearDownTestSuite() {
+        action_storage_clear(swipe_storage);
+        lv_deinit();
+    }
+    void SetUp() override {
+        template_catalog_service_reset_for_test();
+        LittleFS = {};
+        const auto text = catalog_text();
+        LittleFS.files["/config/templates.json"] = std::vector<uint8_t>(text.begin(), text.end());
+        template_catalog_service_init();
+        ASSERT_EQ(template_catalog_service_state(), TemplateCatalogState::Ready);
+        ++source_revision;
+        source_count = 20;
+        source_error = reverse_items = fail_allocations = false;
+        fail_after = SIZE_MAX;
+        pending_pad = -1;
+        runtime_variable_set("status", "Ready");
+    }
+    void TearDown() override {
+        fail_allocations = false;
+        fail_after = SIZE_MAX;
+        template_catalog_service_reset_for_test();
+        for (auto& pad : configs) action_storage_clear(pad.action_storage);
+        // The global variable/action stores intentionally outlive individual tests.
+    }
+
+    struct Fixture {
+        DisplayManager manager;
+        lv_display_t* display;
+        lv_indev_t* input;
+        std::unique_ptr<PadScreen> pad, target;
+        lv_point_t point{};
+        bool pressed = false;
+        uint8_t buffer[320 * 20 * 4]{};
+        Fixture(int width, int height, unsigned span = 1) {
+            setup_config(span);
+            manager.width = width;
+            manager.height = height;
+            displayManager = &manager;
+            display = lv_display_create(width, height);
+            lv_display_set_default(display);
+            lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+            lv_display_set_flush_cb(display,
+                [](lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); });
+            pad = std::make_unique<PadScreen>(0, &manager);
+            target = std::make_unique<PadScreen>(1, &manager);
+            pad->create();
+            target->create();
+            pad->show();
+            pad->update();
+            settle();
+            input = lv_indev_create();
+            lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+            lv_indev_set_display(input, display);
+            lv_indev_set_user_data(input, this);
+            lv_indev_set_long_press_time(input, 500);
+            lv_indev_set_read_cb(input, [](lv_indev_t* device, lv_indev_data_t* data) {
+                const auto* self = static_cast<Fixture*>(lv_indev_get_user_data(device));
+                data->point = self->point;
+                data->state = self->pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+            });
+            reset_counters();
+            lv_tick_inc(400);
+        }
+        ~Fixture() {
+            lv_indev_delete(input);
+            pad->hide();
+            target->hide();
+            lv_screen_load(lv_obj_create(nullptr));
+            pad.reset();
+            target.reset();
+            lv_display_delete(display);
+            displayManager = nullptr;
+            EXPECT_EQ(configs[0].ref_count, 0);
+            EXPECT_EQ(configs[1].ref_count, 0);
+        }
+        void settle() {
+            for (int i = 0; i < 8; ++i) {
+                list_source_loop();
+                pad->pollLiveData(true);
+            }
+            lv_obj_update_layout(lv_screen_active());
+        }
+        lv_obj_t* find(const char* text) { return label(lv_screen_active(), text); }
+        lv_obj_t* body() {
+            auto* title = find("Metric 01");
+            return title ? lv_obj_get_parent(lv_obj_get_parent(title)) : nullptr;
+        }
+        void sample(int x, int y, bool down, unsigned elapsed = 20) {
+            point = {x, y};
+            pressed = down;
+            lv_tick_inc(elapsed);
+            lv_indev_read(input);
+        }
+        void return_from_navigation() {
+            ASSERT_EQ(pending_pad, 1);
+            pending_pad = -1;
+            auto* before = lv_screen_active();
+            pad->hide();
+            target->show();
+            target->update();
+            ASSERT_NE(before, lv_screen_active());
+            target->hide();
+            pad->show();
+            pad->update();
+            settle();
+            ASSERT_EQ(lv_screen_active(), before);
+        }
+    };
+
+    struct Consumer {
+        ButtonTile tile{};
+        const WidgetType* type = widget_find("template");
+        Consumer(int width, int height, const char* id = "health_overview",
+                 const PadBinding* aliases = nullptr, uint8_t count = 0) {
+            tile.obj = lv_obj_create(lv_screen_active());
+            lv_obj_remove_style_all(tile.obj);
+            lv_obj_set_size(tile.obj, width, height);
+            lv_obj_set_scrollable(tile.obj, false);
+            tile.pad_bindings = aliases;
+            tile.pad_binding_count = count;
+            JsonDocument document;
+            document["widget_template_id"] = id;
+            EXPECT_TRUE(type->parseOwnedConfig(document.as<JsonObject>(), tile.widget_cfg.data));
+            const auto scale = pad_get_scale_info();
+            type->createUI(tile.obj, &tile.widget_cfg, &buttons[0], nullptr, &scale, &tile.widget_state);
+        }
+        ~Consumer() {
+            type->onHide(&tile.widget_state);
+            type->onHide(&tile.widget_state);
+            type->destroyUI(&tile.widget_state);
+            type->destroyUI(&tile.widget_state);
+            lv_obj_delete(tile.obj);
+        }
+        void poll() {
+            for (int i = 0; i < 8; ++i) {
+                list_source_loop();
+                type->tick(tile.obj, &tile.widget_cfg, &tile.widget_state);
+            }
+            lv_obj_update_layout(tile.obj);
+        }
+        lv_obj_t* find(const char* text) { return label(tile.obj, text); }
+        lv_obj_t* body() {
+            auto* title = find("Metric 01");
+            return title ? lv_obj_get_parent(lv_obj_get_parent(title)) : nullptr;
+        }
+    };
+};
+}
+
+void* heap_caps_malloc(size_t size, uint32_t) {
+    if (fail_allocations || !fail_after--) return nullptr;
+    void* memory = malloc(size);
+    if (memory) allocations.insert(memory);
+    return memory;
+}
+void* heap_caps_realloc(void* pointer, size_t size, uint32_t) {
+    if (fail_allocations || !fail_after--) return nullptr;
+    allocations.erase(pointer);
+    void* memory = realloc(pointer, size);
+    if (memory) allocations.insert(memory);
+    else if (pointer && size) allocations.insert(pointer);
+    return memory;
+}
+void heap_caps_free(void* memory) { allocations.erase(memory); free(memory); }
+bool psramFound() { return true; }
+size_t heap_caps_get_total_size(uint32_t) { return 1024 * 1024; }
+
+extern "C" const PadConfig* pad_config_acquire(uint8_t pad) {
+    if (pad >= 2) return nullptr;
+    ++configs[pad].ref_count;
+    return &configs[pad];
+}
+extern "C" void pad_config_release(const PadConfig* pad) {
+    if (pad) --const_cast<PadConfig*>(pad)->ref_count;
+}
+extern "C" uint32_t pad_config_get_generation() { return config_generation; }
+void display_manager_show_screen(const char* id, bool* ok, bool interactive) {
+    EXPECT_TRUE(interactive);
+    EXPECT_STREQ(id, "pad_1");
+    ++navigation_requests;
+    pending_pad = 1;
+    *ok = true;
+}
+bool swipe_config_copy_action(SwipeDirection direction, ButtonAction& action, ActionStorage& storage) {
+    return action_storage_copy_actions(storage, &action,
+        direction == SWIPE_RIGHT ? &right_swipe : &vertical_swipe, 1);
+}
+
+TEST(TemplateWidgetCatalog, AdvertisesRegisteredTemplate) {
+    JsonDocument document;
+    JsonArray catalog = document.to<JsonArray>();
+    widget_preview_catalog_emit(catalog);
+
+    bool found = false;
+    for (JsonObjectConst widget : catalog) {
+        if (widget["type"] == "template") {
+            found = true;
+            EXPECT_EQ(widget["name"].as<std::string>(), "Template");
+            EXPECT_EQ(widget["icon"].as<std::string>(), "widgets");
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+#if HAS_TOUCH
+TEST_F(TemplateWidget, GeometryAndLastRowReachability) {
+    ASSERT_NE(widget_find("template"), nullptr);
+    EXPECT_FALSE(widget_owns_input(widget_find("template")));
+    JsonDocument metadata;
+    ASSERT_TRUE(widget_schema_emit(metadata.to<JsonArray>(), "template"));
+    ASSERT_EQ(metadata[0]["config_fields"].size(), 1u);
+    EXPECT_STREQ(metadata[0]["config_fields"][0]["name"], "widget_template_id");
+    EXPECT_STREQ(metadata[0]["config_fields"][0]["type"], "string");
+    EXPECT_TRUE(metadata[0]["config_fields"][0]["required"].as<bool>());
+    EXPECT_EQ(metadata[0]["config_fields"][0]["max_length"], 32);
+    JsonDocument button;
+    button["widget_template_id"] = "missing_reference";
+    const auto* type = widget_find("template");
+    EXPECT_EQ(type->validateConfig(button.as<JsonObjectConst>()), nullptr);
+    uint8_t data[WIDGET_CONFIG_MAX_BYTES]{};
+    ASSERT_TRUE(type->parseOwnedConfig(button.as<JsonObject>(), data));
+    EXPECT_STREQ(reinterpret_cast<const char*>(data), "missing_reference");
+    for (auto dimensions : {lv_point_t{125,150}, {210,150}, {165,210}, {166,210}, {125,30}}) {
+        SCOPED_TRACE(std::to_string(dimensions.x));
+        Fixture fixture(dimensions.x, dimensions.y, dimensions.x == 210 ? 2 : 1);
+        if (dimensions.y == 30) {
+            auto* error = fixture.find("Layout does not fit");
+            ASSERT_NE(error, nullptr);
+            EXPECT_FALSE(lv_obj_is_hidden(error));
+            continue;
+        }
+        ASSERT_NE(fixture.find("Metric 20"), nullptr);
+        auto* body = fixture.body();
+        ASSERT_NE(body, nullptr);
+        auto* header = lv_obj_get_parent(fixture.find("Device health"));
+        const int header_y = top(header);
+        auto* row = lv_obj_get_parent(fixture.find("Metric 01"));
+        auto* value = lv_obj_get_child(row, 1);
+        EXPECT_EQ(top(value) > top(fixture.find("Metric 01")), dimensions.x < 166);
+        lv_obj_scroll_to_y(body, 9999, LV_ANIM_OFF);
+        EXPECT_EQ(top(header), header_y);
+        auto* last = lv_obj_get_parent(fixture.find("Metric 20"));
+        EXPECT_EQ(top(last) + lv_obj_get_height(last), top(body) + lv_obj_get_height(body));
+    }
+}
+
+TEST_F(TemplateWidget, HeaderReflowRetainsObjectsAndScroll) {
+    Fixture fixture(175, 210);
+    auto* body = fixture.body();
+    ASSERT_NE(body, nullptr);
+    auto* header = lv_obj_get_parent(fixture.find("Device health"));
+    auto* first = fixture.find("Metric 01");
+    EXPECT_EQ(lv_obj_get_height(header), 38);
+    EXPECT_EQ(lv_obj_get_height(body), 145);
+    runtime_variable_set("status", "Updating: checking device health and connectivity");
+    fixture.settle();
+    EXPECT_EQ(lv_obj_get_height(header), 70);
+    EXPECT_EQ(lv_obj_get_height(body), 113);
+    lv_obj_scroll_to_y(body, 50, LV_ANIM_OFF);
+    for (int i = 0; i < 40; ++i) {
+        runtime_variable_set("status", i % 2 ? "Ready" : "Updating: checking device health and connectivity");
+        fixture.settle();
+        EXPECT_EQ(fixture.find("Metric 01"), first);
+        EXPECT_EQ(lv_obj_get_scroll_y(body), 50);
+    }
+}
+
+TEST_F(TemplateWidget, NativeInputUsesRealGuardedActions) {
+    unsigned scroll_begins = 0;
+    Fixture fixture(210, 240);
+    ASSERT_NE(fixture.body(), nullptr);
+    for (bool inside : {true, false}) {
+        auto* body = fixture.body();
+        const int y = inside ? top(body) + 60 : top(fixture.find("Device health")) + 8;
+        reset_counters();
+        lv_tick_inc(400);
+        fixture.sample(65, y, true);
+        fixture.sample(65, y, false);
+        EXPECT_EQ(counter("taps"), 1);
+        fixture.sample(65, y, true);
+        fixture.sample(65, y, true, 600);
+        fixture.sample(65, y, false);
+        EXPECT_EQ(counter("holds"), 1);
+        fixture.sample(65, y, true);
+        fixture.sample(95, y, true);
+        fixture.sample(125, y, true);
+        fixture.sample(125, y, false);
+        EXPECT_EQ(navigation_requests, 1u);
+        EXPECT_EQ(counter("taps"), 1);
+        fixture.return_from_navigation();
+    }
+    auto* body = fixture.body();
+    lv_obj_add_event_cb(body, [](lv_event_t* event) {
+        ++*static_cast<unsigned*>(lv_event_get_user_data(event));
+    }, LV_EVENT_SCROLL_BEGIN, &scroll_begins);
+    const int inside = top(body) + 60;
+    const int extent = lv_obj_get_scroll_y(body) + lv_obj_get_scroll_bottom(body);
+    for (int offset : {extent / 2, 0, extent}) {
+        reset_counters();
+        lv_tick_inc(400);
+        lv_obj_scroll_to_y(body, offset, LV_ANIM_OFF);
+        const unsigned before_scrolls = scroll_begins;
+        const int delta = offset == extent ? -24 : 24;
+        fixture.sample(65, inside, true);
+        fixture.sample(65, inside + delta, true);
+        fixture.sample(65, inside + 2 * delta, true);
+        fixture.sample(65, inside + 2 * delta, false);
+        EXPECT_EQ(counter("taps"), 0);
+        EXPECT_EQ(counter("holds"), 0);
+        EXPECT_EQ(counter("verticals"), 0);
+        EXPECT_EQ(navigation_requests, 0u);
+        EXPECT_EQ(scroll_begins, before_scrolls + 1);
+        if (offset == extent / 2) EXPECT_LT(lv_obj_get_scroll_y(body), offset);
+        else EXPECT_EQ(lv_obj_get_scroll_y(body), offset);
+    }
+    reset_counters();
+    fixture.sample(65, inside, true);
+    fixture.sample(65, inside, true, 600);
+    fixture.sample(65, inside + 24, true);
+    fixture.sample(65, inside + 48, true);
+    fixture.sample(65, inside + 48, false);
+    EXPECT_EQ(counter("holds"), 1);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("verticals"), 0);
+    reset_counters();
+    fixture.sample(65, inside, true);
+    lv_indev_reset(fixture.input, nullptr);
+    fixture.sample(65, inside, false);
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.sample(65, inside, true);
+    fixture.sample(65, inside, false);
+    EXPECT_EQ(counter("taps"), 1);
+    reset_counters();
+    const int outside = top(fixture.find("Device health")) + 8;
+    lv_tick_inc(400);
+    fixture.sample(65, outside, true);
+    fixture.sample(65, outside + 30, true);
+    fixture.sample(65, outside + 60, true);
+    fixture.sample(65, outside + 60, false);
+    EXPECT_EQ(counter("verticals"), 1);
+    EXPECT_EQ(counter("taps"), 0);
+    reset_counters();
+    lv_tick_inc(400);
+    fixture.sample(65, inside, true);
+    save_catalog(catalog_text());
+    fixture.settle();
+    fixture.sample(65, inside, false);
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.sample(65, inside, true);
+    fixture.sample(65, inside, false);
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, NonOverflowAndOutsideGesturesRemainAvailable) {
+    source_count = 2;
+    Fixture fixture(210, 240);
+    auto* body = fixture.body();
+    ASSERT_NE(body, nullptr);
+    EXPECT_FALSE(lv_obj_has_flag(body, LV_OBJ_FLAG_SCROLLABLE));
+    for (int y : {top(body) + 20, top(fixture.find("Device health")) + 8}) {
+        reset_counters();
+        lv_tick_inc(400);
+        fixture.sample(65, y, true);
+        fixture.sample(65, y + 30, true);
+        fixture.sample(65, y + 60, true);
+        fixture.sample(65, y + 60, false);
+        EXPECT_EQ(counter("verticals"), 1);
+        EXPECT_EQ(counter("taps"), 0);
+    }
+}
+
+TEST_F(TemplateWidget, RepeatRevisionsAndHideReleaseSnapshots) {
+    unsigned deleted = 0;
+    Fixture fixture(210, 240);
+    auto* first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    lv_obj_add_event_cb(first, [](lv_event_t* event) {
+        ++*static_cast<unsigned*>(lv_event_get_user_data(event));
+    }, LV_EVENT_DELETE, &deleted);
+    lv_obj_scroll_to_y(fixture.body(), 50, LV_ANIM_OFF);
+    for (int i = 0; i < 25; ++i) {
+        ++source_revision;
+        fixture.settle();
+        EXPECT_EQ(fixture.find("Metric 01"), first);
+        EXPECT_EQ(deleted, 0u);
+    }
+    reverse_items = true;
+    ++source_revision;
+    fixture.settle();
+    ASSERT_NE(fixture.body(), nullptr);
+    EXPECT_EQ(deleted, 1u);
+    auto* first_row = lv_obj_get_child(fixture.body(), 0);
+    EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(first_row, 0)), "Metric 20");
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 50);
+    fixture.pad->hide();
+    EXPECT_EQ(label(lv_screen_active(), "Metric 01"), nullptr);
+    save_catalog(catalog_text());
+    save_catalog(catalog_text());
+    fixture.pad->show();
+    fixture.settle();
+    ASSERT_NE(fixture.body(), nullptr);
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 50);
+    source_count = 1;
+    ++source_revision;
+    fixture.settle();
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
+}
+
+TEST_F(TemplateWidget, MissingDeletedAndSourceDiagnostics) {
+    Fixture fixture(210, 240);
+    save_catalog(R"({"schema":1,"templates":[]})");
+    fixture.settle();
+    ASSERT_NE(fixture.find("Template not found"), nullptr);
+    save_catalog(catalog_text());
+    fixture.settle();
+    ASSERT_NE(fixture.find("Metric 20"), nullptr);
+    source_count = 0;
+    ++source_revision;
+    fixture.settle();
+    EXPECT_NE(fixture.find("No metrics available"), nullptr);
+    EXPECT_NE(fixture.find("Device health"), nullptr);
+    source_error = true;
+    ++source_revision;
+    fixture.settle();
+    EXPECT_NE(fixture.find("Source error"), nullptr);
+    EXPECT_NE(fixture.find("Device health"), nullptr);
+}
+
+TEST_F(TemplateWidget, RegisteredDiscoveryFindsAliasesItemStylesAndRemovesDeletedDemand) {
+    Fixture fixture(210, 240);
+    save_catalog(R"({"schema":1,"templates":[{"id":"health_overview","name":"Discovery","view":{"type":"column","children":[{"type":"label","text":"[pad:topic]"},{"type":"overlay","height":20,"children":[{"type":"box","x":"[mqtt:overlay/x]","width":"[ha:sensor.width]","height":10}]},{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[item:title]","style":{"background":"[expr:[ha:sensor.color]>0?\"#112233\":\"#445566\"]","text_color":"[mqtt:item/color]"}}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"[mqtt:unused/topic] [ha:sensor.unused]"}]}}]})");
+    PadBinding alias{};
+    strlcpy(alias.name, "topic", sizeof(alias.name));
+    strlcpy(alias.value, "[expr:[mqtt:header/topic]+[ha:sensor.header]]", sizeof(alias.value));
+    configs[0].bindings[0] = alias;
+    configs[0].binding_count = 1;
+    ASSERT_TRUE(template_reconcile_mqtt());
+    EXPECT_TRUE(template_mqtt_saved("header/topic"));
+    EXPECT_TRUE(template_mqtt_saved("item/color"));
+    EXPECT_TRUE(template_mqtt_saved("overlay/x"));
+    EXPECT_FALSE(template_mqtt_saved("unused/topic"));
+    const auto entities = template_discover_ha();
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.header"), entities.end());
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.color"), entities.end());
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.width"), entities.end());
+    EXPECT_EQ(std::find(entities.begin(), entities.end(), "sensor.unused"), entities.end());
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[]})");
+    ASSERT_TRUE(template_reconcile_mqtt());
+    EXPECT_FALSE(template_mqtt_saved("header/topic"));
+    EXPECT_FALSE(template_mqtt_saved("item/color"));
+    EXPECT_FALSE(template_mqtt_saved("overlay/x"));
+    EXPECT_TRUE(template_discover_ha().empty());
+    configs[0].binding_count = 0;
+}
+
+TEST_F(TemplateWidget, EqualShareRoundingFixedWidthsMinimaAndCrossAlignment) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"sizing","name":"Sizing","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"column","width":20,"children":[{"type":"label","text":"A"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"B"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"C"}]}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"text":"D"},{"type":"label","height":"fill","min_height":10,"text":"E"}]}]}}]})");
+    Consumer consumer(101, 82, "sizing");
+    consumer.poll();
+    ASSERT_NE(consumer.find("C"), nullptr);
+    EXPECT_EQ(lv_obj_get_width(consumer.find("A")), 20);
+    EXPECT_EQ(lv_obj_get_width(consumer.find("B")), 40);
+    EXPECT_EQ(lv_obj_get_width(consumer.find("C")), 39);
+    EXPECT_EQ(lv_obj_get_x(lv_obj_get_parent(consumer.find("B"))), 21);
+    EXPECT_EQ(lv_obj_get_x(lv_obj_get_parent(consumer.find("C"))), 62);
+    EXPECT_EQ(lv_obj_get_height(consumer.find("D")), 33);
+    EXPECT_EQ(lv_obj_get_height(consumer.find("E")), 32);
+    Consumer narrow(41, 82, "sizing");
+    narrow.poll();
+    ASSERT_NE(narrow.find("Layout does not fit"), nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(narrow.find("Layout does not fit")));
+    save_catalog(R"({"schema":1,"templates":[{"id":"aligned","name":"Aligned","view":{"type":"row","style":{"font_size":14,"align":"end"},"children":[{"type":"label","text":"Left"},{"type":"label","text":"Right"}]}}]})");
+    Consumer aligned(101, 82, "aligned");
+    aligned.poll();
+    ASSERT_NE(aligned.find("Left"), nullptr);
+    EXPECT_EQ(lv_obj_get_y(aligned.find("Left")), 66);
+    EXPECT_EQ(lv_obj_get_width(aligned.find("Left")), 51);
+    EXPECT_EQ(lv_obj_get_width(aligned.find("Right")), 50);
+}
+
+TEST_F(TemplateWidget, WeightedFillAndLabelPadding) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"weighted","name":"Weighted","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"label","width":20,"text":"A"},{"type":"label","min_width":10,"weight":1,"text":"B"},{"type":"label","min_width":10,"weight":2,"text":"C"}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"weight":1,"text":"D"},{"type":"label","height":"fill","min_height":10,"weight":2,"text":"E"}]}]}}]})");
+    Consumer weighted(101, 82, "weighted");
+    weighted.poll();
+    ASSERT_NE(weighted.find("E"), nullptr);
+    EXPECT_EQ(lv_obj_get_width(weighted.find("B")), 30);
+    EXPECT_EQ(lv_obj_get_width(weighted.find("C")), 49);
+    EXPECT_EQ(lv_obj_get_height(weighted.find("D")), 25);
+    EXPECT_EQ(lv_obj_get_height(weighted.find("E")), 40);
+
+    save_catalog(R"({"schema":1,"templates":[{"id":"padding","name":"Padding","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","text":"Padded","style":{"padding":4,"border_width":1}}]}}]})");
+    Consumer padded(101, 82, "padding");
+    padded.poll();
+    ASSERT_NE(padded.find("Padded"), nullptr);
+    EXPECT_EQ(lv_obj_get_height(padded.find("Padded")), 26);
+    EXPECT_EQ(lv_obj_get_style_pad_left(padded.find("Padded"), LV_PART_MAIN), 4);
+}
+
+TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","style":{"font_size":14,"background":"#112233"},"children":[{"type":"column","height":"fill","scroll":"vertical","children":[{"type":"overlay","height":60,"style":{"padding":2,"background":"#112233"},"children":[{"type":"box","width":"100%","height":20,"style":{"background":"#FF0000"}},{"type":"box","x":"[var:x]","width":"[var:width]%","height":20,"style":{"background":"[var:overlay_color]"}},{"type":"label","y":30,"height":18,"text":"Marker"}]},{"type":"box","height":100}]}]}}]})");
+    runtime_variable_set("x", "-10");
+    runtime_variable_set("width", "50");
+    runtime_variable_set("overlay_color", "#0000FF");
+    Consumer consumer(100, 80, "overlay");
+    consumer.poll();
+    auto* marker = consumer.find("Marker");
+    ASSERT_NE(marker, nullptr);
+    auto* clip = lv_obj_get_parent(marker);
+    auto* overlay = lv_obj_get_parent(clip);
+    auto* viewport = lv_obj_get_parent(overlay);
+    auto* blue = lv_obj_get_child(clip, 1);
+    EXPECT_EQ(lv_obj_get_width(clip), 96);
+    EXPECT_EQ(lv_obj_get_width(blue), 48);
+    EXPECT_EQ(lv_obj_get_x(blue), -10);
+
+    std::vector<uint8_t> pixels(210 * 240 * 3);
+    std::vector<uint8_t> draw_buffer(210 * 240 * 3);
+    struct Capture { std::vector<uint8_t>* pixels; int width; unsigned flushes = 0; } capture{&pixels, 210};
+    lv_display_set_color_format(fixture.display, LV_COLOR_FORMAT_RGB888);
+    lv_display_set_buffers(fixture.display, draw_buffer.data(), nullptr, draw_buffer.size(),
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_user_data(fixture.display, &capture);
+    lv_display_set_flush_cb(fixture.display, [](lv_display_t* display, const lv_area_t* area, uint8_t* data) {
+        auto* capture = static_cast<Capture*>(lv_display_get_user_data(display));
+        ++capture->flushes;
+        const int stride = lv_draw_buf_width_to_stride(lv_area_get_width(area), LV_COLOR_FORMAT_RGB888);
+        for (int y = area->y1; y <= area->y2; ++y)
+            memcpy(capture->pixels->data() + (y * capture->width + area->x1) * 3,
+                   data + (y - area->y1) * stride, lv_area_get_width(area) * 3);
+        lv_display_flush_ready(display);
+    });
+    ASSERT_TRUE(lv_obj_is_visible(overlay));
+    ASSERT_EQ(lv_obj_get_display(overlay), fixture.display);
+    ASSERT_NE(lv_display_get_refr_timer(fixture.display), nullptr);
+    ASSERT_NE(lv_display_get_buf_active(fixture.display), nullptr);
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(fixture.display);
+    ASSERT_GT(capture.flushes, 0u);
+    lv_area_t area;
+    lv_obj_get_coords(overlay, &area);
+    const auto rgb = [&](int x, int y) {
+        const size_t index = (y * 210 + x) * 3;
+        return (unsigned(pixels[index + 2]) << 16) | (unsigned(pixels[index + 1]) << 8) | pixels[index];
+    };
+    EXPECT_EQ(rgb(area.x1 + 1, area.y1 + 5), 0x112233u);
+    EXPECT_EQ(rgb(area.x1 + 3, area.y1 + 5), 0x0000ffu);
+    EXPECT_EQ(rgb(area.x1 + 50, area.y1 + 5), 0xff0000u);
+
+    runtime_variable_set("overlay_color", "invalid");
+    for (const char* invalid : {"---", "nan", "4097", "-1"}) {
+        runtime_variable_set("width", invalid);
+        consumer.poll();
+        EXPECT_TRUE(lv_obj_is_hidden(blue)) << invalid;
+        EXPECT_FALSE(lv_obj_is_hidden(marker));
+        EXPECT_EQ(consumer.find("Binding error"), nullptr);
+    }
+    runtime_variable_set("width", "0");
+    consumer.poll();
+    EXPECT_TRUE(lv_obj_is_hidden(blue));
+    runtime_variable_set("width", "75");
+    runtime_variable_set("overlay_color", "#0000FF");
+    runtime_variable_set("x", "15");
+    consumer.poll();
+    EXPECT_FALSE(lv_obj_is_hidden(blue));
+    EXPECT_EQ(lv_obj_get_width(blue), 72);
+    EXPECT_EQ(lv_obj_get_x(blue), 15);
+    const int before = top(overlay);
+    lv_obj_scroll_to_y(viewport, 30, LV_ANIM_OFF);
+    EXPECT_EQ(top(overlay), before - 30);
+    consumer.poll();
+    EXPECT_EQ(lv_obj_get_scroll_y(viewport), 30);
+    EXPECT_EQ(top(overlay), before - 30);
+    lv_display_set_flush_cb(fixture.display, [](lv_display_t* display, const lv_area_t*, uint8_t*) {
+        lv_display_flush_ready(display);
+    });
+    lv_display_set_user_data(fixture.display, nullptr);
+}
+
+TEST_F(TemplateWidget, CalendarOverlayExpressionsAndFallback) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"calendar","name":"Calendar","view":{"type":"column","children":[{"type":"overlay","height":100,"children":[{"type":"row","width":"100%","height":100,"children":[{"type":"label","text":"Grid"}]},{"type":"box","x":"[expr:([var:day]-1)*100/7;%.2f]%","y":"[expr:(([var:hour]*60+[var:minute])-540)*48/60;%.0f]","width":"[var:missing_overlay_width|25]%","height":8}]}]}}]})");
+    runtime_variable_set("day", "4");
+    runtime_variable_set("hour", "10");
+    runtime_variable_set("minute", "30");
+    Consumer consumer(100, 120, "calendar");
+    consumer.poll();
+    auto* grid = consumer.find("Grid");
+    ASSERT_NE(grid, nullptr);
+    auto* clip = lv_obj_get_parent(lv_obj_get_parent(grid));
+    auto* dot = lv_obj_get_child(clip, 1);
+    EXPECT_EQ(lv_obj_get_x(dot), 43);
+    EXPECT_EQ(lv_obj_get_y(dot), 72);
+    EXPECT_EQ(lv_obj_get_width(dot), 25);
+    runtime_variable_set("day", "7");
+    runtime_variable_set("minute", "45");
+    consumer.poll();
+    EXPECT_EQ(lv_obj_get_x(dot), 86);
+    EXPECT_EQ(lv_obj_get_y(dot), 84);
+}
+
+TEST_F(TemplateWidget, TwoVisibleConsumersAdvanceAndReleaseIndependently) {
+    Fixture fixture(210, 240);
+    Consumer second(210, 240);
+    second.poll();
+    ASSERT_NE(fixture.find("Metric 20"), nullptr);
+    ASSERT_NE(second.find("Metric 20"), nullptr);
+    for (int i = 0; i < 12; ++i) {
+        ++source_revision;
+        fixture.settle();
+        second.poll();
+    }
+    fixture.pad->hide();
+    save_catalog(catalog_text());
+    second.poll();
+    save_catalog(catalog_text());
+    second.poll();
+    ASSERT_NE(second.find("Metric 20"), nullptr);
+    second.type->onHide(&second.tile.widget_state);
+    EXPECT_EQ(second.find("Metric 01"), nullptr);
+    save_catalog(catalog_text());
+    save_catalog(catalog_text());
+    second.type->onShow(&second.tile.widget_state);
+    second.poll();
+    ASSERT_NE(second.find("Metric 20"), nullptr);
+}
+
+TEST_F(TemplateWidget, ConsumerAliasValidationAndItemScopedStyles) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    const char* text = R"({"schema":1,"templates":[{"id":"aliased","name":"Aliases","view":{"type":"column","children":[{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[pad:title]","style":{"text_color":"[pad:color]"}}}]}}]})";
+    save_catalog(text);
+    PadBinding aliases[2]{};
+    strlcpy(aliases[0].name, "title", sizeof(aliases[0].name));
+    strlcpy(aliases[0].value, "[item:title]", sizeof(aliases[0].value));
+    strlcpy(aliases[1].name, "color", sizeof(aliases[1].name));
+    strlcpy(aliases[1].value, "[expr:[item:id]==\"metric_01\"?\"#112233\":\"#445566\"]", sizeof(aliases[1].value));
+    Consumer good(210, 700, "aliased", aliases, 2);
+    Consumer bad(210, 700, "aliased");
+    good.poll();
+    bad.poll();
+    ASSERT_NE(good.find("Metric 01"), nullptr);
+    ASSERT_NE(bad.find("Binding error"), nullptr);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(good.find("Metric 01"), LV_PART_MAIN)) & 0xffffff, 0x112233u);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(good.find("Metric 02"), LV_PART_MAIN)) & 0xffffff, 0x445566u);
+    // A changed alias is checked on re-entry even with the same catalog.
+    bad.type->onHide(&bad.tile.widget_state);
+    bad.tile.pad_bindings = aliases;
+    bad.tile.pad_binding_count = 2;
+    bad.type->onShow(&bad.tile.widget_state);
+    bad.poll();
+    ASSERT_NE(bad.find("Metric 01"), nullptr);
+    save_catalog(text);
+    good.poll();
+    bad.poll();
+    ASSERT_NE(good.find("Metric 20"), nullptr);
+}
+
+TEST_F(TemplateWidget, ReplacementScrollIdentityAndTemplateRenameReset) {
+    Fixture fixture(210, 240);
+    auto* body = fixture.body();
+    ASSERT_NE(body, nullptr);
+    lv_obj_scroll_to_y(body, 50, LV_ANIM_OFF);
+    save_catalog(catalog_text());
+    fixture.settle();
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 50);
+    JsonDocument document;
+    ASSERT_FALSE(deserializeJson(document, catalog_text(), DeserializationOption::NestingLimit(24)));
+    auto view = document["templates"][1]["view"];
+    // Move the viewport by inserting an authored sibling, retaining its source.
+    auto children = view["children"].as<JsonArray>();
+    auto extra = children.add<JsonObject>();
+    extra["type"] = "box";
+    extra["height"] = 1;
+    JsonDocument copy;
+    copy.set(children[2]);
+    children[2].set(extra);
+    children[3].set(copy.as<JsonObjectConst>());
+    std::string replacement;
+    serializeJson(document, replacement);
+    save_catalog(replacement);
+    fixture.settle();
+    ASSERT_NE(fixture.body(), nullptr);
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
+    lv_obj_scroll_to_y(fixture.body(), 50, LV_ANIM_OFF);
+    document["templates"][1]["view"]["children"][3]["children"][0]["source"] = "[pad:pads]";
+    document["templates"][1]["view"]["children"][3]["children"][0]["item"]["children"][1]["text"] = "124 KiB";
+    replacement.clear();
+    serializeJson(document, replacement);
+    save_catalog(replacement);
+    fixture.settle();
+    ASSERT_NE(fixture.body(), nullptr);
+    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
+    document["templates"][1]["id"] = "renamed";
+    replacement.clear();
+    serializeJson(document, replacement);
+    save_catalog(replacement);
+    fixture.settle();
+    EXPECT_NE(fixture.find("Template not found"), nullptr);
+}
+
+TEST_F(TemplateWidget, AllocationFailureCleansPartialTreesAndHiddenGenerations) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    // Warm the reusable source service slot before measuring live ownership.
+    { Consumer warm(210, 240); warm.poll(); }
+    list_source_loop();
+    const size_t baseline = allocations.size();
+    for (size_t failure : {size_t(0), size_t(1), size_t(3), size_t(8)}) {
+        fail_after = failure;
+        {
+            Consumer consumer(210, 240);
+            consumer.poll();
+            fail_after = SIZE_MAX;
+            auto* error = consumer.find("Template allocation error");
+            ASSERT_NE(error, nullptr) << failure;
+            EXPECT_FALSE(lv_obj_is_hidden(error)) << failure;
+        }
+        list_source_loop();
+        EXPECT_EQ(allocations.size(), baseline) << failure;
+    }
+    {
+        Consumer consumer(210, 240);
+        for (int i = 0; i < 8; ++i) list_source_loop();
+        fail_after = 3;
+        consumer.type->tick(consumer.tile.obj, &consumer.tile.widget_cfg, &consumer.tile.widget_state);
+        fail_after = SIZE_MAX;
+        auto* error = consumer.find("Template allocation error");
+        ASSERT_NE(error, nullptr);
+        EXPECT_FALSE(lv_obj_is_hidden(error));
+    }
+    list_source_loop();
+    EXPECT_EQ(allocations.size(), baseline);
+    save_catalog(catalog_text());
+    save_catalog(catalog_text());
+}
+
+TEST_F(TemplateWidget, RuntimeOverflowIsNotUnavailableAndCatalogStatesTransitionAtGenerationZero) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"text","name":"Text","view":{"type":"column","children":[{"type":"label","text":"[var:wide][var:wide]"}]}}]})");
+    const std::string wide(100, 'x');
+    runtime_variable_set("wide", wide.c_str());
+    {
+        Consumer consumer(210, 240, "text");
+        consumer.poll();
+        auto* error = consumer.find("Binding error");
+        ASSERT_NE(error, nullptr);
+        EXPECT_FALSE(lv_obj_is_hidden(error));
+        runtime_variable_set("wide", "Restored");
+        consumer.poll();
+        ASSERT_NE(consumer.find("RestoredRestored"), nullptr);
+        EXPECT_TRUE(lv_obj_is_hidden(error));
+    }
+    template_catalog_service_reset_for_test();
+    Consumer consumer(210, 240, "text");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Loading"), nullptr);
+    LittleFS.files["/config/templates.json"] = {'b','a','d'};
+    LittleFS.files.erase("/config/templates.json.bak");
+    template_catalog_service_init();
+    consumer.poll();
+    auto* unavailable = consumer.find("Catalog unavailable");
+    ASSERT_NE(unavailable, nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(unavailable));
+}
+
+TEST_F(TemplateWidget, InvalidResolvedColorsFailAndRecoverWithoutReplacingObjects) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"color","name":"Color","view":{"type":"column","children":[{"type":"label","text":"Value","style":{"background":"[var:color]"}}]}}]})");
+    runtime_variable_set("color", "#112233");
+    Consumer consumer(210, 240, "color");
+    consumer.poll();
+    auto* value = consumer.find("Value");
+    ASSERT_NE(value, nullptr);
+    runtime_variable_set("color", "not-a-color");
+    consumer.poll();
+    auto* error = consumer.find("Binding error");
+    ASSERT_NE(error, nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(error));
+    runtime_variable_set("color", "transparent");
+    consumer.poll();
+    EXPECT_EQ(consumer.find("Value"), value);
+    EXPECT_TRUE(lv_obj_is_hidden(error));
+    EXPECT_EQ(lv_obj_get_style_bg_opa(value, LV_PART_MAIN), LV_OPA_TRANSP);
+}
+#else
+TEST_F(TemplateWidget, NoTouchFittingContentWorksAndOverflowIsExplicit) {
+    Fixture fixture(210, 240);
+    auto* error = fixture.find("Layout does not fit");
+    ASSERT_NE(error, nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(error));
+    source_count = 2;
+    ++source_revision;
+    fixture.settle();
+    ASSERT_NE(fixture.find("Metric 02"), nullptr);
+    EXPECT_TRUE(lv_obj_is_hidden(error));
+    EXPECT_EQ(fixture.find("Metric 20"), nullptr);
+}
+
+TEST_F(TemplateWidget, NoTouchOverlayFitsAndRecovers) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":1,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","children":[{"type":"overlay","height":40,"children":[{"type":"label","width":"[var:width]%","height":20,"text":"Dot"}]}]}}]})");
+    runtime_variable_set("width", "50");
+    Consumer consumer(100, 80, "overlay");
+    consumer.poll();
+    auto* label = consumer.find("Dot");
+    ASSERT_NE(label, nullptr);
+    EXPECT_EQ(lv_obj_get_width(label), 50);
+    runtime_variable_set("width", "invalid");
+    consumer.poll();
+    EXPECT_TRUE(lv_obj_is_hidden(label));
+    runtime_variable_set("width", "75");
+    consumer.poll();
+    EXPECT_FALSE(lv_obj_is_hidden(label));
+    EXPECT_EQ(lv_obj_get_width(label), 75);
+}
+#endif

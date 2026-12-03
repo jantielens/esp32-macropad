@@ -1580,6 +1580,30 @@ The portal applies the complete Recipe schema before saving. See the
 [recipe catalog sample](../samples/recipe-catalog.json) for Pomodoro and Home
 Energy definitions, and an Alarm Clock with Schedule and Behavior follow-up links.
 
+### Template Widget Catalog
+
+Display, PSRAM, and filesystem builds expose the Template widget catalog at
+`/config/templates.json`. `GET /api/templates` returns the saved validated
+document; before the first save it returns the empty schema-1 envelope. An
+invalid or unreadable catalog without a valid recovery copy is an error, not
+an empty success. `POST /api/templates` validates and replaces the complete
+document without rebooting.
+
+| Method | Path              | Description                                                     |
+|--------|-------------------|-----------------------------------------------------------------|
+| `GET`  | `/api/templates`  | Return the saved catalog, or the empty envelope before first save |
+| `POST` | `/api/templates`  | Validate and replace the complete catalog without rebooting     |
+
+The catalog body is limited to 32 KiB. Invalid JSON or schema returns `400`,
+oversized input returns `413`, conflicting save or storage activity returns
+`409`, unavailable memory/resources returns `503`, and unreadable/storage
+failures return `500`. Successful saves return a generation; backup cleanup
+pending is reported as a successful save with a warning. Pad JSON stores only
+`widget_type: "template"` and `widget_template_id`. Pad export/import preserves
+that ID but does not include the catalog; download and restore the catalog
+separately through **Pads > Widget Templates**. Uploaded font assets also
+remain separate.
+
 ### Extensions
 
 The button editor's Extension widget stores `extension_upscale` (integer 1 to

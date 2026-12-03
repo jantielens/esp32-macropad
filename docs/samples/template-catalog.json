@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "templates": [
+    {
+      "id": "scalar_dashboard",
+      "name": "Scalar dashboard",
+      "view": {
+        "type": "column",
+        "style": {
+          "padding": 6,
+          "gap": 6,
+          "border_width": 1,
+          "border_color": "#808080",
+          "radius": 4
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "[time:%H:%M|Waiting for time]",
+            "style": {
+              "font_size": 24
+            }
+          },
+          {
+            "type": "label",
+            "text": "Heap: [expr:[health:heap_free]/1024;%.0f] KiB"
+          },
+          {
+            "type": "label",
+            "text": "Counter: [var:counter|0]"
+          }
+        ]
+      }
+    },
+    {
+      "id": "health_overview",
+      "name": "Device health",
+      "view": {
+        "type": "column",
+        "style": {
+          "padding": 6,
+          "gap": 6,
+          "border_width": 1,
+          "border_color": "#808080",
+          "radius": 4
+        },
+        "children": [
+          {
+            "type": "row",
+            "wrap": true,
+            "style": {
+              "gap": 6
+            },
+            "children": [
+              {
+                "type": "label",
+                "min_width": 88,
+                "text": "Device health"
+              },
+              {
+                "type": "label",
+                "min_width": 72,
+                "text": "[var:status|Ready]"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "height": 1,
+            "style": {
+              "background": "#808080"
+            }
+          },
+          {
+            "type": "column",
+            "height": "fill",
+            "min_height": 16,
+            "scroll": "vertical",
+            "style": {
+              "gap": 6
+            },
+            "children": [
+              {
+                "type": "repeat",
+                "source": "[health:metrics]",
+                "empty_text": "No metrics available",
+                "item": {
+                  "type": "row",
+                  "wrap": true,
+                  "style": {
+                    "gap": 8
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "min_width": 80,
+                      "text": "[item:title]"
+                    },
+                    {
+                      "type": "label",
+                      "min_width": 64,
+                      "text": "[item:value|Unavailable] [item:unit|]"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "saved_pads",
+      "name": "Saved pads",
+      "view": {
+        "type": "column",
+        "style": {
+          "padding": 6,
+          "gap": 6
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Saved pads",
+            "style": {
+              "font_size": 18
+            }
+          },
+          {
+            "type": "column",
+            "height": "fill",
+            "min_height": 16,
+            "scroll": "vertical",
+            "style": {
+              "gap": 4
+            },
+            "children": [
+              {
+                "type": "repeat",
+                "source": "[pad:pads]",
+                "empty_text": "No saved pads",
+                "item": {
+                  "type": "label",
+                  "text": "[item:title]"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

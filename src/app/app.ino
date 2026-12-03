@@ -68,6 +68,9 @@
 #include "list_source_health.h"
 #include "list_source_pads.h"
 #include "list_source_voice_notes.h"
+#if HAS_PSRAM && HAS_FILESYSTEM
+#include "template_catalog_service.h"
+#endif
 #include "time_binding.h"
 #include "timer_config.h"
 #include "pad_config.h"
@@ -340,6 +343,9 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	image_library_runtime_init();
 		#endif
 	binding_builtin_schemes_init();
+	#if HAS_PSRAM && HAS_FILESYSTEM
+	template_catalog_service_init();
+	#endif
 	timer_config_init();
 	#endif
 	#if ALARM_ENABLED
@@ -921,6 +927,21 @@ void loop()
 
 	#if HAS_DISPLAY && HAS_PSRAM
 	list_source_loop();
+	#if HAS_FILESYSTEM
+	template_catalog_service_loop();
+	#if HAS_MQTT
+	static uint32_t reconciled_catalog_generation = 0;
+	static uint32_t catalog_reconcile_attempt_ms = 0;
+	const uint32_t catalog_generation = template_catalog_service_generation();
+	if (catalog_generation && catalog_generation != reconciled_catalog_generation &&
+	    mqtt_sub_store_active() && !ota_activity_is_active() &&
+	    uint32_t(millis() - catalog_reconcile_attempt_ms) >= 1000) {
+		catalog_reconcile_attempt_ms = millis();
+		if (mqtt_sub_store_subscribe_all()) reconciled_catalog_generation = catalog_generation;
+		else LOGW("Templates", "Catalog resource reconciliation deferred");
+	}
+	#endif
+	#endif
 	#if HAS_VOICE_NOTES
 	voice_notes_loaded_loop();
 	#endif

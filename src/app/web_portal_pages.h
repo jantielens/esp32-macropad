@@ -43,6 +43,9 @@ void handlePortalLiveMicrophoneJS(AsyncWebServerRequest *request);
 #if HAS_AUDIO_INPUT
 void handlePortalMicrophoneJS(AsyncWebServerRequest *request);
 #endif
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+void handlePortalTemplatesJS(AsyncWebServerRequest *request);
+#endif
 #if HAS_CAMERA
 void handlePortalCameraJS(AsyncWebServerRequest *request);
 void handlePortalCameraCSS(AsyncWebServerRequest *request);

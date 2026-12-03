@@ -43,6 +43,7 @@ enum BindingResolverStatus : uint8_t {
     BINDING_RESOLVER_RESOLVED,
     BINDING_RESOLVER_UNAVAILABLE,
     BINDING_RESOLVER_UNKNOWN,
+    BINDING_RESOLVER_OVERFLOW,
 };
 
 typedef BindingResolverStatus (*binding_resolver_fn)(const char* params, char* out,
@@ -331,6 +332,10 @@ bool binding_template_well_formed(const char* templ);
 bool binding_template_resolve(const char* templ, char* out, size_t out_len);
 // Dialog/action safety path: reject resolver failures and truncated output.
 bool binding_template_resolve_checked(const char* templ, char* out, size_t out_len);
+// Allow unavailable values to render their normal fallback, but reject unknown
+// bindings and output or intermediate-buffer overflow.
+bool binding_template_resolve_display(const char* templ, char* out, size_t out_len);
+bool binding_template_display_resolution_active();
 // True while resolving a checked action or dialog parameter, including aliases.
 bool binding_template_checked_resolution_active();
 

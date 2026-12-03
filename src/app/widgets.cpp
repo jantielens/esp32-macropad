@@ -14,6 +14,9 @@
 #include "widgets/option_selector_config.cpp"
 #if HAS_PSRAM
 #include "widgets/list_config.cpp"
+#if HAS_FILESYSTEM
+#include "widgets/template_config.cpp"
+#endif
 #endif
 #include "widget_modules.h"
 

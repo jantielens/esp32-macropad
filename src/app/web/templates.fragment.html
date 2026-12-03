@@ -1,0 +1,21 @@
+<section id="templates-root">
+  <div class="section-header">
+    <h2><span class="portal-icon" aria-hidden="true">widgets</span>Widget Templates</h2>
+    <p>Edit the complete Template widget catalog stored on this device.</p>
+  </div>
+  <section class="card mb-3">
+    <div class="card-body">
+      <label for="templates-json">Catalog JSON</label>
+      <textarea id="templates-json" class="form-control" rows="20" spellcheck="false"
+                aria-describedby="templates-byte-count templates-syntax templates-node-count templates-status"></textarea>
+      <div id="templates-byte-count" class="form-text">0 / 32768 bytes</div>
+      <div id="templates-syntax" class="form-text" aria-live="polite"></div>
+      <div id="templates-node-count" class="form-text"></div>
+      <div id="templates-status" class="form-text mt-2" role="status" aria-live="polite"></div>
+      <div class="d-flex gap-2 mt-3">
+        <button type="button" id="templates-save" class="btn btn-primary">Save Catalog</button>
+        <button type="button" id="templates-download" class="btn btn-outline-secondary">Download Saved Catalog</button>
+      </div>
+    </div>
+  </section>
+</section>

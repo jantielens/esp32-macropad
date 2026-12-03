@@ -97,7 +97,7 @@ static char* split_format(char* buf) {
 // with embedded quotes and backslashes escaped.
 // Returns true on success, false if any binding is unresolved (out = "---").
 
-static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
+static bool resolve_and_quote(const char* expr, char* out, size_t out_len, bool* overflow) {
     size_t wp = 0;
     const char* p = expr;
     bool in_quotes = false;
@@ -107,7 +107,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
         if (*p == '\\' && in_quotes && *(p + 1)) {
             // Escape sequence inside user-written string — copy both chars
             if (wp + 2 > out_len - 1) {
-                if (checked) return false;
+                if (checked) { *overflow = true; return false; }
                 break;
             }
             out[wp++] = *p++;
@@ -130,7 +130,10 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             // Extract and resolve the token
             size_t tok_len = (size_t)(p - tok_start);
             char token[BINDING_TEMPLATE_MAX_LEN];
-            if (checked && (depth != 0 || tok_len >= sizeof(token))) return false;
+            if (checked && (depth != 0 || tok_len >= sizeof(token))) {
+                *overflow = tok_len >= sizeof(token);
+                return false;
+            }
             if (tok_len >= sizeof(token)) tok_len = sizeof(token) - 1;
             memcpy(token, tok_start, tok_len);
             token[tok_len] = '\0';
@@ -155,7 +158,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             if (is_numeric) {
                 size_t rlen = strlen(resolved);
                 if (wp + rlen >= out_len) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 memcpy(out + wp, resolved, rlen);
@@ -163,7 +166,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             } else {
                 // Wrap in quotes, escaping embedded " and backslash
                 if (wp >= out_len - 1) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 out[wp++] = '"';
@@ -171,16 +174,16 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
                 for (; *r && wp < out_len - 2; r++) {
                     if (*r == '"' || *r == '\\') {
                         if (wp + 2 >= out_len - 1) {
-                            if (checked) return false;
+                            if (checked) { *overflow = true; return false; }
                             break;
                         }
                         out[wp++] = '\\';
                     }
                     out[wp++] = *r;
                 }
-                if (checked && *r) return false;
+                if (checked && *r) { *overflow = true; return false; }
                 if (wp >= out_len - 1) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 out[wp++] = '"';
@@ -190,6 +193,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
         }
     }
     out[wp] = '\0';
+    if (checked && *p) *overflow = true;
     return !checked || !*p;
 }
 
@@ -217,9 +221,11 @@ static BindingResolverStatus expr_binding_resolve(const char* params, char* out,
 
     // Step 1: Resolve inner bindings, auto-quoting non-numeric text values
     char resolved[BINDING_TEMPLATE_MAX_LEN];
-    if (!resolve_and_quote(buf, resolved, sizeof(resolved))) {
+    bool overflow = false;
+    if (!resolve_and_quote(buf, resolved, sizeof(resolved), &overflow)) {
         snprintf(out, out_len, "---");
-        return BINDING_RESOLVER_UNAVAILABLE;
+        return overflow && binding_template_display_resolution_active()
+            ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
     }
 
     // Step 2: Evaluate the expression

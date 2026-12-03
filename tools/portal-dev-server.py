@@ -169,6 +169,8 @@ def reset_pad_fixtures(server, scenario="normal"):
     server.mock_voice_retry = False
     server.mock_voice_cooldown = False
     server.mock_recipe_catalog = json.loads((SCRIPT_DIR.parent / "docs/samples/recipe-catalog.json").read_text(encoding="utf-8"))
+    server.mock_template_catalog = json.loads((SCRIPT_DIR.parent / "docs/samples/template-catalog.json").read_text(encoding="utf-8"))
+    server.mock_template_generation = 1
     server.mock_alarms = {"action_format_version": 1, "config_reset": False, "lateness_minutes": 360, "1": {"enabled": False, "hour": 7, "minute": 0, "weekdays": 62,
                                "snooze_minutes": 9, "auto_dismiss_minutes": 30,
                                "on_ring": [], "on_stop": []}}
@@ -407,6 +409,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_file(APP_WEB_DIR / "portal_fonts.js")
             else:
                 self.send_error(404, "Fonts unavailable")
+        elif path == "/portal_templates.js":
+            if self._template_catalog_available():
+                self._serve_file(APP_WEB_DIR / "portal_templates.js")
+            else:
+                self.send_error(404, "Templates unavailable")
         elif path == "/portal_alarms.js":
             if not self._alarm_capable():
                 self.send_error(404, "Alarm unavailable")
@@ -587,6 +594,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json(self._device_info("catalog" in query))
         elif path == "/api/recipes/catalog":
             self._serve_json(self.server.mock_recipe_catalog)
+        elif path == "/api/templates":
+            if not self._template_catalog_available():
+                self._serve_json({"success": False, "message": "Template catalog unavailable",
+                                  "code": "catalog_unavailable"}, 404)
+            elif self.server.scenario == "load-error":
+                self._serve_json({"success": False, "message": "Mock template catalog read failure",
+                                  "code": "catalog_unavailable"}, 503)
+            else:
+                self._serve_json(self.server.mock_template_catalog)
         elif path == "/api/component/timezone/catalog":
             source = (SCRIPT_DIR.parent / "src/app/time_service.cpp").read_text(encoding="utf-8")
             entries = re.findall(r'\{"([^"\n]+)", "([^"\n]+)"\}', source)
@@ -1003,6 +1019,35 @@ class PortalHandler(SimpleHTTPRequestHandler):
         query = parse_qs(parsed.query)
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length else b""
+
+        if path == "/api/templates":
+            if not self._template_catalog_available():
+                self._serve_json({"success": False, "message": "Template catalog unavailable",
+                                  "code": "catalog_unavailable"}, 404)
+                return
+            if len(body) > 32768:
+                self._serve_json({"success": False, "message": "Template catalog exceeds 32 KiB",
+                                  "code": "input_limit"}, 413)
+                return
+            if self.server.scenario == "save-error":
+                self._serve_json({"success": False, "message": "Mock template catalog save failure",
+                                  "code": "storage_failed"}, 500)
+                return
+            try:
+                catalog = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                self._serve_json({"success": False, "message": "Template catalog is not valid JSON",
+                                  "code": "invalid_json"}, 400)
+                return
+            if (not isinstance(catalog, dict) or type(catalog.get("schema")) is not int or
+                    catalog["schema"] != 1 or not isinstance(catalog.get("templates"), list)):
+                self._serve_json({"success": False, "message": "Invalid template catalog envelope",
+                                  "code": "invalid_schema"}, 400)
+                return
+            self.server.mock_template_catalog = catalog
+            self.server.mock_template_generation += 1
+            self._serve_json({"success": True, "generation": self.server.mock_template_generation})
+            return
 
         if path in ("/api/component/voice-notes/process", "/api/component/voice-notes/retranscribe",
                     "/api/component/voice-notes/regenerate"):
@@ -1818,6 +1863,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._profile() == "reterminal-sticky-interactive":
             flags = {"HAS_DISPLAY", "HAS_MQTT", "HAS_AUTO_SHUTDOWN"}
         if "HAS_DISPLAY" in flags:
+            flags.add("HAS_FILESYSTEM")
             flags.update(("HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET"))
             info = self._device_info()
             if info.get("psram_size", 0) > 0:
@@ -1828,6 +1874,10 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._profile() == "jc3248w535":
             flags.discard("HAS_SOUND_PLAYER")
         return flags
+
+    def _template_catalog_available(self):
+        return self._profile() in ("esp32-p4-lcd4b", "jc3248w535",
+                                   "crowpanel-4.2-interactive", "reterminal-sticky-interactive")
 
     def _serve_bundle(self, manifest, content_type):
         files = []
@@ -1915,6 +1965,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 if profile in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                     next(item for item in category["items"] if item["id"] == "pad-editor")["portal_script"] = "/portal-external-data.js"
                 category["items"].append({"id": "dialog-appearance", "display_name": "Dialog appearance"})
+                if self._template_catalog_available():
+                    category["items"].append({"id": "templates", "display_name": "Widget Templates",
+                                              "portal_script": "/portal_templates.js"})
             if category["id"] == "connectivity" and profile in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                 category["items"].append({"id": "external-data", "display_name": "External Data",
                                           "portal_script": "/portal-external-data.js"})
@@ -2034,6 +2087,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     widget for widget in self.server.pad_fixture["widget_catalog"]
                     if widget.get("type") != "slider" or info["has_touch"]
                 ]
+                if self._template_catalog_available():
+                    info["widget_catalog"].append({"type": "template", "name": "Template", "icon": "widgets"})
                 info["list_sources"] = [
                     source for source in self.server.pad_fixture["list_sources"]
                     if source["token"] != "[voice_note:recent_notes]"

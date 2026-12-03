@@ -74,35 +74,58 @@ bool storage_write_verified(const char* path, const uint8_t* data, size_t length
     return true;
 }
 
-bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) {
+StorageReplaceResult storage_write_atomic_detailed(const char* path, const uint8_t* data,
+                                                   size_t length, bool recover_backup,
+                                                   bool* backup_recovered) {
+    if (backup_recovered) *backup_recovered = false;
     const StorageMutationGuard guard;
-    if (!guard) return false;
+    if (!guard) return StorageReplaceResult::ActivityBusy;
     char temporary[112], backup[112];
     if (snprintf(temporary, sizeof(temporary), "%s.tmp", path) >= (int)sizeof(temporary) ||
-        snprintf(backup, sizeof(backup), "%s.bak", path) >= (int)sizeof(backup)) return false;
-    if (Storage.exists(backup) && !Storage.exists(path) && !Storage.rename(backup, path)) {
+        snprintf(backup, sizeof(backup), "%s.bak", path) >= (int)sizeof(backup))
+        return StorageReplaceResult::Failed;
+    if (recover_backup) {
+        if (!Storage.exists(backup) ||
+            (Storage.exists(path) && !Storage.remove(path)) ||
+            !Storage.rename(backup, path)) {
+            LOGE(TAG, "Failed to recover validated backup for %s", path);
+            return StorageReplaceResult::RecoveryFailed;
+        }
+        if (backup_recovered) *backup_recovered = true;
+    } else if (Storage.exists(backup) && !Storage.exists(path) && !Storage.rename(backup, path)) {
         LOGE(TAG, "Failed to recover %s before replacement", path);
-        return false;
+        return StorageReplaceResult::RecoveryFailed;
     }
     if ((Storage.exists(temporary) && !Storage.remove(temporary)) ||
         (Storage.exists(backup) && !Storage.remove(backup)) ||
-        !storage_write_verified(temporary, data, length)) return false;
+        !storage_write_verified(temporary, data, length)) return StorageReplaceResult::Failed;
+#if defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
+    if (ota_activity_is_active()) {
+        Storage.remove(temporary);
+        return StorageReplaceResult::ActivityBusy;
+    }
+#endif
     const bool had_previous = Storage.exists(path);
     if (had_previous && !Storage.rename(path, backup)) {
         Storage.remove(temporary);
-        return false;
+        return StorageReplaceResult::Failed;
     }
     if (!Storage.rename(temporary, path)) {
-        if (had_previous && !Storage.rename(backup, path))
+        const bool restored = !had_previous || Storage.rename(backup, path);
+        if (!restored)
             LOGE(TAG, "Failed to restore %s after replacement error", path);
         Storage.remove(temporary);
-        return false;
+        return restored ? StorageReplaceResult::Failed : StorageReplaceResult::RecoveryFailed;
     }
     if (had_previous && !Storage.remove(backup)) {
         LOGE(TAG, "Replacement succeeded but backup cleanup failed: %s", backup);
-        return false;
+        return StorageReplaceResult::CommittedCleanupPending;
     }
-    return true;
+    return StorageReplaceResult::Committed;
+}
+
+bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) {
+    return storage_write_atomic_detailed(path, data, length) == StorageReplaceResult::Committed;
 }
 
 bool storage_mount() {

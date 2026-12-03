@@ -85,7 +85,7 @@ static BindingResolverStatus mock_health_resolve(const char* params, char* out, 
 static BindingResolverStatus mock_loaded_resolve(const char* params, char* out, size_t out_len) {
     const std::string value = strcmp(params, "long") == 0 ? std::string(220, 'x') : "[item:id]";
     if (binding_template_checked_resolution_active() && value.size() >= out_len)
-        return BINDING_RESOLVER_UNAVAILABLE;
+        return BINDING_RESOLVER_OVERFLOW;
     snprintf(out, out_len, "%s", value.c_str());
     return BINDING_RESOLVER_RESOLVED;
 }
@@ -215,6 +215,15 @@ static void test_checked_loaded_alias() {
     if (!binding_template_resolve_checked("[pad:long|fallback]", out, sizeof(out)) ||
         strcmp(out, "fallback") != 0) {
         printf("  FAIL [checked alias uses explicit fallback]\n");
+        ++g_fail;
+    } else ++g_pass;
+    if (binding_template_resolve_display("[pad:long]", out, sizeof(out)) ||
+        binding_template_resolve_display("[pad:long|fallback]", out, sizeof(out))) {
+        printf("  FAIL [display alias rejects oversized source]\n");
+        ++g_fail;
+    } else ++g_pass;
+    if (!binding_template_resolve_display("[pad:short]", out, sizeof(out))) {
+        printf("  FAIL [display alias accepts resolved source]\n");
         ++g_fail;
     } else ++g_pass;
     pad_binding_set_page(nullptr);

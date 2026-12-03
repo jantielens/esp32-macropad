@@ -42,16 +42,17 @@ bool binding_value_parse_params(const char* params,
     return copy_part(second + 1, strlen(second + 1), format, format_len) && fits;
 }
 
-bool binding_value_extract_json(const char* payload, const char* path, char* out, size_t out_len) {
-    if (!payload || !path || !out || out_len == 0) return false;
+BindingValueExtractResult binding_value_extract_json_result(const char* payload, const char* path,
+                                                            char* out, size_t out_len) {
+    if (!payload || !path || !out || out_len == 0) return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     if (path[0] == '.' && path[1] == '\0') {
-        return copy_value(payload, out, out_len);
+        return copy_value(payload, out, out_len) ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     }
 
     BasicJsonDocument<PsramJsonAllocator> doc(2048);
     if (deserializeJson(doc, payload)) {
         copy_value(payload, out, out_len);
-        return false;
+        return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     }
 
     JsonVariant value = doc.as<JsonVariant>();
@@ -66,23 +67,30 @@ bool binding_value_extract_json(const char* payload, const char* path, char* out
     }
     if (value.isNull()) {
         out[0] = '\0';
-        return false;
+        return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     }
     if (value.is<const char*>()) {
-        return copy_value(value.as<const char*>(), out, out_len);
+        return copy_value(value.as<const char*>(), out, out_len)
+            ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else if (value.is<float>() || value.is<double>()) {
         const int length = snprintf(out, out_len, "%g", value.as<double>());
-        return length >= 0 && (size_t)length < out_len;
+        return length < 0 ? BINDING_VALUE_EXTRACT_UNAVAILABLE
+            : (size_t)length < out_len ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else if (value.is<bool>()) {
-        return copy_value(value.as<bool>() ? "true" : "false", out, out_len);
+        return copy_value(value.as<bool>() ? "true" : "false", out, out_len)
+            ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else {
         const size_t written = serializeJson(value, out, out_len);
         if (written == out_len) {
             out[out_len - 1] = '\0';
-            return false;
+            return BINDING_VALUE_EXTRACT_OVERFLOW;
         }
     }
-    return true;
+    return BINDING_VALUE_EXTRACT_OK;
+}
+
+bool binding_value_extract_json(const char* payload, const char* path, char* out, size_t out_len) {
+    return binding_value_extract_json_result(payload, path, out, out_len) == BINDING_VALUE_EXTRACT_OK;
 }
 
 #if HAS_EXTERNAL_DATA || (HAS_DISPLAY && HAS_PSRAM)

@@ -19,6 +19,13 @@ bool binding_value_parse_params(const char* params,
 // "." copies the raw payload. Invalid JSON copies the raw payload and returns
 // false; a missing/null path clears out and returns false. Overflow returns false.
 bool binding_value_extract_json(const char* payload, const char* path, char* out, size_t out_len);
+enum BindingValueExtractResult {
+    BINDING_VALUE_EXTRACT_OK,
+    BINDING_VALUE_EXTRACT_UNAVAILABLE,
+    BINDING_VALUE_EXTRACT_OVERFLOW,
+};
+enum BindingValueExtractResult binding_value_extract_json_result(
+    const char* payload, const char* path, char* out, size_t out_len);
 
 // Apply one printf conversion to a value. Supports strings, integers, and finite
 // floats with standard numeric length modifiers. Invalid/unsafe formats or

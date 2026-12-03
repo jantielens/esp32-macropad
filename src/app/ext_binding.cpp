@@ -24,7 +24,9 @@ static BindingResolverStatus resolve_external(const char* params, char* out, siz
     char formatted[BINDING_TEMPLATE_MAX_LEN + 2];
     if (format[0]) binding_value_format_external(raw, format, formatted, sizeof(formatted));
     else strlcpy(formatted, raw, sizeof(formatted));
-    if (!out || !out_len || strlen(formatted) >= out_len) return BINDING_RESOLVER_UNAVAILABLE;
+    if (!out || !out_len || strlen(formatted) >= out_len)
+        return binding_template_display_resolution_active()
+            ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
     strlcpy(out, formatted, out_len);
     return BINDING_RESOLVER_RESOLVED;
 }

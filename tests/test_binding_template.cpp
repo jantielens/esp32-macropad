@@ -50,6 +50,10 @@ static BindingResolverStatus mock_fail_resolve(const char* params, char* out, si
     return BINDING_RESOLVER_UNAVAILABLE;
 }
 
+static BindingResolverStatus mock_overflow_resolve(const char*, char*, size_t) {
+    return BINDING_RESOLVER_OVERFLOW;
+}
+
 static BindingResolverStatus mock_nested_resolve(const char*, char* out, size_t out_len) {
     char nested[64];
     binding_template_resolve("[big:any]", nested, sizeof(nested));
@@ -257,6 +261,24 @@ int main() {
     check_true(binding_template_resolve_checked("[nestedfail:any|safe]", checked, sizeof(checked)) &&
                    std::strcmp(checked, "safe") == 0,
                "outer fallback satisfies a failed nested checked resolution");
+    check_true(binding_template_register("over", mock_overflow_resolve, nullptr, kMockFiniteSpec),
+               "overflow resolver registered");
+    check_true(binding_template_resolve_display("State: [fail:any]", checked, sizeof(checked)) &&
+                   std::strcmp(checked, "State: ---") == 0,
+               "display resolution permits unavailable values");
+    check_true(binding_template_resolve_display("[fail:any|safe]", checked, sizeof(checked)) &&
+                   std::strcmp(checked, "safe") == 0,
+               "display resolution preserves explicit fallbacks");
+    check_true(!binding_template_resolve_display("[fail:any][big:any]", checked, sizeof(checked)),
+               "display resolution detects overflow alongside unavailable values");
+    check_true(!binding_template_resolve_display("[nested:any]", checked, sizeof(checked)),
+               "display resolution detects nested truncation");
+    check_true(!binding_template_resolve_display("[over:any|safe]", checked, sizeof(checked)),
+               "display resolution rejects explicitly reported overflow even with a fallback");
+    check_true(!binding_template_resolve_display("[nosuch:any]", checked, sizeof(checked)),
+               "display resolution rejects unknown bindings");
+    check_true(binding_template_resolve_display("Ready", checked, sizeof(checked)),
+               "display failure does not leak into the next resolution");
     char clipped[5];
     binding_template_resolve("X[utf8:any]", clipped, sizeof(clipped));
     check_eq(clipped, "XA", "composed preview does not split a multibyte character");

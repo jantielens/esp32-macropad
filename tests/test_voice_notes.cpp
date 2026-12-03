@@ -796,6 +796,8 @@ int main(int argc, char**) {
         assert(voice_notes_loaded_resolve("title", cleared_value, sizeof(cleared_value)) == BINDING_RESOLVER_UNAVAILABLE);
         assert(binding_template_resolve_checked("[loaded:title|]", cleared_value, sizeof(cleared_value)));
         assert(!cleared_value[0]);
+        assert(binding_template_resolve_display("[loaded:title|missing]", cleared_value, sizeof(cleared_value)));
+        assert(strcmp(cleared_value, "missing") == 0);
         assert(loaded_refreshes == before_clear + 1);
         BindingTextView unavailable;
         assert(voice_notes_loaded_acquire_text("transcript", &unavailable) == BINDING_RESOLVER_UNAVAILABLE);
@@ -819,6 +821,7 @@ int main(int argc, char**) {
         assert(!binding_template_resolve_checked("[loaded:transcript]", checked, sizeof(checked)));
         assert(binding_template_resolve_checked("[loaded:transcript|fallback]", checked, sizeof(checked)));
         assert(strcmp(checked, "fallback") == 0);
+        assert(!binding_template_resolve_display("[loaded:transcript|fallback]", checked, sizeof(checked)));
 #if USE_SD_STORAGE && HAS_AUTO_SHUTDOWN
         assert(voice_notes_load_request(saved.last_clip));
         voice_notes_loaded_loop();
@@ -1992,6 +1995,8 @@ int main(int argc, char**) {
         held.release(held.owner);
         char typing_buffer[2049];
         assert(!binding_template_resolve_checked("[voice_note:latest_transcript.text]",
+                                                 typing_buffer, sizeof(typing_buffer)));
+        assert(!binding_template_resolve_display("[voice_note:latest_transcript.text|fallback]",
                                                  typing_buffer, sizeof(typing_buffer)));
         BindingTextView full{};
         assert(voice_notes_latest_transcript_acquire_text(&full) == BINDING_RESOLVER_RESOLVED);

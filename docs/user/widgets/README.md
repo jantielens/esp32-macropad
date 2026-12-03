@@ -31,6 +31,7 @@ collapsing a section does not disable it.
 * [Gauge](gauge.md) for rings, signed balance, needle, and targets
 * [Sparkline](sparkline.md) for sampled history
 * [Table](table.md) for structured rows
+* [Template](template.md) for reusable layouts and live values
 * [Text reader](#text-reader) for manually scrolling or paging through text
 * [Camera Preview](../media/camera.md#put-a-preview-on-a-pad) for an attached camera
 * [Extension](../media/extensions.md) for installed native content

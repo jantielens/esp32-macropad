@@ -31,6 +31,7 @@ OWNERS = {
     "ALARM_ENABLED": "alarm_schedule alarm_behavior portal_alarms",
     "HAS_DISPLAY": """pad_editor swipe_actions boot_actions system_screens button_defaults pad_defaults fonts
         dialog_appearance named_colors portal_named_colors timers brightness rotation screen_preview recipes recipe_catalog""",
+    "HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM": "templates portal_templates",
     "HAS_DISPLAY && !SCREENSAVER_BACKLIGHT_ONLY": "screensaver",
     "HAS_IMAGE_LIBRARY": "image_library",
     "HAS_MQTT": "mqtt",

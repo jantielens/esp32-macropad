@@ -1,0 +1,112 @@
+#pragma once
+
+#include "board_config.h"
+
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+
+#include <stddef.h>
+#include <stdint.h>
+
+constexpr size_t TEMPLATE_CATALOG_MAX_BYTES = 32768;
+constexpr unsigned TEMPLATE_CATALOG_JSON_NESTING = 24;
+constexpr size_t TEMPLATE_CATALOG_MAX_TEMPLATES = 16;
+constexpr size_t TEMPLATE_CATALOG_MAX_NODES = 256;
+constexpr size_t TEMPLATE_CATALOG_MAX_CHILDREN = 16;
+
+struct ListSourceDescriptor;
+struct PadBinding;
+
+enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay };
+enum class TemplateSizeMode : uint8_t { Auto, Fill, Fixed };
+enum class TemplateAlign : uint8_t { Start, Center, End };
+enum class TemplateTextAlign : uint8_t { Left, Center, Right };
+
+struct TemplateSize {
+    TemplateSizeMode mode = TemplateSizeMode::Fill;
+    uint16_t value = 0;
+    const char* geometry = nullptr;
+};
+
+struct TemplatePosition {
+    int16_t value = 0;
+    const char* geometry = nullptr;
+};
+
+struct TemplateStyle {
+    uint8_t padding = 0;
+    uint8_t gap = 0;
+    uint8_t border_width = 0;
+    uint8_t radius = 0;
+    uint8_t font_size = 0;
+    TemplateAlign align = TemplateAlign::Start;
+    TemplateTextAlign text_align = TemplateTextAlign::Left;
+    const char* background = nullptr;
+    const char* border_color = nullptr;
+    const char* text_color = nullptr;
+};
+
+struct TemplateNode {
+    TemplateNodeType type = TemplateNodeType::Label;
+    TemplateSize width;
+    TemplateSize height = {TemplateSizeMode::Auto, 0};
+    uint16_t min_width = 0;
+    uint16_t min_height = 0;
+    TemplatePosition x;
+    TemplatePosition y;
+    uint8_t weight = 1;
+    TemplateStyle style;
+    const char* text = nullptr;
+    const char* empty_text = nullptr;
+    const ListSourceDescriptor* source = nullptr;
+    uint16_t children[TEMPLATE_CATALOG_MAX_CHILDREN] = {};
+    uint8_t child_count = 0;
+    bool wrap = false;
+    bool scroll = false;
+};
+
+bool template_geometry_decode(const char* text, bool position, float* value, bool* percent);
+bool template_geometry_pixels(float value, bool percent, int32_t axis, bool position, int32_t* output);
+
+struct TemplateDefinition {
+    const char* id = nullptr;
+    const char* name = nullptr;
+    uint16_t root = 0;
+};
+
+struct TemplateCatalog;
+struct PadComposedContext;
+
+struct TemplateCatalogError {
+    char code[48] = {};
+    char message[160] = {};
+    char template_id[33] = {};
+    char path[192] = {};
+};
+
+// Checks the complete input before deserialization. Does not inspect schema.
+bool template_catalog_validate_json(const char* data, size_t length, TemplateCatalogError* error);
+
+// On success the result owns all definitions and the original document.
+TemplateCatalog* template_catalog_prepare(const char* data, size_t length,
+                                          TemplateCatalogError* error);
+void template_catalog_destroy(TemplateCatalog* catalog);
+size_t template_catalog_count(const TemplateCatalog* catalog);
+const TemplateDefinition* template_catalog_at(const TemplateCatalog* catalog, size_t index);
+const TemplateDefinition* template_catalog_find(const TemplateCatalog* catalog, const char* id);
+const TemplateNode* template_catalog_node(const TemplateCatalog* catalog, uint16_t index);
+const char* template_catalog_text(const TemplateCatalog* catalog, size_t* length);
+
+using TemplateCatalogBindingVisitor = void (*)(const char* value,
+                                               const ListSourceDescriptor* source,
+                                               const char* path, void* context);
+// The callback borrows all arguments only for the duration of the visit.
+bool template_catalog_visit_bindings(const TemplateCatalog* catalog, const TemplateDefinition* definition,
+                                     TemplateCatalogBindingVisitor visitor, void* context);
+bool template_catalog_validate_consumer(const TemplateCatalog* catalog, const TemplateDefinition* definition,
+                                       const PadComposedContext& context, TemplateCatalogError* error);
+bool template_catalog_validate_consumer_bindings(const TemplateCatalog* catalog,
+                                                const TemplateDefinition* definition,
+                                                const PadBinding* bindings, uint8_t binding_count,
+                                                TemplateCatalogError* error);
+
+#endif

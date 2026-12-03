@@ -53,6 +53,47 @@ function(add_host_gtest target)
     gtest_discover_tests(${target})
 endfunction()
 
+set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp)
+add_host_gtest(test_template_catalog test_template_catalog.cpp ${TEMPLATE_CATALOG_TEST_SOURCES})
+target_include_directories(test_template_catalog BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+    "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
+target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 TEST_HEAP_CAPS_ALLOCATOR=1
+    TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json")
+target_compile_options(test_template_catalog PRIVATE
+    -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h")
+
+add_host_gtest(test_template_catalog_service test_template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/web_portal_templates.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_config.cpp
+    ${TEMPLATE_CATALOG_TEST_SOURCES}
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp)
+target_include_directories(test_template_catalog_service BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+    ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+    ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+    "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
+target_compile_definitions(test_template_catalog_service PRIVATE HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1)
+target_compile_options(test_template_catalog_service PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+
 add_host_gtest(test_calculator ${PROJECT_SOURCE_DIR}/tests/test_calculator.cpp)
 add_host_gtest(test_c6_update_policy ${PROJECT_SOURCE_DIR}/tests/test_c6_update_policy.cpp)
 
@@ -1498,6 +1539,46 @@ target_compile_options(test_list_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
 target_link_libraries(test_list_widget PRIVATE host_lvgl m)
+
+# The input fixture compiles PadScreen's intact production aggregate and executes
+# screen.open/variable.set through the real action dispatcher.
+set(TEMPLATE_WIDGET_TEST_SOURCES test_template_widget.cpp
+    template_widget/production_pad.cpp template_widget/production_actions.cpp template_widget/host_services.cpp
+    template_widget/discovery.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/storage.cpp ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/var_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/runtime_variables.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/swipe_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/action_list.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_dispatch.cpp ${PROJECT_SOURCE_DIR}/src/app/action_continuation.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_run_context.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp)
+foreach(template_target test_template_widget test_template_widget_notouch)
+add_host_gtest(${template_target} ${TEMPLATE_WIDGET_TEST_SOURCES})
+target_include_directories(${template_target} BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/template_widget ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+    ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles)
+target_compile_definitions(${template_target} PRIVATE TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1
+    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json")
+target_compile_options(${template_target} PRIVATE -Wno-deprecated-declarations -Wno-unused-parameter
+    -Wno-error=class-memaccess -Wno-error=extra -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable
+    -ffunction-sections -fdata-sections
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/template_widget/host.h")
+target_link_options(${template_target} PRIVATE -Wl,--gc-sections)
+target_link_libraries(${template_target} PRIVATE host_lvgl m pthread)
+endforeach()
+target_compile_definitions(test_template_widget_notouch PRIVATE HAS_TOUCH=0)
+
 add_host_legacy_test(test_list_source_pads
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_pads.cpp
         ${PROJECT_SOURCE_DIR}/src/app/pad_config_list.cpp
@@ -1797,7 +1878,7 @@ foreach(script
     test_portal_pad_import.js test_portal_pad_dirty.js test_portal_recipes.js
     test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_pad_preview.js test_portal_startup.js
     test_portal_logs.js test_portal_screensaver.js test_portal_pad_colors.js test_portal_voice_notes.js test_portal_live_microphone.js
-    test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js
+    test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js test_portal_templates.js
     test_portal_extension_upload.js
 )
     get_filename_component(name ${script} NAME_WE)
@@ -1810,7 +1891,8 @@ set_tests_properties(test_portal_asset_gates PROPERTIES COST 66)
 
 file(GLOB action_editor_scripts CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/src/app/web"
     "${PROJECT_SOURCE_DIR}/src/app/web/portal_action_editor*.js")
-foreach(script ${action_editor_scripts} portal_binding_validator.js portal_pad_dialog.js portal_config_actions.js portal_recipes.js)
+foreach(script ${action_editor_scripts} portal_binding_validator.js portal_pad_dialog.js portal_config_actions.js
+        portal_recipes.js portal_templates.js portal_widget_template.js)
     get_filename_component(name ${script} NAME_WE)
     add_host_command_test(check_${name}_syntax node --check ${PROJECT_SOURCE_DIR}/src/app/web/${script})
 endforeach()

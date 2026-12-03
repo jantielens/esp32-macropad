@@ -337,7 +337,12 @@ BindingResolverStatus voice_notes_loaded_resolve(const char* key, char* out, siz
     bool resolved;
     if (value.is<const char*>() && binding_template_checked_resolution_active()) {
         const JsonString text = value.as<JsonString>();
-        resolved = text.size() < size && !memchr(text.c_str(), '\0', text.size());
+        if (text.size() >= size) {
+            snapshot->release();
+            return binding_template_display_resolution_active()
+                ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
+        }
+        resolved = !memchr(text.c_str(), '\0', text.size());
         if (resolved) {
             memcpy(out, text.c_str(), text.size());
             out[text.size()] = '\0';

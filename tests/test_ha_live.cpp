@@ -276,6 +276,31 @@ std::vector<std::string> collected_entities(const char* input) {
     return entities;
 }
 
+TEST(HaLive, DisplayDistinguishesUnavailableAndOversizedValues) {
+    init_bindings();
+    thermostat_connected = true;
+    char resolved[BINDING_TEMPLATE_MAX_LEN];
+    thermostat_snapshot = "{\"state\":\"heat\",\"attributes\":{}}";
+    EXPECT_TRUE(binding_template_resolve_display(
+        "[ha:climate.bureau_boven_thermostaat;attributes.label|missing]", resolved, sizeof(resolved)));
+    EXPECT_STREQ(resolved, "missing");
+    thermostat_snapshot = "{\"state\":\"heat\",\"attributes\":{\"label\":\"" +
+                          std::string(BINDING_TEMPLATE_MAX_LEN, 'a') + "\"}}";
+    EXPECT_FALSE(binding_template_resolve_display(
+        "[ha:climate.bureau_boven_thermostaat;attributes.label|missing]", resolved, sizeof(resolved)));
+    EXPECT_TRUE(binding_template_resolve_checked(
+        "[ha:climate.bureau_boven_thermostaat;attributes.label|missing]", resolved, sizeof(resolved)));
+    EXPECT_STREQ(resolved, "missing");
+    thermostat_snapshot = "{\"state\":\"heat\",\"attributes\":{\"label\":\"" +
+                          std::string(160, 'a') + "\"}}";
+    const std::string expression =
+        "[expr:[ha:climate.bureau_boven_thermostaat;attributes.label]==\"" +
+        std::string(40, 'b') + "\"|missing]";
+    EXPECT_FALSE(binding_template_resolve_display(expression.c_str(), resolved, sizeof(resolved)));
+    EXPECT_TRUE(binding_template_resolve_checked(expression.c_str(), resolved, sizeof(resolved)));
+    EXPECT_STREQ(resolved, "missing");
+}
+
 TEST(HaLive, BureauProductionExpressionAndNestedDiscovery) {
     init_bindings();
     const char* source = "[expr:[ha:climate.bureau_boven_thermostaat;attributes.temperature]>20?\"on\":\"off\"]";

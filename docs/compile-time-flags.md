@@ -904,6 +904,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/camera_motion.h
   - src/app/color_binding.cpp
   - src/app/components/camera_component.cpp
+  - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/data_stream.cpp
@@ -948,6 +949,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/fs_indexed_store.cpp
   - src/app/gamepad_hid.cpp
   - src/app/ha_discovery.cpp
+  - src/app/ha_live.cpp
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/health_binding.cpp
@@ -1023,6 +1025,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/swipe_actions.h
   - src/app/swipe_config.cpp
   - src/app/swipe_config.h
+  - src/app/template_catalog.cpp
+  - src/app/template_catalog.h
+  - src/app/template_catalog_service.cpp
+  - src/app/template_catalog_service.h
   - src/app/time_binding.cpp
   - src/app/timer_binding.cpp
   - src/app/timer_command.cpp
@@ -1052,11 +1058,15 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_icons.h
   - src/app/web_portal_pad.cpp
   - src/app/web_portal_pad.h
+  - src/app/web_portal_pages.cpp
+  - src/app/web_portal_pages.h
   - src/app/web_portal_recipes.cpp
   - src/app/web_portal_recipes.h
   - src/app/web_portal_routes.cpp
   - src/app/web_portal_screenshot.cpp
   - src/app/web_portal_screenshot.h
+  - src/app/web_portal_templates.cpp
+  - src/app/web_portal_templates.h
   - src/app/welcome_pad.cpp
   - src/app/welcome_pad.h
   - src/app/widgets.cpp
@@ -1085,6 +1095,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/state_icon_config.h
   - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/text_reader_widget.h
   - src/app/widgets/toggle_widget.cpp
@@ -1163,12 +1176,28 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 - **HAS_FILESYSTEM**
   - src/app/app.ino
   - src/app/board_config.h
+  - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
+  - src/app/ha_live.cpp
+  - src/app/portal_components.cpp
   - src/app/storage.cpp
   - src/app/storage.h
+  - src/app/template_catalog.cpp
+  - src/app/template_catalog.h
+  - src/app/template_catalog_service.cpp
+  - src/app/template_catalog_service.h
+  - src/app/web_portal_pages.cpp
+  - src/app/web_portal_pages.h
+  - src/app/web_portal_routes.cpp
+  - src/app/web_portal_templates.cpp
+  - src/app/web_portal_templates.h
   - src/app/web_portal_utils.cpp
   - src/app/welcome_pad.cpp
   - src/app/welcome_pad.h
+  - src/app/widgets.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
 - **HAS_FREETYPE_FONTS**
   - src/app/board_config.h
   - src/app/display_task.cpp
@@ -1336,6 +1365,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/sparkline_widget.cpp
   - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/toggle_widget.cpp
   - src/app/widgets/widget.cpp
@@ -1594,6 +1626,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/mousepad_widget.cpp
   - src/app/widgets/scrollpad_widget.cpp
   - src/app/widgets/slider_widget.cpp
+  - src/app/widgets/template_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
 - **HAS_TTF_FONTS**
   - src/app/board_config.h

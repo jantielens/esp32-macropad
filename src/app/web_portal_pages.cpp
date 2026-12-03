@@ -199,6 +199,14 @@ void handlePortalMicrophoneJS(AsyncWebServerRequest *request) {
 }
 #endif
 
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+void handlePortalTemplatesJS(AsyncWebServerRequest* request) {
+	if (!portal_auth_gate(request)) return;
+	request->send(begin_gzipped_asset_response(request, "application/javascript",
+		portal_templates_js_gz, portal_templates_js_gz_len, portal_asset_cache_control(request)));
+}
+#endif
+
 // ---- Legacy page handlers (redirect to shell with hash) ----
 void handleRoot(AsyncWebServerRequest *request) {
 		if (!portal_auth_gate(request)) return;

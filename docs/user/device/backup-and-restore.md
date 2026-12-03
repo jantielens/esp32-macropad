@@ -30,12 +30,18 @@ Record critical feature settings before an erase, reset, or layout change.
 | Wi-Fi, device name, static IP/DNS                                                    | Deliberately excluded from device export                                       |
 | Saved main-setting passwords/tokens/API keys                                         | Not exported for recovery; retain your own secure record                       |
 | Images, sounds, music, fonts, snapshots, instrument logs/sessions                    | Separate files, not embedded in the device export                              |
+| Template widget catalog                                                              | Download and restore separately through **Pads > Widget Templates**            |
 | Native Extension packages and runtime state                                          | Retain original compatible packages separately                                 |
 | Alarm definitions, timer expiry lists, boot/swipe/physical-button/MQTT-trigger lists | Not collected by this export; record or separately back up their configuration |
 
-Template pads and local assets can be dependencies of an exported pad. Include
-them in your backup plan. A downloaded JSON file does not guarantee every
-referenced file or service is available on another device.
+Template-widget buttons store their catalog ID, not the catalog entry. Pad
+export/import preserves `widget_template_id` but does not include the catalog.
+Use **Pads > Widget Templates > Download Saved Catalog** for a separate copy, then
+restore it with **Save Catalog** before or after importing the pad. A button
+keeps its ID and shows a missing-template state until the matching entry exists.
+Uploaded fonts and other local assets are separate backup items. A downloaded
+JSON file does not guarantee every referenced file or service is available on
+another device.
 Pad exports preserve named-color references but do not include their definitions.
 Recreate those names under **Pads > Named colors** on the destination; unresolved
 names display bright magenta.

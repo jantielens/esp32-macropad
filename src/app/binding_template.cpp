@@ -283,6 +283,12 @@ bool binding_template_well_formed(const char* templ) {
 
 static bool checked_resolution_active = false;
 static bool checked_resolution_complete = true;
+static bool display_resolution_active = false;
+static bool display_resolution_error = false;
+
+bool binding_template_display_resolution_active() {
+    return display_resolution_active;
+}
 
 bool binding_template_checked_resolution_active() {
     return checked_resolution_active;
@@ -301,6 +307,7 @@ static bool resolve_template(const char* templ, char* out, size_t out_len,
         if (out && out_len > 0) out[0] = '\0';
         if (status) *status = BINDING_RESOLVER_UNAVAILABLE;
         if (checked_resolution_active) checked_resolution_complete = false;
+        if (display_resolution_active) display_resolution_error = true;
         return false;
     }
 
@@ -320,6 +327,7 @@ static bool resolve_template(const char* templ, char* out, size_t out_len,
         LOGW(TAG, "Cannot allocate long binding output");
         out[0] = '\0';
         checked_resolution_complete = false;
+        if (display_resolution_active) display_resolution_error = true;
         if (status) *status = BINDING_RESOLVER_UNAVAILABLE;
         return false;
     }
@@ -365,6 +373,7 @@ static bool resolve_template(const char* templ, char* out, size_t out_len,
             memcpy(out + written, err, copy);
             written += copy;
             outcome = BINDING_RESOLVER_UNKNOWN;
+            if (display_resolution_active) display_resolution_error = true;
         } else {
             // Make null-terminated copy of params
             size_t plen = params_len < sizeof(params_buf) - 1 ? params_len : sizeof(params_buf) - 1;
@@ -380,6 +389,10 @@ static bool resolve_template(const char* templ, char* out, size_t out_len,
             const bool previous_complete = checked_resolution_complete;
             BindingResolverStatus resolved_status = binding_template_resolve_registered(
                 scheme, scheme_len, params_buf, resolved, checked_resolution_active ? resolved_capacity : 128);
+            if (display_resolution_active &&
+                (resolved_status == BINDING_RESOLVER_UNKNOWN ||
+                 resolved_status == BINDING_RESOLVER_OVERFLOW))
+                display_resolution_error = true;
             if (resolved_status == BINDING_RESOLVER_RESOLVED) {
                 any_resolved = true;
                 size_t rlen = strlen(resolved);
@@ -417,6 +430,7 @@ static bool resolve_template(const char* templ, char* out, size_t out_len,
     if (checked_resolution_active && (!fits || *p || outcome != BINDING_RESOLVER_RESOLVED)) {
         checked_resolution_complete = false;
     }
+    if (display_resolution_active && (!fits || *p)) display_resolution_error = true;
     if (complete) *complete = fits && !*p && outcome == BINDING_RESOLVER_RESOLVED;
     if (status) *status = outcome;
     return any_resolved;
@@ -433,6 +447,18 @@ bool binding_template_resolve_checked(const char* templ, char* out, size_t out_l
     checked_resolution_active = previous_active;
     checked_resolution_complete = previous_complete && complete;
     return complete;
+}
+
+bool binding_template_resolve_display(const char* templ, char* out, size_t out_len) {
+    const bool previous_display = display_resolution_active;
+    const bool previous_error = display_resolution_error;
+    display_resolution_active = true;
+    display_resolution_error = false;
+    binding_template_resolve_checked(templ, out, out_len);
+    const bool valid = !display_resolution_error;
+    display_resolution_active = previous_display;
+    display_resolution_error = previous_display ? previous_error || !valid : previous_error;
+    return valid;
 }
 
 bool binding_template_resolve(const char* templ, char* out, size_t out_len) {

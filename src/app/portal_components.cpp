@@ -74,6 +74,10 @@
 #endif
 #endif // HAS_DISPLAY
 
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+#include "components/templates_component.cpp"
+#endif
+
 // --- MQTT-gated components ---
 #if HAS_MQTT
 #include "components/mqtt_component.cpp"
