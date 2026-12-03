@@ -4,12 +4,18 @@
 
 #include "template_config.h"
 #include "widget.h"
+#include "template_widget_metrics.h"
 #include "../item_binding.h"
 #include "../log_manager.h"
 #include "../pad_binding.h"
 #include "../screens/pad_screen.h"
 #include "../template_catalog_service.h"
 #include <esp_heap_caps.h>
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
+#include <freertos/FreeRTOS.h>
+#else
+#include <mutex>
+#endif
 #include <algorithm>
 #include <new>
 #include <stddef.h>
@@ -18,7 +24,52 @@
 
 namespace template_widget_impl {
 
+constexpr size_t renderer_max_nodes = 512;
+constexpr size_t renderer_max_objects = 512;
+constexpr size_t renderer_max_storage = 256 * 1024;
+constexpr size_t renderer_max_items = LIST_SOURCE_MAX_AGGREGATE_ITEMS;
+
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
+static portMUX_TYPE metrics_mux = portMUX_INITIALIZER_UNLOCKED;
+void lock_metrics() { portENTER_CRITICAL(&metrics_mux); }
+void unlock_metrics() { portEXIT_CRITICAL(&metrics_mux); }
+#else
+static std::mutex metrics_mux;
+void lock_metrics() { metrics_mux.lock(); }
+void unlock_metrics() { metrics_mux.unlock(); }
+#endif
+static TemplateWidgetMetrics metrics = {};
+static uint32_t last_metrics_log_ms = 0;
+static uint32_t last_metrics_sample_ms = 0;
+
+struct ItemFrame {
+    ListSourceSnapshot** snapshot_slot = nullptr;
+    ItemFrame* item_parent = nullptr;
+    ItemFrame* previous = nullptr;
+    const char* collection_field = nullptr;
+    const char* name = nullptr;
+    size_t index = 0;
+    char id[LIST_SOURCE_MAX_ID_BYTES + 1] = {};
+
+    JsonObjectConst item() const {
+        if (snapshot_slot) {
+            ListSourceSnapshot* snapshot = *snapshot_slot;
+            if (!snapshot || index >= snapshot->items().size()) return {};
+            return snapshot->items()[index].as<JsonObjectConst>();
+        }
+        if (item_parent && collection_field) {
+            JsonArrayConst items = item_parent->item()[collection_field].as<JsonArrayConst>();
+            if (index >= items.size()) return {};
+            return items[index].as<JsonObjectConst>();
+        }
+        return {};
+    }
+};
+
+struct State;
+
 struct Node {
+    State* owner = nullptr;
     const TemplateNode* spec = nullptr;
     Node* next = nullptr;
     Node* children = nullptr;
@@ -31,13 +82,16 @@ struct Node {
     ListSourceState status = ListSourceState::Loading;
     bool have_revision = false;
     bool message = false;
-    int item = -1;
+    ItemFrame item_frame;
+    ItemFrame* item_scopes = nullptr;
+    size_t expanded_item_count = 0;
     char text[BINDING_TEMPLATE_MAX_LEN] = {};
     uint32_t colors[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
     float geometry[4] = {};
     uint8_t geometry_percent = 0;
     bool geometry_valid = true;
     bool layout_visible = true;
+    bool condition_visible = true;
     int32_t x = 0, y = 0, width = 0, height = 0, extent = 0;
 };
 
@@ -55,14 +109,25 @@ struct State {
     char scroll_identity[640] = {};
     int32_t scroll = 0;
     uint32_t adopted = UINT32_MAX;
+    uint16_t active_view = UINT16_MAX;
     TemplateCatalogState service_state = TemplateCatalogState::Initializing;
     bool visible = true;
     bool restore_scroll = false;
     bool layout_dirty = true;
     bool layout_ok = false;
+    size_t expanded_nodes = 0;
+    size_t expanded_objects = 0;
+    size_t renderer_storage = 0;
+    size_t expanded_items = 0;
+    uint32_t layout_us = 0;
+    uint32_t resource_failure_revision = 0;
+    bool resource_failure_blocked = false;
     int32_t width = -1, height = -1;
     const char* failure = nullptr;
     char failure_detail[192] = {};
+    char failure_property_path[192] = {};
+    char failure_binding[96] = {};
+    char failure_item_path[192] = {};
     char transition[256] = {};
 };
 
@@ -74,12 +139,138 @@ State* get(WidgetState* runtime) {
 
 void set(WidgetState* runtime, State* state) { memcpy(runtime->data, &state, sizeof(state)); }
 
+void count_sources(Node* node, TemplateWidgetMetrics& output, uint8_t depth = 0) {
+    for (; node; node = node->next) {
+        if (node->message) continue;
+        if (node->spec->type == TemplateNodeType::Repeat) {
+            output.repeat_depth = std::max<uint8_t>(output.repeat_depth, depth + 1);
+            if (node->status == ListSourceState::Ready) ++output.source_ready;
+            else if (node->status == ListSourceState::Loading) ++output.source_loading;
+            else ++output.source_errors;
+            count_sources(node->children, output, depth + 1);
+        } else {
+            count_sources(node->children, output, depth);
+        }
+    }
+}
+
+void copy_item_path(const Node* node, char* output, size_t capacity) {
+    if (!output || !capacity) return;
+    output[0] = '\0';
+    const ItemFrame* frames[LIST_SOURCE_MAX_NESTING] = {};
+    size_t count = 0;
+    for (const ItemFrame* frame = node ? node->item_scopes : nullptr;
+         frame && count < LIST_SOURCE_MAX_NESTING; frame = frame->previous)
+        frames[count++] = frame;
+    while (count) {
+        const ItemFrame* frame = frames[--count];
+        const size_t used = strlen(output);
+        if (used >= capacity) return;
+        snprintf(output + used, capacity - used, "%s%s=%s",
+                 used ? "/" : "", frame->name ? frame->name : "item",
+                 frame->id[0] ? frame->id : "?");
+    }
+}
+
+void capture_item_path(State* state, const Node* node) {
+    copy_item_path(node, state->failure_item_path, sizeof(state->failure_item_path));
+}
+
+void publish_metrics(State* state, uint32_t update_us) {
+    TemplateWidgetMetrics next{};
+    lock_metrics();
+    next = metrics;
+    unlock_metrics();
+
+    next.update_us = update_us;
+    next.layout_us = state->layout_us;
+    next.expanded_nodes = static_cast<uint16_t>(state->expanded_nodes);
+    next.expanded_objects = static_cast<uint16_t>(state->expanded_objects);
+    next.expanded_items = static_cast<uint16_t>(state->expanded_items);
+    next.source_ready = next.source_loading = next.source_errors = next.repeat_depth = 0;
+    count_sources(state->root, next);
+    strlcpy(next.template_id, state->id, sizeof(next.template_id));
+    if (state->failure_item_path[0])
+        strlcpy(next.item_path, state->failure_item_path, sizeof(next.item_path));
+
+    const uint32_t now = millis();
+    if (!last_metrics_sample_ms || now - last_metrics_sample_ms >= 2000) {
+        last_metrics_sample_ms = now;
+        next.free_psram_bytes = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        next.min_psram_bytes = static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+        next.free_internal_bytes = static_cast<uint32_t>(
+            heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        next.min_internal_bytes = static_cast<uint32_t>(
+            heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    }
+    next.peak_update_us = std::max(next.peak_update_us, next.update_us);
+    next.peak_layout_us = std::max(next.peak_layout_us, next.layout_us);
+    next.peak_expanded_nodes = std::max(next.peak_expanded_nodes, next.expanded_nodes);
+    next.peak_expanded_objects = std::max(next.peak_expanded_objects, next.expanded_objects);
+    next.peak_expanded_items = std::max(next.peak_expanded_items, next.expanded_items);
+    next.peak_repeat_depth = std::max(next.peak_repeat_depth, next.repeat_depth);
+    lock_metrics();
+    metrics = next;
+    unlock_metrics();
+
+    if (!last_metrics_log_ms || now - last_metrics_log_ms >= 30000) {
+        last_metrics_log_ms = now;
+        LOGI("Template",
+             "metrics template=%s update=%luus layout=%luus nodes=%u objects=%u items=%u "
+             "depth=%u sources=%u/%u/%u psram=%lu/%lu internal=%lu/%lu",
+             next.template_id,
+             static_cast<unsigned long>(next.update_us),
+             static_cast<unsigned long>(next.layout_us), next.expanded_nodes,
+             next.expanded_objects, next.expanded_items, next.repeat_depth,
+             next.source_ready, next.source_loading, next.source_errors,
+             static_cast<unsigned long>(next.free_psram_bytes),
+             static_cast<unsigned long>(next.min_psram_bytes),
+             static_cast<unsigned long>(next.free_internal_bytes),
+             static_cast<unsigned long>(next.min_internal_bytes));
+    }
+}
+
+struct MetricsScope {
+    State* state;
+    uint32_t started;
+    explicit MetricsScope(State* state) : state(state), started(micros()) {}
+    ~MetricsScope() { publish_metrics(state, micros() - started); }
+};
+
+uint32_t source_revision_signature() {
+    uint32_t signature = 2166136261u;
+    for (uint8_t i = 0; i < list_source_count(); ++i) {
+        const auto* source = list_source_at(i);
+        const uint32_t revision = source && source->revision ? source->revision() : 0;
+        signature = (signature ^ revision) * 16777619u;
+    }
+    return signature;
+}
+
 void diagnostic(State* state, const char* message, const char* detail = "") {
     char transition[sizeof(state->transition)];
     snprintf(transition, sizeof(transition), "%s:%.190s", message ? message : "", detail);
     if (strcmp(transition, state->transition)) {
         strlcpy(state->transition, transition, sizeof(state->transition));
-        if (message) LOGW("Template", "%s (%s): %s", state->id, message, detail);
+        if (message) {
+            const bool binding_failure = !strcmp(message, "Binding error");
+            lock_metrics();
+            ++metrics.error_count;
+            strlcpy(metrics.error_template_id, state->id, sizeof(metrics.error_template_id));
+            strlcpy(metrics.last_error, message, sizeof(metrics.last_error));
+            strlcpy(metrics.node_path, detail, sizeof(metrics.node_path));
+            strlcpy(metrics.property_path, binding_failure ? state->failure_property_path : "",
+                   sizeof(metrics.property_path));
+            strlcpy(metrics.binding, binding_failure ? state->failure_binding : "",
+                   sizeof(metrics.binding));
+            strlcpy(metrics.item_path, state->failure_item_path, sizeof(metrics.item_path));
+            unlock_metrics();
+            LOGW("Template", "%s (%s): %.80s property=%.64s binding=%.48s item=%.64s",
+                state->id, message, detail,
+                binding_failure ? state->failure_property_path : "",
+                binding_failure ? state->failure_binding : "",
+                state->failure_item_path[0] ? state->failure_item_path : "-");
+        }
     }
     if (state->diagnostic) {
         if (message && strcmp(lv_label_get_text(state->diagnostic), message))
@@ -96,6 +287,13 @@ void destroy_nodes(Node* node) {
     while (node) {
         Node* next = node->next;
         destroy_nodes(node->children);
+        if (node->owner) {
+            --node->owner->expanded_nodes;
+            node->owner->renderer_storage -= sizeof(Node);
+            node->owner->expanded_items -= node->expanded_item_count;
+            if (node->object)
+                node->owner->expanded_objects -= node->content_object ? 2 : 1;
+        }
         if (node->object) lv_obj_delete(node->object);
         if (node->snapshot) node->snapshot->release();
         if (node->handle) list_source_release(node->handle);
@@ -103,6 +301,13 @@ void destroy_nodes(Node* node) {
         heap_caps_free(node);
         node = next;
     }
+}
+
+void clear_repeat_children(State* state, Node* node) {
+    destroy_nodes(node->children);
+    node->children = nullptr;
+    state->expanded_items -= node->expanded_item_count;
+    node->expanded_item_count = 0;
 }
 
 void remember_scroll(State* state) {
@@ -117,6 +322,7 @@ void clear(State* state) {
     if (state->generation) template_catalog_service_release(state->generation);
     state->generation = nullptr;
     state->catalog = nullptr;
+    state->active_view = UINT16_MAX;
 }
 
 lv_obj_t* object(lv_obj_t* parent, bool label) {
@@ -135,18 +341,76 @@ lv_obj_t* object(lv_obj_t* parent, bool label) {
     return result;
 }
 
-Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inherited, int item = -1) {
+void resource_failure(State* state, const TemplateNode* spec, const Node* node = nullptr) {
+    state->failure = "Template resource limit";
+    if (spec && spec->path)
+        strlcpy(state->failure_detail, spec->path, sizeof(state->failure_detail));
+    capture_item_path(state, node);
+}
+
+struct ItemFrameInit {
+    ListSourceSnapshot** snapshot_slot;
+    ItemFrame* item_parent;
+    const char* collection_field;
+    size_t index;
+    const char* name;
+};
+
+ItemFrame* find_item_frame(ItemFrame* scopes, const char* name) {
+    for (; scopes; scopes = scopes->previous)
+        if (scopes->name && name && !strcmp(scopes->name, name)) return scopes;
+    return nullptr;
+}
+
+Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inherited,
+            ItemFrame* inherited_scopes = nullptr, const ItemFrameInit* item = nullptr) {
+    const TemplateNode* node_spec = template_catalog_node(state->catalog, index);
+    if (!node_spec) {
+        state->failure = "Template definition error";
+        return nullptr;
+    }
+    if (state->expanded_nodes >= renderer_max_nodes ||
+        sizeof(Node) > renderer_max_storage - state->renderer_storage) {
+        resource_failure(state, node_spec);
+        return nullptr;
+    }
     auto* memory = heap_caps_malloc(sizeof(Node), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!memory) { state->failure = "Template allocation error"; return nullptr; }
     Node* node = new(memory) Node;
-    node->spec = template_catalog_node(state->catalog, index);
-    node->item = item;
+    node->owner = state;
+    node->spec = node_spec;
+    ++state->expanded_nodes;
+    state->renderer_storage += sizeof(Node);
+    if (item) {
+        node->item_frame.snapshot_slot = item->snapshot_slot;
+        node->item_frame.item_parent = item->item_parent;
+        node->item_frame.previous = inherited_scopes;
+        node->item_frame.collection_field = item->collection_field;
+        node->item_frame.name = item->name;
+        node->item_frame.index = item->index;
+        JsonString item_id = node->item_frame.item()["id"].as<JsonString>();
+        if (!item_id.c_str() || !item_id.size() || item_id.size() > LIST_SOURCE_MAX_ID_BYTES) {
+            state->failure = "Template data error";
+            return node;
+        }
+        memcpy(node->item_frame.id, item_id.c_str(), item_id.size());
+        node->item_frame.id[item_id.size()] = '\0';
+        node->item_scopes = &node->item_frame;
+    } else {
+        node->item_scopes = inherited_scopes;
+    }
     const auto& spec = *node->spec;
     node->font = spec.style.font_size ? pad_font_by_size(spec.style.font_size) : inherited;
     if (!node->font) node->font = inherited;
     if (spec.type == TemplateNodeType::Repeat) {
-        node->handle = list_source_acquire(spec.source);
-        if (!node->handle) state->failure = "Template allocation error";
+        if (!spec.nested_field) {
+            node->handle = list_source_acquire(spec.source);
+            if (!node->handle) state->failure = "Template allocation error";
+        }
+        return node;
+    }
+    if (state->expanded_objects >= renderer_max_objects) {
+        resource_failure(state, &spec, node);
         return node;
     }
     node->object = object(parent, spec.type == TemplateNodeType::Label);
@@ -154,6 +418,7 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
         state->failure = "Template allocation error";
         return node;
     }
+    ++state->expanded_objects;
     lv_obj_set_style_text_font(node->object, node->font, 0);
     lv_obj_set_style_border_width(node->object, spec.style.border_width, 0);
     lv_obj_set_style_radius(node->object, spec.style.radius, 0);
@@ -161,6 +426,10 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
     if (spec.type == TemplateNodeType::Label) {
         const lv_text_align_t aligns[] = {LV_TEXT_ALIGN_LEFT, LV_TEXT_ALIGN_CENTER, LV_TEXT_ALIGN_RIGHT};
         lv_obj_set_style_text_align(node->object, aligns[static_cast<unsigned>(spec.style.text_align)], 0);
+        const lv_label_long_mode_t overflow[] = {
+            LV_LABEL_LONG_WRAP, LV_LABEL_LONG_CLIP, LV_LABEL_LONG_DOT
+        };
+        lv_label_set_long_mode(node->object, overflow[static_cast<unsigned>(spec.style.text_overflow)]);
         lv_label_set_text_static(node->object, node->text);
     }
     if (spec.scroll) {
@@ -169,37 +438,106 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
         lv_obj_set_scrollbar_mode(node->object, LV_SCROLLBAR_MODE_AUTO);
     }
     if (spec.type == TemplateNodeType::Overlay) {
+        if (state->expanded_objects >= renderer_max_objects) {
+            resource_failure(state, &spec, node);
+            return node;
+        }
         node->content_object = object(node->object, false);
         if (!node->content_object) {
             state->failure = "Template allocation error";
             return node;
         }
+        ++state->expanded_objects;
     }
     Node** tail = &node->children;
     for (uint8_t child = 0; child < spec.child_count && !state->failure; ++child) {
         *tail = build(state, spec.children[child],
-                      node->content_object ? node->content_object : node->object, node->font, item);
+                      node->content_object ? node->content_object : node->object, node->font,
+                      node->item_scopes);
         if (*tail) tail = &(*tail)->next;
     }
     return node;
 }
 
-bool same_ids(ListSourceSnapshot* old, ListSourceSnapshot* next) {
-    if (!old || !next || old->items().size() != next->items().size()) return false;
-    for (size_t i = 0; i < old->items().size(); ++i)
-        if (strcmp(old->items()[i]["id"] | "", next->items()[i]["id"] | "")) return false;
-    return true;
+Node* take_item(Node** head, const char* id, size_t* position) {
+    size_t index = 0;
+    for (Node** current = head; *current; current = &(*current)->next, ++index) {
+        if (!(*current)->message && !strcmp((*current)->item_frame.id, id)) {
+            Node* item = *current;
+            *current = item->next;
+            item->next = nullptr;
+            if (position) *position = index;
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+void reconcile_repeat_children(State* state, Node* repeat, JsonArrayConst items,
+                               ListSourceSnapshot** snapshot_slot, ItemFrame* owner,
+                               lv_obj_t* parent, bool nested) {
+    const size_t retained_item_count = state->expanded_items - repeat->expanded_item_count;
+    if (items.size() > renderer_max_items - retained_item_count) {
+        resource_failure(state, repeat->spec, repeat);
+        return;
+    }
+
+    state->expanded_items = retained_item_count + items.size();
+    repeat->expanded_item_count = items.size();
+    Node* previous = repeat->children;
+    repeat->children = nullptr;
+    Node** tail = &repeat->children;
+    bool structure_changed = false;
+    for (size_t index = 0; index < items.size() && !state->failure; ++index) {
+        JsonString item_id = items[index]["id"].as<JsonString>();
+        size_t previous_index = 0;
+        Node* child = take_item(&previous, item_id.c_str(), &previous_index);
+        if (child) {
+            child->item_frame.index = index;
+            structure_changed |= previous_index != index;
+        } else {
+            ItemFrameInit item{
+                nested ? nullptr : snapshot_slot,
+                nested ? owner : nullptr,
+                nested ? repeat->spec->nested_field : nullptr,
+                index,
+                repeat->spec->item_scope
+            };
+            child = build(state, repeat->spec->children[0], parent, repeat->font,
+                          repeat->item_scopes, &item);
+            structure_changed = true;
+        }
+        if (child) {
+            *tail = child;
+            tail = &child->next;
+        }
+    }
+    if (previous) {
+        structure_changed = true;
+        destroy_nodes(previous);
+    }
+    if (structure_changed) state->layout_dirty = true;
 }
 
 void repeat_message(State* state, Node* node, lv_obj_t* parent, const char* text) {
+    if (state->expanded_nodes >= renderer_max_nodes ||
+        sizeof(Node) > renderer_max_storage - state->renderer_storage ||
+        state->expanded_objects >= renderer_max_objects) {
+        resource_failure(state, node->spec, node);
+        return;
+    }
     auto* memory = heap_caps_malloc(sizeof(Node), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!memory) { state->failure = "Template allocation error"; return; }
     auto* child = new(memory) Node;
+    child->owner = state;
+    ++state->expanded_nodes;
+    state->renderer_storage += sizeof(Node);
     node->children = child;
     child->message = true;
     child->font = node->font;
     child->object = object(parent, true);
     if (!child->object) { state->failure = "Template allocation error"; return; }
+    ++state->expanded_objects;
     strlcpy(child->text, text, sizeof(child->text));
     lv_obj_set_style_text_font(child->object, child->font, 0);
     lv_label_set_text_static(child->object, child->text);
@@ -207,149 +545,250 @@ void repeat_message(State* state, Node* node, lv_obj_t* parent, const char* text
 
 void poll_sources(State* state, Node* node, lv_obj_t* parent) {
     for (; node && !state->failure; node = node->next) {
+        if (node->message) continue;
         if (node->spec->type != TemplateNodeType::Repeat) {
-            poll_sources(state, node->children, node->object);
+            poll_sources(state, node->children,
+                         node->content_object ? node->content_object : node->object);
             continue;
         }
         ListSourceSnapshot* next = nullptr;
         uint32_t revision = 0;
         const char* error = nullptr;
-        const auto status = list_source_read(node->handle, &next, &revision, &error);
-        if (node->have_revision && revision == node->revision && status == node->status) {
-            if (next) next->release();
-            continue;
+        JsonArrayConst items;
+        const bool nested = node->spec->nested_field != nullptr;
+        ListSourceState status;
+        ItemFrame* owner = nullptr;
+        if (nested) {
+            owner = find_item_frame(node->item_scopes, node->spec->nested_parent_scope);
+            if (!owner) {
+                status = ListSourceState::Error;
+                error = "Nested collection item is unavailable";
+            } else {
+                JsonObjectConst item = owner->item();
+                JsonVariantConst value = item[node->spec->nested_field];
+                if (value.is<JsonArrayConst>()) {
+                    items = value.as<JsonArrayConst>();
+                    status = ListSourceState::Ready;
+                } else if (value.isNull() && !item.containsKey(node->spec->nested_field) &&
+                           node->spec->nested_field_optional) {
+                    status = ListSourceState::Ready;
+                } else {
+                    status = ListSourceState::Error;
+                    error = "Nested collection data is invalid";
+                }
+            }
+        } else {
+            status = list_source_read(node->handle, &next, &revision, &error);
+            if (next) items = next->items();
+            if (node->have_revision && revision == node->revision && status == node->status) {
+                if (next) next->release();
+                poll_sources(state, node->children, parent);
+                continue;
+            }
         }
-        const bool reuse = status == ListSourceState::Ready && same_ids(node->snapshot, next);
-        if (!reuse) {
-            state->layout_dirty = true;
-            destroy_nodes(node->children);
-            node->children = nullptr;
-        }
-        if (node->snapshot) node->snapshot->release();
-        node->snapshot = next;
+        if (nested && status != ListSourceState::Ready && node->have_revision &&
+            status == node->status && !strcmp(node->text, error ? error : "")) continue;
         const bool changed_error = node->status != status || strcmp(node->text, error ? error : "");
+        if (!nested) {
+            ListSourceSnapshot* previous = node->snapshot;
+            node->snapshot = next;
+            if (previous) previous->release();
+        }
         node->revision = revision;
         node->status = status;
         node->have_revision = true;
-        if (reuse) continue;
-        if (status == ListSourceState::Ready && next && next->items().size()) {
-            Node** tail = &node->children;
-            for (size_t i = 0; i < next->items().size() && !state->failure; ++i) {
-                *tail = build(state, node->spec->children[0], parent, node->font, static_cast<int>(i));
-                if (*tail) tail = &(*tail)->next;
-            }
+        if (status == ListSourceState::Ready && items.size()) {
+            reconcile_repeat_children(state, node, items, &node->snapshot, owner, parent, nested);
         } else {
+            state->layout_dirty = true;
+            clear_repeat_children(state, node);
             const char* message = status == ListSourceState::Loading ? "Loading" :
                 status == ListSourceState::Error ? "Source error" :
                 node->spec->empty_text ? node->spec->empty_text : "No items";
             repeat_message(state, node, parent, message);
-            if (status == ListSourceState::Error && changed_error)
-                LOGW("Template", "%s %s: %s", state->id, node->spec->source->token, error ? error : "");
+            if (status == ListSourceState::Error && changed_error) {
+                capture_item_path(state, node);
+                lock_metrics();
+                ++metrics.error_count;
+                strlcpy(metrics.error_template_id, state->id, sizeof(metrics.error_template_id));
+                strlcpy(metrics.last_error, "Source error", sizeof(metrics.last_error));
+                strlcpy(metrics.node_path, node->spec->path ? node->spec->path : "",
+                        sizeof(metrics.node_path));
+                metrics.property_path[0] = 0;
+                metrics.binding[0] = 0;
+                strlcpy(metrics.item_path, state->failure_item_path, sizeof(metrics.item_path));
+                unlock_metrics();
+                LOGW("Template", "%s %s: %s item=%s", state->id, node->spec->source->token,
+                     error ? error : "", state->failure_item_path[0] ?
+                         state->failure_item_path : "-");
+            }
         }
         strlcpy(node->text, error ? error : "", sizeof(node->text));
+        if (state->failure) continue;
+        poll_sources(state, node->children, parent);
     }
 }
 
-void binding_error(State* state, const char* source) {
+void binding_error(State* state, const char* source, Node* node) {
     state->failure = "Binding error";
+    state->failure_property_path[0] = 0;
+    strlcpy(state->failure_binding, source ? source : "", sizeof(state->failure_binding));
+    if (node && node->spec && node->spec->path)
+        strlcpy(state->failure_detail, node->spec->path, sizeof(state->failure_detail));
+    capture_item_path(state, node);
     struct Context { const char* source; State* state; } context{source, state};
     template_catalog_visit_bindings(state->catalog, template_catalog_find(state->catalog, state->id),
-        [](const char* value, const ListSourceDescriptor*, const char* path, void* opaque) {
+        [](const char* value, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
+           const char* path, void* opaque) {
             auto& context = *static_cast<Context*>(opaque);
             if (value == context.source)
-                strlcpy(context.state->failure_detail, path, sizeof(context.state->failure_detail));
+                strlcpy(context.state->failure_property_path, path,
+                        sizeof(context.state->failure_property_path));
         }, &context);
 }
 
-bool resolve(State* state, const char* source, char* out, size_t capacity) {
+bool resolve(State* state, Node* node, const char* source, char* out, size_t capacity) {
     if (binding_template_resolve_display(source, out, capacity)) return true;
-    binding_error(state, source);
+    binding_error(state, source, node);
     return false;
 }
 
-void refresh(State* state, Node* node, ListSourceSnapshot* snapshot = nullptr) {
-    for (; node && !state->failure; node = node->next) {
-        if (node->message) continue;
-        const auto& spec = *node->spec;
-        if (spec.type == TemplateNodeType::Repeat) {
-            refresh(state, node->children, node->snapshot);
+struct ItemScopeCallbackContext {
+    ItemFrame* frame;
+    void (*callback)(void*);
+    void* context;
+};
+
+void with_item_scopes(ItemFrame* scopes, void (*callback)(void*), void* context) {
+    if (!scopes) {
+        callback(context);
+        return;
+    }
+    ItemScopeCallbackContext nested{scopes, callback, context};
+    with_item_scopes(scopes->previous, [](void* opaque) {
+        auto& current = *static_cast<ItemScopeCallbackContext*>(opaque);
+        ItemBindingScope scope(current.frame->item(), current.frame->name);
+        current.callback(current.context);
+    }, &nested);
+}
+
+bool refresh_node(State* state, Node* node) {
+    const auto& spec = *node->spec;
+    char text[BINDING_TEMPLATE_MAX_LEN];
+    if (spec.visible_if) {
+        bool visible = false;
+        if (!resolve(state, node, spec.visible_if, text, sizeof(text))) return false;
+        if (!strcmp(text, "true")) visible = true;
+        else if (strcmp(text, "false")) {
+            binding_error(state, spec.visible_if, node);
+            const size_t used = strlen(state->failure_detail);
+            if (used < sizeof(state->failure_detail))
+                snprintf(state->failure_detail + used, sizeof(state->failure_detail) - used,
+                         ": condition must resolve to true or false");
+            return false;
+        }
+        if (node->condition_visible != visible) {
+            node->condition_visible = visible;
+            state->layout_dirty = true;
+        }
+        if (!visible && spec.visibility == TemplateVisibility::Collapsed) return false;
+    }
+    const char* geometry[] = {spec.x.geometry, spec.y.geometry,
+                              spec.width.geometry, spec.height.geometry};
+    bool geometry_valid = true;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!geometry[i]) continue;
+        float value = 0;
+        bool percent = false;
+        if (!binding_template_resolve_display(geometry[i], text, sizeof(text)) ||
+            !template_geometry_decode(text, i < 2, &value, &percent)) {
+            geometry_valid = false;
             continue;
         }
-        ItemBindingScope scope(snapshot, node->item < 0 ? 0 : node->item);
-        char text[BINDING_TEMPLATE_MAX_LEN];
-        const char* geometry[] = {spec.x.geometry, spec.y.geometry,
-                                  spec.width.geometry, spec.height.geometry};
-        bool geometry_valid = true;
-        for (unsigned i = 0; i < 4; ++i) {
-            if (!geometry[i]) continue;
-            float value = 0;
-            bool percent = false;
-            if (!binding_template_resolve_display(geometry[i], text, sizeof(text)) ||
-                !template_geometry_decode(text, i < 2, &value, &percent)) {
-                geometry_valid = false;
-                continue;
-            }
-            const uint8_t mask = static_cast<uint8_t>(1u << i);
-            if (node->geometry[i] != value || !!(node->geometry_percent & mask) != percent)
-                state->layout_dirty = true;
-            node->geometry[i] = value;
-            if (percent) node->geometry_percent |= mask;
-            else node->geometry_percent &= ~mask;
-        }
-        if (node->geometry_valid != geometry_valid) {
-            node->geometry_valid = geometry_valid;
+        const uint8_t mask = static_cast<uint8_t>(1u << i);
+        if (node->geometry[i] != value || !!(node->geometry_percent & mask) != percent)
             state->layout_dirty = true;
-            if (!geometry_valid) LOGW("Template", "%s: overlay geometry unavailable or invalid", state->id);
+        node->geometry[i] = value;
+        if (percent) node->geometry_percent |= mask;
+        else node->geometry_percent &= ~mask;
+    }
+    if (node->geometry_valid != geometry_valid) {
+        node->geometry_valid = geometry_valid;
+        state->layout_dirty = true;
+        if (!geometry_valid) LOGW("Template", "%s: overlay geometry unavailable or invalid", state->id);
+    }
+    if (!geometry_valid ||
+        (spec.width.mode == TemplateSizeMode::Fixed &&
+         (spec.width.geometry ? node->geometry[2] == 0 : spec.width.value == 0)) ||
+        (spec.height.mode == TemplateSizeMode::Fixed &&
+         (spec.height.geometry ? node->geometry[3] == 0 : spec.height.value == 0))) return false;
+    if (spec.type == TemplateNodeType::Label && resolve(state, node, spec.text, text, sizeof(text)) &&
+        strcmp(text, node->text)) {
+        strlcpy(node->text, text, sizeof(node->text));
+        lv_label_set_text_static(node->object, node->text);
+        state->layout_dirty = true;
+    }
+    const char* sources[] = {spec.style.background, spec.style.border_color, spec.style.text_color};
+    for (unsigned i = 0; i < 3 && !state->failure; ++i) {
+        if (!sources[i]) continue;
+        if (!resolve(state, node, sources[i], text, sizeof(text))) break;
+        uint32_t color = 0;
+        const bool transparent = i == 0 && !strcmp(text, "transparent");
+        if (!transparent && !parse_hex_color(text, &color)) {
+            binding_error(state, sources[i], node);
+            break;
         }
-        if (!geometry_valid ||
-            (spec.width.mode == TemplateSizeMode::Fixed &&
-             (spec.width.geometry ? node->geometry[2] == 0 : spec.width.value == 0)) ||
-            (spec.height.mode == TemplateSizeMode::Fixed &&
-             (spec.height.geometry ? node->geometry[3] == 0 : spec.height.value == 0))) continue;
-        if (spec.type == TemplateNodeType::Label && resolve(state, spec.text, text, sizeof(text)) &&
-            strcmp(text, node->text)) {
-            strlcpy(node->text, text, sizeof(node->text));
-            lv_label_set_text_static(node->object, node->text);
-            state->layout_dirty = true;
+        if (transparent) color = UINT32_MAX - 1;
+        if (color == node->colors[i]) continue;
+        node->colors[i] = color;
+        if (i == 0) {
+            lv_obj_set_style_bg_color(node->object, lv_color_hex(color), 0);
+            lv_obj_set_style_bg_opa(node->object, transparent ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+        } else if (i == 1) lv_obj_set_style_border_color(node->object, lv_color_hex(color), 0);
+        else lv_obj_set_style_text_color(node->object, lv_color_hex(color), 0);
+    }
+    return !state->failure;
+}
+
+void refresh(State* state, Node* node) {
+    for (; node && !state->failure; node = node->next) {
+        if (node->message) continue;
+        if (node->spec->type == TemplateNodeType::Repeat) {
+            refresh(state, node->children);
+            continue;
         }
-        const char* sources[] = {spec.style.background, spec.style.border_color, spec.style.text_color};
-        for (unsigned i = 0; i < 3 && !state->failure; ++i) {
-            if (!sources[i]) continue;
-            if (!resolve(state, sources[i], text, sizeof(text))) break;
-            uint32_t color = 0;
-            const bool transparent = i == 0 && !strcmp(text, "transparent");
-            if (!transparent && !parse_hex_color(text, &color)) {
-                binding_error(state, sources[i]);
-                break;
-            }
-            if (transparent) color = UINT32_MAX - 1;
-            if (color == node->colors[i]) continue;
-            node->colors[i] = color;
-            if (i == 0) {
-                lv_obj_set_style_bg_color(node->object, lv_color_hex(color), 0);
-                lv_obj_set_style_bg_opa(node->object, transparent ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-            } else if (i == 1) lv_obj_set_style_border_color(node->object, lv_color_hex(color), 0);
-            else lv_obj_set_style_text_color(node->object, lv_color_hex(color), 0);
-        }
-        refresh(state, node->children, snapshot);
+        struct RefreshContext { State* state; Node* node; bool descend; } context{state, node, false};
+        with_item_scopes(node->item_scopes, [](void* opaque) {
+            auto& current = *static_cast<RefreshContext*>(opaque);
+            current.descend = refresh_node(current.state, current.node);
+        }, &context);
+        if (context.descend) refresh(state, node->children);
     }
 }
 
 // Repeat nodes have no LVGL wrapper and contribute their rows directly.
 struct Children {
     Node* next;
-    Node* after = nullptr;
+    Node* resume[LIST_SOURCE_MAX_NESTING + 1] = {};
+    uint8_t depth = 0;
     Node* take() {
-        while (next) {
+        while (next || depth) {
+            if (!next) {
+                next = resume[--depth];
+                continue;
+            }
             Node* result = next;
             next = next->next;
             if (!result->message && result->spec->type == TemplateNodeType::Repeat) {
-                after = next;
-                next = result->children;
-                if (!next) { next = after; after = nullptr; }
+                if (result->children) {
+                    if (depth >= LIST_SOURCE_MAX_NESTING + 1) return nullptr;
+                    resume[depth++] = next;
+                    next = result->children;
+                }
                 continue;
             }
-            if (!next && after) { next = after; after = nullptr; }
+            if (!result->message && !result->condition_visible &&
+                result->spec->visibility == TemplateVisibility::Collapsed) continue;
             return result;
         }
         return nullptr;
@@ -367,14 +806,18 @@ int32_t cross_position(TemplateAlign align, int32_t space) {
     return align == TemplateAlign::Center ? space / 2 : align == TemplateAlign::End ? space : 0;
 }
 
-bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
+bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) {
     const auto* spec = node->spec;
+    const auto fail = [&]() {
+        if (failure) *failure = node;
+        return false;
+    };
     const bool label = node->message || spec->type == TemplateNodeType::Label;
     const int32_t inset = node->message ? 0 : spec->style.padding + spec->style.border_width;
-    if (width < min_width(node) || width <= 0 || width > LV_COORD_MAX) return false;
+    if (width < min_width(node) || width <= 0 || width > LV_COORD_MAX) return fail();
     node->width = width;
     const int32_t inner = width - 2 * inset;
-    if (inner <= 0) return false;
+    if (inner <= 0) return fail();
     const auto size = height_spec(node);
     int32_t height = supplied_height >= 0 ? supplied_height :
         size.mode == TemplateSizeMode::Fixed ? size.value : -1;
@@ -383,68 +826,88 @@ bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
         lv_point_t measured;
         lv_text_get_size(&measured, node->text, node->font, 0, 0, inner, LV_TEXT_FLAG_NONE);
         content = measured.y;
-        // LVGL wraps only at glyph boundaries; even a single glyph must fit.
-        if (measured.x > inner) return false;
+        if (!node->message && measured.x > inner &&
+            spec->style.text_overflow == TemplateTextOverflow::Wrap) return fail();
     } else if (spec->type == TemplateNodeType::Box) {
         content = 0;
     } else if (spec->type == TemplateNodeType::Row) {
-        Node* line[TEMPLATE_CATALOG_MAX_CHILDREN];
-        unsigned begin = 0;
-        unsigned count = 0;
-        for (Node* child = node->children; child; child = child->next) line[count++] = child;
-        while (begin < count) {
-            unsigned end = begin, weights = 0;
+        Children remaining_children{node->children};
+        while (true) {
+            Children scan = remaining_children;
+            unsigned line_count = 0, weights = 0;
             int32_t used = 0;
-            while (end < count) {
-                const auto child_width = width_spec(line[end]);
+            while (true) {
+                Children before = scan;
+                Node* child = scan.take();
+                if (!child) break;
+                const auto child_width = width_spec(child);
                 const int32_t base = child_width.mode == TemplateSizeMode::Fixed ?
-                    child_width.value : min_width(line[end]);
-                if (base > inner) return false;
-                const int32_t added = base + (end > begin ? spec->style.gap : 0);
+                    child_width.value : min_width(child);
+                if (base > inner) return fail();
+                const int32_t added = base + (line_count ? spec->style.gap : 0);
                 if (used + added > inner) {
-                    if (!spec->wrap || end == begin) return false;
+                    if (!spec->wrap || !line_count) return fail();
+                    scan = before;
                     break;
                 }
                 used += added;
-                if (child_width.mode != TemplateSizeMode::Fixed) weights += weight(line[end]);
-                ++end;
+                if (child_width.mode != TemplateSizeMode::Fixed) weights += weight(child);
+                ++line_count;
             }
+            if (!line_count) break;
             int32_t x = 0, line_height = 0;
-            const int32_t remaining = inner - used;
-            int32_t extra = remaining;
-            for (unsigned i = begin; i < end; ++i)
-                if (width_spec(line[i]).mode != TemplateSizeMode::Fixed)
-                    extra -= remaining * weight(line[i]) / weights;
-            for (unsigned i = begin; i < end; ++i) {
-                auto* child = line[i];
+            const int32_t remaining_space = inner - used;
+            int32_t extra = remaining_space;
+            Children line{remaining_children};
+            for (unsigned i = 0; i < line_count; ++i) {
+                auto* child = line.take();
+                if (width_spec(child).mode != TemplateSizeMode::Fixed)
+                    extra -= remaining_space * weight(child) / weights;
+            }
+            line = remaining_children;
+            for (unsigned i = 0; i < line_count; ++i) {
+                auto* child = line.take();
                 const auto child_width = width_spec(child);
                 const int32_t allocated = child_width.mode == TemplateSizeMode::Fixed ?
-                    child_width.value : min_width(child) + remaining * weight(child) / weights +
+                    child_width.value : min_width(child) + remaining_space * weight(child) / weights +
                     (extra ? (--extra, 1) : 0);
-                if (!layout(child, allocated)) return false;
+                if (!layout(child, allocated, -1, failure)) return false;
                 child->x = x;
                 line_height = std::max(line_height, child->height);
                 x += allocated + spec->style.gap;
             }
-            if (begin) content += spec->style.gap;
+            if (content) content += spec->style.gap;
             if (!spec->wrap && height >= 0)
                 line_height = std::max(line_height, height - 2 * inset);
-            for (unsigned i = begin; i < end; ++i)
-                line[i]->y = content + cross_position(spec->style.align, line_height - line[i]->height);
+            line = remaining_children;
+            for (unsigned i = 0; i < line_count; ++i) {
+                Node* child = line.take();
+                child->y = content + cross_position(spec->style.align, line_height - child->height);
+            }
             content += line_height;
-            begin = end;
+            remaining_children = scan;
         }
     } else if (spec->type == TemplateNodeType::Overlay) {
-        if (height < 0 || height - 2 * inset <= 0) return false;
+        if (height < 0 || height - 2 * inset <= 0) return fail();
         const int32_t inner_height = height - 2 * inset;
-        for (Node* child = node->children; child; child = child->next) {
-            const auto& child_spec = *child->spec;
-            int32_t values[] = {child_spec.x.value, child_spec.y.value,
-                child_spec.width.mode == TemplateSizeMode::Fixed ? child_spec.width.value : inner,
-                child_spec.height.mode == TemplateSizeMode::Fixed ? child_spec.height.value :
-                    child_spec.height.mode == TemplateSizeMode::Fill ? inner_height : -1};
-            const char* sources[] = {child_spec.x.geometry, child_spec.y.geometry,
-                                     child_spec.width.geometry, child_spec.height.geometry};
+        Children children{node->children};
+        while (auto* child = children.take()) {
+            const auto* child_spec = child->spec;
+            int32_t values[] = {
+                child_spec ? child_spec->x.value : 0,
+                child_spec ? child_spec->y.value : 0,
+                child_spec && child_spec->width.mode == TemplateSizeMode::Fixed ?
+                    child_spec->width.value : inner,
+                child_spec && child_spec->height.mode == TemplateSizeMode::Fixed ?
+                    child_spec->height.value :
+                    child_spec && child_spec->height.mode == TemplateSizeMode::Fill ? inner_height : -1
+            };
+            const char* sources[] = {
+                child_spec ? child_spec->x.geometry : nullptr,
+                child_spec ? child_spec->y.geometry : nullptr,
+                child_spec ? child_spec->width.geometry : nullptr,
+                child_spec ? child_spec->height.geometry : nullptr
+            };
             child->layout_visible = child->geometry_valid;
             for (unsigned i = 0; i < 4 && child->layout_visible; ++i) {
                 if (sources[i] && !template_geometry_pixels(child->geometry[i],
@@ -456,7 +919,7 @@ bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
                 child->layout_visible = false;
                 continue;
             }
-            if (!layout(child, values[2], values[3])) return false;
+            if (!layout(child, values[2], values[3], failure)) return false;
             child->x = values[0];
             child->y = values[1];
         }
@@ -468,19 +931,19 @@ bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
         while (auto* child = children.take()) {
             const auto cw = width_spec(child);
             const int32_t allocated = cw.mode == TemplateSizeMode::Fixed ? cw.value : inner;
-            if (allocated > inner) return false;
+            if (allocated > inner) return fail();
             if (height_spec(child).mode == TemplateSizeMode::Fill) {
                 weights += weight(child);
                 reserved += min_height(child);
                 child->width = allocated;
             } else {
-                if (!layout(child, allocated)) return false;
+                if (!layout(child, allocated, -1, failure)) return false;
                 reserved += child->height;
             }
             ++count;
         }
         if (count) reserved += (count - 1) * spec->style.gap;
-        if (reserved > LV_COORD_MAX || (weights && (height < 0 || height - 2 * inset < reserved))) return false;
+        if (reserved > LV_COORD_MAX || (weights && (height < 0 || height - 2 * inset < reserved))) return fail();
         const int32_t remaining = weights ? height - 2 * inset - reserved : 0;
         int32_t extra = remaining;
         children = {node->children};
@@ -492,7 +955,7 @@ bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
             if (height_spec(child).mode == TemplateSizeMode::Fill) {
                 const int32_t allocated = min_height(child) + remaining * weight(child) / weights +
                     (extra ? (--extra, 1) : 0);
-                if (!layout(child, child->width, allocated)) return false;
+                if (!layout(child, child->width, allocated, failure)) return false;
             }
             child->x = cross_position(spec->style.align, inner - child->width);
             child->y = content;
@@ -500,13 +963,16 @@ bool layout(Node* node, int32_t width, int32_t supplied_height = -1) {
         }
         if (count) content -= spec->style.gap;
     }
-    if (content > LV_COORD_MAX - 2 * inset) return false;
+    if (content > LV_COORD_MAX - 2 * inset) return fail();
     node->extent = content;
     if (height < 0) height = std::max(min_height(node), content + 2 * inset);
-    if (height < min_height(node) || height <= 0 || height > LV_COORD_MAX) return false;
+    if (height < min_height(node) || height < 0 || height > LV_COORD_MAX) return fail();
     if (!node->message && spec->scroll) {
-        if (height - 2 * inset < lv_font_get_line_height(node->font)) return false;
-    } else if (content + 2 * inset > height) return false;
+        if (height - 2 * inset < lv_font_get_line_height(node->font)) return fail();
+    } else if (content + 2 * inset > height &&
+               !(label && !node->message &&
+                 spec->style.text_overflow != TemplateTextOverflow::Wrap))
+        return fail();
     node->height = height;
     return true;
 }
@@ -518,7 +984,12 @@ void publish(Node* node) {
             continue;
         }
         auto* object = node->object;
-        lv_obj_set_hidden(object, !node->layout_visible);
+        const bool collapsed = !node->message && !node->condition_visible &&
+            node->spec->visibility == TemplateVisibility::Collapsed;
+        const bool hidden = !node->layout_visible || collapsed ||
+            (!node->message && !node->condition_visible &&
+             node->spec->visibility == TemplateVisibility::Hidden);
+        lv_obj_set_hidden(object, hidden);
         if (!node->layout_visible) continue;
         // LVGL positions are relative to the parent's content origin.
         if (lv_obj_get_style_x(object, LV_PART_MAIN) != node->x ||
@@ -532,6 +1003,7 @@ void publish(Node* node) {
             lv_obj_set_pos(node->content_object, 0, 0);
             lv_obj_set_size(node->content_object, node->width - 2 * inset, node->height - 2 * inset);
         }
+        lv_obj_move_to_index(object, -1);
         if (!node->message && node->spec->scroll) {
             const int32_t inset = node->spec->style.padding + node->spec->style.border_width;
             const bool overflow = node->extent > node->height - 2 * inset;
@@ -566,12 +1038,22 @@ void identity(const TemplateCatalog* catalog, uint16_t index, char* output, size
 }
 
 void adopt(State* state) {
+    if (state->resource_failure_blocked &&
+        state->resource_failure_revision != source_revision_signature()) {
+        state->resource_failure_blocked = false;
+        state->failure = nullptr;
+        state->failure_detail[0] = 0;
+        state->failure_item_path[0] = 0;
+        state->adopted = UINT32_MAX;
+    }
     const auto current = template_catalog_service_generation();
     const auto service_state = template_catalog_service_state();
     if (state->adopted == current && state->service_state == service_state) return;
     clear(state);
     state->failure = nullptr;
     state->failure_detail[0] = 0;
+    state->failure_item_path[0] = 0;
+    state->resource_failure_blocked = false;
     state->adopted = current;
     state->service_state = service_state;
     state->generation = template_catalog_service_acquire();
@@ -590,20 +1072,31 @@ void adopt(State* state) {
         strlcpy(state->failure_detail, error.path, sizeof(state->failure_detail));
         return;
     }
+    const int32_t width = lv_obj_get_content_width(state->parent);
+    const int32_t height = lv_obj_get_content_height(state->parent);
+    const uint16_t selected = template_catalog_select_view(definition, width, height);
     char next_identity[sizeof(state->scroll_identity)] = {};
     char path[40] = {};
-    identity(state->catalog, definition->root, next_identity, sizeof(next_identity), path, sizeof(path));
+    identity(state->catalog, selected, next_identity, sizeof(next_identity), path, sizeof(path));
     if (strcmp(next_identity, state->scroll_identity)) state->scroll = 0;
     strlcpy(state->scroll_identity, next_identity, sizeof(state->scroll_identity));
-    state->root = build(state, definition->root, state->parent, state->font);
+    state->active_view = selected;
+    state->root = build(state, selected, state->parent, state->font);
     state->layout_dirty = true;
     state->restore_scroll = true;
-    if (state->failure) clear(state);
+    if (state->failure) {
+        if (!strcmp(state->failure, "Template resource limit")) {
+            state->resource_failure_blocked = true;
+            state->resource_failure_revision = source_revision_signature();
+        }
+        clear(state);
+    }
 }
 
 void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     State* state = get(runtime);
     if (!state || !state->visible) return;
+    MetricsScope metrics_scope(state);
     const char* id = reinterpret_cast<const char*>(config->data);
     if (strcmp(id, state->id)) {
         clear(state);
@@ -611,15 +1104,42 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
         state->scroll_identity[0] = 0;
         state->scroll = 0;
         state->adopted = UINT32_MAX;
+        state->failure_item_path[0] = 0;
     }
     adopt(state);
     if (state->root && state->failure && !strcmp(state->failure, "Binding error")) {
         state->failure = nullptr;
         state->failure_detail[0] = 0;
+        state->failure_item_path[0] = 0;
         state->layout_dirty = true;
     }
     if (state->failure) { diagnostic(state, state->failure, state->failure_detail); return; }
     if (!state->root) return;
+    const int32_t width = lv_obj_get_content_width(state->parent);
+    const int32_t height = lv_obj_get_content_height(state->parent);
+    const auto* definition = template_catalog_find(state->catalog, state->id);
+    const uint16_t selected = template_catalog_select_view(definition, width, height);
+    if (selected != state->active_view) {
+        remember_scroll(state);
+        destroy_nodes(state->root);
+        state->root = state->viewport = nullptr;
+        state->failure = nullptr;
+        state->failure_detail[0] = 0;
+        state->active_view = selected;
+        char next_identity[sizeof(state->scroll_identity)] = {};
+        char path[40] = {};
+        identity(state->catalog, selected, next_identity, sizeof(next_identity), path, sizeof(path));
+        if (strcmp(next_identity, state->scroll_identity)) state->scroll = 0;
+        strlcpy(state->scroll_identity, next_identity, sizeof(state->scroll_identity));
+        state->root = build(state, selected, state->parent, state->font);
+        state->layout_dirty = true;
+        state->restore_scroll = true;
+        if (state->failure) {
+            clear(state);
+            diagnostic(state, "Template allocation error");
+            return;
+        }
+    }
     if (!state->restore_scroll) remember_scroll(state);
     poll_sources(state, state->root, state->parent);
     const PadBinding* previous = nullptr;
@@ -629,12 +1149,16 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     refresh(state, state->root);
     pad_binding_set_bindings(previous, previous_count);
     if (state->failure) {
-        if (strcmp(state->failure, "Binding error")) clear(state);
+        if (strcmp(state->failure, "Binding error")) {
+            if (!strcmp(state->failure, "Template resource limit")) {
+                state->resource_failure_blocked = true;
+                state->resource_failure_revision = source_revision_signature();
+            }
+            clear(state);
+        }
         diagnostic(state, state->failure, state->failure_detail);
         return;
     }
-    const int32_t width = lv_obj_get_content_width(state->parent);
-    const int32_t height = lv_obj_get_content_height(state->parent);
     if (state->width != width || state->height != height) state->layout_dirty = true;
     state->width = width;
     state->height = height;
@@ -643,9 +1167,16 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
         return;
     }
     state->layout_dirty = false;
-    state->layout_ok = layout(state->root, width, height);
+    Node* failed_node = nullptr;
+    const uint32_t layout_started = micros();
+    state->layout_ok = layout(state->root, width, height, &failed_node);
+    state->layout_us = micros() - layout_started;
     if (!state->layout_ok) {
-        diagnostic(state, "Layout does not fit", "view: geometry overflow");
+        const char* path = failed_node && failed_node->spec ? failed_node->spec->path : "view";
+        if (failed_node && failed_node->spec && failed_node->spec->path)
+            strlcpy(state->failure_detail, failed_node->spec->path, sizeof(state->failure_detail));
+        capture_item_path(state, failed_node);
+        diagnostic(state, "Layout does not fit", path);
         return;
     }
 #if !HAS_TOUCH
@@ -755,6 +1286,13 @@ static struct Registration {
     Registration() { widget_register(&template_widget_type); }
 } registration;
 
+}
+bool template_widget_metrics_snapshot(TemplateWidgetMetrics* output) {
+    if (!output) return false;
+    template_widget_impl::lock_metrics();
+    *output = template_widget_impl::metrics;
+    template_widget_impl::unlock_metrics();
+    return output->template_id[0] != '\0';
 }
 using template_widget_impl::template_widget_type;
 #endif

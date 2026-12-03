@@ -35,7 +35,7 @@ async function testCatalogEditor() {
     const messages = [];
     let loadResult;
     let postResult = response(200, { success: true, generation: 2 });
-    const catalog = { schema: 1, templates: [{ id: 'health', name: 'Health' }] };
+    const catalog = { schema: 2, templates: [{ id: 'health', name: 'Health' }] };
     const input = new Element('templates-json');
     input.value = 'draft before read';
     const context = {
@@ -103,10 +103,10 @@ async function testCatalogEditor() {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.filter(call => call.options.method === 'POST').length, countBefore);
 
-    input.value = JSON.stringify({ schema: 1, templates: [
+    input.value = JSON.stringify({ schema: 2, templates: [
         { id: 'list', view: { type: 'column', children: [
             { type: 'label', text: 'Header' },
-            { type: 'repeat', item: { type: 'row', children: [
+            { type: 'repeat', as: 'metric', item: { type: 'row', children: [
                 { type: 'label', text: 'Item' }
             ] } }
         ] } },
@@ -115,6 +115,9 @@ async function testCatalogEditor() {
     input.dispatch('input');
     assert.match(elements.get('templates-syntax').textContent, /^JSON syntax valid/);
     assert.match(elements.get('templates-node-count').textContent, /7 \/ 256 total; list: 5 \/ 64; overlay: 2 \/ 64/);
+    input.value = JSON.stringify({ schema: 1, templates: [] });
+    input.dispatch('input');
+    assert.match(elements.get('templates-syntax').textContent, /schema must be 2/);
     input.value = JSON.stringify({ templates: [{ id: 'bad', view: { type: 'row', children: {} } }] });
     input.dispatch('input');
     assert.match(elements.get('templates-node-count').textContent, /unavailable/);
@@ -137,7 +140,7 @@ async function testCatalogEditor() {
     await new Promise(resolve => setImmediate(resolve));
     assert.match(elements.get('templates-status').textContent, /^Catalog saved\./);
     assert.equal(messages.at(-1).kind, 'success', 'committed cleanup warning must not be a retry failure');
-    assert.equal(context.catalogSet.schema, 1);
+    assert.equal(context.catalogSet.schema, 2);
 
     input.value = 'unsaved draft';
     elements.get('templates-download').dispatch('click');
@@ -187,7 +190,7 @@ async function testWidgetSelector() {
     assert.equal(select.value, 'removed_id', 'failed reads must retain the current selection');
     assert.match(elements.get('pad-edit-template-status').textContent, /Existing selection was kept/);
 
-    fetchResult = Promise.resolve(response(200, { schema: 1, templates: [{ id: 'saved', name: 'Saved' }] }));
+    fetchResult = Promise.resolve(response(200, { schema: 2, templates: [{ id: 'saved', name: 'Saved' }] }));
     await context.window.padTemplateCatalogLoad(true);
     assert.equal(select.value, 'removed_id');
     assert.equal(select.options.find(option => option.value === 'saved').textContent, 'Saved (saved)');

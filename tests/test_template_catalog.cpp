@@ -32,17 +32,22 @@ const char* health_key_at(uint8_t index) { return index == 0 ? "heap_free" : nul
 
 class CatalogEnvironment : public ::testing::Environment {
     void SetUp() override {
+        static const ListSourceField event_fields[] = {
+            {"id", "ID", ListSourceFieldType::String, false},
+            {"title", "Title", ListSourceFieldType::String, false},
+        };
         static const ListSourceField health_fields[] = {
             {"id", "ID", ListSourceFieldType::String, false},
             {"title", "Title", ListSourceFieldType::String, false},
             {"value", "Value", ListSourceFieldType::Scalar, true},
             {"unit", "Unit", ListSourceFieldType::String, false},
+            {"events", "Events", ListSourceFieldType::Collection, true, event_fields, 2},
         };
         static const ListSourceField pad_fields[] = {
             {"id", "ID", ListSourceFieldType::String, false},
             {"title", "Title", ListSourceFieldType::String, false},
         };
-        static const ListSourceDescriptor health{"[health:metrics]", "Health", health_fields, 4};
+        static const ListSourceDescriptor health{"[health:metrics]", "Health", health_fields, 5};
         static const ListSourceDescriptor pads{"[pad:pads]", "Pads", pad_fields, 2};
         ASSERT_TRUE(list_source_register(&health));
         ASSERT_TRUE(list_source_register(&pads));
@@ -72,7 +77,7 @@ std::string definition(const std::string& id, const std::string& node) {
     return "{\"id\":\"" + id + "\",\"name\":\"Name\",\"view\":" + node + "}";
 }
 std::string catalog(const std::string& entries) {
-    return "{\"schema\":1,\"templates\":[" + entries + "]}";
+    return "{\"schema\":2,\"templates\":[" + entries + "]}";
 }
 std::string labels(unsigned count) {
     std::string result;
@@ -133,6 +138,20 @@ TEST(TemplateCatalog, ApprovedExamplesHaveValidJsonSyntax) {
     ASSERT_TRUE(file.is_open());
     const std::string input((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     EXPECT_TRUE(valid(input));
+}
+
+TEST(TemplateCatalog, WeekCalendarStressCatalogUsesCurrentSchema) {
+    std::ifstream file(TEMPLATE_CALENDAR_STRESS, std::ios::binary);
+    ASSERT_TRUE(file.is_open());
+    const std::string input((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    TemplateCatalogError error;
+    TemplateCatalog* prepared_catalog = template_catalog_prepare(input.data(), input.size(), &error);
+    ASSERT_NE(prepared_catalog, nullptr) << error.code << ": " << error.message << " " << error.path;
+    ASSERT_EQ(template_catalog_count(prepared_catalog), 1u);
+    const TemplateDefinition* definition =
+        template_catalog_find(prepared_catalog, "week_calendar_stress");
+    EXPECT_NE(definition, nullptr);
+    template_catalog_destroy(prepared_catalog);
 }
 
 TEST(TemplateCatalog, PreparedExamplesOwnTheirDataAfterParserDestruction) {
@@ -226,7 +245,7 @@ TEST(TemplateCatalog, StringAndNumericBoundaries) {
 }
 
 TEST(TemplateCatalog, BindingAndLayoutExamples) {
-    const std::string valid_node = R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[expr:[item:value|0]/2;%.0f]","style":{"background":"[item:title]","border_color":"[item:title]","text_color":"[item:title]"}}}]})";
+    const std::string valid_node = R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[expr:[item:metric.value|0]/2;%.0f]","style":{"background":"[item:metric.title]","border_color":"[item:metric.title]","text_color":"[item:metric.title]"}}}]})";
     EXPECT_TRUE(prepared(catalog(definition("x", valid_node))));
     for (const char* node : {
              R"({"type":"column","children":[{"type":"box","height":2,"style":{"background":"#xyzxyz"}}]})",
@@ -324,7 +343,7 @@ TEST(TemplateCatalog, ChildAndDepthBoundaries) {
 }
 
 TEST(TemplateCatalog, RepeatAndItemScopeValidation) {
-    const std::string repeat = R"({"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[item:title]","style":{"text_color":"[item:value|#000000]"}}})";
+    const std::string repeat = R"({"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[item:metric.title]","style":{"text_color":"[item:metric.value|#000000]"}}})";
     for (unsigned count : {4u, 5u}) {
         std::string children;
         for (unsigned i = 0; i < count; ++i) {
@@ -334,17 +353,53 @@ TEST(TemplateCatalog, RepeatAndItemScopeValidation) {
         EXPECT_EQ(prepared(catalog(definition("x", R"({"type":"column","children":[)" + children + "]}"))), count == 4);
     }
     TemplateCatalogError error;
-    EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"label","text":"[item:title]"}]})")), &error));
+    EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"label","text":"[item:metric.title]"}]})")), &error));
     EXPECT_STREQ(error.code, "invalid_binding");
     EXPECT_STREQ(error.path, "$.templates[0].view.children[0].text");
     EXPECT_STREQ(error.template_id, "x");
-    EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"repeat","source":"[pad:pads]","item":{"type":"label","text":"[item:name]"}}]})")), &error));
+    EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"repeat","source":"[pad:pads]","as":"pad","item":{"type":"label","text":"[item:pad.name]"}}]})")), &error));
     EXPECT_STREQ(error.code, "invalid_item_field");
     EXPECT_STREQ(error.path, "$.templates[0].view.children[0].item.text");
 }
 
+TEST(TemplateCatalog, NestedRepeatsValidateAndVisitAncestorScopes) {
+    const std::string nested =
+        R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"column","children":[{"type":"repeat","source":"[item:metric.events]","as":"event","item":{"type":"label","text":"[item:metric.title] [item:event.title]"}}]}}]})";
+    TemplateCatalogError error;
+    const std::string input = catalog(definition("nested", nested));
+    TemplateCatalog* prepared_catalog = template_catalog_prepare(input.data(), input.size(), &error);
+    ASSERT_NE(prepared_catalog, nullptr) << error.code << ": " << error.message << " " << error.path;
+    const auto* template_def = template_catalog_find(prepared_catalog, "nested");
+    ASSERT_NE(template_def, nullptr);
+    bool found_nested_scope = false;
+    ASSERT_TRUE(template_catalog_visit_bindings(prepared_catalog, template_def,
+        [](const char*, const ListSourceDescriptor*, const ItemBindingScopeSpec* scopes,
+           const char* path, void* context) {
+            if (strstr(path, ".item.text") && scopes && scopes->previous &&
+                !strcmp(scopes->name, "event") && !strcmp(scopes->previous->name, "metric"))
+                *static_cast<bool*>(context) = true;
+        }, &found_nested_scope));
+    EXPECT_TRUE(found_nested_scope);
+    template_catalog_destroy(prepared_catalog);
+
+    const std::string scalar_source =
+        R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"repeat","source":"[item:metric.title]","as":"event","item":{"type":"label","text":"[item:event.title]"}}}]})";
+    EXPECT_FALSE(prepared(catalog(definition("nested", scalar_source)), &error));
+    EXPECT_STREQ(error.code, "invalid_source");
+
+    const std::string unknown_ancestor =
+        R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"repeat","source":"[item:metric.events]","as":"event","item":{"type":"label","text":"[item:other.title]"}}}]})";
+    EXPECT_FALSE(prepared(catalog(definition("nested", unknown_ancestor)), &error));
+    EXPECT_STREQ(error.code, "invalid_binding");
+
+    const std::string duplicate_scope =
+        R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"repeat","source":"[item:metric.events]","as":"metric","item":{"type":"label","text":"[item:metric.title]"}}}]})";
+    EXPECT_FALSE(prepared(catalog(definition("nested", duplicate_scope)), &error));
+    EXPECT_STREQ(error.code, "invalid_property");
+}
+
 TEST(TemplateCatalog, VisitsReferencedPropertiesAndValidatesComposedAliases) {
-    const std::string node = R"({"type":"column","children":[{"type":"label","text":"[pad:header]"},{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[expr:[pad:metric];%.0f]","style":{"background":"[pad:color]","border_color":"[item:title]","text_color":"[item:unit]"}}}]})";
+    const std::string node = R"({"type":"column","children":[{"type":"label","text":"[pad:header]"},{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[expr:[pad:metric];%.0f]","style":{"background":"[pad:color]","border_color":"[item:metric.title]","text_color":"[item:metric.unit]"}}}]})";
     const std::string unused = R"({"type":"column","children":[{"type":"label","text":"[pad:missing]"}]})";
     const std::string input = catalog(definition("used", node) + "," + definition("unused", unused));
     TemplateCatalogError error;
@@ -354,12 +409,18 @@ TEST(TemplateCatalog, VisitsReferencedPropertiesAndValidatesComposedAliases) {
     ASSERT_NE(used, nullptr);
     EXPECT_EQ(template_catalog_find(prepared_catalog, "missing"), nullptr);
 
-    struct Seen { std::vector<std::string> paths; std::vector<const ListSourceDescriptor*> sources; } seen;
+    struct Seen {
+        std::vector<std::string> paths;
+        std::vector<const ListSourceDescriptor*> sources;
+        std::vector<std::string> scopes;
+    } seen;
     ASSERT_TRUE(template_catalog_visit_bindings(prepared_catalog, used,
-        [](const char*, const ListSourceDescriptor* source, const char* path, void* opaque) {
+        [](const char*, const ListSourceDescriptor* source, const ItemBindingScopeSpec* item_scopes,
+           const char* path, void* opaque) {
             auto& result = *static_cast<Seen*>(opaque);
             result.paths.emplace_back(path);
             result.sources.push_back(source);
+            result.scopes.emplace_back(item_scopes ? item_scopes->name : "");
         }, &seen));
     ASSERT_EQ(seen.paths.size(), 5u);
     EXPECT_EQ(seen.paths[0], "$.templates[0].view.children[0].text");
@@ -369,9 +430,11 @@ TEST(TemplateCatalog, VisitsReferencedPropertiesAndValidatesComposedAliases) {
     EXPECT_EQ(seen.paths[4], "$.templates[0].view.children[1].item.style.text_color");
     EXPECT_EQ(seen.sources[0], nullptr);
     EXPECT_EQ(seen.sources[1], list_source_find("[health:metrics]"));
+    EXPECT_EQ(seen.scopes[0], "");
+    EXPECT_EQ(seen.scopes[1], "metric");
 
     JsonDocument inherited;
-    ASSERT_EQ(deserializeJson(inherited, R"({"bindings":{"header":"Ready","metric":"[pad:inner]","inner":"[item:value|0]","color":"[item:title]"}})"), DeserializationError::Ok);
+    ASSERT_EQ(deserializeJson(inherited, R"({"bindings":{"header":"Ready","metric":"[pad:inner]","inner":"[item:metric.value|0]","color":"[item:metric.title]"}})"), DeserializationError::Ok);
     JsonDocument good;
     ASSERT_EQ(deserializeJson(good, R"({"bindings":{}})"), DeserializationError::Ok);
     PadComposedContext good_context;
@@ -380,7 +443,7 @@ TEST(TemplateCatalog, VisitsReferencedPropertiesAndValidatesComposedAliases) {
     EXPECT_TRUE(template_catalog_validate_consumer_bindings(prepared_catalog, used,
         good_context.bindings, good_context.binding_count, &error)) << error.message;
     JsonDocument bad;
-    ASSERT_EQ(deserializeJson(bad, R"({"bindings":{"color":"[item:unknown]"}})"), DeserializationError::Ok);
+    ASSERT_EQ(deserializeJson(bad, R"({"bindings":{"color":"[item:metric.unknown]"}})"), DeserializationError::Ok);
     PadComposedContext bad_context;
     ASSERT_EQ(pad_compose_context(bad.as<JsonObjectConst>(), inherited.as<JsonObjectConst>(), bad_context), nullptr);
     EXPECT_FALSE(template_catalog_validate_consumer(prepared_catalog, used, bad_context, &error));
@@ -438,7 +501,8 @@ TEST(TemplateCatalog, ReferencedConsumersVisitTheirOwnResourcesOnly) {
         ASSERT_TRUE(template_catalog_validate_consumer(prepared_catalog, definition, context, &error));
         PadBindingScope scope(context.bindings, context.binding_count);
         ASSERT_TRUE(template_catalog_visit_bindings(prepared_catalog, definition,
-            [](const char* value, const ListSourceDescriptor*, const char*, void* context) {
+            [](const char* value, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
+               const char*, void* context) {
                 binding_template_collect_topics(value, context);
             }, &topics));
     }
@@ -452,13 +516,13 @@ TEST(TemplateCatalog, SchemaAndPropertyValidation) {
     EXPECT_STREQ(error.code, "invalid_id");
     EXPECT_FALSE(prepared(catalog(definition("bad id", tree(3))), &error));
     EXPECT_STREQ(error.code, "invalid_id");
-    EXPECT_FALSE(prepared(R"({"schema":1,"templates":[{"id":"x","name":"","view":{"type":"column","children":[{"type":"label","text":"x"}]}}]})", &error));
-    EXPECT_FALSE(prepared(R"({"schema":2,"templates":[]})", &error));
-    EXPECT_STREQ(error.code, "invalid_schema");
-    EXPECT_FALSE(prepared(R"({"schema":1,"templates":[],"unexpected":1})", &error));
+    EXPECT_FALSE(prepared(R"({"schema":2,"templates":[{"id":"x","name":"","view":{"type":"column","children":[{"type":"label","text":"x"}]}}]})", &error));
+    EXPECT_FALSE(prepared(R"({"schema":1,"templates":[]})", &error));
+    EXPECT_STREQ(error.code, "unsupported_schema");
+    EXPECT_FALSE(prepared(R"({"schema":2,"templates":[],"unexpected":1})", &error));
     EXPECT_STREQ(error.code, "invalid_property");
     EXPECT_STREQ(error.path, "$.unexpected");
-    EXPECT_FALSE(prepared(R"({"schema":1,"templates":[],"a.b":1})", &error));
+    EXPECT_FALSE(prepared(R"({"schema":2,"templates":[],"a.b":1})", &error));
     EXPECT_STREQ(error.path, "$[\"a.b\"]");
     EXPECT_FALSE(prepared(catalog(definition("x", tree(3)) + "," + definition("x", tree(3))), &error));
     EXPECT_STREQ(error.code, "duplicate_id");
@@ -475,6 +539,62 @@ TEST(TemplateCatalog, SchemaAndPropertyValidation) {
     EXPECT_TRUE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"label","text":"ok","height":"fill"}]})")), &error)) << error.message;
     EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"row","children":[{"type":"label","text":"ok","height":"fill"}]})")), &error));
     EXPECT_STREQ(error.code, "invalid_layout");
+}
+
+TEST(TemplateCatalog, ResponsiveVariantsAreOrderedInclusiveAndHaveFallback) {
+    const std::string input = catalog(
+        R"({"id":"responsive","name":"Responsive","view":{"type":"column","children":[{"type":"label","text":"base"}]},"variants":[)"
+        R"({"min_width":140,"min_height":60,"view":{"type":"column","children":[{"type":"label","text":"wide"}]}},)"
+        R"({"min_width":100,"view":{"type":"column","children":[{"type":"label","text":"medium"}]}}]})");
+    TemplateCatalogError error;
+    TemplateCatalog* prepared_catalog = template_catalog_prepare(input.data(), input.size(), &error);
+    ASSERT_NE(prepared_catalog, nullptr) << error.message << " " << error.path;
+    const TemplateDefinition* definition = template_catalog_find(prepared_catalog, "responsive");
+    ASSERT_NE(definition, nullptr);
+    ASSERT_EQ(definition->variant_count, 2u);
+    const auto text_at = [&](int width, int height) {
+        const uint16_t root = template_catalog_select_view(definition, width, height);
+        const auto* node = template_catalog_node(prepared_catalog, root);
+        if (!node || !node->child_count) return "";
+        return template_catalog_node(prepared_catalog, node->children[0])->text;
+    };
+    EXPECT_STREQ(text_at(99, 80), "base");
+    EXPECT_STREQ(text_at(100, 80), "medium");
+    EXPECT_STREQ(text_at(139, 80), "medium");
+    EXPECT_STREQ(text_at(140, 59), "medium");
+    EXPECT_STREQ(text_at(140, 60), "wide");
+    EXPECT_STREQ(text_at(141, 61), "wide");
+    template_catalog_destroy(prepared_catalog);
+}
+
+TEST(TemplateCatalog, VisibilityAndOverflowPropertiesRejectAmbiguousValues) {
+    for (const char* overflow : {"wrap", "clip", "ellipsis"}) {
+        const std::string node = R"({"type":"column","children":[{"type":"label","text":"value","overflow":")" +
+            std::string(overflow) + R"("}]})";
+        EXPECT_TRUE(prepared(catalog(definition("x", node)))) << overflow;
+    }
+    for (const char* visibility : {"hidden", "collapsed"}) {
+        const std::string node = R"({"type":"column","children":[{"type":"label","text":"value","visible_if":"[var:visible]","visibility":")" +
+            std::string(visibility) + R"("}]})";
+        EXPECT_TRUE(prepared(catalog(definition("x", node)))) << visibility;
+    }
+    for (const char* node : {
+             R"({"type":"column","children":[{"type":"label","text":"x","overflow":"truncate"}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","visibility":"collapsed"}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","visible_if":"[var:visible]","visibility":"shown"}]})",
+             R"({"type":"column","children":[{"type":"box","height":2,"overflow":"clip"}]})"}) {
+        TemplateCatalogError error;
+        EXPECT_FALSE(prepared(catalog(definition("x", node)), &error)) << node;
+        EXPECT_STREQ(error.path, strstr(node, "overflow") ? "$.templates[0].view.children[0].overflow" :
+                     "$.templates[0].view.children[0].visibility");
+    }
+    const std::string base =
+        R"({"id":"x","name":"X","view":{"type":"column","children":[{"type":"label","text":"base"}]},"variants":[)";
+    for (const std::string& variants : {
+             std::string(R"({"min_width":0,"min_height":0,"view":{"type":"column","children":[{"type":"label","text":"x"}]}})"),
+             std::string(R"({"min_width":10,"view":{"type":"column","children":[{"type":"label","text":"x"}]}},{"min_width":10,"view":{"type":"column","children":[{"type":"label","text":"y"}]}})")}) {
+        EXPECT_FALSE(prepared("{\"schema\":2,\"templates\":[" + base + variants + "]}]}")) << variants;
+    }
 }
 
 TEST(TemplateCatalog, StrictJsonRejectsNonstandardAndTrailingInput) {
@@ -507,7 +627,7 @@ TEST(TemplateCatalog, InputAndJsonNestingBoundaries) {
     TemplateCatalogError error;
     EXPECT_FALSE(valid(maximum + " ", &error));
     EXPECT_STREQ(error.code, "input_limit");
-    const std::string empty = R"({"schema":1,"templates":[]})";
+    const std::string empty = R"({"schema":2,"templates":[]})";
     EXPECT_TRUE(prepared(empty + std::string(TEMPLATE_CATALOG_MAX_BYTES - empty.size(), ' ')));
     EXPECT_FALSE(prepared(empty + std::string(TEMPLATE_CATALOG_MAX_BYTES - empty.size() + 1, ' '), &error));
     EXPECT_STREQ(error.code, "input_limit");

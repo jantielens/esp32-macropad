@@ -14,25 +14,33 @@
 constexpr size_t LIST_SOURCE_MAX_ITEMS = 20;
 constexpr size_t LIST_SOURCE_MAX_SOURCES = 8;
 constexpr size_t LIST_SOURCE_MAX_FIELDS = 8;
+constexpr size_t LIST_SOURCE_MAX_NESTING = 3;
+constexpr size_t LIST_SOURCE_MAX_AGGREGATE_ITEMS = 256;
 constexpr size_t LIST_SOURCE_MAX_ID_BYTES = 63;
 constexpr size_t LIST_SOURCE_MAX_FIELD_BYTES = 32;
 constexpr size_t LIST_SOURCE_MAX_TEXT_BYTES = 127;
 constexpr size_t LIST_SOURCE_DOCUMENT_BYTES = 32 * 1024;
 
-enum class ListSourceFieldType : uint8_t { String, Number, Boolean, Scalar };
+enum class ListSourceFieldType : uint8_t { String, Number, Boolean, Scalar, Collection };
 
 struct ListSourceField {
     const char* name;
     const char* description;
     ListSourceFieldType type;
     bool optional;
+    const ListSourceField* item_fields = nullptr;
+    uint8_t item_field_count = 0;
 };
 
 class ListSourceSnapshot;
+struct ListSourceDescriptor;
 enum class ListSourceLoadStep : uint8_t { Pending, Deferred, Complete, Failed };
 
 // Descriptors and their field arrays must remain valid for the program lifetime.
 struct ListSourceDescriptor {
+    constexpr ListSourceDescriptor()
+        : token(nullptr), title(nullptr), fields(nullptr), field_count(0),
+          revision(nullptr), step(nullptr), finish(nullptr) {}
     constexpr ListSourceDescriptor(const char* token, const char* title,
                                    const ListSourceField* fields, uint8_t field_count,
                                    uint32_t (*revision)() = nullptr,
@@ -54,6 +62,8 @@ struct ListSourceDescriptor {
 bool list_source_register(const ListSourceDescriptor* source);
 const ListSourceDescriptor* list_source_find(const char* token);
 const ListSourceField* list_source_field(const ListSourceDescriptor* source, const char* name);
+const ListSourceField* list_source_find_field(const ListSourceField* fields, uint8_t field_count,
+                                              const char* name);
 uint8_t list_source_count();
 const ListSourceDescriptor* list_source_at(uint8_t index);
 void list_source_emit_metadata(JsonArray output);
@@ -65,7 +75,7 @@ bool list_source_preview_length(const char* text, size_t length, size_t max_byte
 // Callers must hold a reference while using a returned JsonArrayConst.
 class ListSourceSnapshot {
 public:
-    static ListSourceSnapshot* create();
+    static ListSourceSnapshot* create(const ListSourceDescriptor* source = nullptr);
     void retain();
     void release();
 
@@ -80,13 +90,15 @@ public:
     ListSourceSnapshot& operator=(const ListSourceSnapshot&) = delete;
 
 private:
-    ListSourceSnapshot();
+    explicit ListSourceSnapshot(const ListSourceDescriptor* source);
     ~ListSourceSnapshot() = default;
 
     std::atomic<uint32_t> references_;
     BoundedPsramJsonAllocator allocator_;
     JsonDocument document_;
+    const ListSourceDescriptor* source_;
     const char* error_;
+    size_t aggregate_items_;
     bool sealed_;
 };
 

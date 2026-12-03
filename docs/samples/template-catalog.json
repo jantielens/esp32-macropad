@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "templates": [
     {
       "id": "scalar_dashboard",
@@ -83,6 +83,7 @@
               {
                 "type": "repeat",
                 "source": "[health:metrics]",
+                "as": "metric",
                 "empty_text": "No metrics available",
                 "item": {
                   "type": "row",
@@ -94,12 +95,12 @@
                     {
                       "type": "label",
                       "min_width": 80,
-                      "text": "[item:title]"
+                      "text": "[item:metric.title]"
                     },
                     {
                       "type": "label",
                       "min_width": 64,
-                      "text": "[item:value|Unavailable] [item:unit|]"
+                      "text": "[item:metric.value|Unavailable] [item:metric.unit|]"
                     }
                   ]
                 }
@@ -138,10 +139,11 @@
               {
                 "type": "repeat",
                 "source": "[pad:pads]",
+                "as": "pad",
                 "empty_text": "No saved pads",
                 "item": {
                   "type": "label",
-                  "text": "[item:title]"
+                  "text": "[item:pad.title]"
                 }
               }
             ]

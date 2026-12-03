@@ -41,7 +41,7 @@ struct TemplateCatalogGeneration {
 namespace {
 constexpr const char* catalog_path = "/config/templates.json";
 constexpr const char* backup_path = "/config/templates.json.bak";
-constexpr char empty_catalog[] = "{\"schema\":1,\"templates\":[]}";
+constexpr char empty_catalog[] = "{\"schema\":2,\"templates\":[]}";
 
 TemplateCatalogState state = TemplateCatalogState::Initializing;
 TemplateCatalogGeneration* active = nullptr;

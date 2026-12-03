@@ -74,7 +74,8 @@ void visit_resources(const uint8_t* data, WidgetResourceVisitor visitor, void* c
     if (definition) {
         ResourceVisit visit{visitor, context};
         template_catalog_visit_bindings(catalog, definition,
-            [](const char* value, const ListSourceDescriptor*, const char* path, void* opaque) {
+            [](const char* value, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
+               const char* path, void* opaque) {
                 auto& visit = *static_cast<ResourceVisit*>(opaque);
                 visit.visitor(WidgetResourceKind::Binding, path, 0, value, visit.context);
             }, &visit);

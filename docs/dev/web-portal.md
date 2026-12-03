@@ -1584,10 +1584,11 @@ Energy definitions, and an Alarm Clock with Schedule and Behavior follow-up link
 
 Display, PSRAM, and filesystem builds expose the Template widget catalog at
 `/config/templates.json`. `GET /api/templates` returns the saved validated
-document; before the first save it returns the empty schema-1 envelope. An
-invalid or unreadable catalog without a valid recovery copy is an error, not
-an empty success. `POST /api/templates` validates and replaces the complete
-document without rebooting.
+document; before the first save it returns the empty schema-2 envelope. Schema
+1 catalogs are rejected without migration. An invalid or unreadable catalog
+without a valid recovery copy is an error, not an empty success.
+`POST /api/templates` validates and replaces the complete document without
+rebooting.
 
 | Method | Path              | Description                                                     |
 |--------|-------------------|-----------------------------------------------------------------|
@@ -1603,6 +1604,13 @@ pending is reported as a successful save with a warning. Pad JSON stores only
 that ID but does not include the catalog; download and restore the catalog
 separately through **Pads > Widget Templates**. Uploaded font assets also
 remain separate.
+
+On supported builds, `/api/health` includes a `template_renderer` snapshot
+after a Template widget has run. It reports update and layout durations in
+microseconds, current and peak expanded resources, collection-state counts,
+heap free/minimum values, and the last error with its template, node,
+binding/property, and nested item context. Reading the snapshot does not
+access LVGL.
 
 ### Extensions
 

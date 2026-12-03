@@ -81,6 +81,9 @@ void handleGetHaLive(AsyncWebServerRequest* request) {
 #include "pad_config.h"
 #include "widgets/widget_registry.h"
 #endif
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+#include "widgets/template_widget_metrics.h"
+#endif
 
 #if HAS_DISPLAY || HAS_BUTTON
 #include "action_catalog.h"
@@ -551,6 +554,45 @@ void handleGetHealth(AsyncWebServerRequest *request) {
 		std::shared_ptr<BasicJsonDocument<PsramJsonAllocator>> doc = make_psram_json_doc(4096);
 		if (doc && doc->capacity() > 0) {
 				device_telemetry_fill_api(*doc);
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+				TemplateWidgetMetrics template_metrics;
+				if (template_widget_metrics_snapshot(&template_metrics)) {
+						JsonObject renderer = (*doc)["template_renderer"].to<JsonObject>();
+						renderer["template_id"] = template_metrics.template_id;
+						renderer["update_us"] = template_metrics.update_us;
+						renderer["layout_us"] = template_metrics.layout_us;
+						renderer["peak_update_us"] = template_metrics.peak_update_us;
+						renderer["peak_layout_us"] = template_metrics.peak_layout_us;
+						renderer["expanded_nodes"] = template_metrics.expanded_nodes;
+						renderer["expanded_objects"] = template_metrics.expanded_objects;
+						renderer["expanded_items"] = template_metrics.expanded_items;
+						renderer["repeat_depth"] = template_metrics.repeat_depth;
+						renderer["peak_expanded_nodes"] = template_metrics.peak_expanded_nodes;
+						renderer["peak_expanded_objects"] = template_metrics.peak_expanded_objects;
+						renderer["peak_expanded_items"] = template_metrics.peak_expanded_items;
+						renderer["peak_repeat_depth"] = template_metrics.peak_repeat_depth;
+						renderer["source_ready"] = template_metrics.source_ready;
+						renderer["source_loading"] = template_metrics.source_loading;
+						renderer["source_errors"] = template_metrics.source_errors;
+						renderer["error_count"] = template_metrics.error_count;
+						renderer["error_template_id"] = template_metrics.error_template_id[0] ?
+								template_metrics.error_template_id : nullptr;
+						renderer["property_path"] = template_metrics.property_path[0] ?
+								template_metrics.property_path : nullptr;
+						renderer["binding"] = template_metrics.binding[0] ?
+								template_metrics.binding : nullptr;
+						renderer["free_psram_bytes"] = template_metrics.free_psram_bytes;
+						renderer["min_psram_bytes"] = template_metrics.min_psram_bytes;
+						renderer["free_internal_bytes"] = template_metrics.free_internal_bytes;
+						renderer["min_internal_bytes"] = template_metrics.min_internal_bytes;
+						renderer["last_error"] = template_metrics.last_error[0] ?
+								template_metrics.last_error : nullptr;
+						renderer["node_path"] = template_metrics.node_path[0] ?
+								template_metrics.node_path : nullptr;
+						renderer["item_path"] = template_metrics.item_path[0] ?
+								template_metrics.item_path : nullptr;
+				}
+#endif
 				if (!fill_requested_task_stack(request, *doc)) return;
 				if (doc->overflowed()) {
 						LOGE("Portal", "/api/health JSON overflow");

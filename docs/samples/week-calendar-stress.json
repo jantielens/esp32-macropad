@@ -1,0 +1,576 @@
+{
+  "schema": 2,
+  "templates": [
+    {
+      "id": "week_calendar_stress",
+      "name": "Week calendar stress test",
+      "view": {
+        "type": "column",
+        "style": {
+          "padding": 6,
+          "gap": 3
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Week of 30 Nov 2026   Now: [time:%H:%M|--:--]",
+            "style": {
+              "font_size": 18
+            }
+          },
+          {
+            "type": "row",
+            "style": {
+              "gap": 2,
+              "font_size": 12
+            },
+            "children": [
+              {
+                "type": "label",
+                "width": 40,
+                "text": "Time"
+              },
+              {
+                "type": "label",
+                "text": "Mon 30",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-11-30\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-11-30\"?\"#FFFFFF\":\"#242424\"]"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "text": "Tue 1",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-01\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-01\"?\"#FFFFFF\":\"#242424\"]"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "text": "Wed 2",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-02\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-02\"?\"#FFFFFF\":\"#242424\"]"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "text": "Thu 3",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-03\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-03\"?\"#FFFFFF\":\"#242424\"]"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "text": "Fri 4",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-04\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-04\"?\"#FFFFFF\":\"#242424\"]"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "text": "Sat 5",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-05\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-05\"?\"#FFFFFF\":\"#242424\"]"
+                }
+              },
+              {
+                "type": "label",
+                "text": "Sun 6",
+                "style": {
+                  "text_align": "center",
+                  "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-06\"?\"#2563EB\":\"transparent\"]",
+                  "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-06\"?\"#FFFFFF\":\"#242424\"]"
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "style": {
+              "gap": 2,
+              "font_size": 12
+            },
+            "children": [
+              {
+                "type": "label",
+                "width": 40,
+                "height": 36,
+                "text": "All day"
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "Travel",
+                "style": {
+                  "background": "#2563EB",
+                  "text_color": "#FFFFFF",
+                  "radius": 4,
+                  "padding": 3
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "",
+                "style": {
+                  "background": "#E5E7EB"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "",
+                "style": {
+                  "background": "#E5E7EB"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "Away",
+                "style": {
+                  "background": "#BE185D",
+                  "text_color": "#FFFFFF",
+                  "radius": 4,
+                  "padding": 3
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "",
+                "style": {
+                  "background": "#E5E7EB"
+                },
+                "weight": 2
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "",
+                "style": {
+                  "background": "#F3F4F6"
+                }
+              },
+              {
+                "type": "label",
+                "height": 36,
+                "text": "",
+                "style": {
+                  "background": "#F3F4F6"
+                }
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "height": "fill",
+            "min_height": 16,
+            "scroll": "vertical",
+            "style": {
+              "font_size": 12
+            },
+            "children": [
+              {
+                "type": "row",
+                "style": {
+                  "gap": 2
+                },
+                "children": [
+                  {
+                    "type": "overlay",
+                    "width": 40,
+                    "height": 432,
+                    "children": [
+                      {
+                        "type": "column",
+                        "children": [
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "09:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"09h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"09h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "10:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"10h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"10h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "11:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"11h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"11h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "12:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"12h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"12h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "13:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"13h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"13h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "14:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"14h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"14h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "15:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"15h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"15h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "16:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"16h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"16h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "17:00",
+                            "style": {
+                              "background": "[expr:[time:%Hh|unknown]==\"17h\"?\"#EF4444\":\"transparent\"]",
+                              "text_color": "[expr:[time:%Hh|unknown]==\"17h\"?\"#FFFFFF\":\"#242424\"]"
+                            }
+                          }
+                        ],
+                        "width": "100%",
+                        "height": 432
+                      },
+                      {
+                        "type": "box",
+                        "x": 31,
+                        "y": "[expr:([time:%Y%m%d|0]>=20261130)*([time:%Y%m%d|0]<=20261206)*([time:%H|0]>=9)*([time:%H|0]<18)?([time:%H|0]*60+[time:%M|0]-540)*48/60:-10;%.0f]",
+                        "width": 8,
+                        "height": 8,
+                        "style": {
+                          "background": "#111827",
+                          "radius": 4
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "column",
+                    "children": [
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "Team sync",
+                        "style": {
+                          "background": "#2563EB",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 96,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "Lunch",
+                        "style": {
+                          "background": "#B45309",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 240,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      }
+                    ],
+                    "weight": 2
+                  },
+                  {
+                    "type": "column",
+                    "children": [
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "row",
+                        "height": 48,
+                        "style": {
+                          "gap": 2
+                        },
+                        "children": [
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "Call",
+                            "style": {
+                              "background": "#BE185D",
+                              "text_color": "#FFFFFF",
+                              "radius": 4,
+                              "padding": 3
+                            }
+                          },
+                          {
+                            "type": "label",
+                            "height": 48,
+                            "text": "1:1",
+                            "style": {
+                              "background": "#7C3AED",
+                              "text_color": "#FFFFFF",
+                              "radius": 4,
+                              "padding": 3
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "type": "label",
+                        "height": 144,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 192,
+                        "text": "Design workshop and roadmap",
+                        "style": {
+                          "background": "#7C3AED",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      }
+                    ],
+                    "weight": 2
+                  },
+                  {
+                    "type": "column",
+                    "children": [
+                      {
+                        "type": "label",
+                        "height": 96,
+                        "text": "Focus time for deep work",
+                        "style": {
+                          "background": "#7C3AED",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "Product demo",
+                        "style": {
+                          "background": "#D97706",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 96,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 192,
+                        "text": "Project planning and review",
+                        "style": {
+                          "background": "#0F766E",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      }
+                    ],
+                    "weight": 2
+                  },
+                  {
+                    "type": "column",
+                    "children": [
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "Review",
+                        "style": {
+                          "background": "#2563EB",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 144,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 192,
+                        "text": "Ideas and feedback session",
+                        "style": {
+                          "background": "#BE185D",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      }
+                    ],
+                    "weight": 2
+                  },
+                  {
+                    "type": "column",
+                    "children": [
+                      {
+                        "type": "label",
+                        "height": 48,
+                        "text": "Planning",
+                        "style": {
+                          "background": "#0F766E",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 96,
+                        "text": "",
+                        "style": {
+                          "background": "#E5E7EB"
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 96,
+                        "text": "Focus",
+                        "style": {
+                          "background": "#7C3AED",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      },
+                      {
+                        "type": "label",
+                        "height": 192,
+                        "text": "Weekly wrap up and next steps",
+                        "style": {
+                          "background": "#2563EB",
+                          "text_color": "#FFFFFF",
+                          "radius": 4,
+                          "padding": 3
+                        }
+                      }
+                    ],
+                    "weight": 2
+                  },
+                  {
+                    "type": "label",
+                    "height": 432,
+                    "text": "",
+                    "style": {
+                      "background": "#F3F4F6"
+                    }
+                  },
+                  {
+                    "type": "label",
+                    "height": 432,
+                    "text": "",
+                    "style": {
+                      "background": "#F3F4F6"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

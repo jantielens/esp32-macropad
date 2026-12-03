@@ -1098,6 +1098,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/template_config.cpp
   - src/app/widgets/template_config.h
   - src/app/widgets/template_widget.cpp
+  - src/app/widgets/template_widget_metrics.h
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/text_reader_widget.h
   - src/app/widgets/toggle_widget.cpp
@@ -1186,6 +1187,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/template_catalog.h
   - src/app/template_catalog_service.cpp
   - src/app/template_catalog_service.h
+  - src/app/web_portal_device_api.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
@@ -1198,6 +1200,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/template_config.cpp
   - src/app/widgets/template_config.h
   - src/app/widgets/template_widget.cpp
+  - src/app/widgets/template_widget_metrics.h
 - **HAS_FREETYPE_FONTS**
   - src/app/board_config.h
   - src/app/display_task.cpp

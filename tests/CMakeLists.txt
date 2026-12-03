@@ -68,7 +68,8 @@ add_host_gtest(test_template_catalog test_template_catalog.cpp ${TEMPLATE_CATALO
 target_include_directories(test_template_catalog BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
     "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
 target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 TEST_HEAP_CAPS_ALLOCATOR=1
-    TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json")
+    TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
+    TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json")
 target_compile_options(test_template_catalog PRIVATE
     -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -1569,7 +1570,8 @@ target_include_directories(${template_target} BEFORE PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR}
     ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles)
 target_compile_definitions(${template_target} PRIVATE TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1
-    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json")
+    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
+    TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json")
 target_compile_options(${template_target} PRIVATE -Wno-deprecated-declarations -Wno-unused-parameter
     -Wno-error=class-memaccess -Wno-error=extra -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable
     -ffunction-sections -fdata-sections

@@ -2,28 +2,41 @@
 
 #if HAS_DISPLAY && HAS_PSRAM
 #include "log_manager.h"
+#include <string.h>
 
 bool item_binding_field_valid(const char* value, size_t length) {
-    if (!value || !length || length > 32) return false;
-    for (size_t i = 0; i < length; ++i) {
-        const char c = value[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') || c == '_')) return false;
+    if (!value || !length || length > 65) return false;
+    const char* dot = static_cast<const char*>(memchr(value, '.', length));
+    if (dot && (dot == value || dot == value + length - 1 ||
+                memchr(dot + 1, '.', value + length - dot - 1))) return false;
+    const char* segments[] = {value, dot ? dot + 1 : nullptr};
+    const size_t lengths[] = {dot ? static_cast<size_t>(dot - value) : length,
+                              dot ? static_cast<size_t>(value + length - dot - 1) : 0};
+    for (unsigned segment = 0; segment < (dot ? 2u : 1u); ++segment) {
+        if (lengths[segment] > 32) return false;
+        for (size_t i = 0; i < lengths[segment]; ++i) {
+            const char c = segments[segment][i];
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_')) return false;
+        }
     }
     return true;
 }
 
 namespace {
 const BindingParamDoc kParams[] = {
-    {"field", "Field defined by the List's collection source.", nullptr, "^[A-Za-z0-9_]{1,32}$"},
+    {"field", "Field defined by the collection source; use scope.field in nested templates.", nullptr, "^[A-Za-z0-9_]{1,32}(\\.[A-Za-z0-9_]{1,32})?$"},
 };
-const BindingKeyDoc kKeys[] = {{"*", "A field of the current List item.", nullptr}};
-const BindingExampleDoc kExamples[] = {{"[item:id]", "The activated or rendered item's stable ID."}};
+const BindingKeyDoc kKeys[] = {{"*", "A field of the current collection item, optionally qualified by its named repeat scope.", nullptr}};
+const BindingExampleDoc kExamples[] = {
+    {"[item:id]", "The activated or rendered item's stable ID outside named template scopes."},
+    {"[item:event.title]", "The title field in the explicitly named event repeat scope."},
+};
 const BindingSchemeDoc kItemDoc = {
-    "Data", "Read a field of the current List item.",
+    "Data", "Read a field of the current collection item.",
     BINDING_DOC_LIST(kParams), BINDING_DOC_LIST(kKeys), BINDING_DOC_LIST(kExamples),
     nullptr, false, BINDING_DOC_NONE,
-    "Available only while rendering a List row or immediately activating it.", nullptr,
+    "Template bindings use scope.field to address the current item or an explicit ancestor.", nullptr,
 };
 const BindingAuthoringKey kAuthoringKeys[] = {binding_authoring_text("*", "item")};
 const BindingAuthoringSpec kAuthoring = {BINDING_DOC_LIST(kAuthoringKeys)};

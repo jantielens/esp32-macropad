@@ -39,7 +39,7 @@ The catalog is one JSON document with this envelope:
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "templates": [
     {
       "id": "health_overview",
@@ -47,7 +47,8 @@ The catalog is one JSON document with this envelope:
       "view": {
         "type": "column",
         "children": [
-          {"type": "label", "text": "Device health"}
+          {"type": "repeat", "source": "[health:metrics]", "as": "metric",
+           "item": {"type": "label", "text": "[item:metric.title]"}}
         ]
       }
     }
@@ -55,22 +56,35 @@ The catalog is one JSON document with this envelope:
 }
 ```
 
-The `schema` value must be the integer `1`. Each template has exactly `id`,
-`name`, and `view`. IDs are case-sensitive, unique, and 1-32 ASCII letters,
+For a device-side visual/layout check, use the
+[week calendar stress catalog](../../samples/week-calendar-stress.json). It is
+a standalone schema-2 catalog, so saving it replaces the device's current
+catalog. Its event boxes are authored statically; it does not exercise nested
+collection data because the built-in sources do not provide calendar events.
+
+The `schema` value must be the integer `2`. Schema 1 catalogs are rejected
+without migration. Each template has `id`, `name`, and `view`, with optional
+responsive `variants`. IDs are case-sensitive, unique, and 1-32 ASCII letters,
 digits, underscores, or hyphens. Names are nonempty UTF-8 strings of at most
 64 bytes. Unknown properties, unsupported node types, invalid types, malformed
 bindings, and trailing non-whitespace input are rejected.
 
-The root `view` must be a `row` or `column`. Supported nodes are:
+The root `view` and each variant view must be a `row` or `column`. A template
+may have up to eight variants, ordered by increasing `min_width`; each variant
+may also set `min_height`. The first variant whose minimum dimensions both fit
+the available content size is selected. If none match, the base `view` is used.
+Breakpoints are inclusive.
+
+Supported nodes are:
 
 | Node     | Required properties                         | Optional properties                 |
 |----------|---------------------------------------------|-------------------------------------|
 | `row`    | Nonempty `children`                          | Boolean `wrap`, defaults to `false` |
 | `column` | Nonempty `children`                          | `scroll: "vertical"`                |
-| `label`  | String `text`                                | None                                |
+| `label`  | String `text`                                | `overflow`, `visible_if`, `visibility` |
 | `box`    | Fixed `height`                               | Zero only as an overlay child       |
-| `repeat` | Exact collection `source` token and `item`   | Static `empty_text`                 |
-| `overlay` | Definite `height` and nonempty `children`   | Positioned children                 |
+| `repeat` | Collection `source`, item scope `as`, and `item` | Static `empty_text`             |
+| `overlay` | Definite `height` and nonempty `children`      | Positioned children and repeats |
 
 Render nodes other than `repeat` accept `width`, `height`, `min_width`,
 `min_height`, and `style`. Width is `"fill"` or an integer from 1 to 4096.
@@ -80,10 +94,25 @@ height; the root fills the button's available content area.
 Fill height is supported only for a direct child of a definite-height column.
 It is not supported inside repeated items or within a scrollable content area.
 
-A repeat is inserted directly into its parent column without adding a wrapper.
-Its `item` is one non-repeat render node, and repeats cannot contain another
-repeat or a scroll viewport. A scroll viewport must be a definite-height column;
-keep its header outside the viewport.
+A repeat expands each collection item into its `item` render node without
+adding a wrapper. The required `as` value names that item scope. Use
+`[item:scope.field]` for the current item and name an ancestor scope explicitly
+inside nested repeats. Nested sources use a collection field on the current
+item, for example `[item:metric.events]`; that field must be declared as a
+typed child collection by its source. Nested repeats are limited to three
+levels. Repeats may be children of rows, columns, and overlays. A scroll
+viewport must be a definite-height column; keep its header outside the viewport.
+Each item needs a stable string `id`, unique within its collection. Items render
+in source order. Missing or duplicate IDs reject the complete source snapshot;
+nested identity follows the ancestor IDs and the local item ID. Reordering or
+changing unrelated item values keeps matching renderer objects where possible.
+
+Labels wrap by default. Set `overflow` to `"wrap"`, `"clip"`, or `"ellipsis"`
+to choose the policy explicitly. A node may use `visible_if` with a binding
+that resolves strictly to `"true"` or `"false"`. `visibility` is `"hidden"`
+(the default, preserving its layout space) or `"collapsed"` (removed from
+layout). Invalid condition values produce a binding error rather than being
+treated as truthy.
 
 The `style` object supports:
 
@@ -111,9 +140,12 @@ UTF-8 bytes each.
 
 The device limits a catalog to 32 KiB, 16 templates, 64 authored nodes per
 template and 256 across the catalog. A template can have at most 16 children
-per container, 4 non-nested repeats, and depth 8. JSON parser nesting is limited
-to 24. A repeat displays the source's supported items, up to 20 items. These
-are input and complexity limits, not memory quotas.
+per container, four non-nested repeats, and authored depth 8. JSON parser
+nesting is limited to 24. Each source collection contains at most 20 items,
+with an aggregate limit of 256 items across nested collections. The renderer
+also limits an expanded view to 512 nodes, 512 LVGL objects, and 256 KiB of
+renderer node storage. Exceeding a runtime limit fails the whole render with a
+**Template resource limit** diagnostic; it does not silently truncate the view.
 
 Rows and columns reserve fixed sizes, gaps, and fill minima before sharing
 remaining space. Add an integer `weight` from 1 to 255 to a fill-width child
@@ -126,8 +158,10 @@ to earlier children in order. Weight is not allowed on other children.
 An overlay places children over one another without changing the size of its
 parent. Give the overlay a fixed or permitted fill height. Its direct children
 can use `x` and `y`, which default to zero, in addition to the usual size and
-style properties. Coordinates start at the overlay's inner top-left corner,
-after its padding and border. Later children draw above earlier children.
+style properties. Repeated overlay children can bind geometry, text, and style
+to the current or an explicitly named ancestor item. Coordinates start at the
+overlay's inner top-left corner, after its padding and border. Later children
+draw above earlier children.
 Children are clipped to that inner rectangle and never expand the overlay or
 the surrounding scroll extent.
 
@@ -186,9 +220,9 @@ non-finite, or outside the bounds, the affected child and its subtree are
 hidden until the value is valid again. A numeric binding fallback is accepted.
 Invalid static geometry is rejected when saving.
 
-An overlay may contain rows, columns, labels, and boxes, but not another
-overlay, a repeat, or a scroll viewport. An overlay inside the existing
-vertical viewport scrolls with the content. The existing limit of one
+An overlay may contain rows, columns, labels, boxes, and repeats, but not
+another overlay or a scroll viewport. An overlay inside the existing vertical
+viewport scrolls with the content. The existing limit of one
 definite-height vertical viewport remains; horizontal and nested scrolling,
 Flex/Grid, and intrinsic auto-width are not supported. An authored repeat
 item counts once in the editor, not once per displayed item.
@@ -209,6 +243,17 @@ scrolled.
 Saving a valid catalog does not check every pad that references it. A binding
 or layout may be valid in one pad and invalid in another; correct that button's
 pad bindings or template layout if its rendered state reports an error.
+
+## Check renderer health
+
+The authenticated `GET /api/health` response includes a `template_renderer`
+snapshot after a Template widget has run. It reports the latest update and
+layout durations in microseconds, current and peak expanded nodes/objects/items
+and repeat depth, collection-state counts, error count and context, and current
+and minimum free PSRAM/internal heap. Error context includes the template ID,
+node path, binding and property path when applicable, and `item_path` for nested
+item IDs. Serial logs report diagnostic transitions and a rate-limited renderer
+summary; these timings exclude panel flush and full-frame time.
 
 ## Back up and restore separately
 

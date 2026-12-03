@@ -27,8 +27,8 @@ namespace {
 constexpr const char* primary = "/config/templates.json";
 constexpr const char* backup = "/config/templates.json.bak";
 constexpr const char* temporary = "/config/templates.json.tmp";
-constexpr const char* first = "{\"schema\":1,\"templates\":[]}";
-constexpr const char* second = "{\"schema\":1,\"templates\": []}";
+constexpr const char* first = "{\"schema\":2,\"templates\":[]}";
+constexpr const char* second = "{\"schema\":2,\"templates\": []}";
 size_t live_allocations = 0;
 size_t fail_at = 0;
 size_t allocation_calls = 0;
@@ -240,7 +240,7 @@ TEST_F(TemplateCatalogService, RetainedReadersAndBusyAdmission) {
 
 TEST_F(TemplateCatalogService, TemporaryDiscoveryReferenceDoesNotPinRetiringGeneration) {
     constexpr const char* referenced =
-        "{\"schema\":1,\"templates\":[{\"id\":\"used\",\"name\":\"Used\","
+        "{\"schema\":2,\"templates\":[{\"id\":\"used\",\"name\":\"Used\","
         "\"view\":{\"type\":\"column\",\"children\":[{\"type\":\"label\",\"text\":\"Ready\"}]}}]}";
     put(primary, referenced);
     template_catalog_service_init();
@@ -251,7 +251,8 @@ TEST_F(TemplateCatalogService, TemporaryDiscoveryReferenceDoesNotPinRetiringGene
     ASSERT_NE(definition, nullptr);
     unsigned visited = 0;
     ASSERT_TRUE(template_catalog_visit_bindings(catalog, definition,
-        [](const char*, const ListSourceDescriptor*, const char*, void* context) {
+        [](const char*, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
+           const char*, void* context) {
             ++*static_cast<unsigned*>(context);
         }, &visited));
     EXPECT_EQ(visited, 1u);
@@ -403,7 +404,7 @@ TEST_F(TemplateCatalogService, TemplateWidgetConfigPreservesValidMissingIds) {
 TEST_F(TemplateCatalogService, TemplateWidgetVisitsAndValidatesOnlyReferencedDefinitions) {
     pad_binding_init();
     constexpr const char* input =
-        R"({"schema":1,"templates":[{"id":"used","name":"Used","view":{"type":"column","children":[{"type":"label","text":"[pad:missing]","style":{"text_color":"#112233"}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"Other"}]}}]})";
+        R"({"schema":2,"templates":[{"id":"used","name":"Used","view":{"type":"column","children":[{"type":"label","text":"[pad:missing]","style":{"text_color":"#112233"}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"Other"}]}}]})";
     put(primary, input);
     template_catalog_service_init();
     ASSERT_EQ(template_catalog_service_state(), TemplateCatalogState::Ready);
@@ -509,7 +510,7 @@ TEST_F(TemplateCatalogService, TemplateCatalogTransportRejectsInvalidAndIncomple
         "{\"success\":false,\"message\":\"Invalid template catalog upload\",\"code\":\"invalid_upload\"}");
     post_chunk(disordered, first, strlen(first), 0, strlen(first));
     EXPECT_EQ(disordered.response_code, 400);
-    EXPECT_EQ(active_text(), "{\"schema\":1,\"templates\":[]}");
+    EXPECT_EQ(active_text(), "{\"schema\":2,\"templates\":[]}");
 
     AsyncWebServerRequest incomplete;
     post_chunk(incomplete, first, 4, 0, strlen(first));

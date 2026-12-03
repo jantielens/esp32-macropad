@@ -21,8 +21,11 @@
 struct TemplateCatalog {
     TemplateDefinition definitions[TEMPLATE_CATALOG_MAX_TEMPLATES];
     TemplateNode nodes[TEMPLATE_CATALOG_MAX_NODES];
+    ListSourceDescriptor nested_sources[TEMPLATE_CATALOG_MAX_NODES];
+    ItemBindingScopeSpec item_scope_specs[TEMPLATE_CATALOG_MAX_NODES];
     size_t count = 0;
     size_t node_count = 0;
+    size_t item_scope_count = 0;
     size_t text_length = 0;
     size_t pool_used = 0;
     size_t pool_capacity = 0;
@@ -303,6 +306,8 @@ public:
 
 struct BindingCheck {
     const ListSourceDescriptor* source;
+    const char* item_scope;
+    const ItemBindingScopeSpec* item_scopes;
     const char* code = nullptr;
     const char* message = nullptr;
 };
@@ -338,12 +343,40 @@ void check_binding_token(const char* scheme, size_t scheme_len, const char* para
         return;
     }
     if (scheme_len == 4 && !strncmp(scheme, "item", 4)) {
+        const size_t length = strcspn(params, ";");
+        const char* dot = static_cast<const char*>(memchr(params, '.', length));
         if (!check.source) {
             check.code = "invalid_binding";
             check.message = "Item binding is unavailable outside a repeat";
-        } else if (!list_source_field(check.source, params)) {
-            check.code = "invalid_item_field";
-            check.message = "Unknown item field";
+        } else if (!dot) {
+            check.code = "invalid_binding";
+            check.message = "Item binding must use its named repeat scope";
+        } else {
+            const size_t scope_length = static_cast<size_t>(dot - params);
+            const size_t field_length = length - scope_length - 1;
+            if (field_length > LIST_SOURCE_MAX_FIELD_BYTES) {
+                check.code = "invalid_item_field";
+                check.message = "Unknown item field";
+                return;
+            }
+            char scope_name[33];
+            char field[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+            if (scope_length >= sizeof(scope_name)) {
+                check.code = "invalid_binding";
+                check.message = "Item binding must use its named repeat scope";
+                return;
+            }
+            memcpy(scope_name, params, scope_length);
+            scope_name[scope_length] = '\0';
+            memcpy(field, dot + 1, field_length);
+            field[field_length] = '\0';
+            const ItemBindingScopeSpec* scope = check.item_scopes;
+            while (scope && strcmp(scope->name, scope_name)) scope = scope->previous;
+            if (scope && list_source_field(scope->source, field)) return;
+            if (!check.item_scopes && check.item_scope &&
+                !strcmp(check.item_scope, scope_name) && list_source_field(check.source, field)) return;
+            check.code = scope ? "invalid_item_field" : "invalid_binding";
+            check.message = scope ? "Unknown item field" : "Item binding must use its named repeat scope";
         }
     }
 }
@@ -360,9 +393,9 @@ public:
         if (!input.is<JsonObjectConst>()) return reject("invalid_schema", "Catalog must be an object");
         JsonObjectConst object = input.as<JsonObjectConst>();
         if (!keys(object, "schema", "templates")) return false;
-        if (!object["schema"].is<unsigned>() || object["schema"].as<unsigned>() != 1) {
+        if (!object["schema"].is<unsigned>() || object["schema"].as<unsigned>() != 2) {
             Path path(*this, ".schema");
-            return reject("invalid_schema", "Unsupported catalog schema");
+            return reject("unsupported_schema", "Unsupported catalog schema");
         }
         if (!object["templates"].is<JsonArrayConst>()) {
             Path path(*this, ".templates");
@@ -401,6 +434,18 @@ private:
         bool complete_;
     };
 
+    class ItemScopeContext {
+    public:
+        ItemScopeContext(CatalogParser& parser, const ItemBindingScopeSpec* scopes)
+            : parser_(parser), previous_(parser.active_item_scopes_) {
+            parser_.active_item_scopes_ = scopes;
+        }
+        ~ItemScopeContext() { parser_.active_item_scopes_ = previous_; }
+    private:
+        CatalogParser& parser_;
+        const ItemBindingScopeSpec* previous_;
+    };
+
     bool reject(const char* code, const char* message) {
         if (error_) {
             snprintf(error_->code, sizeof(error_->code), "%s", code);
@@ -415,8 +460,9 @@ private:
               const char* c = nullptr, const char* d = nullptr, const char* e = nullptr,
               const char* f = nullptr, const char* g = nullptr, const char* h = nullptr,
               const char* i = nullptr, const char* j = nullptr, const char* k = nullptr,
-              const char* l = nullptr, const char* m = nullptr, const char* n = nullptr) {
-        const char* allowed[] = {a, b, c, d, e, f, g, h, i, j, k, l, m, n};
+              const char* l = nullptr, const char* m = nullptr, const char* n = nullptr,
+              const char* o = nullptr, const char* p = nullptr) {
+        const char* allowed[] = {a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p};
         for (JsonPairConst pair : object) {
             JsonString key = pair.key();
             if (!key.c_str() || strlen(key.c_str()) != key.size() ||
@@ -471,29 +517,44 @@ private:
         return true;
     }
 
+    const char* copy_text(const char* text, size_t length, size_t maximum, bool nonempty) {
+        if (!text || !valid_utf8(text, length) || strlen(text) != length) {
+            reject("invalid_utf8", "Invalid UTF-8 or NUL in string");
+            return nullptr;
+        }
+        if ((nonempty && !length) || length > maximum) {
+            reject("input_limit", "String length is outside the allowed range");
+            return nullptr;
+        }
+        if (length + 1 > catalog_.pool_capacity - catalog_.pool_used) {
+            reject("out_of_memory", "Catalog string storage is exhausted");
+            return nullptr;
+        }
+        char* result = catalog_.pool + catalog_.pool_used;
+        memcpy(result, text, length);
+        result[length] = '\0';
+        catalog_.pool_used += length + 1;
+        return result;
+    }
+
     const char* copy_string(JsonVariantConst value, size_t maximum, bool nonempty) {
         if (!value.is<const char*>()) {
             reject("invalid_type", "Expected a string");
             return nullptr;
         }
         JsonString string = value.as<JsonString>();
-        if (!string.c_str() || !valid_utf8(string.c_str(), string.size()) ||
-            strlen(string.c_str()) != string.size()) {
-            reject("invalid_utf8", "Invalid UTF-8 or NUL in string");
-            return nullptr;
-        }
-        if ((nonempty && !string.size()) || string.size() > maximum) {
-            reject("input_limit", "String length is outside the allowed range");
-            return nullptr;
-        }
-        if (string.size() + 1 > catalog_.pool_capacity - catalog_.pool_used) {
+        return copy_text(string.c_str(), string.size(), maximum, nonempty);
+    }
+
+    const char* copy_current_path() {
+        const size_t length = strlen(path_);
+        if (length + 1 > catalog_.pool_capacity - catalog_.pool_used) {
             reject("out_of_memory", "Catalog string storage is exhausted");
             return nullptr;
         }
         char* result = catalog_.pool + catalog_.pool_used;
-        memcpy(result, string.c_str(), string.size());
-        result[string.size()] = '\0';
-        catalog_.pool_used += string.size() + 1;
+        memcpy(result, path_, length + 1);
+        catalog_.pool_used += length + 1;
         return result;
     }
 
@@ -501,7 +562,7 @@ private:
         current_id_ = nullptr;
         if (!input.is<JsonObjectConst>()) return reject("invalid_type", "Template must be an object");
         JsonObjectConst object = input.as<JsonObjectConst>();
-        if (!keys(object, "id", "name", "view")) return false;
+        if (!keys(object, "id", "name", "view", "variants")) return false;
         TemplateDefinition& def = catalog_.definitions[catalog_.count];
         {
             Path path(*this, ".id");
@@ -529,8 +590,55 @@ private:
         scroll_count_ = 0;
         {
             Path path(*this, ".view");
-            if (!node(object["view"], def.root, 1, true, true, false, false, nullptr, false,
-                      TemplateNodeType::Column, false)) return false;
+            if (!node(object["view"], def.root, 1, true, true, false, false, nullptr, nullptr,
+                      nullptr, false, TemplateNodeType::Column, false, 0)) return false;
+        }
+        if (object.containsKey("variants")) {
+            Path variants_path(*this, ".variants");
+            if (!object["variants"].is<JsonArrayConst>())
+                return reject("invalid_type", "Variants must be an array");
+            JsonArrayConst variants = object["variants"].as<JsonArrayConst>();
+            if (variants.size() > TEMPLATE_CATALOG_MAX_VARIANTS)
+                return reject("input_limit", "Too many responsive variants");
+            size_t variant_index = 0;
+            for (JsonVariantConst value : variants) {
+                char segment[16];
+                snprintf(segment, sizeof(segment), "[%u]", static_cast<unsigned>(variant_index));
+                Path variant_path(*this, segment);
+                if (!value.is<JsonObjectConst>())
+                    return reject("invalid_type", "Variant must be an object");
+                JsonObjectConst variant = value.as<JsonObjectConst>();
+                if (!keys(variant, "min_width", "min_height", "view")) return false;
+                TemplateResponsiveVariant& output = def.variants[variant_index];
+                {
+                    Path path(*this, ".min_width");
+                    if (!number(variant, "min_width", 4096, output.min_width)) return false;
+                }
+                {
+                    Path path(*this, ".min_height");
+                    if (!number(variant, "min_height", 4096, output.min_height)) return false;
+                }
+                if (!output.min_width && !output.min_height) {
+                    Path path(*this, ".min_width");
+                    return reject("invalid_property", "Variant requires a nonzero minimum dimension");
+                }
+                for (size_t i = 0; i < variant_index; ++i)
+                    if (def.variants[i].min_width == output.min_width &&
+                        def.variants[i].min_height == output.min_height) {
+                        Path path(*this, ".min_width");
+                        return reject("invalid_property", "Duplicate responsive breakpoint");
+                    }
+                repeat_count_ = 0;
+                scroll_count_ = 0;
+                {
+                    Path path(*this, ".view");
+                    if (!node(variant["view"], output.root, 1, true, true, false, false,
+                              nullptr, nullptr, nullptr, false,
+                              TemplateNodeType::Column, false, 0)) return false;
+                }
+                ++variant_index;
+                def.variant_count = static_cast<uint8_t>(variant_index);
+            }
         }
         ++catalog_.count;
         current_id_ = nullptr;
@@ -549,9 +657,9 @@ private:
     }
 
     bool geometry_string(JsonVariantConst value, const ListSourceDescriptor* source,
-                         bool position, const char*& output) {
+                         const char* item_scope, bool position, const char*& output) {
         output = copy_string(value, 191, true);
-        if (!output || !binding(output, source)) return false;
+        if (!output || !binding(output, source, item_scope)) return false;
         float parsed = 0;
         bool percent = false;
         if (!binding_template_has_bindings(output) &&
@@ -561,6 +669,7 @@ private:
     }
 
     bool position(JsonObjectConst object, const char* name, const ListSourceDescriptor* source,
+                  const char* item_scope,
                   TemplatePosition& output) {
         if (!object.containsKey(name)) return true;
         Path dot(*this, ".");
@@ -570,11 +679,12 @@ private:
             output.value = static_cast<int16_t>(value.as<int>());
             return true;
         }
-        return geometry_string(value, source, true, output.geometry);
+        return geometry_string(value, source, item_scope, true, output.geometry);
     }
 
     bool dimension(JsonObjectConst object, const char* name, bool root, bool width,
-                   bool overlay_child, const ListSourceDescriptor* source, TemplateSize& output) {
+                   bool overlay_child, const ListSourceDescriptor* source,
+                   const char* item_scope, TemplateSize& output) {
         if (!object.containsKey(name)) return true;
         Path dot(*this, ".");
         Path property(*this, name);
@@ -587,7 +697,7 @@ private:
             else if (!width && !strcmp(string.c_str(), "auto")) output.mode = TemplateSizeMode::Auto;
             else if (overlay_child) {
                 output.mode = TemplateSizeMode::Fixed;
-                if (!geometry_string(value, source, false, output.geometry)) return false;
+                if (!geometry_string(value, source, item_scope, false, output.geometry)) return false;
             } else return reject("invalid_property", "Unsupported size");
         } else if (value.is<unsigned>() && (overlay_child || value.as<unsigned>() >= 1) &&
                    value.as<unsigned>() <= 4096) {
@@ -599,28 +709,28 @@ private:
         return true;
     }
 
-    bool binding(const char* value, const ListSourceDescriptor* source) {
+    bool binding(const char* value, const ListSourceDescriptor* source, const char* item_scope) {
         if (!binding_template_well_formed(value))
             return reject("invalid_binding", "Malformed binding");
-        BindingCheck check{source};
+        BindingCheck check{source, item_scope, active_item_scopes_};
         if (!binding_template_visit_tokens_checked(value, check_binding_token, &check))
             return reject("invalid_binding", "Binding exceeds scan limits");
         if (check.code) return reject(check.code, check.message);
         ExpressionDepthCheck depth;
         if (!binding_template_visit_top_level_tokens(value, check_expression_depth, &depth) || depth.invalid)
             return reject("invalid_binding", "Expression nesting exceeds limits");
-        if (item_binding_validate(value, source, nullptr, 0))
+        if (item_binding_validate(value, source, nullptr, 0, item_scope, active_item_scopes_))
             return reject("invalid_binding", "Invalid item binding context");
         return true;
     }
 
     bool color(JsonObjectConst style, const char* name, bool transparent,
-               const ListSourceDescriptor* source, const char*& result) {
+               const ListSourceDescriptor* source, const char* item_scope, const char*& result) {
         if (!style.containsKey(name)) return true;
         Path dot(*this, ".");
         Path property(*this, name);
         result = copy_string(style[name], 191, true);
-        if (!result || !binding(result, source)) return false;
+        if (!result || !binding(result, source, item_scope)) return false;
         if (binding_template_has_bindings(result)) return true;
         if (transparent && !strcmp(result, "transparent")) return true;
         if (strlen(result) == 7 && result[0] == '#') {
@@ -634,7 +744,8 @@ private:
         return reject("invalid_property", "Invalid color");
     }
 
-    bool style(JsonVariantConst value, TemplateNode& result, const ListSourceDescriptor* source) {
+    bool style(JsonVariantConst value, TemplateNode& result, const ListSourceDescriptor* source,
+               const char* item_scope) {
         if (!value.is<JsonObjectConst>()) return reject("invalid_type", "Style must be an object");
         JsonObjectConst object = value.as<JsonObjectConst>();
         if (!keys(object, "padding", "gap", "align", "background", "border_color",
@@ -665,9 +776,9 @@ private:
         result.style.border_width = static_cast<uint8_t>(border);
         result.style.radius = static_cast<uint8_t>(radius);
         result.style.font_size = static_cast<uint8_t>(font);
-        if (!color(object, "background", true, source, result.style.background) ||
-            !color(object, "border_color", false, source, result.style.border_color) ||
-            !color(object, "text_color", false, source, result.style.text_color)) return false;
+        if (!color(object, "background", true, source, item_scope, result.style.background) ||
+            !color(object, "border_color", false, source, item_scope, result.style.border_color) ||
+            !color(object, "text_color", false, source, item_scope, result.style.text_color)) return false;
         for (const char* name : {"align", "text_align"}) {
             if (!object.containsKey(name)) continue;
             Path dot(*this, ".");
@@ -691,8 +802,10 @@ private:
 
     bool node(JsonVariantConst input, uint16_t& index, unsigned depth, bool root,
               bool parent_definite, bool parent_column, bool in_item,
-              const ListSourceDescriptor* source, bool in_scroll,
-              TemplateNodeType parent_type, bool in_overlay) {
+              const ListSourceDescriptor* source, const char* item_scope,
+              const ItemBindingScopeSpec* item_scopes, bool in_scroll,
+              TemplateNodeType parent_type, bool in_overlay, unsigned repeat_depth) {
+        ItemScopeContext scope_context(*this, item_scopes);
         if (depth > 8 || template_nodes_ >= 64 || catalog_.node_count >= TEMPLATE_CATALOG_MAX_NODES)
             return reject("input_limit", "Node limit exceeded");
         if (!input.is<JsonObjectConst>()) return reject("invalid_type", "Node must be an object");
@@ -707,6 +820,8 @@ private:
         index = static_cast<uint16_t>(catalog_.node_count++);
         ++template_nodes_;
         TemplateNode& result = catalog_.nodes[index];
+        result.item_scopes = item_scopes;
+        result.binding_source = source;
         if (!strcmp(type.c_str(), "row")) result.type = TemplateNodeType::Row;
         else if (!strcmp(type.c_str(), "column")) result.type = TemplateNodeType::Column;
         else if (!strcmp(type.c_str(), "label")) result.type = TemplateNodeType::Label;
@@ -714,20 +829,82 @@ private:
         else if (!strcmp(type.c_str(), "repeat")) result.type = TemplateNodeType::Repeat;
         else if (!strcmp(type.c_str(), "overlay")) result.type = TemplateNodeType::Overlay;
         else return reject("invalid_property", "Unknown node type");
+        result.path = copy_current_path();
+        if (!result.path) return false;
         if (root && result.type != TemplateNodeType::Row && result.type != TemplateNodeType::Column)
             return reject("invalid_layout", "Root must be a row or column");
         if (result.type == TemplateNodeType::Repeat) {
-            if (!keys(object, "type", "source", "item", "empty_text")) return false;
-            if (!parent_column || in_item || in_overlay)
+            if (!keys(object, "type", "source", "item", "empty_text", "as")) return false;
+            if (parent_type != TemplateNodeType::Row && parent_type != TemplateNodeType::Column &&
+                parent_type != TemplateNodeType::Overlay)
                 return reject("invalid_layout", "Invalid repeat placement");
-            if (++repeat_count_ > 4) return reject("input_limit", "Too many repeats");
+            if (repeat_depth >= LIST_SOURCE_MAX_NESTING)
+                return reject("input_limit", "Repeat nesting limit exceeded");
+            if (!item_scopes && ++repeat_count_ > 4)
+                return reject("input_limit", "Too many repeats");
+            {
+                Path path(*this, ".as");
+                result.item_scope = copy_string(object["as"], 32, true);
+                if (!result.item_scope) return false;
+                for (const char* p = result.item_scope; *p; ++p) {
+                    const char ch = *p;
+                    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                          (ch >= '0' && ch <= '9') || ch == '_'))
+                        return reject("invalid_property", "Invalid repeat scope name");
+                }
+                for (const ItemBindingScopeSpec* scope = item_scopes; scope; scope = scope->previous)
+                    if (!strcmp(scope->name, result.item_scope))
+                        return reject("invalid_property", "Repeat scope names must be unique in a nested chain");
+            }
             {
                 Path path(*this, ".source");
                 const char* token = copy_string(object["source"], 191, true);
                 if (!token) return false;
                 result.source = list_source_find(token);
-                if (!result.source) return reject("invalid_source", "Unknown collection source");
+                if (!result.source) {
+                    if (!binding(token, source, item_scope)) return false;
+                    BindingTokenView parsed{};
+                    if (!binding_template_single_token(token, &parsed) ||
+                        parsed.scheme_len != 4 || strncmp(parsed.scheme, "item", 4))
+                        return reject("invalid_source", "Unknown collection source");
+                    const size_t params_length = parsed.params_len;
+                    const char* dot = static_cast<const char*>(memchr(parsed.params, '.', params_length));
+                    if (!dot || dot == parsed.params || dot[1] == '\0')
+                        return reject("invalid_source", "Invalid nested collection source");
+                    const size_t scope_length = static_cast<size_t>(dot - parsed.params);
+                    char scope_name[33];
+                    if (scope_length >= sizeof(scope_name))
+                        return reject("invalid_source", "Invalid nested collection scope");
+                    memcpy(scope_name, parsed.params, scope_length);
+                    scope_name[scope_length] = '\0';
+                    const ItemBindingScopeSpec* owner = item_scopes;
+                    while (owner && strcmp(owner->name, scope_name)) owner = owner->previous;
+                    if (!owner || owner != item_scopes)
+                        return reject("invalid_source", "Nested collection must belong to the current item");
+                    const size_t field_length = params_length - scope_length - 1;
+                    if (field_length > LIST_SOURCE_MAX_FIELD_BYTES)
+                        return reject("invalid_source", "Invalid nested collection field");
+                    char field_name[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+                    memcpy(field_name, dot + 1, field_length);
+                    field_name[field_length] = '\0';
+                    const ListSourceField* field = list_source_field(owner->source, field_name);
+                    if (!field || field->type != ListSourceFieldType::Collection)
+                        return reject("invalid_source", "Nested source must name a collection field");
+                    result.nested_field = copy_text(field_name, field_length,
+                                                    LIST_SOURCE_MAX_FIELD_BYTES, true);
+                    result.nested_parent_scope = owner->name;
+                    result.nested_field_optional = field->optional;
+                    if (!result.nested_field) return false;
+                    catalog_.nested_sources[index] = {token, field->description,
+                                                       field->item_fields, field->item_field_count};
+                    result.source = &catalog_.nested_sources[index];
+                }
             }
+            if (catalog_.item_scope_count >= TEMPLATE_CATALOG_MAX_NODES)
+                return reject("input_limit", "Item scope limit exceeded");
+            ItemBindingScopeSpec* child_scopes =
+                &catalog_.item_scope_specs[catalog_.item_scope_count++];
+            *child_scopes = {result.item_scope, result.source, item_scopes};
             result.empty_text = "No items";
             if (object.containsKey("empty_text")) {
                 Path path(*this, ".empty_text");
@@ -739,8 +916,10 @@ private:
             }
             Path path(*this, ".item");
             result.child_count = 1;
-            return node(object["item"], result.children[0], depth + 1, false, false, false,
-                        true, result.source, in_scroll, TemplateNodeType::Repeat, in_overlay);
+            return node(object["item"], result.children[0], depth + 1, false, parent_definite,
+                        parent_type == TemplateNodeType::Column,
+                        true, result.source, result.item_scope, child_scopes, in_scroll,
+                        parent_type, in_overlay, repeat_depth + 1);
         }
         const bool overlay_child = parent_type == TemplateNodeType::Overlay && !root;
         if (result.type == TemplateNodeType::Overlay && in_overlay)
@@ -753,14 +932,40 @@ private:
                   result.type == TemplateNodeType::Column ? "scroll" : nullptr,
                   overlay_child ? "x" : nullptr, overlay_child ? "y" : nullptr,
                   !root && (parent_type == TemplateNodeType::Row ||
-                            parent_type == TemplateNodeType::Column) ? "weight" : nullptr)) return false;
+                            parent_type == TemplateNodeType::Column) ? "weight" : nullptr,
+                  "visible_if", "visibility",
+                  result.type == TemplateNodeType::Label ? "overflow" : nullptr)) return false;
         if (root) result.height.mode = TemplateSizeMode::Fill;
-        if (!dimension(object, "width", root, true, overlay_child, source, result.width) ||
-            !dimension(object, "height", root, false, overlay_child, source, result.height) ||
+        if (!dimension(object, "width", root, true, overlay_child, source, item_scope, result.width) ||
+            !dimension(object, "height", root, false, overlay_child, source, item_scope, result.height) ||
             !number(object, "min_width", 4096, result.min_width) ||
             !number(object, "min_height", 4096, result.min_height)) return false;
-        if (overlay_child && (!position(object, "x", source, result.x) ||
-                              !position(object, "y", source, result.y))) return false;
+        if (overlay_child && (!position(object, "x", source, item_scope, result.x) ||
+                              !position(object, "y", source, item_scope, result.y))) return false;
+        if (object.containsKey("visible_if")) {
+            Path path(*this, ".visible_if");
+            result.visible_if = copy_string(object["visible_if"], 191, true);
+            if (!result.visible_if || !binding(result.visible_if, source, item_scope)) return false;
+        }
+        if (object.containsKey("visibility")) {
+            Path path(*this, ".visibility");
+            const char* visibility = copy_string(object["visibility"], 16, true);
+            if (!visibility) return false;
+            if (!result.visible_if)
+                return reject("invalid_property", "Visibility requires visible_if");
+            if (!strcmp(visibility, "hidden")) result.visibility = TemplateVisibility::Hidden;
+            else if (!strcmp(visibility, "collapsed")) result.visibility = TemplateVisibility::Collapsed;
+            else return reject("invalid_property", "Invalid visibility mode");
+        }
+        if (object.containsKey("overflow")) {
+            Path path(*this, ".overflow");
+            const char* overflow = copy_string(object["overflow"], 16, true);
+            if (!overflow) return false;
+            if (!strcmp(overflow, "wrap")) result.style.text_overflow = TemplateTextOverflow::Wrap;
+            else if (!strcmp(overflow, "clip")) result.style.text_overflow = TemplateTextOverflow::Clip;
+            else if (!strcmp(overflow, "ellipsis")) result.style.text_overflow = TemplateTextOverflow::Ellipsis;
+            else return reject("invalid_property", "Invalid label overflow policy");
+        }
         if (object.containsKey("weight")) {
             uint16_t weight = 0;
             if (!number(object, "weight", 255, weight) || !weight ||
@@ -782,12 +987,12 @@ private:
             return reject("invalid_layout", "Overlay requires a definite height");
         if (object.containsKey("style")) {
             Path path(*this, ".style");
-            if (!style(object["style"], result, source)) return false;
+            if (!style(object["style"], result, source, item_scope)) return false;
         }
         if (result.type == TemplateNodeType::Label) {
             Path path(*this, ".text");
             result.text = copy_string(object["text"], 191, false);
-            return result.text && binding(result.text, source);
+            return result.text && binding(result.text, source, item_scope);
         }
         if (object.containsKey("wrap")) {
             Path path(*this, ".wrap");
@@ -815,9 +1020,9 @@ private:
             snprintf(segment, sizeof(segment), "[%u]", static_cast<unsigned>(child_index));
             Path child_path(*this, segment);
             if (!node(child, result.children[child_index], depth + 1, false, definite,
-                      result.type == TemplateNodeType::Column, in_item, source,
-                      in_scroll || result.scroll, result.type,
-                      in_overlay || result.type == TemplateNodeType::Overlay)) return false;
+                      result.type == TemplateNodeType::Column, in_item, source, item_scope,
+                      item_scopes, in_scroll || result.scroll, result.type,
+                      in_overlay || result.type == TemplateNodeType::Overlay, repeat_depth)) return false;
             ++child_index;
             result.child_count = static_cast<uint8_t>(child_index);
         }
@@ -832,6 +1037,7 @@ private:
     unsigned template_nodes_ = 0;
     unsigned repeat_count_ = 0;
     unsigned scroll_count_ = 0;
+    const ItemBindingScopeSpec* active_item_scopes_ = nullptr;
 };
 
 }
@@ -845,7 +1051,9 @@ TemplateCatalog* template_catalog_prepare(const char* data, size_t length, Templ
     }
     auto* catalog = new (memory) TemplateCatalog;
     catalog->text = static_cast<char*>(heap_caps_malloc(length + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    catalog->pool = static_cast<char*>(heap_caps_malloc(length + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    catalog->pool_capacity = length + 1 + TEMPLATE_CATALOG_MAX_NODES * 192;
+    catalog->pool = static_cast<char*>(heap_caps_malloc(catalog->pool_capacity,
+                                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!catalog->text || !catalog->pool) {
         fail(error, "out_of_memory", "Cannot allocate catalog strings");
         template_catalog_destroy(catalog);
@@ -854,7 +1062,6 @@ TemplateCatalog* template_catalog_prepare(const char* data, size_t length, Templ
     memcpy(catalog->text, data, length);
     catalog->text[length] = '\0';
     catalog->text_length = length;
-    catalog->pool_capacity = length + 1;
     CatalogJsonAllocator allocator;
     JsonDocument document(&allocator);
     const DeserializationError result = deserializeJson(document, data, length,
@@ -894,6 +1101,15 @@ const TemplateDefinition* template_catalog_find(const TemplateCatalog* catalog, 
 const TemplateNode* template_catalog_node(const TemplateCatalog* catalog, uint16_t index) {
     return catalog && index < catalog->node_count ? &catalog->nodes[index] : nullptr;
 }
+uint16_t template_catalog_select_view(const TemplateDefinition* definition,
+                                      int32_t width, int32_t height) {
+    if (!definition) return 0;
+    for (uint8_t i = 0; i < definition->variant_count; ++i) {
+        const auto& variant = definition->variants[i];
+        if (width >= variant.min_width && height >= variant.min_height) return variant.root;
+    }
+    return definition->root;
+}
 const char* template_catalog_text(const TemplateCatalog* catalog, size_t* length) {
     if (length) *length = catalog ? catalog->text_length : 0;
     return catalog ? catalog->text : nullptr;
@@ -901,17 +1117,18 @@ const char* template_catalog_text(const TemplateCatalog* catalog, size_t* length
 
 namespace {
 void visit_node(const TemplateCatalog* catalog, const TemplateNode& node,
-                const ListSourceDescriptor* source, char* path, size_t capacity,
+                char* path, size_t capacity,
                 TemplateCatalogBindingVisitor visitor, void* context) {
     const size_t base = strlen(path);
     auto visit = [&](const char* suffix, const char* value) {
         if (!value) return;
         const int written = snprintf(path + base, capacity - base, "%s", suffix);
         if (written >= 0 && static_cast<size_t>(written) < capacity - base)
-            visitor(value, source, path, context);
+            visitor(value, node.binding_source, node.item_scopes, path, context);
         path[base] = '\0';
     };
     if (node.type == TemplateNodeType::Label) visit(".text", node.text);
+    visit(".visible_if", node.visible_if);
     visit(".x", node.x.geometry);
     visit(".y", node.y.geometry);
     visit(".width", node.width.geometry);
@@ -925,9 +1142,7 @@ void visit_node(const TemplateCatalog* catalog, const TemplateNode& node,
             : snprintf(path + base, capacity - base, ".children[%u]", static_cast<unsigned>(i));
         if (written >= 0 && static_cast<size_t>(written) < capacity - base) {
             const TemplateNode* child = template_catalog_node(catalog, node.children[i]);
-            if (child) visit_node(catalog, *child,
-                node.type == TemplateNodeType::Repeat ? node.source : source,
-                path, capacity, visitor, context);
+            if (child) visit_node(catalog, *child, path, capacity, visitor, context);
         }
         path[base] = '\0';
     }
@@ -937,6 +1152,7 @@ struct ConsumerCheck {
     const PadBinding* bindings;
     uint8_t binding_count;
     const ListSourceDescriptor* source = nullptr;
+    const ItemBindingScopeSpec* item_scopes = nullptr;
     const char* aliases[PAD_BINDING_MAX_CHAIN_DEPTH] = {};
     unsigned depth = 0;
     unsigned expression_depth = 0;
@@ -968,12 +1184,33 @@ void check_consumer_token(const char* scheme, size_t scheme_len, const char* par
         return;
     }
     if (scheme_len == 4 && !strncmp(scheme, "item", 4)) {
-        if (!check.source) {
+        const size_t length = strcspn(params, ";");
+        const char* dot = static_cast<const char*>(memchr(params, '.', length));
+        if (!check.item_scopes) {
             check.code = "invalid_binding";
             check.message = "Item binding is unavailable outside a repeat";
-        } else if (!list_source_field(check.source, params)) {
-            check.code = "invalid_item_field";
-            check.message = "Unknown item field";
+        } else if (!dot) {
+            check.code = "invalid_binding";
+            check.message = "Item binding must use its named repeat scope";
+        } else {
+            const size_t scope_length = static_cast<size_t>(dot - params);
+            const size_t field_length = length - scope_length - 1;
+            char scope_name[33];
+            char field[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+            if (scope_length >= sizeof(scope_name) || field_length > LIST_SOURCE_MAX_FIELD_BYTES) {
+                check.code = "invalid_item_field";
+                check.message = "Unknown item field";
+                return;
+            }
+            memcpy(scope_name, params, scope_length);
+            scope_name[scope_length] = '\0';
+            memcpy(field, dot + 1, field_length);
+            field[field_length] = '\0';
+            const ItemBindingScopeSpec* scope = check.item_scopes;
+            while (scope && strcmp(scope->name, scope_name)) scope = scope->previous;
+            if (scope && list_source_field(scope->source, field)) return;
+            check.code = scope ? "invalid_item_field" : "invalid_binding";
+            check.message = scope ? "Unknown item field" : "Item binding must use its named repeat scope";
         }
         return;
     }
@@ -1023,14 +1260,16 @@ struct ConsumerVisit {
 };
 
 void validate_consumer_property(const char* value, const ListSourceDescriptor* source,
+                                const ItemBindingScopeSpec* item_scopes,
                                 const char* path, void* opaque) {
     auto& visit = *static_cast<ConsumerVisit*>(opaque);
     if (!visit.valid) return;
     ConsumerCheck check{visit.bindings, visit.binding_count};
     check.source = source;
+    check.item_scopes = item_scopes;
     check_consumer_template(value, check);
     if (!check.code && item_binding_validate(value, source, visit.bindings,
-                                             visit.binding_count)) {
+                                             visit.binding_count, nullptr, item_scopes)) {
         check.code = "invalid_binding";
         check.message = "Invalid item binding context";
     }
@@ -1051,11 +1290,18 @@ bool template_catalog_visit_bindings(const TemplateCatalog* catalog, const Templ
     size_t index = 0;
     while (index < catalog->count && &catalog->definitions[index] != definition) ++index;
     if (index == catalog->count) return false;
-    const TemplateNode* root = template_catalog_node(catalog, definition->root);
-    if (!root) return false;
     char path[192];
     snprintf(path, sizeof(path), "$.templates[%u].view", static_cast<unsigned>(index));
-    visit_node(catalog, *root, nullptr, path, sizeof(path), visitor, context);
+    const TemplateNode* root = template_catalog_node(catalog, definition->root);
+    if (!root) return false;
+    visit_node(catalog, *root, path, sizeof(path), visitor, context);
+    for (uint8_t i = 0; i < definition->variant_count; ++i) {
+        snprintf(path, sizeof(path), "$.templates[%u].variants[%u].view",
+                 static_cast<unsigned>(index), static_cast<unsigned>(i));
+        root = template_catalog_node(catalog, definition->variants[i].root);
+        if (!root) return false;
+        visit_node(catalog, *root, path, sizeof(path), visitor, context);
+    }
     return true;
 }
 

@@ -20,16 +20,18 @@
         document.getElementById('templates-byte-count').textContent = count + ' / ' + maxBytes + ' bytes';
         const syntax = document.getElementById('templates-syntax');
         const counts = document.getElementById('templates-node-count');
+        const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
         let catalog;
         try {
             catalog = JSON.parse(input.value);
-            syntax.textContent = 'JSON syntax valid. Firmware validates the catalog when saved.';
+            syntax.textContent = isObject(catalog) && catalog.schema !== 2
+                ? 'JSON syntax valid, but schema must be 2. Schema 1 is not migrated; firmware validates the catalog when saved.'
+                : 'JSON syntax valid. Firmware validates the catalog when saved.';
         } catch (error) {
             syntax.textContent = 'Invalid JSON: ' + String(error.message).slice(0, 200);
             counts.textContent = 'Authored node counts unavailable.';
             return { count, valid: false };
         }
-        const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
         const nodeCount = root => {
             const pending = [root];
             let total = 0;

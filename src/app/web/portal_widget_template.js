@@ -12,7 +12,7 @@
     }
 
     function validCatalog(value) {
-        return value && value.schema === 1 && Array.isArray(value.templates) &&
+        return value && value.schema === 2 && Array.isArray(value.templates) &&
             value.templates.every(template => template && typeof template.id === 'string' &&
                 typeof template.name === 'string');
     }

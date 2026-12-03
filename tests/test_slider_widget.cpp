@@ -25,10 +25,11 @@ ListSourceState list_source_read(ListSourceHandle*, ListSourceSnapshot**, uint32
 }
 JsonArrayConst ListSourceSnapshot::items() const { return {}; }
 void ListSourceSnapshot::release() {}
-ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t)
-    : snapshot_(nullptr), index_(0), previous_(nullptr) {}
+ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t, const char*)
+    : snapshot_(nullptr), item_(), name_(nullptr), previous_(nullptr) {}
 ItemBindingScope::~ItemBindingScope() {}
 bool ota_activity_is_active() { return false; }
+bool binding_template_display_resolution_active() { return false; }
 bool font_store_validate_name(const char* name) { return name && *name && strlen(name) < FONT_NAME_MAX_LEN; }
 uint8_t* font_store_load(const char* name, size_t& length) {
     ++g_font_loads;

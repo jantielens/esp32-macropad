@@ -8,6 +8,7 @@
 #include "item_binding.h"
 #include "swipe_config.h"
 #include "template_catalog_service.h"
+#include "widgets/template_widget_metrics.h"
 #include "storage.h"
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
@@ -18,6 +19,8 @@
 DisplayManager* displayManager = nullptr;
 unsigned refresh_requests = 0;
 FakeIndexedStorage LittleFS;
+size_t heap_caps_get_free_size(uint32_t) { return 1024 * 1024; }
+size_t heap_caps_get_minimum_free_size(uint32_t) { return 512 * 1024; }
 void template_discovery_init();
 bool template_reconcile_mqtt();
 bool template_mqtt_saved(const char*);
@@ -35,17 +38,28 @@ uint32_t source_revision = 1;
 unsigned source_count = 20;
 bool source_error = false;
 bool reverse_items = false;
+bool nested_items = false;
+int event_x_offset = 0;
 bool fail_allocations = false;
 size_t fail_after = SIZE_MAX;
 std::unordered_set<void*> allocations;
+const ListSourceField event_fields[] = {
+    {"id", "ID", ListSourceFieldType::String, false},
+    {"title", "Title", ListSourceFieldType::String, false},
+    {"x", "X", ListSourceFieldType::Number, false},
+    {"y", "Y", ListSourceFieldType::Number, false},
+    {"width", "Width", ListSourceFieldType::Number, false},
+    {"height", "Height", ListSourceFieldType::Number, false}
+};
 const ListSourceField fields[] = {
     {"id", "ID", ListSourceFieldType::String, false},
     {"title", "Title", ListSourceFieldType::String, false},
     {"value", "Value", ListSourceFieldType::String, true},
-    {"unit", "Unit", ListSourceFieldType::String, false}
+    {"unit", "Unit", ListSourceFieldType::String, false},
+    {"events", "Events", ListSourceFieldType::Collection, true, event_fields, 6}
 };
 const ListSourceDescriptor source{
-    "[health:metrics]", "Metrics", fields, 4,
+    "[health:metrics]", "Metrics", fields, 5,
     [] { return source_revision; },
     [](void**, ListSourceSnapshot* snapshot, const char** error) {
         if (source_error) { *error = "fixture source failure"; return ListSourceLoadStep::Failed; }
@@ -54,12 +68,26 @@ const ListSourceDescriptor source{
             JsonDocument document;
             auto item = document.to<JsonObject>();
             char text[64];
-            snprintf(text, sizeof(text), "metric_%02u", index);
+            snprintf(text, sizeof(text), nested_items ? "day_%02u" : "metric_%02u", index);
             item["id"] = text;
-            snprintf(text, sizeof(text), "Metric %02u", index);
+            snprintf(text, sizeof(text), nested_items ? "Day %02u" : "Metric %02u", index);
             item["title"] = text;
             item["value"] = "124";
             item["unit"] = "KiB";
+            if (nested_items) {
+                JsonArray events = item.createNestedArray("events");
+                for (unsigned event_index = 0; event_index < 2; ++event_index) {
+                    JsonObject event = events.add<JsonObject>();
+                    snprintf(text, sizeof(text), "event_%u", event_index);
+                    event["id"] = text;
+                    snprintf(text, sizeof(text), "Event %u", event_index);
+                    event["title"] = text;
+                    event["x"] = 4 + event_index * 32 + event_x_offset;
+                    event["y"] = event_index * 20;
+                    event["width"] = 44 + event_index * 16;
+                    event["height"] = 25 + event_index * 5;
+                }
+            }
             if (const char* failure = snapshot->append(item)) {
                 *error = failure;
                 return ListSourceLoadStep::Failed;
@@ -68,6 +96,24 @@ const ListSourceDescriptor source{
         return ListSourceLoadStep::Complete;
     }, [](void*) {}
 };
+const ListSourceField pad_fields[] = {
+    {"id", "ID", ListSourceFieldType::String, false},
+    {"title", "Title", ListSourceFieldType::String, false},
+};
+ListSourceLoadStep pads_step(void**, ListSourceSnapshot* snapshot, const char** error) {
+    for (unsigned i = 0; i < source_count; ++i) {
+        JsonDocument document;
+        auto item = document.to<JsonObject>();
+        char text[32];
+        snprintf(text, sizeof(text), "pad_%02u", i);
+        item["id"] = text;
+        snprintf(text, sizeof(text), "Pad %02u", i);
+        item["title"] = text;
+        if ((*error = snapshot->append(JsonObjectConst(item))))
+            return ListSourceLoadStep::Failed;
+    }
+    return ListSourceLoadStep::Complete;
+}
 
 std::string catalog_text() {
     std::ifstream input(TEMPLATE_EXAMPLES);
@@ -169,8 +215,8 @@ protected:
         item_binding_init();
         template_discovery_init();
         ASSERT_TRUE(list_source_register(&source));
-        static const ListSourceDescriptor pads{"[pad:pads]", "Pads", fields, 2,
-            source.revision, source.step, source.finish};
+        static const ListSourceDescriptor pads{"[pad:pads]", "Pads", pad_fields, 2,
+            source.revision, pads_step, source.finish};
         ASSERT_TRUE(list_source_register(&pads));
         auto unavailable = [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; };
         ASSERT_TRUE(binding_template_register("time", unavailable, nullptr,
@@ -194,7 +240,8 @@ protected:
         ASSERT_EQ(template_catalog_service_state(), TemplateCatalogState::Ready);
         ++source_revision;
         source_count = 20;
-        source_error = reverse_items = fail_allocations = false;
+        source_error = reverse_items = nested_items = fail_allocations = false;
+        event_x_offset = 0;
         fail_after = SIZE_MAX;
         pending_pad = -1;
         runtime_variable_set("status", "Ready");
@@ -386,7 +433,134 @@ TEST(TemplateWidgetCatalog, AdvertisesRegisteredTemplate) {
     EXPECT_TRUE(found);
 }
 
+TEST_F(TemplateWidget, VisibilityUsesExplicitConditionsInRowsColumnsAndOverlays) {
+    Fixture fixture(180, 130);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"visibility","name":"Visibility","view":{"type":"column","children":[{"type":"row","height":20,"children":[{"type":"label","width":30,"height":18,"text":"H","visible_if":"[var:visible]","visibility":"hidden"},{"type":"label","width":30,"height":18,"text":"C","visible_if":"[var:visible]","visibility":"collapsed"},{"type":"label","width":30,"height":18,"text":"A"}]},{"type":"column","children":[{"type":"label","height":18,"text":"H","visible_if":"[var:visible]","visibility":"hidden"},{"type":"label","height":18,"text":"C","visible_if":"[var:visible]","visibility":"collapsed"},{"type":"label","height":18,"text":"A"}]},{"type":"overlay","height":40,"children":[{"type":"label","x":0,"width":20,"height":18,"text":"H","visible_if":"[var:visible]","visibility":"hidden"},{"type":"label","x":20,"width":20,"height":18,"text":"C","visible_if":"[var:visible]","visibility":"collapsed"}]}]}}]})");
+    runtime_variable_set("visible", "false");
+    Consumer consumer(100, 120, "visibility");
+    consumer.poll();
+    auto* row_after = consumer.find("A");
+    ASSERT_NE(row_after, nullptr);
+    auto* row_node = lv_obj_get_parent(row_after);
+    auto* root = lv_obj_get_parent(row_node);
+    ASSERT_NE(root, nullptr);
+    auto* column_node = lv_obj_get_child(root, 1);
+    auto* overlay = lv_obj_get_child(root, 2);
+    auto* column_after = lv_obj_get_child(column_node, 2);
+    ASSERT_NE(row_after, nullptr);
+    ASSERT_NE(column_after, nullptr);
+    EXPECT_EQ(lv_obj_get_x(row_after), 30);
+    EXPECT_EQ(lv_obj_get_y(column_after), 18);
+    EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(row_node, 0)));
+    EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(row_node, 1)));
+    EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(column_node, 0)));
+    auto* overlay_content = lv_obj_get_child(overlay, 0);
+    ASSERT_NE(overlay_content, nullptr);
+    EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(overlay_content, 0)));
+    EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(overlay_content, 1)));
+}
+
+TEST_F(TemplateWidget, VisibilityConditionsRejectNonBooleanValuesAndRecover) {
+    Fixture fixture(150, 100);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"condition","name":"Condition","view":{"type":"column","children":[{"type":"label","text":"Ready","visible_if":"[var:visible]","visibility":"hidden"}]}}]})");
+    Consumer consumer(100, 80, "condition");
+    runtime_variable_set("visible", "true");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Ready"), nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(consumer.find("Ready")));
+    runtime_variable_set("visible", "True");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Binding error"), nullptr);
+    runtime_variable_set("visible", "false");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Ready"), nullptr);
+    EXPECT_TRUE(lv_obj_is_hidden(consumer.find("Ready")));
+}
+
+TEST_F(TemplateWidget, ResponsiveVariantsUseInclusiveContentBreakpointsAndFallback) {
+    Fixture fixture(200, 140);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"responsive","name":"Responsive","view":{"type":"column","children":[{"type":"label","text":"fallback"}]},"variants":[{"min_width":140,"min_height":60,"view":{"type":"column","children":[{"type":"label","text":"wide"}]}},{"min_width":100,"view":{"type":"column","children":[{"type":"label","text":"medium"}]}}]}]})");
+    struct VariantCase { int width; int height; const char* expected; };
+    for (const auto& test : {VariantCase{99, 80, "fallback"}, {100, 80, "medium"},
+                             {139, 80, "medium"}, {140, 59, "medium"},
+                             {140, 60, "wide"}, {141, 61, "wide"}}) {
+        Consumer consumer(test.width, test.height, "responsive");
+        consumer.poll();
+        EXPECT_NE(consumer.find(test.expected), nullptr)
+            << test.width << "x" << test.height;
+        EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+    }
+}
+
+TEST_F(TemplateWidget, LabelOverflowPoliciesHandleLongAndShortContent) {
+    Fixture fixture(150, 120);
+    fixture.pad->hide();
+    const char* long_text = "A very long event title that needs multiple lines and continues across the entire week calendar view";
+    save_catalog(R"({"schema":2,"templates":[{"id":"wrap","name":"Wrap","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","text":"A very long event title that needs multiple lines and continues across the entire week calendar view"}]}},{"id":"clip","name":"Clip","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","height":18,"text":"A very long event title that needs clipping","overflow":"clip"}]}},{"id":"ellipsis","name":"Ellipsis","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","height":18,"text":"A very long event title that needs ellipsis","overflow":"ellipsis"}]}},{"id":"short","name":"Short","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","height":18,"text":"OK"}]}},{"id":"wrap_overflow","name":"Wrap overflow","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","height":18,"text":"A very long event title that cannot fit","overflow":"wrap"}]}}]})");
+    {
+        Consumer consumer(100, 180, "wrap");
+        consumer.poll();
+        EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+        auto* label = consumer.find(long_text);
+        ASSERT_NE(label, nullptr);
+        EXPECT_EQ(lv_label_get_long_mode(label), LV_LABEL_LONG_WRAP);
+        lv_point_t measured;
+        lv_text_get_size(&measured, long_text, lv_obj_get_style_text_font(label, LV_PART_MAIN),
+                         0, 0, lv_obj_get_width(label), LV_TEXT_FLAG_NONE);
+        EXPECT_GT(measured.y, 18) << "tile=" << lv_obj_get_width(consumer.tile.obj)
+                                  << " parent=" << lv_obj_get_width(lv_obj_get_parent(label))
+                                  << " width=" << lv_obj_get_width(label)
+                                  << " measured_width=" << measured.x;
+        EXPECT_EQ(lv_obj_get_height(label), measured.y);
+    }
+    struct OverflowCase { const char* id; const char* text; lv_label_long_mode_t mode; };
+    for (const auto& test : {OverflowCase{"clip", "A very long event title that needs clipping", LV_LABEL_LONG_CLIP},
+                             {"ellipsis", "A very long event title that needs ellipsis", LV_LABEL_LONG_DOT}}) {
+        Consumer consumer(60, 40, test.id);
+        consumer.poll();
+        auto* text = consumer.find(test.text);
+        ASSERT_NE(text, nullptr);
+        EXPECT_EQ(lv_label_get_long_mode(text), test.mode);
+        EXPECT_EQ(lv_obj_get_height(text), 18);
+        EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+    }
+    {
+        Consumer consumer(60, 40, "short");
+        consumer.poll();
+        ASSERT_NE(consumer.find("OK"), nullptr);
+        EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+    }
+    {
+        Consumer consumer(60, 40, "wrap_overflow");
+        consumer.poll();
+        ASSERT_NE(consumer.find("Layout does not fit"), nullptr);
+        EXPECT_FALSE(lv_obj_is_hidden(consumer.find("Layout does not fit")));
+    }
+}
+
 #if HAS_TOUCH
+TEST_F(TemplateWidget, WeekCalendarStressCatalogRenders) {
+    Fixture fixture(480, 320);
+    fixture.pad->hide();
+    std::ifstream input(TEMPLATE_CALENDAR_STRESS, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    save_catalog(text);
+
+    Consumer consumer(480, 320, "week_calendar_stress");
+    consumer.poll();
+    EXPECT_NE(consumer.find("Mon 30"), nullptr);
+    EXPECT_NE(consumer.find("Product demo"), nullptr);
+    EXPECT_NE(consumer.find("Weekly wrap up and next steps"), nullptr);
+    EXPECT_EQ(consumer.find("Binding error"), nullptr);
+    EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+    EXPECT_EQ(consumer.find("Template resource limit"), nullptr);
+}
+
 TEST_F(TemplateWidget, GeometryAndLastRowReachability) {
     ASSERT_NE(widget_find("template"), nullptr);
     EXPECT_FALSE(widget_owns_input(widget_find("template")));
@@ -572,9 +746,10 @@ TEST_F(TemplateWidget, RepeatRevisionsAndHideReleaseSnapshots) {
     ++source_revision;
     fixture.settle();
     ASSERT_NE(fixture.body(), nullptr);
-    EXPECT_EQ(deleted, 1u);
-    auto* first_row = lv_obj_get_child(fixture.body(), 0);
-    EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(first_row, 0)), "Metric 20");
+    EXPECT_EQ(deleted, 0u);
+    EXPECT_EQ(fixture.find("Metric 01"), first);
+    ASSERT_NE(fixture.find("Metric 20"), nullptr);
+    EXPECT_LT(top(fixture.find("Metric 20")), top(fixture.find("Metric 01")));
     EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 50);
     fixture.pad->hide();
     EXPECT_EQ(label(lv_screen_active(), "Metric 01"), nullptr);
@@ -590,9 +765,86 @@ TEST_F(TemplateWidget, RepeatRevisionsAndHideReleaseSnapshots) {
     EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
 }
 
+TEST_F(TemplateWidget, NestedOverlayRepeatsResolveCurrentAndAncestorItems) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    source_count = 7;
+    nested_items = true;
+    ++source_revision;
+    save_catalog(R"({"schema":2,"templates":[{"id":"nested","name":"Nested","view":{"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"column","children":[{"type":"label","height":18,"text":"[item:metric.title]"},{"type":"overlay","height":50,"children":[{"type":"repeat","source":"[item:metric.events]","as":"event","item":{"type":"label","x":"[item:event.x]","y":"[item:event.y]","width":"[item:event.width]","height":"[item:event.height]","overflow":"clip","text":"[item:metric.title]:[item:event.title]"}}]}]}}]}}]})");
+    Consumer consumer(120, 600, "nested");
+    consumer.poll();
+    TemplateWidgetMetrics metrics;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+    EXPECT_EQ(metrics.expanded_items, 21u);
+    EXPECT_EQ(metrics.source_ready, 8u);
+    EXPECT_EQ(metrics.repeat_depth, 2u);
+    EXPECT_GE(metrics.peak_expanded_items, metrics.expanded_items);
+    auto* first = consumer.find("Day 01:Event 0");
+    auto* second = consumer.find("Day 01:Event 1");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(lv_obj_get_x(first), 4);
+    EXPECT_EQ(lv_obj_get_y(first), 0);
+    EXPECT_EQ(lv_obj_get_width(first), 44);
+    EXPECT_EQ(lv_obj_get_height(first), 25);
+    EXPECT_EQ(lv_obj_get_x(second), 36);
+    EXPECT_EQ(lv_obj_get_y(second), 20);
+    EXPECT_EQ(lv_obj_get_width(second), 60);
+    EXPECT_EQ(lv_obj_get_height(second), 30);
+    EXPECT_NE(consumer.find("Day 07:Event 1"), nullptr);
+    EXPECT_EQ(consumer.find("Layout does not fit"), nullptr);
+
+    event_x_offset = 8;
+    ++source_revision;
+    consumer.poll();
+    EXPECT_EQ(consumer.find("Day 01:Event 0"), first);
+    EXPECT_EQ(lv_obj_get_x(first), 12);
+
+    nested_items = false;
+    ++source_revision;
+    consumer.poll();
+    EXPECT_EQ(consumer.find("Day 01:Event 0"), nullptr);
+    EXPECT_NE(consumer.find("No items"), nullptr);
+
+    nested_items = true;
+    ++source_revision;
+    consumer.poll();
+    EXPECT_NE(consumer.find("Day 01:Event 1"), nullptr);
+}
+
+TEST_F(TemplateWidget, ExpandedNodeLimitFailsTheWholeRender) {
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    source_count = 20;
+    std::string item = R"({"type":"column","children":[)";
+    for (unsigned i = 0; i < 15; ++i) {
+        if (i) item += ',';
+        item += R"({"type":"label","height":18,"text":"item"})";
+    }
+    item += "]}}";
+    std::string children;
+    for (unsigned repeat = 0; repeat < 3; ++repeat) {
+        if (repeat) children += ',';
+        children += R"({"type":"repeat","source":"[health:metrics]","as":"metric)";
+        children += std::to_string(repeat);
+        children += R"(","item":)" + item;
+    }
+    save_catalog(R"({"schema":2,"templates":[{"id":"budget","name":"Budget","view":{"type":"column","children":[)" +
+                 children + "]}}]}");
+    Consumer consumer(120, 100, "budget");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Template resource limit"), nullptr);
+    TemplateWidgetMetrics metrics;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+    EXPECT_STREQ(metrics.last_error, "Template resource limit");
+    EXPECT_STREQ(metrics.template_id, "budget");
+    EXPECT_EQ(consumer.find("item"), nullptr);
+}
+
 TEST_F(TemplateWidget, MissingDeletedAndSourceDiagnostics) {
     Fixture fixture(210, 240);
-    save_catalog(R"({"schema":1,"templates":[]})");
+    save_catalog(R"({"schema":2,"templates":[]})");
     fixture.settle();
     ASSERT_NE(fixture.find("Template not found"), nullptr);
     save_catalog(catalog_text());
@@ -608,11 +860,17 @@ TEST_F(TemplateWidget, MissingDeletedAndSourceDiagnostics) {
     fixture.settle();
     EXPECT_NE(fixture.find("Source error"), nullptr);
     EXPECT_NE(fixture.find("Device health"), nullptr);
+    TemplateWidgetMetrics metrics;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+    EXPECT_GT(metrics.source_errors, 0u);
+    EXPECT_GT(metrics.error_count, 0u);
+    EXPECT_STREQ(metrics.last_error, "Source error");
+    EXPECT_STREQ(metrics.error_template_id, metrics.template_id);
 }
 
 TEST_F(TemplateWidget, RegisteredDiscoveryFindsAliasesItemStylesAndRemovesDeletedDemand) {
     Fixture fixture(210, 240);
-    save_catalog(R"({"schema":1,"templates":[{"id":"health_overview","name":"Discovery","view":{"type":"column","children":[{"type":"label","text":"[pad:topic]"},{"type":"overlay","height":20,"children":[{"type":"box","x":"[mqtt:overlay/x]","width":"[ha:sensor.width]","height":10}]},{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[item:title]","style":{"background":"[expr:[ha:sensor.color]>0?\"#112233\":\"#445566\"]","text_color":"[mqtt:item/color]"}}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"[mqtt:unused/topic] [ha:sensor.unused]"}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Discovery","view":{"type":"column","children":[{"type":"label","text":"[pad:topic]"},{"type":"overlay","height":20,"children":[{"type":"box","x":"[mqtt:overlay/x]","width":"[ha:sensor.width]","height":10}]},{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[item:metric.title]","style":{"background":"[expr:[ha:sensor.color]>0?\"#112233\":\"#445566\"]","text_color":"[mqtt:item/color]"}}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"[mqtt:unused/topic] [ha:sensor.unused]"}]}}]})");
     PadBinding alias{};
     strlcpy(alias.name, "topic", sizeof(alias.name));
     strlcpy(alias.value, "[expr:[mqtt:header/topic]+[ha:sensor.header]]", sizeof(alias.value));
@@ -629,7 +887,7 @@ TEST_F(TemplateWidget, RegisteredDiscoveryFindsAliasesItemStylesAndRemovesDelete
     EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.width"), entities.end());
     EXPECT_EQ(std::find(entities.begin(), entities.end(), "sensor.unused"), entities.end());
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[]})");
+    save_catalog(R"({"schema":2,"templates":[]})");
     ASSERT_TRUE(template_reconcile_mqtt());
     EXPECT_FALSE(template_mqtt_saved("header/topic"));
     EXPECT_FALSE(template_mqtt_saved("item/color"));
@@ -641,7 +899,7 @@ TEST_F(TemplateWidget, RegisteredDiscoveryFindsAliasesItemStylesAndRemovesDelete
 TEST_F(TemplateWidget, EqualShareRoundingFixedWidthsMinimaAndCrossAlignment) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"sizing","name":"Sizing","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"column","width":20,"children":[{"type":"label","text":"A"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"B"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"C"}]}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"text":"D"},{"type":"label","height":"fill","min_height":10,"text":"E"}]}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"sizing","name":"Sizing","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"column","width":20,"children":[{"type":"label","text":"A"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"B"}]},{"type":"column","min_width":10,"children":[{"type":"label","text":"C"}]}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"text":"D"},{"type":"label","height":"fill","min_height":10,"text":"E"}]}]}}]})");
     Consumer consumer(101, 82, "sizing");
     consumer.poll();
     ASSERT_NE(consumer.find("C"), nullptr);
@@ -656,7 +914,7 @@ TEST_F(TemplateWidget, EqualShareRoundingFixedWidthsMinimaAndCrossAlignment) {
     narrow.poll();
     ASSERT_NE(narrow.find("Layout does not fit"), nullptr);
     EXPECT_FALSE(lv_obj_is_hidden(narrow.find("Layout does not fit")));
-    save_catalog(R"({"schema":1,"templates":[{"id":"aligned","name":"Aligned","view":{"type":"row","style":{"font_size":14,"align":"end"},"children":[{"type":"label","text":"Left"},{"type":"label","text":"Right"}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"aligned","name":"Aligned","view":{"type":"row","style":{"font_size":14,"align":"end"},"children":[{"type":"label","text":"Left"},{"type":"label","text":"Right"}]}}]})");
     Consumer aligned(101, 82, "aligned");
     aligned.poll();
     ASSERT_NE(aligned.find("Left"), nullptr);
@@ -668,7 +926,7 @@ TEST_F(TemplateWidget, EqualShareRoundingFixedWidthsMinimaAndCrossAlignment) {
 TEST_F(TemplateWidget, WeightedFillAndLabelPadding) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"weighted","name":"Weighted","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"label","width":20,"text":"A"},{"type":"label","min_width":10,"weight":1,"text":"B"},{"type":"label","min_width":10,"weight":2,"text":"C"}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"weight":1,"text":"D"},{"type":"label","height":"fill","min_height":10,"weight":2,"text":"E"}]}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"weighted","name":"Weighted","view":{"type":"column","style":{"font_size":14},"children":[{"type":"row","style":{"gap":1},"children":[{"type":"label","width":20,"text":"A"},{"type":"label","min_width":10,"weight":1,"text":"B"},{"type":"label","min_width":10,"weight":2,"text":"C"}]},{"type":"column","height":"fill","style":{"gap":1},"children":[{"type":"label","height":"fill","min_height":10,"weight":1,"text":"D"},{"type":"label","height":"fill","min_height":10,"weight":2,"text":"E"}]}]}}]})");
     Consumer weighted(101, 82, "weighted");
     weighted.poll();
     ASSERT_NE(weighted.find("E"), nullptr);
@@ -677,7 +935,7 @@ TEST_F(TemplateWidget, WeightedFillAndLabelPadding) {
     EXPECT_EQ(lv_obj_get_height(weighted.find("D")), 25);
     EXPECT_EQ(lv_obj_get_height(weighted.find("E")), 40);
 
-    save_catalog(R"({"schema":1,"templates":[{"id":"padding","name":"Padding","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","text":"Padded","style":{"padding":4,"border_width":1}}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"padding","name":"Padding","view":{"type":"column","style":{"font_size":14},"children":[{"type":"label","text":"Padded","style":{"padding":4,"border_width":1}}]}}]})");
     Consumer padded(101, 82, "padding");
     padded.poll();
     ASSERT_NE(padded.find("Padded"), nullptr);
@@ -688,7 +946,7 @@ TEST_F(TemplateWidget, WeightedFillAndLabelPadding) {
 TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","style":{"font_size":14,"background":"#112233"},"children":[{"type":"column","height":"fill","scroll":"vertical","children":[{"type":"overlay","height":60,"style":{"padding":2,"background":"#112233"},"children":[{"type":"box","width":"100%","height":20,"style":{"background":"#FF0000"}},{"type":"box","x":"[var:x]","width":"[var:width]%","height":20,"style":{"background":"[var:overlay_color]"}},{"type":"label","y":30,"height":18,"text":"Marker"}]},{"type":"box","height":100}]}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","style":{"font_size":14,"background":"#112233"},"children":[{"type":"column","height":"fill","scroll":"vertical","children":[{"type":"overlay","height":60,"style":{"padding":2,"background":"#112233"},"children":[{"type":"box","width":"100%","height":20,"style":{"background":"#FF0000"}},{"type":"box","x":"[var:x]","width":"[var:width]%","height":20,"style":{"background":"[var:overlay_color]"}},{"type":"label","y":30,"height":18,"text":"Marker"}]},{"type":"box","height":100}]}]}}]})");
     runtime_variable_set("x", "-10");
     runtime_variable_set("width", "50");
     runtime_variable_set("overlay_color", "#0000FF");
@@ -770,7 +1028,7 @@ TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
 TEST_F(TemplateWidget, CalendarOverlayExpressionsAndFallback) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"calendar","name":"Calendar","view":{"type":"column","children":[{"type":"overlay","height":100,"children":[{"type":"row","width":"100%","height":100,"children":[{"type":"label","text":"Grid"}]},{"type":"box","x":"[expr:([var:day]-1)*100/7;%.2f]%","y":"[expr:(([var:hour]*60+[var:minute])-540)*48/60;%.0f]","width":"[var:missing_overlay_width|25]%","height":8}]}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"calendar","name":"Calendar","view":{"type":"column","children":[{"type":"overlay","height":100,"children":[{"type":"row","width":"100%","height":100,"children":[{"type":"label","text":"Grid"}]},{"type":"box","x":"[expr:([var:day]-1)*100/7;%.2f]%","y":"[expr:(([var:hour]*60+[var:minute])-540)*48/60;%.0f]","width":"[var:missing_overlay_width|25]%","height":8}]}]}}]})");
     runtime_variable_set("day", "4");
     runtime_variable_set("hour", "10");
     runtime_variable_set("minute", "30");
@@ -819,13 +1077,13 @@ TEST_F(TemplateWidget, TwoVisibleConsumersAdvanceAndReleaseIndependently) {
 TEST_F(TemplateWidget, ConsumerAliasValidationAndItemScopedStyles) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    const char* text = R"({"schema":1,"templates":[{"id":"aliased","name":"Aliases","view":{"type":"column","children":[{"type":"repeat","source":"[health:metrics]","item":{"type":"label","text":"[pad:title]","style":{"text_color":"[pad:color]"}}}]}}]})";
+    const char* text = R"({"schema":2,"templates":[{"id":"aliased","name":"Aliases","view":{"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[pad:title]","style":{"text_color":"[pad:color]"}}}]}}]})";
     save_catalog(text);
     PadBinding aliases[2]{};
     strlcpy(aliases[0].name, "title", sizeof(aliases[0].name));
-    strlcpy(aliases[0].value, "[item:title]", sizeof(aliases[0].value));
+    strlcpy(aliases[0].value, "[item:metric.title]", sizeof(aliases[0].value));
     strlcpy(aliases[1].name, "color", sizeof(aliases[1].name));
-    strlcpy(aliases[1].value, "[expr:[item:id]==\"metric_01\"?\"#112233\":\"#445566\"]", sizeof(aliases[1].value));
+    strlcpy(aliases[1].value, "[expr:[item:metric.id]==\"metric_01\"?\"#112233\":\"#445566\"]", sizeof(aliases[1].value));
     Consumer good(210, 700, "aliased", aliases, 2);
     Consumer bad(210, 700, "aliased");
     good.poll();
@@ -880,8 +1138,11 @@ TEST_F(TemplateWidget, ReplacementScrollIdentityAndTemplateRenameReset) {
     serializeJson(document, replacement);
     save_catalog(replacement);
     fixture.settle();
-    ASSERT_NE(fixture.body(), nullptr);
-    EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
+    auto* pad_title = fixture.find("Pad 00");
+    ASSERT_NE(pad_title, nullptr);
+    auto* pads_body = lv_obj_get_parent(lv_obj_get_parent(pad_title));
+    ASSERT_NE(pads_body, nullptr);
+    EXPECT_EQ(lv_obj_get_scroll_y(pads_body), 0);
     document["templates"][1]["id"] = "renamed";
     replacement.clear();
     serializeJson(document, replacement);
@@ -929,7 +1190,7 @@ TEST_F(TemplateWidget, AllocationFailureCleansPartialTreesAndHiddenGenerations) 
 TEST_F(TemplateWidget, RuntimeOverflowIsNotUnavailableAndCatalogStatesTransitionAtGenerationZero) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"text","name":"Text","view":{"type":"column","children":[{"type":"label","text":"[var:wide][var:wide]"}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"text","name":"Text","view":{"type":"column","children":[{"type":"label","text":"[var:wide][var:wide]"}]}}]})");
     const std::string wide(100, 'x');
     runtime_variable_set("wide", wide.c_str());
     {
@@ -959,7 +1220,7 @@ TEST_F(TemplateWidget, RuntimeOverflowIsNotUnavailableAndCatalogStatesTransition
 TEST_F(TemplateWidget, InvalidResolvedColorsFailAndRecoverWithoutReplacingObjects) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"color","name":"Color","view":{"type":"column","children":[{"type":"label","text":"Value","style":{"background":"[var:color]"}}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"color","name":"Color","view":{"type":"column","children":[{"type":"label","text":"Value","style":{"background":"[var:color]"}}]}}]})");
     runtime_variable_set("color", "#112233");
     Consumer consumer(210, 240, "color");
     consumer.poll();
@@ -970,6 +1231,12 @@ TEST_F(TemplateWidget, InvalidResolvedColorsFailAndRecoverWithoutReplacingObject
     auto* error = consumer.find("Binding error");
     ASSERT_NE(error, nullptr);
     EXPECT_FALSE(lv_obj_is_hidden(error));
+    TemplateWidgetMetrics metrics;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+    EXPECT_STREQ(metrics.error_template_id, "color");
+    EXPECT_NE(metrics.node_path[0], '\0');
+    EXPECT_NE(metrics.property_path[0], '\0');
+    EXPECT_STREQ(metrics.binding, "[var:color]");
     runtime_variable_set("color", "transparent");
     consumer.poll();
     EXPECT_EQ(consumer.find("Value"), value);
@@ -993,7 +1260,7 @@ TEST_F(TemplateWidget, NoTouchFittingContentWorksAndOverflowIsExplicit) {
 TEST_F(TemplateWidget, NoTouchOverlayFitsAndRecovers) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
-    save_catalog(R"({"schema":1,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","children":[{"type":"overlay","height":40,"children":[{"type":"label","width":"[var:width]%","height":20,"text":"Dot"}]}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"overlay","name":"Overlay","view":{"type":"column","children":[{"type":"overlay","height":40,"children":[{"type":"label","width":"[var:width]%","height":20,"text":"Dot"}]}]}}]})");
     runtime_variable_set("width", "50");
     Consumer consumer(100, 80, "overlay");
     consumer.poll();
