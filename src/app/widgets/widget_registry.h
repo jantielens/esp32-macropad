@@ -91,14 +91,15 @@ struct WidgetType {
     uint32_t (*iconRenderKey)(JsonObjectConst pad, JsonObjectConst button, uint8_t slot);
     void (*attachIcons)(WidgetState* state, uint8_t page, bool overlay,
                         uint8_t col, uint8_t row);
+    bool preservesParentInput = false;
 };
 
 inline bool widget_owns_input(const WidgetType* type) {
-    return type && type->cancelInput;
+    return type && type->cancelInput && !type->preservesParentInput;
 }
 
 inline void widget_cancel_input(const WidgetType* type, WidgetState* state) {
-    if (widget_owns_input(type)) type->cancelInput(state);
+    if (type && type->cancelInput) type->cancelInput(state);
 }
 
 const WidgetType* widget_find(const char* type_name);

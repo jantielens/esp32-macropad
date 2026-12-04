@@ -1,6 +1,8 @@
 #include "screens/pad_screen.h"
 #include "action_parse.h"
 #include "action_storage.h"
+#include "action_list.h"
+#include "event_binding.h"
 #include "runtime_variables.h"
 #include "var_binding.h"
 #include "expr_binding.h"
@@ -15,12 +17,15 @@
 #include "template_catalog_service.h"
 #include "widgets/template_widget_metrics.h"
 #include "storage.h"
+#include "audio.h"
+#include "config_manager.h"
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 #include <fstream>
 #include <memory>
 #include <new>
 #include <unordered_set>
+#include <vector>
 
 struct ExternalDataSnapshot {
     JsonDocument document;
@@ -30,6 +35,9 @@ struct ExternalDataSnapshot {
 DisplayManager* displayManager = nullptr;
 unsigned refresh_requests = 0;
 FakeIndexedStorage LittleFS;
+#if HAS_AUDIO
+DeviceConfig device_config{};
+#endif
 size_t heap_caps_get_free_size(uint32_t) { return 1024 * 1024; }
 size_t heap_caps_get_minimum_free_size(uint32_t) { return 512 * 1024; }
 void template_discovery_init();
@@ -43,6 +51,8 @@ ScreenButtonConfig buttons[2] = {};
 uint32_t config_generation = 1;
 int pending_pad = -1;
 unsigned navigation_requests = 0;
+PadScreen* destroy_on_navigation = nullptr;
+PadScreen* show_on_navigation = nullptr;
 ActionStorage swipe_storage{};
 ButtonAction right_swipe{}, vertical_swipe{};
 uint32_t source_revision = 1;
@@ -59,6 +69,8 @@ const char* weather_state = "healthy";
 uint32_t weather_revision = 1;
 bool weather_configured = true;
 bool change_weather_revision_on_root = false;
+std::vector<std::string> feedback_patterns;
+std::vector<std::string> alert_patterns;
 const ListSourceField event_fields[] = {
     {"id", "ID", ListSourceFieldType::String, false},
     {"title", "Title", ListSourceFieldType::String, false},
@@ -151,6 +163,11 @@ void save_catalog(const std::string& text) {
     ASSERT_TRUE(template_catalog_service_end_save(admission));
 }
 
+void save_button_view(const std::string& children) {
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Buttons",
+        "view":{"type":"column","children":[)" + children + "]}}]}");
+}
+
 void parse_action(ButtonAction& action, ActionStorage& storage, const char* json) {
     JsonDocument document;
     ASSERT_FALSE(deserializeJson(document, json));
@@ -235,6 +252,7 @@ protected:
         expr_binding_init();
         pad_binding_init();
         item_binding_init();
+        event_binding_init();
         external_binding_init();
         template_discovery_init();
         ASSERT_TRUE(list_source_register(&source));
@@ -255,6 +273,12 @@ protected:
         lv_deinit();
     }
     void SetUp() override {
+        feedback_patterns.clear();
+        alert_patterns.clear();
+#if HAS_AUDIO
+        device_config.tap_beep[0] = '\0';
+        device_config.lp_beep[0] = '\0';
+#endif
         template_catalog_service_reset_for_test();
         LittleFS = {};
         const auto text = catalog_text();
@@ -272,6 +296,7 @@ protected:
         event_x_offset = 0;
         fail_after = SIZE_MAX;
         pending_pad = -1;
+        destroy_on_navigation = show_on_navigation = nullptr;
         runtime_variable_set("status", "Ready");
     }
     void TearDown() override {
@@ -341,6 +366,34 @@ protected:
             lv_obj_update_layout(lv_screen_active());
         }
         lv_obj_t* find(const char* text) { return label(lv_screen_active(), text); }
+        void gesture(const char* text, bool hold = false) {
+            lv_obj_t* object = find(text);
+            ASSERT_NE(object, nullptr) << text;
+            lv_area_t area;
+            lv_obj_get_coords(object, &area);
+            const int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
+            lv_tick_inc(400);
+            sample(x, y, true);
+            if (hold) sample(x, y, true, 600);
+            sample(x, y, false);
+        }
+        void set_actions(const char* tap, const char* hold = "[]") {
+            pad->hide();
+            pad.reset();
+            JsonDocument document;
+            ActionStorageScope scope(&configs[0].action_storage);
+            ASSERT_FALSE(deserializeJson(document, tap));
+            buttons[0].action_count = action_list_parse(document.as<JsonVariant>(),
+                buttons[0].actions, MAX_BUTTON_ACTIONS);
+            ASSERT_FALSE(deserializeJson(document, hold));
+            buttons[0].lp_action_count = action_list_parse(document.as<JsonVariant>(),
+                buttons[0].lp_actions, MAX_BUTTON_ACTIONS);
+            pad = std::make_unique<PadScreen>(0, &manager);
+            pad->create();
+            pad->show();
+            pad->update();
+            settle();
+        }
         lv_obj_t* body() {
             auto* title = find("Metric 01");
             return title ? lv_obj_get_parent(lv_obj_get_parent(title)) : nullptr;
@@ -406,6 +459,18 @@ protected:
     };
 };
 }
+
+#if HAS_AUDIO
+void audio_feedback(const char* pattern) { feedback_patterns.emplace_back(pattern); }
+bool audio_submit_tone(const char* pattern, uint8_t, bool, AudioPlaybackGuard,
+                       uint32_t, bool, AudioPlaybackFinished) {
+    alert_patterns.emplace_back(pattern);
+    return true;
+}
+void audio_stop() { std::abort(); }
+void audio_stop_all() { std::abort(); }
+void audio_stop_owned(AudioPlaybackGuard, uint32_t) { std::abort(); }
+#endif
 
 void* heap_caps_malloc(size_t size, uint32_t) {
     if (fail_allocations || !fail_after--) return nullptr;
@@ -495,6 +560,15 @@ void display_manager_show_screen(const char* id, bool* ok, bool interactive) {
     ++navigation_requests;
     pending_pad = 1;
     *ok = true;
+    if (destroy_on_navigation) {
+        PadScreen* previous = destroy_on_navigation;
+        PadScreen* next = show_on_navigation;
+        destroy_on_navigation = show_on_navigation = nullptr;
+        previous->hide();
+        next->show();
+        next->update();
+        previous->destroy();
+    }
 }
 bool swipe_config_copy_action(SwipeDirection direction, ButtonAction& action, ActionStorage& storage) {
     return action_storage_copy_actions(storage, &action,
@@ -661,15 +735,23 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
         Consumer consumer(dimensions.x, dimensions.y, "berlin_weather");
         consumer.poll();
         ASSERT_TRUE(lv_obj_is_visible(consumer.tile.obj));
+        const bool full = dimensions.x >= 520 && dimensions.y >= 580;
         ASSERT_NE(consumer.find("6.6 C"), nullptr);
         EXPECT_NE(consumer.find("Cloudy"), nullptr);
         TemplateWidgetMetrics metrics;
         ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+#if !HAS_TOUCH
+        if (full && dimensions.y <= 600) {
+            auto* error = consumer.find("Layout does not fit");
+            ASSERT_NE(error, nullptr);
+            EXPECT_FALSE(lv_obj_is_hidden(error));
+            continue;
+        }
+#endif
         for (const char* diagnostic : {"Binding error", "Layout does not fit", "Template resource limit"}) {
             auto* error = consumer.find(diagnostic);
             EXPECT_TRUE(!error || lv_obj_is_hidden(error)) << diagnostic << ": " << metrics.node_path;
         }
-        const bool full = dimensions.x >= 520 && dimensions.y >= 580;
         EXPECT_EQ(consumer.find("NEXT HOURS") != nullptr, full);
         if (full) {
             TemplateWidgetMetrics repeat_metrics;
@@ -678,17 +760,16 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
             EXPECT_NE(consumer.find("2026-12-04 UTC"), nullptr);
             EXPECT_NE(consumer.find("Rain"), nullptr);
             EXPECT_NE(consumer.find("Snow"), nullptr);
-            EXPECT_NE(consumer.find("13:00"), nullptr)
-                << repeat_metrics.last_error << " at " << repeat_metrics.node_path;
-            EXPECT_NE(consumer.find("6.7 C"), nullptr)
+            EXPECT_NE(consumer.find("13:00  6.7 C  33% rain"), nullptr)
                 << repeat_metrics.last_error << " at " << repeat_metrics.node_path;
             auto* humidity = consumer.find("88%");
             ASSERT_NE(humidity, nullptr);
             auto* conditions = consumer.find("CURRENT CONDITIONS");
             ASSERT_NE(conditions, nullptr);
             EXPECT_EQ(lv_obj_get_height(lv_obj_get_parent(humidity)),
-                      lv_obj_get_height(lv_obj_get_parent(conditions)));
-            EXPECT_EQ(top(lv_obj_get_parent(humidity)), top(lv_obj_get_parent(conditions)));
+                      lv_obj_get_height(lv_obj_get_parent(lv_obj_get_parent(conditions))));
+            EXPECT_EQ(top(lv_obj_get_parent(humidity)),
+                      top(lv_obj_get_parent(lv_obj_get_parent(conditions))));
             EXPECT_NE(consumer.find("Temperature bars: -20 to 40 C"), nullptr);
             auto* track = lv_obj_get_child(lv_obj_get_parent(humidity), 2);
             auto* fill = lv_obj_get_child(lv_obj_get_child(track, 0), 0);
@@ -741,21 +822,17 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     auto* temperature = consumer.find("6.6 C");
     ASSERT_NE(temperature, nullptr);
-    auto* forecast_time = consumer.find("13:00");
-    ASSERT_NE(forecast_time, nullptr);
-    auto* forecast_temperature = consumer.find("6.7 C");
-    ASSERT_NE(forecast_temperature, nullptr);
-    auto* forecast_track = lv_obj_get_child(lv_obj_get_parent(forecast_temperature), 2);
+    auto* forecast = consumer.find("13:00  6.7 C  33% rain");
+    ASSERT_NE(forecast, nullptr);
+    auto* forecast_track = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(forecast)), 1);
     ASSERT_NE(forecast_track, nullptr);
-    auto* forecast_rain = consumer.find("33% rain");
-    ASSERT_NE(forecast_rain, nullptr);
     EXPECT_NEAR(top(forecast_track) + lv_obj_get_height(forecast_track) / 2.0,
-                top(forecast_rain) + lv_obj_get_height(forecast_rain) / 2.0, 1);
+                top(forecast) + lv_obj_get_height(forecast) / 2.0, 1);
     auto* forecast_fill = lv_obj_get_child(lv_obj_get_child(forecast_track, 0), 0);
     ASSERT_NE(forecast_fill, nullptr);
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track) * 26.7 / 60, 1);
-    auto* fourteen = consumer.find("14:00");
-    auto* fifteen = consumer.find("15:00");
+    auto* fourteen = consumer.find("14:00  8.0 C  34% rain");
+    auto* fifteen = consumer.find("15:00  9.0 C  35% rain");
     ASSERT_NE(fourteen, nullptr);
     ASSERT_NE(fifteen, nullptr);
     const int64_t time14 = weather_data["hourly"]["time"][14];
@@ -772,8 +849,8 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     weather_data["hourly"]["precipitation_probability"][15] = rain14;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("14:00"), fourteen);
-    EXPECT_EQ(consumer.find("15:00"), fifteen);
+    EXPECT_EQ(consumer.find("14:00  8.0 C  34% rain"), fourteen);
+    EXPECT_EQ(consumer.find("15:00  9.0 C  35% rain"), fifteen);
     weather_data["current"]["temperature_2m"] = -7.5;
     weather_data["current"]["weather_code"] = 95;
     weather_data["hourly"]["temperature_2m"][13] = 30;
@@ -782,18 +859,17 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     EXPECT_EQ(consumer.find("-7.5 C"), temperature);
     EXPECT_NE(consumer.find("Storm"), nullptr);
-    EXPECT_EQ(consumer.find("13:00"), forecast_time);
-    EXPECT_EQ(consumer.find("30.0 C"), forecast_temperature);
+    EXPECT_EQ(consumer.find("13:00  30.0 C  33% rain"), forecast);
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track) * 50.0 / 60, 1);
     weather_data["hourly"]["temperature_2m"][13] = -25;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("-25.0 C"), forecast_temperature);
+    EXPECT_EQ(consumer.find("13:00  -25.0 C  33% rain"), forecast);
     EXPECT_TRUE(lv_obj_is_hidden(forecast_fill));
     weather_data["hourly"]["temperature_2m"][13] = 45;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("45.0 C"), forecast_temperature);
+    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain"), forecast);
     EXPECT_FALSE(lv_obj_is_hidden(forecast_fill));
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track), 1);
     weather_configured = false;
@@ -803,12 +879,12 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     weather_configured = true;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("13:00"), nullptr);
+    EXPECT_NE(consumer.find("13:00  45.0 C  33% rain"), nullptr);
     weather_data["current"]["time"] = first_hour + 23 * 3600 + 45 * 60;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("00:00"), nullptr);
-    EXPECT_EQ(consumer.find("13:00"), nullptr);
+    EXPECT_NE(consumer.find("00:00  6.0 C  44% rain"), nullptr);
+    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain"), nullptr);
     auto* status = consumer.find("Open-Meteo / stale / observed 2026-12-03 23:45 / cache 42 s");
     ASSERT_NE(status, nullptr);
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(status, LV_PART_MAIN)), 0xfff5bb74u);
@@ -835,7 +911,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     EXPECT_EQ(consumer.find("22.5 C"), temperature);
     EXPECT_NE(consumer.find("Clear"), nullptr);
-    EXPECT_NE(consumer.find("13:00"), nullptr);
+    EXPECT_NE(consumer.find("13:00  -25.0 C  0% rain"), nullptr);
     weather_data.clear();
     ++weather_revision;
 }
@@ -863,21 +939,20 @@ TEST_F(TemplateWidget, WeatherDashboardKeepsDistinctInstantsAcrossDst) {
     ++weather_revision;
     Consumer consumer(600, 1024, "berlin_weather");
     consumer.poll();
-    std::vector<lv_obj_t*> fold_labels;
-    labels(consumer.tile.obj, "02:00", fold_labels);
-    ASSERT_EQ(fold_labels.size(), 2u);
-    EXPECT_NE(fold_labels[0], fold_labels[1]);
-    EXPECT_NE(consumer.find("03:00"), nullptr);
+    auto* first = consumer.find("02:00  10.0 C  0% rain");
+    auto* second = consumer.find("02:00  11.0 C  1% rain");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    EXPECT_LT(top(first), top(second));
+    EXPECT_NE(consumer.find("03:00  12.0 C  2% rain"), nullptr);
 
     weather_data["hourly"]["time"][0] = fold + 3600;
     weather_data["hourly"]["time"][1] = fold;
     ++weather_revision;
     consumer.poll();
-    std::vector<lv_obj_t*> reordered;
-    labels(consumer.tile.obj, "02:00", reordered);
-    ASSERT_EQ(reordered.size(), 2u);
-    EXPECT_EQ(reordered[0], fold_labels[1]);
-    EXPECT_EQ(reordered[1], fold_labels[0]);
+    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain"), second);
+    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain"), first);
+    EXPECT_LT(top(second), top(first));
 
     constexpr int64_t gap = 1774742400;
     weather_data["current"]["time"] = gap - 60;
@@ -885,9 +960,10 @@ TEST_F(TemplateWidget, WeatherDashboardKeepsDistinctInstantsAcrossDst) {
         weather_data["hourly"]["time"][i] = gap + i * 3600;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("01:00"), nullptr);
-    EXPECT_EQ(consumer.find("02:00"), nullptr);
-    EXPECT_NE(consumer.find("03:00"), nullptr);
+    EXPECT_NE(consumer.find("01:00  10.0 C  0% rain"), nullptr);
+    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain"), nullptr);
+    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain"), nullptr);
+    EXPECT_NE(consumer.find("03:00  11.0 C  1% rain"), nullptr);
 }
 
 TEST_F(TemplateWidget, ExternalParallelCollectionsUseBoundedCoherentWindows) {
@@ -1212,6 +1288,163 @@ TEST_F(TemplateWidget, ExternalObjectCollectionsMapReorderedObjectsAndExplicitBo
     snapshot->release();
 }
 
+TEST_F(TemplateWidget, ButtonStylesUseRealLayoutAndBoundPressedColors) {
+    save_button_view(R"({"type":"row","height":60,"children":[
+        {"type":"button","text":"Styled","height":60,"weight":2,"min_width":40,
+         "overflow":"ellipsis","style":{"background":"#123456","padding":4,
+          "border_color":"#112233","border_width":2,"radius":6,"text_color":"#FFFFFF",
+          "pressed_background":"[var:pressed_bg]","pressed_text_color":"#000000",
+          "text_align":"center","font_size":18}},
+        {"type":"button","text":"Other","height":60}]})");
+    runtime_variable_set("pressed_bg", "#ABCDEF");
+    Fixture fixture(210, 240);
+    auto* label = fixture.find("Styled");
+    ASSERT_NE(label, nullptr);
+    auto* surface = lv_obj_get_parent(label);
+    auto* other = lv_obj_get_parent(fixture.find("Other"));
+    EXPECT_GT(lv_obj_get_width(surface), lv_obj_get_width(other));
+    EXPECT_EQ(lv_obj_get_height(surface), 60);
+    EXPECT_EQ(lv_obj_get_style_pad_left(surface, LV_PART_MAIN), 4);
+    EXPECT_EQ(lv_obj_get_style_border_width(surface, LV_PART_MAIN), 2);
+    EXPECT_EQ(lv_obj_get_style_radius(surface, LV_PART_MAIN), 6);
+    EXPECT_EQ(lv_obj_get_style_text_align(label, LV_PART_MAIN), LV_TEXT_ALIGN_CENTER);
+    EXPECT_EQ(lv_label_get_long_mode(label), LV_LABEL_LONG_DOT);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(surface, LV_PART_MAIN)) & 0xFFFFFFu, 0x123456u);
+    std::vector<uint8_t> pixels(210 * 240 * 3), draw_buffer(210 * 240 * 3);
+    lv_display_set_color_format(fixture.display, LV_COLOR_FORMAT_RGB888);
+    lv_display_set_buffers(fixture.display, draw_buffer.data(), nullptr, draw_buffer.size(),
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_user_data(fixture.display, &pixels);
+    lv_display_set_flush_cb(fixture.display, [](lv_display_t* display, const lv_area_t* area, uint8_t* data) {
+        auto& pixels = *static_cast<std::vector<uint8_t>*>(lv_display_get_user_data(display));
+        const int stride = lv_draw_buf_width_to_stride(lv_area_get_width(area), LV_COLOR_FORMAT_RGB888);
+        for (int y = area->y1; y <= area->y2; ++y)
+            memcpy(pixels.data() + (y * 210 + area->x1) * 3,
+                   data + (y - area->y1) * stride, lv_area_get_width(area) * 3);
+        lv_display_flush_ready(display);
+    });
+    const auto rendered_background = [&] {
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(fixture.display);
+        lv_area_t area; lv_obj_get_coords(surface, &area);
+        const size_t index = ((area.y1 + 8) * 210 + area.x1 + 8) * 3;
+        return (unsigned(pixels[index + 2]) << 16) | (unsigned(pixels[index + 1]) << 8) | pixels[index];
+    };
+    EXPECT_EQ(rendered_background(), 0x123456u);
+    lv_obj_add_state(surface, LV_STATE_PRESSED);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(surface, LV_PART_MAIN)) & 0xFFFFFFu, 0xABCDEFu);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(label, LV_PART_MAIN)) & 0xFFFFFFu, 0u);
+    EXPECT_EQ(rendered_background(), 0xABCDEFu);
+    if (const char* path = getenv("TEMPLATE_BUTTON_PREVIEW")) {
+        std::ofstream preview(path, std::ios::binary);
+        ASSERT_TRUE(preview.is_open());
+        preview << "P6\n210 240\n255\n";
+        for (size_t index = 0; index < pixels.size(); index += 3) {
+            const char rgb[] = {static_cast<char>(pixels[index + 2]),
+                                static_cast<char>(pixels[index + 1]), static_cast<char>(pixels[index])};
+            preview.write(rgb, sizeof(rgb));
+        }
+        EXPECT_TRUE(preview.good());
+    }
+    lv_obj_remove_state(surface, LV_STATE_PRESSED);
+    runtime_variable_set("pressed_bg", "not-a-color");
+    fixture.settle();
+    ASSERT_NE(fixture.find("Binding error"), nullptr);
+    runtime_variable_set("pressed_bg", "#445566");
+    fixture.settle();
+    EXPECT_EQ(label, fixture.find("Styled"));
+    EXPECT_TRUE(lv_obj_is_visible(label));
+#if !HAS_TOUCH
+    EXPECT_FALSE(lv_obj_has_flag(surface, LV_OBJ_FLAG_CLICKABLE));
+    EXPECT_FALSE(widget_owns_input(widget_find("template")));
+#endif
+}
+
+TEST_F(TemplateWidget, ButtonLayoutsPreserveLabelStylesAndInheritedPressedColors) {
+    save_button_view(R"({"type":"button","height":110,
+        "style":{"padding":10,"border_width":2,"border_color":"#245080",
+                 "background":"#14263A","text_color":"#FFFFFF",
+                 "pressed_background":"#245080","pressed_text_color":"#74DCCB"},
+        "children":[{"type":"column","style":{"gap":6},"children":[
+            {"type":"label","text":"TITLE","style":{"font_size":12,"text_color":"#93A6BD"}},
+            {"type":"row","height":40,"style":{"gap":4,"align":"center"},"children":[
+                {"type":"label","text":"[var:status]","style":{"font_size":32}},
+                {"type":"box","width":20,"height":8,"style":{"background":"#86BFFF"}}
+            ]}
+        ]}]})");
+    Fixture fixture(210, 240);
+    auto* title = fixture.find("TITLE");
+    auto* value = fixture.find("Ready");
+    ASSERT_NE(title, nullptr);
+    ASSERT_NE(value, nullptr);
+    auto* layout = lv_obj_get_parent(title);
+    auto* surface = lv_obj_get_parent(layout);
+    EXPECT_EQ(lv_obj_get_style_text_font(title, LV_PART_MAIN), pad_font_by_size(12));
+    EXPECT_EQ(lv_obj_get_style_text_font(value, LV_PART_MAIN), pad_font_by_size(32));
+    EXPECT_EQ(top(title), top(surface) + 12);
+    EXPECT_GT(top(value), top(title) + lv_obj_get_height(title));
+    EXPECT_EQ(lv_obj_get_width(layout), lv_obj_get_width(surface) - 24);
+    EXPECT_FALSE(lv_obj_has_flag(layout, LV_OBJ_FLAG_CLICKABLE));
+    EXPECT_FALSE(lv_obj_has_flag(title, LV_OBJ_FLAG_CLICKABLE));
+    EXPECT_FALSE(lv_obj_has_flag(value, LV_OBJ_FLAG_CLICKABLE));
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(value, LV_PART_MAIN)) & 0xFFFFFFu, 0xFFFFFFu);
+    lv_obj_add_state(surface, LV_STATE_PRESSED);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(surface, LV_PART_MAIN)) & 0xFFFFFFu, 0x245080u);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(title, LV_PART_MAIN)) & 0xFFFFFFu, 0x93A6BDu);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(value, LV_PART_MAIN)) & 0xFFFFFFu, 0x74DCCBu);
+    lv_obj_remove_state(surface, LV_STATE_PRESSED);
+#if !HAS_TOUCH
+    EXPECT_FALSE(lv_obj_has_flag(surface, LV_OBJ_FLAG_CLICKABLE));
+#endif
+}
+
+TEST_F(TemplateWidget, ButtonAllocationFailuresAndObjectBudgetReleaseEverything) {
+    save_button_view(R"({"type":"button","text":"Go","height":44})");
+    Fixture fixture(210, 240);
+    fixture.pad->hide();
+    list_source_loop();
+    const size_t baseline = allocations.size();
+    for (size_t failure : {size_t(0), size_t(1), size_t(2)}) {
+        fail_after = failure;
+        {
+            Consumer consumer(210, 240);
+            consumer.poll();
+            fail_after = SIZE_MAX;
+            auto* error = consumer.find("Template allocation error");
+            ASSERT_NE(error, nullptr);
+            EXPECT_FALSE(lv_obj_is_hidden(error)) << failure;
+        }
+        EXPECT_EQ(allocations.size(), baseline);
+    }
+    save_button_view(R"({"type":"button","children":[{"type":"column","children":[
+        {"type":"label","text":"Title"},{"type":"label","text":"Value"}]}]})");
+    for (size_t failure : {size_t(2), size_t(3), size_t(5)}) {
+        fail_after = failure;
+        {
+            Consumer consumer(210, 240);
+            consumer.poll();
+            fail_after = SIZE_MAX;
+            auto* error = consumer.find("Template allocation error");
+            ASSERT_NE(error, nullptr);
+            EXPECT_FALSE(lv_obj_is_hidden(error)) << failure;
+        }
+        EXPECT_EQ(allocations.size(), baseline);
+    }
+    std::string item = R"({"type":"column","children":[)";
+    for (unsigned index = 0; index < 13; ++index) {
+        if (index) item += ',';
+        item += R"({"type":"button","text":"Go","height":20})";
+    }
+    item += "]}";
+    save_button_view(R"({"type":"repeat","source":"[health:metrics]","as":"metric","item":)" + item + "}");
+    {
+        Consumer consumer(210, 240);
+        consumer.poll();
+        ASSERT_NE(consumer.find("Template resource limit"), nullptr);
+        EXPECT_EQ(consumer.find("Go"), nullptr);
+    }
+}
+
 #if HAS_TOUCH
 TEST_F(TemplateWidget, WeekCalendarStressCatalogRenders) {
     Fixture fixture(480, 320);
@@ -1291,6 +1524,627 @@ TEST_F(TemplateWidget, HeaderReflowRetainsObjectsAndScroll) {
         fixture.settle();
         EXPECT_EQ(fixture.find("Metric 01"), first);
         EXPECT_EQ(lv_obj_get_scroll_y(body), 50);
+    }
+}
+
+TEST_F(TemplateWidget, WeatherButtonsRouteNotificationMessagesAndCancelScrolledPresses) {
+    ASSERT_TRUE(time_service_set_timezone("UTC"));
+    weather_data["current"]["time"] = 1796299140;
+    weather_data["current"]["temperature_2m"] = 6.6;
+    weather_data["current"]["relative_humidity_2m"] = 88;
+    weather_data["current"]["weather_code"] = 3;
+    for (unsigned hour = 0; hour < 6; ++hour) {
+        weather_data["hourly"]["time"].add(1796299200 + hour * 3600);
+        weather_data["hourly"]["temperature_2m"].add(6.7);
+        weather_data["hourly"]["precipitation_probability"].add(33);
+    }
+    ++weather_revision;
+    std::ifstream input(TEMPLATE_WEATHER_STRESS, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    Fixture fixture(600, 620);
+    save_catalog(text);
+    JsonDocument document;
+    document["widget_template_id"] = "berlin_weather";
+    ASSERT_TRUE(widget_find("template")->parseOwnedConfig(document.as<JsonObject>(), buttons[0].widget.data));
+    fixture.set_actions(R"([
+        {"op":"variable.set","args":{"name":"weather_tap","value":{"$template":"[event:value]"}}},
+        {"op":"variable.set","args":{"name":"taps","value":{"$template":"[expr:[var:taps|0]+1;%.0f]"}}}
+    ])", R"([
+        {"op":"variable.set","args":{"name":"weather_hold","value":{"$template":"[event:value]"}}},
+        {"op":"variable.set","args":{"name":"holds","value":{"$template":"[expr:[var:holds|0]+1;%.0f]"}}}
+    ])");
+    fixture.gesture("12:00  6.7 C  33% rain");
+    char message[192];
+    ASSERT_EQ(runtime_variable_get("weather_tap", message, sizeof(message)), RUNTIME_VARIABLE_FOUND);
+    EXPECT_STREQ(message, "Forecast 12:00: 6.7 C, 33% rain");
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 0);
+    fixture.gesture("12:00  6.7 C  33% rain", true);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 0);
+    for (bool hold : {false, true}) {
+        fixture.gesture(hold ? "6.6 C" : "CURRENT CONDITIONS", hold);
+        ASSERT_EQ(runtime_variable_get("weather_hold", message, sizeof(message)), RUNTIME_VARIABLE_FOUND);
+        EXPECT_STREQ(message, "Current: 6.6 C, humidity 88%");
+        EXPECT_EQ(counter("taps"), 1);
+        EXPECT_EQ(counter("holds"), hold ? 2 : 1);
+    }
+    fixture.gesture("HUMIDITY");
+    fixture.gesture("WEATHER STUDIO", true);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 2);
+    auto* forecast = fixture.find("12:00  6.7 C  33% rain");
+    ASSERT_NE(forecast, nullptr);
+    auto* surface = lv_obj_get_parent(forecast);
+    auto* viewport = lv_obj_get_parent(lv_obj_get_parent(surface));
+    lv_area_t area; lv_obj_get_coords(surface, &area);
+    const int x = (area.x1 + area.x2) / 2, y = area.y1 + 20;
+    fixture.sample(x, y, true);
+    fixture.sample(x, y - 15, true);
+    fixture.sample(x, y - 35, true);
+    fixture.sample(x, y - 35, false);
+    EXPECT_GT(lv_obj_get_scroll_y(viewport), 0);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 2);
+}
+
+TEST_F(TemplateWidget, ButtonLayoutsCaptureLabelsDecorationsAndPaddingAsOneTarget) {
+    save_button_view(R"({"type":"button","height":124,"tap":"hold","long_tap":"tap",
+        "style":{"padding":12,"radius":12,"background":"#14263A"},
+        "children":[{"type":"column","style":{"gap":6},"children":[
+            {"type":"label","text":"Title","style":{"font_size":12}},
+            {"type":"row","height":40,"style":{"gap":6,"align":"center"},"children":[
+                {"type":"label","text":"Value","style":{"font_size":32}},
+                {"type":"overlay","width":24,"height":8,"children":[
+                    {"type":"box","height":8,"style":{"background":"#74DCCB"}}]}
+            ]}
+        ]}]},{"type":"label","text":"Outside"})");
+    Fixture fixture(210, 240);
+    fixture.gesture("Title");
+    EXPECT_EQ(counter("holds"), 1);
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.gesture("Value", true);
+    EXPECT_EQ(counter("holds"), 1);
+    EXPECT_EQ(counter("taps"), 1);
+    auto* value = fixture.find("Value");
+    ASSERT_NE(value, nullptr);
+    auto* overlay = lv_obj_get_child(lv_obj_get_parent(value), 1);
+    auto* box = lv_obj_get_child(lv_obj_get_child(overlay, 0), 0);
+    ASSERT_NE(box, nullptr);
+    lv_area_t area; lv_obj_get_coords(box, &area);
+    lv_tick_inc(400);
+    fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("holds"), 2);
+    auto* surface = lv_obj_get_parent(lv_obj_get_parent(fixture.find("Title")));
+    lv_obj_get_coords(surface, &area);
+    lv_tick_inc(400);
+    fixture.sample((area.x1 + area.x2) / 2, area.y2 - 4, true);
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("holds"), 3);
+    EXPECT_EQ(counter("taps"), 1);
+    fixture.gesture("Outside");
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, ButtonLayoutPressCancelsOnDescendantTextColorAndVisibilityChanges) {
+    runtime_variable_set("card_child_bg", "#14263A");
+    runtime_variable_set("card_child_visible", "true");
+    save_button_view(R"({"type":"button","height":100,"value":"fixed",
+        "children":[{"type":"column","children":[{"type":"label","text":"[var:status]",
+            "visible_if":"[var:card_child_visible]","style":{"background":"[var:card_child_bg]"}}]}]})");
+    Fixture fixture(210, 240);
+    const char* names[] = {"status", "card_child_bg", "card_child_visible"};
+    const char* values[] = {"Changed", "#245080", "false"};
+    for (unsigned index = 0; index < 3; ++index) {
+        runtime_variable_set("status", "Ready");
+        runtime_variable_set("card_child_bg", "#14263A");
+        runtime_variable_set("card_child_visible", "true");
+        fixture.settle();
+        auto* label = fixture.find("Ready");
+        ASSERT_NE(label, nullptr);
+        lv_area_t area; lv_obj_get_coords(label, &area);
+        lv_tick_inc(400);
+        fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+        runtime_variable_set(names[index], values[index]);
+        if (index) fixture.settle();
+        fixture.sample(fixture.point.x, fixture.point.y, false);
+        EXPECT_EQ(counter("taps"), 0) << names[index];
+        EXPECT_EQ(counter("holds"), 0) << names[index];
+    }
+    runtime_variable_set("card_child_visible", "true");
+    fixture.settle();
+    fixture.gesture("Ready");
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, ButtonLayoutsCancelStaleDescendantCollectionsAndRecover) {
+    source_count = 2;
+    save_button_view(R"({"type":"button","height":120,"children":[
+        {"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric",
+            "item":{"type":"label","text":"[item:metric.title]"}}]}]})");
+    Fixture fixture(210, 240);
+    fixture.gesture("Metric 01");
+    EXPECT_EQ(counter("taps"), 1);
+    for (bool poll : {false, true}) {
+        fixture.settle();
+        auto* label = fixture.find("Metric 01");
+        ASSERT_NE(label, nullptr);
+        lv_area_t area; lv_obj_get_coords(label, &area);
+        lv_tick_inc(400);
+        fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+        ++source_revision;
+        if (poll) fixture.settle();
+        fixture.sample(fixture.point.x, fixture.point.y, false);
+        EXPECT_EQ(counter("taps"), 1);
+    }
+    fixture.gesture("Metric 02", true);
+    EXPECT_EQ(counter("holds"), 1);
+    auto* label = fixture.find("Metric 01");
+    ASSERT_NE(label, nullptr);
+    lv_area_t area; lv_obj_get_coords(label, &area);
+    lv_tick_inc(400);
+    fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+    source_error = true;
+    ++source_revision;
+    fixture.settle();
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 1);
+    source_error = false;
+    ++source_revision;
+    fixture.settle();
+    fixture.gesture("Metric 01");
+    EXPECT_EQ(counter("taps"), 2);
+}
+
+TEST_F(TemplateWidget, ButtonsRouteBothGesturesIndependentlyAndIsolateParent) {
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"button","text":"Default","height":40},
+        {"type":"button","text":"Swapped","height":40,"tap":"hold","long_tap":"tap"},
+        {"type":"button","text":"None","height":40,"tap":"none","long_tap":"none"})");
+    Fixture fixture(210, 240);
+    for (bool hold : {false, true}) {
+        reset_counters();
+        fixture.gesture("Default", hold);
+        EXPECT_EQ(counter("taps"), hold ? 0 : 1);
+        EXPECT_EQ(counter("holds"), hold ? 1 : 0);
+        reset_counters();
+        fixture.gesture("Swapped", hold);
+        EXPECT_EQ(counter("taps"), hold ? 1 : 0);
+        EXPECT_EQ(counter("holds"), hold ? 0 : 1);
+        reset_counters();
+        fixture.gesture("None", hold);
+        EXPECT_EQ(counter("taps"), 0);
+        EXPECT_EQ(counter("holds"), 0);
+        fixture.gesture("Outside", hold);
+        EXPECT_EQ(counter("taps"), 0);
+        EXPECT_EQ(counter("holds"), 0);
+    }
+}
+
+TEST_F(TemplateWidget, AuthoredButtonsKeepBackgroundInertWhenHiddenOrRepeatsEmpty) {
+    runtime_variable_set("template_button_visible", "false");
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"button","text":"Hidden","height":40,"tap":"none","long_tap":"none",
+         "visible_if":"[var:template_button_visible]","visibility":"collapsed"})");
+    Fixture fixture(210, 240);
+    strlcpy(device_config.tap_beep, "1200:10", sizeof(device_config.tap_beep));
+    strlcpy(device_config.lp_beep, "800:20", sizeof(device_config.lp_beep));
+    for (const char* visible : {"false", "true", "false"}) {
+        runtime_variable_set("template_button_visible", visible);
+        fixture.settle();
+        fixture.gesture("Outside");
+        fixture.gesture("Outside", true);
+        EXPECT_EQ(counter("taps"), 0);
+        EXPECT_EQ(counter("holds"), 0);
+        EXPECT_TRUE(feedback_patterns.empty());
+    }
+    source_count = 0;
+    ++source_revision;
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"repeat","source":"[health:metrics]","as":"metric",
+         "item":{"type":"button","text":"[item:metric.title]","height":40}})");
+    fixture.settle();
+    ASSERT_NE(fixture.find("No items"), nullptr);
+    fixture.gesture("Outside");
+    fixture.gesture("No items", true);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_TRUE(feedback_patterns.empty());
+    source_count = 1;
+    ++source_revision;
+    fixture.settle();
+    fixture.gesture("Metric 01");
+    EXPECT_EQ(counter("taps"), 1);
+    source_count = 0;
+    ++source_revision;
+    fixture.settle();
+    feedback_patterns.clear();
+    fixture.gesture("Outside");
+    fixture.gesture("Outside", true);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_TRUE(feedback_patterns.empty());
+}
+
+TEST_F(TemplateWidget, ViewChangesSwitchBackgroundOwnershipAndCancelUnfinishedPresses) {
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Responsive",
+        "view":{"type":"column","children":[{"type":"label","text":"Outside"}]},
+        "variants":[{"min_width":140,"view":{"type":"column","children":[
+            {"type":"label","text":"Outside"},{"type":"button","text":"Inside","height":40}
+        ]}}]}]})");
+    Fixture fixture(210, 240, 2);
+    strlcpy(device_config.tap_beep, "1200:10", sizeof(device_config.tap_beep));
+    strlcpy(device_config.lp_beep, "800:20", sizeof(device_config.lp_beep));
+    auto* region = lv_obj_get_parent(lv_obj_get_parent(fixture.find("Outside")));
+    auto resize = [&](int width) {
+        lv_obj_set_width(region, width);
+        lv_obj_update_layout(region);
+        fixture.settle();
+    };
+    auto press_background = [&] {
+        lv_area_t bounds;
+        lv_obj_get_coords(fixture.find("Outside"), &bounds);
+        lv_tick_inc(400);
+        fixture.sample((bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2, true);
+    };
+    resize(80);
+    ASSERT_EQ(fixture.find("Inside"), nullptr);
+    for (bool hold : {false, true}) {
+        feedback_patterns.clear();
+        fixture.gesture("Outside", hold);
+        ASSERT_EQ(feedback_patterns.size(), 1u);
+        EXPECT_EQ(feedback_patterns.front(), hold ? "800:20" : "1200:10");
+    }
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 1);
+    reset_counters();
+    feedback_patterns.clear();
+    press_background();
+    resize(180);
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    ASSERT_NE(fixture.find("Inside"), nullptr);
+    fixture.gesture("Outside");
+    fixture.gesture("Outside", true);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_TRUE(feedback_patterns.empty());
+    fixture.gesture("Inside");
+    fixture.gesture("Inside", true);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 1);
+    reset_counters();
+    feedback_patterns.clear();
+    press_background();
+    resize(80);
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_TRUE(feedback_patterns.empty());
+    fixture.gesture("Outside");
+    fixture.gesture("Outside", true);
+    EXPECT_EQ(counter("taps"), 1);
+    EXPECT_EQ(counter("holds"), 1);
+    reset_counters();
+    feedback_patterns.clear();
+    press_background();
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"button","text":"Inside","height":40})");
+    fixture.settle();
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    fixture.gesture("Outside");
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_TRUE(feedback_patterns.empty());
+    fixture.gesture("Inside");
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, ButtonsReuseConfiguredAudioForPhysicalGesturesAndSuppressBackground) {
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"button","text":"Default","height":40},
+        {"type":"button","text":"Swapped","height":40,"tap":"hold","long_tap":"tap"})");
+    Fixture fixture(210, 240);
+    strlcpy(device_config.tap_beep, "1200:10", sizeof(device_config.tap_beep));
+    strlcpy(device_config.lp_beep, "800:20", sizeof(device_config.lp_beep));
+    for (const char* text : {"Default", "Swapped"}) {
+        for (bool hold : {false, true}) {
+            feedback_patterns.clear();
+            fixture.gesture(text, hold);
+            ASSERT_EQ(feedback_patterns.size(), 1u) << text;
+            EXPECT_EQ(feedback_patterns.front(), hold ? "800:20" : "1200:10") << text;
+            EXPECT_TRUE(alert_patterns.empty());
+        }
+    }
+    feedback_patterns.clear();
+    fixture.gesture("Outside");
+    fixture.gesture("Outside", true);
+    EXPECT_TRUE(feedback_patterns.empty());
+}
+
+TEST_F(TemplateWidget, ButtonsSuppressDefaultAudioOnlyForSelectedGroupAudioActions) {
+    save_button_view(R"({"type":"button","text":"Go","height":40,"tap":"hold","long_tap":"tap"})");
+    Fixture fixture(210, 240);
+    strlcpy(device_config.tap_beep, "1200:10", sizeof(device_config.tap_beep));
+    strlcpy(device_config.lp_beep, "800:20", sizeof(device_config.lp_beep));
+    const char* tone = R"([{"op":"audio.alert.tone","args":{"pattern":"1700:30","volume":0}}])";
+    const char* variable = R"([{"op":"variable.set","args":{"name":"captured","value":"ran"}}])";
+    for (bool tone_in_hold : {false, true}) {
+        fixture.set_actions(tone_in_hold ? variable : tone, tone_in_hold ? tone : variable);
+        for (bool hold : {false, true}) {
+            feedback_patterns.clear();
+            alert_patterns.clear();
+            fixture.gesture("Go", hold);
+            if (tone_in_hold == !hold) {
+                EXPECT_TRUE(feedback_patterns.empty());
+                ASSERT_EQ(alert_patterns.size(), 1u);
+                EXPECT_EQ(alert_patterns.front(), "1700:30");
+            } else {
+                EXPECT_TRUE(alert_patterns.empty());
+                ASSERT_EQ(feedback_patterns.size(), 1u);
+                EXPECT_EQ(feedback_patterns.front(), hold ? "800:20" : "1200:10");
+            }
+        }
+    }
+}
+
+TEST_F(TemplateWidget, ButtonsStaySilentForCancelledNoneEmptyAndDisabledFeedback) {
+    save_button_view(R"({"type":"button","text":"Go","height":40,"value":"[var:status]"},
+        {"type":"button","text":"None","height":40,"tap":"none","long_tap":"none"})");
+    Fixture fixture(210, 240);
+    strlcpy(device_config.tap_beep, "1200:10", sizeof(device_config.tap_beep));
+    strlcpy(device_config.lp_beep, "800:20", sizeof(device_config.lp_beep));
+    fixture.gesture("None");
+    fixture.gesture("None", true);
+    lv_area_t bounds;
+    lv_obj_get_coords(fixture.find("Go"), &bounds);
+    const int x = (bounds.x1 + bounds.x2) / 2, y = (bounds.y1 + bounds.y2) / 2;
+    fixture.sample(x, y, true);
+    runtime_variable_set("status", "Changed");
+    fixture.settle();
+    fixture.sample(x, y, false);
+    EXPECT_TRUE(feedback_patterns.empty());
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    fixture.set_actions("[]", "[]");
+    fixture.gesture("Go");
+    fixture.gesture("Go", true);
+    EXPECT_TRUE(feedback_patterns.empty());
+    const char* increment = R"([{"op":"variable.set","args":{"name":"taps","value":{"$template":"[expr:[var:taps|0]+1;%.0f]"}}}])";
+    fixture.set_actions(increment, increment);
+    strlcpy(device_config.tap_beep, "none", sizeof(device_config.tap_beep));
+    device_config.lp_beep[0] = '\0';
+    fixture.gesture("Go");
+    fixture.gesture("Go", true);
+    EXPECT_TRUE(feedback_patterns.empty());
+    EXPECT_EQ(counter("taps"), 2);
+}
+
+TEST_F(TemplateWidget, ButtonsExposeStaticBoundAndMissingValuesToEitherGroup) {
+    save_button_view(R"({"type":"button","text":"Static","value":"fixed","height":35},
+        {"type":"button","text":"Bound","value":"[var:status]","height":35},
+        {"type":"button","text":"Missing","height":35},
+        {"type":"button","text":"Unavailable","value":"[var:missing_template_value]","height":35})");
+    Fixture fixture(210, 240);
+    const char* action = R"([{"op":"variable.set","args":{"name":"captured","value":{"$template":"[event:value]"}}}])";
+    fixture.set_actions(action, action);
+    for (bool hold : {false, true}) {
+        fixture.gesture("Static", hold);
+        char value[192];
+        ASSERT_EQ(runtime_variable_get("captured", value, sizeof(value)), RUNTIME_VARIABLE_FOUND);
+        EXPECT_STREQ(value, "fixed");
+        fixture.gesture("Bound", hold);
+        runtime_variable_get("captured", value, sizeof(value));
+        EXPECT_STREQ(value, "Ready");
+        fixture.gesture("Missing", hold);
+        runtime_variable_get("captured", value, sizeof(value));
+        EXPECT_STREQ(value, "Ready");
+        fixture.gesture("Unavailable", hold);
+        runtime_variable_get("captured", value, sizeof(value));
+        EXPECT_STREQ(value, "Ready");
+    }
+    fixture.set_actions(R"([{"op":"variable.set","args":{"name":"captured","value":"ignored"}}])");
+    fixture.gesture("Missing");
+    char value[192];
+    runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "ignored");
+}
+
+TEST_F(TemplateWidget, ButtonContinuationOwnsValueAfterCatalogDeletionAndNavigation) {
+    save_button_view(R"({"type":"button","value":"[var:status]","height":44,
+        "children":[{"type":"column","children":[{"type":"label","text":"Go"}]}]})");
+    Fixture fixture(210, 240);
+    fixture.set_actions(R"([
+        {"op":"delay.wait","args":{"duration_ms":100}},
+        {"op":"variable.set","args":{"name":"captured","value":{"$template":"[event:value]"}}},
+        {"op":"screen.open","args":{"target":"pad_1"}}
+    ])");
+    runtime_variable_set("captured", "before");
+    fixture.gesture("Go");
+    runtime_variable_set("status", "changed");
+    save_catalog(R"({"schema":2,"templates":[]})");
+    fixture.settle();
+    lv_tick_inc(150);
+    action_list_dispatch_continuation(ACTION_CONTINUATION_OWNER_LVGL);
+    char value[192];
+    runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "Ready");
+    EXPECT_EQ(navigation_requests, 1u);
+}
+
+TEST_F(TemplateWidget, ButtonPressCancelsOnValueChangesHideReplacementAndMovement) {
+    save_button_view(R"({"type":"button","text":"Go","value":"[var:status]","height":44,
+        "visible_if":"[var:show_template_button]"})");
+    runtime_variable_set("show_template_button", "true");
+    Fixture fixture(210, 240);
+    auto press = [&] {
+        auto* object = fixture.find("Go");
+        ASSERT_NE(object, nullptr);
+        lv_area_t area; lv_obj_get_coords(object, &area);
+        fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+    };
+    press();
+    runtime_variable_set("status", "changed");
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    press();
+    runtime_variable_set("show_template_button", "false");
+    fixture.settle();
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    runtime_variable_set("show_template_button", "true");
+    fixture.settle();
+    press();
+    fixture.sample(fixture.point.x + 15, fixture.point.y, true);
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(navigation_requests, 0u);
+    press();
+    save_button_view(R"({"type":"button","text":"New","height":44})");
+    fixture.settle();
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.gesture("New");
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, RepeatButtonsResolveValuesAndCancelReorderedOrUnpublishedData) {
+    source_count = 2;
+    save_button_view(R"({"type":"repeat","source":"[health:metrics]","as":"metric",
+        "item":{"type":"button","value":"[item:metric.id]","height":44,
+            "children":[{"type":"column","children":[{"type":"label","text":"[item:metric.title]"}]}]}})");
+    Fixture fixture(210, 240);
+    fixture.set_actions(R"([{"op":"variable.set","args":{"name":"captured","value":{"$template":"[event:value]"}}}])");
+    fixture.gesture("Metric 01");
+    char value[192]; runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "metric_01");
+    auto* original = fixture.find("Metric 01");
+    lv_area_t area; lv_obj_get_coords(original, &area);
+    fixture.sample(70, (area.y1 + area.y2) / 2, true);
+    runtime_variable_set("captured", "unchanged");
+    reverse_items = true;
+    ++source_revision;
+    fixture.sample(fixture.point.x, fixture.point.y, false);
+    runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "unchanged");
+    fixture.settle();
+    EXPECT_EQ(original, fixture.find("Metric 01"));
+    fixture.gesture("Metric 01");
+    runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "metric_01");
+    EXPECT_EQ(navigation_requests, 0u);
+}
+
+TEST_F(TemplateWidget, NestedButtonValuesCaptureAncestorAndCurrentScopes) {
+    nested_items = true;
+    source_count = 1;
+    save_button_view(R"({"type":"repeat","source":"[health:metrics]","as":"day",
+        "item":{"type":"column","children":[{"type":"repeat","source":"[item:day.events]","as":"event",
+         "item":{"type":"button","text":"[item:event.title]",
+                 "value":"[item:day.id]/[item:event.id]","height":44}}]}})");
+    Fixture fixture(210, 240);
+    const char* action = R"([{"op":"variable.set","args":{"name":"captured","value":{"$template":"[event:value]"}}}])";
+    fixture.set_actions(action, action);
+    fixture.gesture("Event 1");
+    char value[192]; runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "day_01/event_1");
+    runtime_variable_set("captured", "before");
+    lv_area_t area; lv_obj_get_coords(fixture.find("Event 1"), &area);
+    const int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
+    fixture.sample(x, y, true);
+    fixture.settle();
+    fixture.sample(x, y, true, 600);
+    fixture.sample(x, y, false);
+    runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "day_01/event_1");
+}
+
+TEST_F(TemplateWidget, ButtonsCancelScrollingResetsAndActionAllocationFailure) {
+    save_button_view(R"({"type":"column","height":120,"scroll":"vertical","style":{"padding":8},"children":[
+        {"type":"button","text":"First","height":44},
+        {"type":"button","text":"Second","height":44},
+        {"type":"button","text":"Third","height":44},
+        {"type":"button","text":"Last","height":44}]})");
+    Fixture fixture(210, 240);
+    auto* surface = lv_obj_get_parent(fixture.find("Second"));
+    auto* viewport = lv_obj_get_parent(surface);
+    lv_area_t bounds; lv_obj_get_coords(viewport, &bounds);
+    for (bool hold : {false, true}) {
+        lv_tick_inc(400);
+        fixture.sample(bounds.x1 + 2, bounds.y1 + 2, true);
+        if (hold) fixture.sample(bounds.x1 + 2, bounds.y1 + 2, true, 600);
+        fixture.sample(bounds.x1 + 2, bounds.y1 + 2, false);
+        EXPECT_EQ(counter("taps"), 0);
+        EXPECT_EQ(counter("holds"), 0);
+    }
+    lv_area_t area; lv_obj_get_coords(surface, &area);
+    const int x = (area.x1 + area.x2) / 2, y = area.y1 + 20;
+    fixture.sample(x, y, true);
+    fixture.sample(x, y - 15, true);
+    fixture.sample(x, y - 35, true);
+    fixture.sample(x, y - 35, false);
+    EXPECT_EQ(counter("taps"), 0);
+    EXPECT_EQ(counter("holds"), 0);
+    EXPECT_EQ(navigation_requests, 0u);
+    EXPECT_GT(lv_obj_get_scroll_y(viewport), 0);
+    lv_obj_scroll_to_y(viewport, 0, LV_ANIM_OFF);
+    fixture.sample(x, y, true);
+    lv_indev_reset(fixture.input, nullptr);
+    fixture.sample(x, y, false);
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.sample(x, y, true);
+    fail_allocations = true;
+    fixture.sample(x, y, false);
+    fail_allocations = false;
+    EXPECT_EQ(counter("taps"), 0);
+    fixture.gesture("First");
+    EXPECT_EQ(counter("taps"), 1);
+    fixture.sample(x, y, true);
+    fixture.pad->hide();
+    fixture.sample(x, y, false);
+    EXPECT_EQ(counter("taps"), 1);
+}
+
+TEST_F(TemplateWidget, ButtonSynchronousNavigationAndUnavailableOverflowValueAreSafe) {
+    runtime_variable_set("long_template_value", std::string(110, 'x').c_str());
+    save_button_view(R"({"type":"button","text":"Go","height":44,
+        "value":"[var:long_template_value][var:long_template_value]"})");
+    Fixture fixture(210, 240);
+    fixture.set_actions(R"([{"op":"variable.set","args":{"name":"captured",
+        "value":{"$template":"[event:value]"}}}])");
+    runtime_variable_set("captured", "unchanged");
+    fixture.gesture("Go");
+    char value[192]; runtime_variable_get("captured", value, sizeof(value));
+    EXPECT_STREQ(value, "unchanged");
+    fixture.set_actions(R"([{"op":"screen.open","args":{"target":"pad_1"}}])");
+    fixture.gesture("Go");
+    EXPECT_EQ(navigation_requests, 1u);
+    fixture.return_from_navigation();
+    EXPECT_NE(fixture.find("Go"), nullptr);
+}
+
+TEST_F(TemplateWidget, ButtonActionsCanSynchronouslyDestroyRendererBeforeContinuing) {
+    save_button_view(R"({"type":"button","value":"owned","height":44,"children":[
+        {"type":"column","children":[{"type":"label","text":"Go"}]}]})");
+    const char* actions = R"([
+        {"op":"screen.open","args":{"target":"pad_1"}},
+        {"op":"delay.wait","args":{"duration_ms":100}},
+        {"op":"variable.set","args":{"name":"captured","value":{"$template":"[event:value]"}}}
+    ])";
+    for (bool hold : {false, true}) {
+        Fixture fixture(210, 240);
+        fixture.set_actions(actions, actions);
+        runtime_variable_set("captured", "before");
+        destroy_on_navigation = fixture.pad.get();
+        show_on_navigation = fixture.target.get();
+        fixture.gesture("Go", hold);
+        EXPECT_EQ(navigation_requests, 1u);
+        EXPECT_EQ(fixture.find("Go"), nullptr);
+        lv_tick_inc(150);
+        action_list_dispatch_continuation(ACTION_CONTINUATION_OWNER_LVGL);
+        char value[192]; runtime_variable_get("captured", value, sizeof(value));
+        EXPECT_STREQ(value, "owned");
     }
 }
 
@@ -1396,6 +2250,18 @@ TEST_F(TemplateWidget, NonOverflowAndOutsideGesturesRemainAvailable) {
         EXPECT_EQ(counter("verticals"), 1);
         EXPECT_EQ(counter("taps"), 0);
     }
+    save_button_view(R"({"type":"label","text":"Outside"},
+        {"type":"button","text":"Inside","height":44})");
+    fixture.settle();
+    reset_counters();
+    lv_tick_inc(400);
+    const int y = top(fixture.find("Outside")) + 8;
+    fixture.sample(65, y, true);
+    fixture.sample(65, y + 30, true);
+    fixture.sample(65, y + 60, true);
+    fixture.sample(65, y + 60, false);
+    EXPECT_EQ(counter("verticals"), 1);
+    EXPECT_EQ(counter("taps"), 0);
 }
 
 TEST_F(TemplateWidget, RepeatRevisionsAndHideReleaseSnapshots) {

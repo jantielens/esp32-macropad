@@ -1187,6 +1187,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/config_manager.cpp
   - src/app/ha_live.cpp
   - src/app/portal_components.cpp
+  - src/app/screens/pad_screen_events.cpp
+  - src/app/screens/pad_tile_builder.cpp
   - src/app/storage.cpp
   - src/app/storage.h
   - src/app/template_catalog.cpp

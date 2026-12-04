@@ -36,14 +36,23 @@
                 "style": {"gap": 12},
                 "children": [
                   {
-                    "type": "column",
+                    "type": "button",
                     "height": 124,
                     "weight": 3,
-                    "style": {"padding": 12, "gap": 6, "background": "#14263A", "radius": 16},
+                    "tap": "hold",
+                    "long_tap": "hold",
+                    "value": "Current: [ext:weather;current.temperature_2m;%.1f|--] C, humidity [ext:weather;current.relative_humidity_2m;%.0f|--]%",
+                    "style": {"padding": 12, "background": "#14263A", "pressed_background": "#245080", "pressed_text_color": "#FFFFFF", "radius": 16},
                     "children": [
-                      {"type": "label", "text": "CURRENT CONDITIONS", "style": {"font_size": 12, "text_color": "#93A6BD"}},
-                      {"type": "label", "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]", "style": {"font_size": 36}},
-                      {"type": "label", "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]", "overflow": "ellipsis", "style": {"text_color": "#74DCCB"}}
+                      {
+                        "type": "column",
+                        "style": {"gap": 6},
+                        "children": [
+                          {"type": "label", "text": "CURRENT CONDITIONS", "style": {"font_size": 12, "text_color": "#93A6BD"}},
+                          {"type": "label", "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]", "style": {"font_size": 36}},
+                          {"type": "label", "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]", "overflow": "ellipsis", "style": {"text_color": "#74DCCB"}}
+                        ]
+                      }
                     ]
                   },
                   {
@@ -75,39 +84,54 @@
                   {"type": "label", "text": "NEXT HOURS", "style": {"font_size": 14, "text_color": "#74DCCB"}},
                   {"type": "label", "text": "Temperature bars: -20 to 40 C", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
                   {
-                    "type": "repeat",
-                    "source": {
-                      "source": "weather",
-                      "path": "hourly",
-                      "layout": "parallel",
-                      "window": {"from": "current.time", "order_by": "time", "count": 6},
-                      "fields": {
-                        "id": {"path": "time", "type": "integer"},
-                        "time": {"path": "time", "type": "integer"},
-                        "temperature": {"path": "temperature_2m", "type": "number"},
-                        "rain": {"path": "precipitation_probability", "type": "number"}
-                      }
-                    },
-                    "as": "hour",
-                    "empty_text": "No upcoming forecast",
-                    "item": {
-                      "type": "row",
-                      "height": 22,
-                      "style": {"align": "center", "gap": 8},
-                      "children": [
-                        {"type": "label", "width": 38, "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]", "style": {"font_size": 12}},
-                        {"type": "label", "text": "[expr:[item:hour.temperature];%.1f] C"},
-                        {
-                          "type": "overlay",
-                          "height": 8,
-                          "style": {"background": "#26394F", "radius": 4},
-                          "children": [
-                            {"type": "box", "width": "[expr:clamp(([item:hour.temperature]+20)*100/60,0,100);%.1f]%", "height": 8, "style": {"background": "#74DCCB", "radius": 4}}
-                          ]
+                    "type": "column",
+                    "height": "fill",
+                    "scroll": "vertical",
+                    "style": {"gap": 4},
+                    "children": [
+                      {
+                        "type": "repeat",
+                        "source": {
+                          "source": "weather",
+                          "path": "hourly",
+                          "layout": "parallel",
+                          "window": {"from": "current.time", "order_by": "time", "count": 6},
+                          "fields": {
+                            "id": {"path": "time", "type": "integer"},
+                            "time": {"path": "time", "type": "integer"},
+                            "temperature": {"path": "temperature_2m", "type": "number"},
+                            "rain": {"path": "precipitation_probability", "type": "number"}
+                          }
                         },
-                        {"type": "label", "text": "[item:hour.rain]% rain", "style": {"text_color": "#86BFFF"}}
-                      ]
-                    }
+                        "as": "hour",
+                        "empty_text": "No upcoming forecast",
+                        "item": {
+                          "type": "row",
+                          "height": 44,
+                          "style": {"align": "center", "gap": 8},
+                          "children": [
+                            {
+                              "type": "button",
+                              "height": 40,
+                              "weight": 3,
+                              "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]  [expr:[item:hour.temperature];%.1f] C  [expr:[item:hour.rain];%.0f]% rain",
+                              "tap": "tap",
+                              "long_tap": "none",
+                              "value": "Forecast [expr:datetime([item:hour.time],\"%H:%M\")]: [expr:[item:hour.temperature];%.1f] C, [expr:[item:hour.rain];%.0f]% rain",
+                              "style": {"padding": 8, "font_size": 14, "background": "#14263A", "pressed_background": "#245080", "pressed_text_color": "#FFFFFF", "radius": 6}
+                            },
+                            {
+                              "type": "overlay",
+                              "height": 8,
+                              "style": {"background": "#26394F", "radius": 4},
+                              "children": [
+                                {"type": "box", "width": "[expr:clamp(([item:hour.temperature]+20)*100/60,0,100);%.1f]%", "height": 8, "style": {"background": "#74DCCB", "radius": 4}}
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
                   }
                 ]
               },

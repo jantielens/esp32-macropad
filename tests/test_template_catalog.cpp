@@ -7,18 +7,27 @@
 #include "pad_composition.h"
 
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 size_t live_allocations = 0;
 size_t allocation_calls = 0;
 size_t fail_at = 0;
+uintptr_t binding_validation_stack_address = 0;
+
+bool probe_binding_stack(const char*, size_t) {
+    unsigned char marker = 0;
+    binding_validation_stack_address = reinterpret_cast<uintptr_t>(&marker);
+    return true;
+}
 
 BindingResolverStatus unavailable(const char*, char*, size_t) {
     return BINDING_RESOLVER_UNAVAILABLE;
@@ -61,6 +70,9 @@ class CatalogEnvironment : public ::testing::Environment {
             {1, 3, 3, 2, BINDING_VALIDATION_STANDARD, true}));
         ASSERT_TRUE(binding_template_register("color", unavailable, nullptr,
             {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
+        BindingSchemeSpec probe{1, 1, 1, -1, BINDING_VALIDATION_STRUCTURAL_ONLY, true};
+        probe.validate_first_param = probe_binding_stack;
+        ASSERT_TRUE(binding_template_register("stack_probe", unavailable, nullptr, probe));
         expr_binding_init();
         pad_binding_init();
         item_binding_init();
@@ -275,6 +287,95 @@ TEST(TemplateCatalog, BindingAndLayoutExamples) {
     }
 }
 
+TEST(TemplateCatalog, ButtonsValidateRoutesValuesStylesAndTextFormBoundaries) {
+    auto wrap = [](const std::string& child) {
+        return catalog(definition("buttons", R"({"type":"column","children":[)" + child + "]}"));
+    };
+    for (const char* route : {"tap", "hold", "none"}) {
+        EXPECT_TRUE(prepared(wrap(std::string(R"({"type":"button","text":"Go","tap":")") +
+            route + R"(","long_tap":")" + route + R"(","value":"[var:target]"})")));
+    }
+    const auto text = wrap(R"({"type":"button","text":"Go","value":"",
+        "style":{"pressed_background":"transparent","pressed_text_color":"[color:accent]",
+                 "padding":32,"border_width":8,"radius":64,"font_size":36,"text_align":"right"},
+        "overflow":"ellipsis","min_height":44})");
+    TemplateCatalogError error;
+    TemplateCatalog* result = template_catalog_prepare(text.data(), text.size(), &error);
+    ASSERT_NE(result, nullptr) << error.path << ": " << error.message;
+    const auto* definition = template_catalog_at(result, 0);
+    const auto* root = template_catalog_node(result, definition->root);
+    const auto* button = template_catalog_node(result, root->children[0]);
+    EXPECT_EQ(button->tap, TemplateActionGroup::Tap);
+    EXPECT_EQ(button->long_tap, TemplateActionGroup::Hold);
+    template_catalog_destroy(result);
+    for (const char* child : {
+        R"({"type":"button","text":"Go","tap":"click"})",
+        R"({"type":"button","text":"Go","long_tap":null})",
+        R"({"type":"button","text":"Go","value":42})",
+        R"({"type":"button","text":"Go","value":"[var:oops"})",
+        R"({"type":"button","text":"Go","children":[]})",
+        R"({"type":"button","text":"Go","disabled":true})",
+        R"({"type":"button","text":"Go","style":{"pressed_text_color":"transparent"}})",
+        R"({"type":"button","text":"Go","style":{"gap":2}})",
+        R"({"type":"button"})",
+        R"({"type":"label","text":"Go","tap":"tap"})",
+        R"({"type":"label","text":"Go","style":{"pressed_background":"#123456"}})"
+    }) EXPECT_FALSE(prepared(wrap(child))) << child;
+    for (size_t length : {191u, 192u}) {
+        EXPECT_EQ(prepared(wrap(R"({"type":"button","text":"Go","value":")" +
+            std::string(length, 'v') + "\"}")), length == 191);
+    }
+}
+
+TEST(TemplateCatalog, ButtonsAcceptOnePassiveLayoutAndRejectAmbiguousOrInteractiveContent) {
+    auto wrap = [](const std::string& child) {
+        return catalog(definition("buttons", R"({"type":"column","children":[)" + child + "]}"));
+    };
+    for (const char* type : {"row", "column"}) {
+        EXPECT_TRUE(prepared(wrap(std::string(R"({"type":"button","children":[{"type":")") +
+            type + R"(","children":[{"type":"label","text":"Title"},
+                {"type":"box","height":8}]}]})")));
+    }
+    for (const char* child : {
+        R"({"type":"button","children":[]})",
+        R"({"type":"button","children":null})",
+        R"({"type":"button","text":"Title","children":[{"type":"column","children":[{"type":"label","text":"Value"}]}]})",
+        R"({"type":"button","children":[{"type":"label","text":"Title"}]})",
+        R"({"type":"button","children":[{"type":"column","children":[{"type":"label","text":"A"}]},{"type":"row","children":[{"type":"label","text":"B"}]}]})",
+        R"({"type":"button","children":[{"type":"column","children":[{"type":"button","text":"Nested"}]}]})",
+        R"({"type":"button","children":[{"type":"column","height":80,"scroll":"vertical","children":[{"type":"label","text":"Value"}]}]})",
+        R"({"type":"button","children":[{"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"button","text":"Nested"}}]}]})",
+        R"({"type":"button","children":[{"type":"column","children":[{"type":"column","height":80,"scroll":"vertical","children":[{"type":"label","text":"Value"}]}]}]})",
+        R"({"type":"button","overflow":"ellipsis","children":[{"type":"column","children":[{"type":"label","text":"Value"}]}]})",
+        R"({"type":"button","style":{"text_align":"center"},"children":[{"type":"column","children":[{"type":"label","text":"Value"}]}]})"
+    }) EXPECT_FALSE(prepared(wrap(child))) << child;
+}
+
+TEST(TemplateCatalog, ButtonResourcesIncludeValuesAndPressedColorsInRepeatScopes) {
+    const auto text = catalog(definition("buttons", R"({"type":"column","children":[
+        {"type":"repeat","source":"[health:metrics]","as":"metric","item":
+          {"type":"button","value":"[item:metric.id]",
+           "style":{"pressed_background":"[color:accent]","pressed_text_color":"[color:text]"},
+           "children":[{"type":"column","children":[{"type":"label","text":"[item:metric.title]"}]}]}}
+    ]})"));
+    TemplateCatalogError error;
+    auto* result = template_catalog_prepare(text.data(), text.size(), &error);
+    ASSERT_NE(result, nullptr) << error.path << ": " << error.message;
+    std::vector<std::string> paths;
+    template_catalog_visit_bindings(result, template_catalog_at(result, 0),
+        [](const char*, const ListSourceDescriptor* source, const ItemBindingScopeSpec* scopes,
+           const char* path, void* context) {
+            EXPECT_NE(source, nullptr);
+            EXPECT_NE(scopes, nullptr);
+            static_cast<std::vector<std::string>*>(context)->emplace_back(path);
+        }, &paths);
+    EXPECT_EQ(paths.size(), 4u);
+    EXPECT_NE(std::find(paths.begin(), paths.end(), "$.templates[0].view.children[0].item.value"), paths.end());
+    EXPECT_NE(std::find(paths.begin(), paths.end(),
+        "$.templates[0].view.children[0].item.children[0].children[0].text"), paths.end());
+    template_catalog_destroy(result);
+}
+
 TEST(TemplateCatalog, TemplateAndNodeCountBoundaries) {
     for (unsigned count : {16u, 17u}) {
         std::string entries;
@@ -374,6 +475,61 @@ TEST(TemplateCatalog, ChildAndDepthBoundaries) {
     }
 }
 
+TEST(TemplateCatalog, BindingValidationStackDoesNotGrowWithNodeDepth) {
+    std::string expression = "[stack_probe:value]";
+    for (unsigned i = 0; i < 5; ++i) expression = "[expr:" + expression + "]";
+    uintptr_t shallow_address = 0;
+    for (unsigned depth : {2u, 8u}) {
+        std::string node = R"({"type":"label","text":")" + expression + R"("})";
+        for (unsigned i = 1; i < depth; ++i)
+            node = R"({"type":"column","children":[)" + node + "]}";
+        binding_validation_stack_address = 0;
+        TemplateCatalogError error;
+        ASSERT_TRUE(prepared(catalog(definition("stack", node)), &error)) << error.message;
+        ASSERT_NE(binding_validation_stack_address, 0u);
+        if (depth == 2) {
+            shallow_address = binding_validation_stack_address;
+        } else {
+            const uintptr_t difference = shallow_address > binding_validation_stack_address
+                ? shallow_address - binding_validation_stack_address
+                : binding_validation_stack_address - shallow_address;
+            EXPECT_LE(difference, 256u);
+        }
+    }
+}
+
+TEST(TemplateCatalog, DeepVariantGeometryRetainsBindingLimitsScopesAndErrorPaths) {
+    auto input = [](const char* field, unsigned expression_depth) {
+        std::string expression = std::string("[item:") + field + "]";
+        for (unsigned i = 0; i < expression_depth; ++i)
+            expression = "[expr:" + expression + "]";
+        std::string node = R"({"type":"box","height":20,"width":")" + expression + R"(%",)"
+            R"("style":{"background":"[item:metric.title]"}})";
+        node = R"({"type":"overlay","height":20,"children":[)" + node + "]}";
+        for (unsigned i = 0; i < 3; ++i)
+            node = R"({"type":"column","children":[)" + node + "]}";
+        node = R"({"type":"repeat","source":"[health:metrics]","as":"metric","item":)" + node + "}";
+        node = R"({"type":"column","height":"fill","scroll":"vertical","children":[)" + node + "]}";
+        node = R"({"type":"column","children":[)" + node + "]}";
+        const std::string base = R"({"type":"column","children":[{"type":"label","text":"Base"}]})";
+        return catalog(definition("first", base) + "," +
+            R"({"id":"deep","name":"Deep","view":)" + base +
+            R"(,"variants":[{"min_width":520,"view":)" + node + "}]}");
+    };
+    TemplateCatalogError error;
+    ASSERT_TRUE(prepared(input("metric.value", 5), &error)) << error.code << ": " << error.message;
+    for (const auto& invalid : {
+             std::make_pair(input("metric.missing", 5), "invalid_item_field"),
+             std::make_pair(input("other.value", 5), "invalid_binding"),
+             std::make_pair(input("metric.value", 6), "invalid_binding")}) {
+        EXPECT_FALSE(prepared(invalid.first, &error));
+        EXPECT_STREQ(error.code, invalid.second);
+        EXPECT_STREQ(error.template_id, "deep");
+        EXPECT_STREQ(error.path, "$.templates[1].variants[0].view.children[0].children[0].item"
+                                 ".children[0].children[0].children[0].children[0].width");
+    }
+}
+
 TEST(TemplateCatalog, RepeatAndItemScopeValidation) {
     const std::string repeat = R"({"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[item:metric.title]","style":{"text_color":"[item:metric.value|#000000]"}}})";
     for (unsigned count : {4u, 5u}) {
@@ -460,6 +616,15 @@ TEST(TemplateCatalog, NestedRepeatsValidateAndVisitAncestorScopes) {
         R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"repeat","source":"[item:metric.title]","as":"event","item":{"type":"label","text":"[item:event.title]"}}}]})";
     EXPECT_FALSE(prepared(catalog(definition("nested", scalar_source)), &error));
     EXPECT_STREQ(error.code, "invalid_source");
+
+    for (const char* source : {"[expr:[expr:[item:metric.events]]]",
+                               "[item:other.events]", "[item:metric.events;%.0f]"}) {
+        std::string invalid_source = nested;
+        const size_t start = invalid_source.find("[item:metric.events]");
+        invalid_source.replace(start, strlen("[item:metric.events]"), source);
+        EXPECT_FALSE(prepared(catalog(definition("nested", invalid_source)), &error)) << source;
+        EXPECT_STREQ(error.path, "$.templates[0].view.children[0].item.children[0].source");
+    }
 
     const std::string unknown_ancestor =
         R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"repeat","source":"[item:metric.events]","as":"event","item":{"type":"label","text":"[item:other.title]"}}}]})";

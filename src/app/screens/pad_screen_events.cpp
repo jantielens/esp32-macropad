@@ -8,6 +8,9 @@
 #if HAS_PSRAM
 #include "../widgets/list_config.h"
 #include "../widgets/list_widget.h"
+#if HAS_FILESYSTEM
+#include "../widgets/template_config.h"
+#endif
 #endif
 #include <core/lv_obj_event_private.h>
 #include <misc/lv_area_private.h>
@@ -288,6 +291,18 @@ static bool has_audio_action(const ButtonAction* acts, uint8_t count) {
     return action_list_has_audio(acts, count);
 }
 
+void PadScreen::playActionAudioFeedback(const ButtonAction* actions, uint8_t count, bool long_press) {
+#if HAS_AUDIO
+    if (!has_any_action(actions, count) || has_audio_action(actions, count)) return;
+    const char* pattern = long_press ? device_config.lp_beep : device_config.tap_beep;
+    if (pattern[0] && strcmp(pattern, "none") != 0) audio_feedback(pattern);
+#else
+    (void)actions;
+    (void)count;
+    (void)long_press;
+#endif
+}
+
 // ============================================================================
 // Event Handlers
 // ============================================================================
@@ -519,6 +534,19 @@ void PadScreen::onPress(lv_event_t* e) {
         code != LV_EVENT_LONG_PRESSED_REPEAT && code != LV_EVENT_GESTURE) return;
 
     lv_indev_t* indev = lv_indev_active();
+#if HAS_TOUCH && HAS_PSRAM && HAS_FILESYSTEM
+    const bool activation = code == LV_EVENT_SHORT_CLICKED || code == LV_EVENT_CLICKED ||
+                            code == LV_EVENT_LONG_PRESSED || code == LV_EVENT_LONG_PRESSED_REPEAT;
+    if (activation && indev && lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER &&
+        lv_event_get_current_target(e) == tile->obj && tile->widget_type &&
+        strcmp(tile->widget_type->name, "template") == 0 &&
+        template_widget_impl::owns_touch(&tile->widget_state)) {
+        tile->touch_start_valid = false;
+        lv_event_stop_bubbling(e);
+        lv_event_stop_processing(e);
+        return;
+    }
+#endif
     lv_point_t point{};
     if (indev) lv_indev_get_point(indev, &point);
     const bool allowed = indev && owner->inputAllowed(*tile, point);
@@ -725,14 +753,7 @@ void PadScreen::tapAt(ButtonTile* tile, const lv_point_t& point) {
     // Visual and audio cues only when at least one action is configured
     if (has_any_action(local, count)) {
         do_tap_flash(tile, flash_zone, rocker_horizontal);
-#if HAS_AUDIO
-        if (!has_audio_action(local, count)) {
-            const char* pattern = device_config.tap_beep;
-            if (pattern[0] && strcmp(pattern, "none") != 0) {
-                audio_feedback(pattern);
-            }
-        }
-#endif
+        playActionAudioFeedback(local, count, false);
     }
 
     if (tile->widget_type) {
@@ -806,14 +827,7 @@ void PadScreen::longPressAt(ButtonTile* tile, const lv_point_t& point) {
     // Visual and audio cues only when at least one action is configured
     if (has_any_action(local, count)) {
         do_tap_flash(tile);
-#if HAS_AUDIO
-        if (!has_audio_action(local, count)) {
-            const char* pattern = device_config.lp_beep;
-            if (pattern[0] && strcmp(pattern, "none") != 0) {
-                audio_feedback(pattern);
-            }
-        }
-#endif
+        playActionAudioFeedback(local, count, true);
     }
 
     if (tile->widget_type) {

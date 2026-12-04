@@ -8,6 +8,9 @@
 #include "../fill_style_runtime.h"
 #include "../widgets/option_selector_widget.h"
 #include "../widgets/text_reader_widget.h"
+#if HAS_PSRAM && HAS_FILESYSTEM
+#include "../widgets/template_config.h"
+#endif
 #if HAS_TOUCH
 #include "../touch_manager.h"
 #include "../widgets/slider_widget.h"
@@ -499,6 +502,10 @@ void PadScreen::buildTiles() {
                     }
                     if (strcmp(wt->name, "text_reader") == 0)
                         text_reader_attach(&tile.widget_state, PadScreen::onPress, &tile);
+#if HAS_FILESYSTEM
+                    if (strcmp(wt->name, "template") == 0)
+                        template_widget_impl::attach_input(&tile.widget_state, PadScreen::onPress, &tile);
+#endif
 #endif
                     if (strcmp(wt->name, "option_selector") == 0)
                         option_selector_attach(&tile.widget_state, tile.actions, tile.action_count,

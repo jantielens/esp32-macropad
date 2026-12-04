@@ -1,7 +1,7 @@
 ---
 title: Template widget
 description: Reuse saved layouts and live values in a button with the Template widget.
-ms.date: 2026-12-02
+ms.date: 2026-12-04
 ms.topic: how-to
 ---
 
@@ -24,7 +24,9 @@ template.
 5. Choose a catalog entry by its display name and ID. A button stores
    `widget_type: "template"` and `widget_template_id: "<id>"`.
 6. Configure the button's ordinary tap and hold actions under **Actions**.
-   The Template widget does not take over button input.
+   Template button nodes can select either action group. Views with button
+   nodes ignore background taps and holds; views without them retain
+   full-widget tap and hold actions.
 7. Select **Save Pad**. Catalog and pad saves apply without rebooting.
 
 The catalog entry ID is distinct from the widget type. The widget type is
@@ -92,8 +94,35 @@ source. The rolling selection uses the provider's observation time, not the
 device clock. Forecast temperatures display one decimal
 place rather than exposing floating-point representation noise. Each forecast
 row includes a bar on a fixed -20 to 40 C scale. Temperatures outside that
-range remain visible as numbers while their bars stop at the scale's edge. See
-[external JSON](../pads/data-sources.md#read-external-json) for source setup,
+range remain visible as numbers while their bars stop at the scale's edge.
+
+The full view includes interactive forecast summaries alongside their bars.
+Tap an hourly summary to run the enclosing button's tap action group with an
+event value such as `Forecast 13:00: 6.7 C, 33% rain`. Long-tapping an hourly
+summary runs neither group. Tap or long-tap the **CURRENT CONDITIONS** control
+to run the hold action group with a value such as
+`Current: 6.6 C, humidity 88%`. A normal tap deliberately selects the hold
+group, so you can test routing separately from physical gestures.
+
+To display these values:
+
+1. In **Pads > Pad Editor**, open the enclosing Template button's **Actions**.
+2. Add **Display > Show notification** to its Tap actions. Select **Dynamic**
+   for **Message** and enter `[event:value]`.
+3. Add **Show notification** to its Long-press actions. Select **Dynamic**
+   for **Message** and enter `Current conditions selected: [event:value]`.
+4. Choose a three-second duration for both notifications and select **Save Pad**.
+
+The catalog does not configure these actions for you. Dismiss each notification
+before testing another gesture; dismissal does not activate the control beneath
+it. See [notifications](../pads/dialogs-and-alerts.md#show-a-notification).
+The taller hourly buttons scroll within the forecast area; dragging cancels a
+press rather than selecting an hour. Compact and summary variants have no
+Template buttons and retain full-widget tap and hold actions, without a
+Template button event value. On firmware without touch, the full view shows
+**Layout does not fit** if its forecast list needs scrolling.
+
+See [external JSON](../pads/data-sources.md#read-external-json) for source setup,
 stale-cache behavior, and response limits.
 
 The `schema` value must be the integer `2`. Schema 1 catalogs are rejected
@@ -117,6 +146,7 @@ Supported nodes are:
 | `row`    | Nonempty `children`                          | Boolean `wrap`, defaults to `false` |
 | `column` | Nonempty `children`                          | `scroll: "vertical"`                |
 | `label`  | String `text`                                | `overflow`, `visible_if`, `visibility` |
+| `button` | String `text` or one layout in `children`     | `tap`, `long_tap`, `value`, text-form label options |
 | `box`    | Fixed `height`                               | Zero only as an overlay child       |
 | `repeat` | Collection `source`, item scope `as`, and `item` | Static `empty_text`             |
 | `overlay` | Definite `height` and nonempty `children`      | Positioned children and repeats |
@@ -211,7 +241,7 @@ fields. External mapping is deferred during OTA. Source removal or URL change
 clears the old cache, so the repeat returns to loading/error until the new
 source is ready.
 
-Labels wrap by default. Set `overflow` to `"wrap"`, `"clip"`, or `"ellipsis"`
+Labels and button text wrap by default. Set `overflow` to `"wrap"`, `"clip"`, or `"ellipsis"`
 to choose the policy explicitly. A node may use `visible_if` with a binding
 that resolves strictly to `"true"` or `"false"`. `visibility` is `"hidden"`
 (the default, preserving its layout space) or `"collapsed"` (removed from
@@ -230,10 +260,13 @@ The `style` object supports:
 | `border_width` | Integer 0-8                                             | Render nodes         |
 | `radius`       | Integer 0-64                                            | Render nodes         |
 | `text_color`   | `#RRGGBB` or a scalar binding                           | Labels and containers |
-| `text_align`   | `"left"`, `"center"`, or `"right"`                      | Labels               |
+| `text_align`   | `"left"`, `"center"`, or `"right"`                      | Labels and text-form buttons |
 | `font_size`    | 12, 14, 18, 24, 32, or 36                               | Labels and containers |
+| `pressed_background` | `#RRGGBB`, `"transparent"`, or a scalar binding   | Buttons              |
+| `pressed_text_color` | `#RRGGBB` or a scalar binding                    | Buttons              |
 
-Bindings are supported in label `text`, overlay child geometry, and
+Buttons also accept `text_color` and `font_size`. Bindings are supported in
+label and button `text`, button `value`, overlay child geometry, and
 `style.background`, `style.border_color`, and `style.text_color`. Use the normal binding syntax,
 including an optional fallback such as `[var:status|Ready]`. A repeat source
 is either a registered collection binding such as `[health:metrics]` or
@@ -242,6 +275,124 @@ expressions and scalar bindings are not collection sources. Registered-source
 item fields must match the selected collection's declared fields. `empty_text`
 is static text, not a binding. Bindable strings and `empty_text` are limited to
 191 UTF-8 bytes each.
+
+### Add interactive buttons
+
+A Template `button` is an interactive control inside the enclosing pad button.
+It displays either text or one passive child layout, and does not have its own
+action lists. Configure the enclosing button's tap and hold action groups in
+the Pad Editor, then select which group each Template button gesture runs:
+
+```json
+{
+  "type": "button",
+  "text": "Select [item:metric.title]",
+  "value": "[item:metric.id]",
+  "tap": "tap",
+  "long_tap": "hold",
+  "height": 44,
+  "style": {
+    "padding": 8,
+    "background": "#245080",
+    "text_color": "#FFFFFF",
+    "pressed_background": "#183858",
+    "pressed_text_color": "#FFFFFF",
+    "radius": 6,
+    "text_align": "center"
+  }
+}
+```
+
+Use this example as the `item` of a repeat named `metric`, whose source
+provides `title` and `id`. For a standalone button, replace those bindings
+with static strings or ordinary scalar bindings.
+
+For a card with separately styled title and value labels, replace `text` with
+exactly one `row` or `column` in `children`:
+
+```json
+{
+  "type": "button",
+  "height": 124,
+  "tap": "hold",
+  "long_tap": "hold",
+  "value": "Current: [ext:weather;current.temperature_2m;%.1f] C",
+  "style": {
+    "padding": 12,
+    "background": "#14263A",
+    "pressed_background": "#245080",
+    "radius": 16
+  },
+  "children": [
+    {
+      "type": "column",
+      "style": {"gap": 6},
+      "children": [
+        {
+          "type": "label",
+          "text": "CURRENT CONDITIONS",
+          "style": {"font_size": 12, "text_color": "#93A6BD"}
+        },
+        {
+          "type": "label",
+          "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]",
+          "style": {"font_size": 36}
+        }
+      ]
+    }
+  ]
+}
+```
+
+This example uses the `weather` source configured above. Do not provide both
+`text` and `children`. The child layout uses normal Template sizing and binding
+rules; place its labels, boxes, rows, columns, overlays, and repeats as usual.
+Nested buttons and scroll viewports are rejected anywhere inside the button.
+Put `text_align` and `overflow` on individual child labels, not on the outer
+layout-form button.
+
+The entire card, including labels, decorations, and padding, is one input
+target. Its descendants do not run separate actions. The outer background
+provides pressed feedback. A child's explicit text color stays intact;
+`pressed_text_color` affects descendants that inherit the button's text color.
+Changes to descendant content, colors, visibility, layout, or collection data
+cancel an unfinished press just as changes to the button itself do.
+
+Both `tap` and `long_tap` accept `"tap"`, `"hold"`, or `"none"`. Their defaults
+are `"tap"` and `"hold"`, respectively. These names select action lists, not
+physical gestures: `"long_tap": "tap"` runs the tap action group on a long tap.
+A long tap never also runs the short-tap route. A gesture on a Template button
+never activates its enclosing button, including when its route is `"none"`.
+On touch devices, a view containing any authored button nodes accepts actions
+only through those buttons; tapping or holding its background does nothing.
+Hidden buttons and buttons inside empty repeats still count. A view without
+button nodes retains full-widget tap and hold actions. This rule follows the
+selected responsive view, so a compact summary can keep full-widget actions
+while a larger view uses individual buttons.
+
+On devices with audio, accepted gestures reuse the device's configured button
+sounds. A short tap uses the tap sound and a long tap uses the long-tap sound,
+regardless of which action group it selects. Default feedback is suppressed
+when the selected group contains an audio action, has no configured actions,
+or the gesture is cancelled or routed to `"none"`. Empty or `"none"` feedback
+patterns remain silent.
+
+The optional `value` string supplies `[event:value]` to either action group.
+It can be static, an ordinary binding, or a binding to the current or an
+ancestor repeat item. Actions can ignore it. For example, a **Set Variable**
+action can use `[event:value]` as its dynamic value. If the value is absent,
+unavailable, or too long after resolution, actions requiring it fail normally;
+no value is invented. Catalog saves do not check whether actions need a value.
+An accepted asynchronous action sequence retains its captured value even if
+the template changes or the pad closes.
+
+Moving or scrolling cancels an unfinished press. Changes to the target's
+content, value, visibility, layout, catalog, or repeat data also cancel it.
+Lift and press again after a cancellation. Buttons provide local pressed
+feedback; the optional pressed colors support the same scalar color bindings
+as their normal counterparts. On firmware without touch, they render but do
+not add physical-button navigation targets. The enclosing pad button's
+existing controls remain available.
 
 The device limits a catalog to 32 KiB, 16 templates, 64 authored nodes in each
 view (the base view and every responsive variant are counted independently),
@@ -254,6 +405,8 @@ with an aggregate limit of 256 items across nested collections. The renderer
 also limits an expanded view to 512 nodes, 512 LVGL objects, and 256 KiB of
 renderer node storage. Exceeding a runtime limit fails the whole render with a
 **Template resource limit** diagnostic; it does not silently truncate the view.
+Text-form buttons use two LVGL objects. Layout-form buttons use one surface
+object plus the normal objects and nodes for their authored descendants.
 
 Rows and columns reserve fixed sizes, gaps, and fill minima before sharing
 remaining space. Add an integer `weight` from 1 to 255 to a fill-width child
@@ -328,7 +481,7 @@ non-finite, or outside the bounds, the affected child and its subtree are
 hidden until the value is valid again. A numeric binding fallback is accepted.
 Invalid static geometry is rejected when saving.
 
-An overlay may contain rows, columns, labels, boxes, and repeats, but not
+An overlay may contain rows, columns, labels, buttons, boxes, and repeats, but not
 another overlay or a scroll viewport. An overlay inside the existing vertical
 viewport scrolls with the content. The existing limit of one
 definite-height vertical viewport remains; horizontal and nested scrolling,

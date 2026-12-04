@@ -32,7 +32,9 @@ inline void* heap_caps_calloc(size_t count, size_t size, uint32_t caps) {
 #define USE_SD_STORAGE 0
 #define HAS_TTF_FONTS 0
 #define HAS_HA_LIVE 0
-#define HAS_AUDIO 0
+// Exercise audio with touch, and audio-disabled compilation in the no-touch profile.
+#undef HAS_AUDIO
+#define HAS_AUDIO HAS_TOUCH
 #define HAS_NATIVE_EXTENSIONS 0
 #define HAS_IMAGE_FETCH 0
 #define HAS_IMAGE_LIBRARY 0

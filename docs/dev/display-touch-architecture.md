@@ -1192,11 +1192,28 @@ captured HID contacts and its active LVGL pointer gesture. Canceled contact IDs
 remain reserved until lift; the affected LVGL pointer waits for release. Other
 held widget contacts remain active.
 
-A widget with a `WidgetType.cancelInput` hook owns native input.
+A widget with a `WidgetType.cancelInput` hook owns native input unless it sets
+`preservesParentInput`.
 `widget_owns_input()` suppresses ordinary tap and long-press dispatch for that
 widget; `widget_cancel_input()` routes press loss, input reset, blocked overlays,
 and gesture cancellation to its hook. Slider registers this hook to discard an
 unfinished drag without dispatch. Toggle retains parent-button short clicks.
+Template sets `preservesParentInput`: its button nodes have guarded,
+non-bubbling hit surfaces. It caches whether the selected authored view contains
+buttons; the pad input guard suppresses background pointer activation in those
+views. Views without buttons retain ordinary parent input. Visibility and repeat
+contents do not change ownership, and view changes invalidate unfinished presses.
+Buttons contain either text or one passive row/column layout. Descendants stay
+non-clickable, so their labels, decorations, and surrounding padding share the
+outer button's input target. Nested buttons and scroll viewports are rejected.
+Descendant content/style changes and ancestor or descendant collection changes
+invalidate unfinished presses. Explicit child text colors override inherited
+pressed text colors.
+Its cancellation hook discards unfinished presses without suppressing the
+parent's normal action groups. Template nodes resolve event values in their
+pad and nested item scopes before dispatch; the shared action runner owns the
+event value and originating pad bindings across asynchronous continuations.
+Renderer nodes and catalog pointers are never retained by those actions.
 
 ### Host-Rendered Widget Previews
 

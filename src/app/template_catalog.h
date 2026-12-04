@@ -19,7 +19,8 @@ struct ListSourceField;
 struct PadBinding;
 struct ItemBindingScopeSpec;
 
-enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay };
+enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay, Button };
+enum class TemplateActionGroup : uint8_t { None, Tap, Hold };
 enum class TemplateSizeMode : uint8_t { Auto, Fill, Fixed };
 enum class TemplateAlign : uint8_t { Start, Center, End };
 enum class TemplateTextAlign : uint8_t { Left, Center, Right };
@@ -49,6 +50,8 @@ struct TemplateStyle {
     const char* background = nullptr;
     const char* border_color = nullptr;
     const char* text_color = nullptr;
+    const char* pressed_background = nullptr;
+    const char* pressed_text_color = nullptr;
 };
 
 struct TemplateNode {
@@ -62,6 +65,9 @@ struct TemplateNode {
     uint8_t weight = 1;
     TemplateStyle style;
     const char* text = nullptr;
+    const char* value = nullptr;
+    TemplateActionGroup tap = TemplateActionGroup::Tap;
+    TemplateActionGroup long_tap = TemplateActionGroup::Hold;
     const char* empty_text = nullptr;
     const char* visible_if = nullptr;
     const char* item_scope = nullptr;

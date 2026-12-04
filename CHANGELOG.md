@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-02
+ms.date: 2026-12-04
 ms.topic: reference
 ---
 
@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add interactive Template buttons with text or a passive child layout.
+  Route tap and long-tap gestures independently to the enclosing button's tap
+  or hold action group, or neither, and pass static or bound `[event:value]`
+  data safely through asynchronous actions. Support pressed colors and the
+  device's configured button sounds. Make the weather sample's hourly
+  forecasts and current conditions interactive.
+  See the [Template widget guide](docs/user/widgets/template.md#add-interactive-buttons).
 * Support bounded Template repeats over external JSON object arrays and
   parallel arrays, with typed item fields, stable string or integer IDs, and
   rolling windows ordered independently of identity. Add a weather dashboard
@@ -87,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Limit touch actions to Template buttons in responsive views containing
+  authored button nodes, including hidden buttons and empty repeats.
+  Preserve full-widget tap and hold actions in views without button nodes.
 * Apply the Template authored-node limit independently to each base view and
   responsive variant, while retaining the catalog-wide limit. Show per-view
   and aggregate draft counts in the portal.

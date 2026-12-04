@@ -265,6 +265,7 @@ private:
 
 public:
     static void tapFlashTimerCb(lv_timer_t* timer);
+    static void playActionAudioFeedback(const ButtonAction* actions, uint8_t count, bool long_press);
     PadScreen(uint8_t page, DisplayManager* manager);
     ~PadScreen();
 
