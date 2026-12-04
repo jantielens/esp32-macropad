@@ -491,7 +491,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(expressionGenerate('min(1, 2)', {}).valid, true);
     assert.strictEqual(expressionGenerate('datetime(1700000000, "%Y-%m-%d")', {}).valid, true);
     assert.strictEqual(expressionGenerate('duration(65000, "ms", "mm:ss")', {}).valid, true);
-    assert.strictEqual(context.expressionBuilderSnippet('datetime(epoch, format, timezone)').text,
+    assert.strictEqual(context.expressionBuilderSnippet('datetime(value, format, timezone)').text,
         'datetime(value)');
     assert.strictEqual(context.expressionBuilderSnippet('duration(value, unit, format)').text,
         'duration(value, "ms")');

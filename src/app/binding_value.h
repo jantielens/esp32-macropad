@@ -46,6 +46,7 @@ bool binding_value_format_valid(const char* format, unsigned max_width, unsigned
 // Returns false for missing/null values, invalid paths or truncated output.
 bool binding_value_select_json(JsonVariantConst root, const char* path,
                                char* out, size_t out_len);
+JsonVariantConst binding_value_select_json_value(JsonVariantConst root, const char* path);
 
 #if HAS_MCP
 // Inspect one bounded page of a cached JSON value using the same path rules.

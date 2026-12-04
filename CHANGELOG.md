@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Support bounded Template repeats over external JSON object arrays and
+  parallel arrays, with typed item fields and stable IDs. Add a weather
+  dashboard sample with rolling forecasts and temperature bars.
+  See the [Template widget guide](docs/user/widgets/template.md).
+* Format supported ISO timestamp strings with `datetime()` expressions,
+  preserving offset-free wall times and converting offset-bearing timestamps
+  to the requested or device timezone.
 * Allow a different Material icon shape for each Progress series, using the
   existing icon picker, saved artwork regeneration, and PSRAM cache. Keep the
   shared Circle/Block shape for inactive positions. Whole rounds each position's
@@ -78,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Apply the Template authored-node limit independently to each base view and
+  responsive variant, while retaining the catalog-wide limit. Show per-view
+  and aggregate draft counts in the portal.
 * Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
   and **Named colors**. Combine typography selection and font management under
   **Display > Fonts and typography**; each defaults section saves only its own
@@ -99,6 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Reduce recursive Template catalog parser stack usage to prevent boot-time
+  stack protection faults when loading deeply nested layouts.
 * Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
   background, respecting transparent and semi-transparent button backgrounds.
 * Reserve at least 4 KiB of internal RAM for each core's idle-task stack,

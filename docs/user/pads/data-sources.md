@@ -23,7 +23,7 @@ this public weather URL with your location:
 [
   {
     "name": "weather",
-    "url": "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m&daily=temperature_2m_max&timezone=auto&forecast_days=2",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=Etc%2FGMT-1&timeformat=iso8601&forecast_days=2",
     "refresh_seconds": 1800
   }
 ]
@@ -51,6 +51,36 @@ Literal dots, semicolons, and binding delimiters in key names are unsupported.
 Null, missing paths, and values too long for the output use the fallback.
 Paths are limited to 47 bytes, formats to 23 bytes, and normal binding values
 to 127 bytes.
+
+Template widgets can also repeat over an external JSON array or map parallel
+arrays into typed item fields. The repeat definition requires a source name,
+JSON collection path, `objects` or `parallel` layout, explicit `window`, and
+field mappings with a required string `id`. A window selects at most 20 items
+using an `offset` or a timestamp `from` plus a `count` from 1 to 20. This makes
+large upstream arrays usable without silently truncating the tail. Unequal
+parallel-array lengths reject the collection; missing required values, nulls,
+invalid types, or duplicate IDs in selected items reject the selected window.
+Unavailable/reconfigured sources and allocation failures also make the
+collection unavailable. Missing/null optional fields are omitted. Mapping
+reads one immutable cached response generation; a refresh cannot mix array
+generations.
+The last-good response remains available while stale, but removing a source or
+changing its URL clears that cache. Collection mapping is deferred during OTA.
+See the [Template widget guide](../widgets/template.md#author-catalog-json) for
+the exact schema and full failure behavior.
+
+For a rolling time window, `from` must point to a provider timestamp in the
+same response as the collection, and each item ID should use that timestamp.
+The weather sample uses `current.time` and fixed CET (UTC+1) timestamps via
+`timezone=Etc%2FGMT-1`, with no summer-time switch to CEST. Selection does not
+depend on device clock synchronization and IDs remain unique year-round.
+Local ISO timestamps from a daylight-saving timezone without an offset cannot
+distinguish the two occurrences of a repeated fall-back hour; duplicate IDs
+make that collection unavailable rather than synthesizing an identity.
+Spring-forward hours absent from the source remain absent. Configure the
+provider to return consistently formatted timestamps in UTC or a fixed-offset
+timezone; `from` uses lexical string ordering. If the provider only returns
+ambiguous local times, convert them to UTC upstream before using a rolling window.
 
 Up to four sources are supported. Names are case-sensitive and use 1-32 ASCII
 letters, digits, underscores, or hyphens. URLs are limited to 511 bytes and

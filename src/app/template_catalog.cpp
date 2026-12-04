@@ -8,6 +8,9 @@
 #include "list_source.h"
 #include "pad_binding.h"
 #include "pad_composition.h"
+#if HAS_EXTERNAL_DATA
+#include "external_data_config.h"
+#endif
 
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
@@ -628,6 +631,7 @@ private:
                         Path path(*this, ".min_width");
                         return reject("invalid_property", "Duplicate responsive breakpoint");
                     }
+                template_nodes_ = 0;
                 repeat_count_ = 0;
                 scroll_count_ = 0;
                 {
@@ -708,6 +712,164 @@ private:
             return reject("invalid_layout", "Root size must fill its bounds");
         return true;
     }
+
+#if HAS_EXTERNAL_DATA
+    bool external_path(const char* value, bool allow_root) {
+        if (!value || !*value) return false;
+        if (allow_root && !strcmp(value, ".")) return true;
+        if (strlen(value) > 47 || value[0] == '.' || value[strlen(value) - 1] == '.') return false;
+        for (const char* p = value; *p; ++p) {
+            if (*p == '.') {
+                if (p[1] == '.') return false;
+            } else if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                         (*p >= '0' && *p <= '9') || *p == '_')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool parse_external_collection(JsonObjectConst definition, uint16_t index,
+                                   TemplateNode& result) {
+        if (!keys(definition, "source", "path", "layout", "window", "fields")) return false;
+        if (!definition["source"].is<const char*>()) {
+            Path path(*this, ".source");
+            return reject("invalid_type", "External source name must be a string");
+        }
+        {
+            Path path(*this, ".source");
+            const char* name = copy_string(definition["source"], EXTERNAL_DATA_NAME_BYTES - 1, true);
+            if (!name || !external_data_valid_name(name, strlen(name)))
+                return reject("invalid_source", "Invalid external source name");
+            result.external_name = name;
+        }
+        {
+            Path path(*this, ".path");
+            const char* value = copy_string(definition["path"], 47, true);
+            if (!value || !external_path(value, true))
+                return reject("invalid_source", "Invalid external collection path");
+            result.external_path = value;
+        }
+        {
+            Path path(*this, ".layout");
+            const char* layout = copy_string(definition["layout"], 16, true);
+            if (!layout) return false;
+            if (!strcmp(layout, "objects")) result.external_objects = true;
+            else if (strcmp(layout, "parallel"))
+                return reject("invalid_source", "Layout must be objects or parallel");
+        }
+        {
+            Path path(*this, ".window");
+            JsonObjectConst window = definition["window"].as<JsonObjectConst>();
+            if (window.isNull() || !keys(window, "offset", "from", "count")) return false;
+            if (window.containsKey("offset") == window.containsKey("from"))
+                return reject("invalid_source", "Window requires exactly one of offset or from");
+            if (!window["count"].is<unsigned>() || !window["count"].as<unsigned>() ||
+                window["count"].as<unsigned>() > LIST_SOURCE_MAX_ITEMS) {
+                Path count_path(*this, ".count");
+                return reject("input_limit", "Window count must be between 1 and 20");
+            }
+            result.external_limit = static_cast<uint8_t>(window["count"].as<unsigned>());
+            if (window.containsKey("offset")) {
+                if (!window["offset"].is<unsigned>()) {
+                    Path offset_path(*this, ".offset");
+                    return reject("invalid_type", "Window offset must be a whole number");
+                }
+                result.external_offset = window["offset"].as<size_t>();
+                if (result.external_offset > 16384) {
+                    Path offset_path(*this, ".offset");
+                    return reject("input_limit", "Window offset exceeds the bounded source range");
+                }
+            } else {
+                Path from_path(*this, ".from");
+                result.external_window_path = copy_string(window["from"], 47, true);
+                if (!result.external_window_path ||
+                    !external_path(result.external_window_path, true))
+                    return reject("invalid_source", "Invalid rolling window path");
+                result.external_window_from = true;
+            }
+        }
+        JsonObjectConst fields = definition["fields"].as<JsonObjectConst>();
+        if (fields.isNull() || !fields.size() || fields.size() > LIST_SOURCE_MAX_FIELDS) {
+            Path fields_path(*this, ".fields");
+            return reject("input_limit", "External collection requires 1 to 8 mapped fields");
+        }
+        void* memory = heap_caps_malloc(sizeof(ListSourceField) * fields.size(),
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) return reject("out_of_memory", "Cannot allocate external collection schema");
+        result.external_fields = static_cast<ListSourceField*>(memory);
+        for (size_t i = 0; i < fields.size(); ++i)
+            new (&result.external_fields[i]) ListSourceField{};
+        uint8_t field_count = 0;
+        bool have_id = false;
+        for (JsonPairConst pair : fields) {
+            const JsonString key = pair.key();
+            if (!key.c_str() || !key.size() || key.size() > LIST_SOURCE_MAX_FIELD_BYTES) {
+                Path fields_path(*this, ".fields");
+                return reject("invalid_property", "Invalid external item field name");
+            }
+            for (size_t i = 0; i < key.size(); ++i) {
+                const char ch = key.c_str()[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                      (ch >= '0' && ch <= '9') || ch == '_')) {
+                    Path fields_path(*this, ".fields");
+                    return reject("invalid_property", "Invalid external item field name");
+                }
+            }
+            char field_path[LIST_SOURCE_MAX_FIELD_BYTES + 16];
+            snprintf(field_path, sizeof(field_path), ".fields.%s", key.c_str());
+            Path field_scope(*this, field_path);
+            if (!pair.value().is<JsonObjectConst>()) return reject("invalid_type", "Field mapping must be an object");
+            JsonObjectConst mapping = pair.value().as<JsonObjectConst>();
+            if (!keys(mapping, "path", "type", "optional")) return false;
+            const char* mapping_path = copy_string(mapping["path"], 47, true);
+            const char* type_name = copy_string(mapping["type"], 16, true);
+            if (!mapping_path || !external_path(mapping_path, false) || !type_name)
+                return reject("invalid_source", "Invalid external field mapping");
+            ListSourceFieldType type;
+            if (!strcmp(type_name, "string")) type = ListSourceFieldType::String;
+            else if (!strcmp(type_name, "number")) type = ListSourceFieldType::Number;
+            else if (!strcmp(type_name, "boolean")) type = ListSourceFieldType::Boolean;
+            else if (!strcmp(type_name, "scalar")) type = ListSourceFieldType::Scalar;
+            else return reject("invalid_source", "External fields must be scalar");
+            bool optional = false;
+            if (mapping.containsKey("optional")) {
+                if (!mapping["optional"].is<bool>())
+                    return reject("invalid_type", "Field optional must be boolean");
+                optional = mapping["optional"].as<bool>();
+            }
+            const char* field_name = copy_text(key.c_str(), key.size(),
+                                               LIST_SOURCE_MAX_FIELD_BYTES, true);
+            if (!field_name) return false;
+            result.external_fields[field_count++] = {
+                field_name, "External JSON field", type, optional, nullptr, 0, mapping_path
+            };
+            if (!strcmp(field_name, "id")) {
+                if (type != ListSourceFieldType::String || optional)
+                    return reject("invalid_source", "External item id must be a required string");
+                have_id = true;
+            }
+        }
+        if (!have_id) {
+            Path fields_path(*this, ".fields");
+            return reject("invalid_source", "External collection schema requires a string id field");
+        }
+        result.external_field_count = field_count;
+        char token[192];
+        const int length = snprintf(token, sizeof(token), "[ext:%s;%s]",
+                                    result.external_name, result.external_path);
+        if (length < 0 || static_cast<size_t>(length) >= sizeof(token))
+            return reject("input_limit", "External collection identity is too long");
+        const char* identity = copy_text(token, static_cast<size_t>(length), sizeof(token) - 1, true);
+        if (!identity) return false;
+        catalog_.nested_sources[index] = {
+            identity, "External JSON", result.external_fields, result.external_field_count
+        };
+        result.source = &catalog_.nested_sources[index];
+        result.external_collection = true;
+        return true;
+    }
+#endif
 
     bool binding(const char* value, const ListSourceDescriptor* source, const char* item_scope) {
         if (!binding_template_well_formed(value))
@@ -805,6 +967,44 @@ private:
               const ListSourceDescriptor* source, const char* item_scope,
               const ItemBindingScopeSpec* item_scopes, bool in_scroll,
               TemplateNodeType parent_type, bool in_overlay, unsigned repeat_depth) {
+        if (!node_properties(input, index, depth, root, parent_definite, parent_column,
+                             in_item, source, item_scope, item_scopes, in_scroll,
+                             parent_type, in_overlay, repeat_depth)) return false;
+        TemplateNode& result = catalog_.nodes[index];
+        if (result.type == TemplateNodeType::Repeat) {
+            Path path(*this, ".item");
+            result.child_count = 1;
+            return node(input["item"], result.children[0], depth + 1, false, parent_definite,
+                        parent_type == TemplateNodeType::Column, true, result.source,
+                        result.item_scope, &catalog_.item_scope_specs[catalog_.item_scope_count - 1], in_scroll,
+                        parent_type, in_overlay, repeat_depth + 1);
+        }
+        if (result.type == TemplateNodeType::Label || result.type == TemplateNodeType::Box)
+            return true;
+        Path path(*this, ".children");
+        size_t child_index = 0;
+        for (JsonVariantConst child : input["children"].as<JsonArrayConst>()) {
+            char segment[16];
+            snprintf(segment, sizeof(segment), "[%u]", static_cast<unsigned>(child_index));
+            Path child_path(*this, segment);
+            if (!node(child, result.children[child_index], depth + 1, false,
+                      root || result.height.mode != TemplateSizeMode::Auto,
+                      result.type == TemplateNodeType::Column, in_item, source, item_scope,
+                      item_scopes, in_scroll || result.scroll, result.type,
+                      in_overlay || result.type == TemplateNodeType::Overlay, repeat_depth)) return false;
+            ++child_index;
+            result.child_count = static_cast<uint8_t>(child_index);
+        }
+        return true;
+    }
+
+    // Keep validation's larger frame out of the recursive traversal stack.
+    [[gnu::noinline]] bool node_properties(
+              JsonVariantConst input, uint16_t& index, unsigned depth, bool root,
+              bool parent_definite, bool parent_column, bool in_item,
+              const ListSourceDescriptor* source, const char* item_scope,
+              const ItemBindingScopeSpec* item_scopes, bool in_scroll,
+              TemplateNodeType parent_type, bool in_overlay, unsigned repeat_depth) {
         ItemScopeContext scope_context(*this, item_scopes);
         if (depth > 8 || template_nodes_ >= 64 || catalog_.node_count >= TEMPLATE_CATALOG_MAX_NODES)
             return reject("input_limit", "Node limit exceeded");
@@ -858,46 +1058,55 @@ private:
             }
             {
                 Path path(*this, ".source");
-                const char* token = copy_string(object["source"], 191, true);
-                if (!token) return false;
-                result.source = list_source_find(token);
-                if (!result.source) {
-                    if (!binding(token, source, item_scope)) return false;
-                    BindingTokenView parsed{};
-                    if (!binding_template_single_token(token, &parsed) ||
-                        parsed.scheme_len != 4 || strncmp(parsed.scheme, "item", 4))
-                        return reject("invalid_source", "Unknown collection source");
-                    const size_t params_length = parsed.params_len;
-                    const char* dot = static_cast<const char*>(memchr(parsed.params, '.', params_length));
-                    if (!dot || dot == parsed.params || dot[1] == '\0')
-                        return reject("invalid_source", "Invalid nested collection source");
-                    const size_t scope_length = static_cast<size_t>(dot - parsed.params);
-                    char scope_name[33];
-                    if (scope_length >= sizeof(scope_name))
-                        return reject("invalid_source", "Invalid nested collection scope");
-                    memcpy(scope_name, parsed.params, scope_length);
-                    scope_name[scope_length] = '\0';
-                    const ItemBindingScopeSpec* owner = item_scopes;
-                    while (owner && strcmp(owner->name, scope_name)) owner = owner->previous;
-                    if (!owner || owner != item_scopes)
-                        return reject("invalid_source", "Nested collection must belong to the current item");
-                    const size_t field_length = params_length - scope_length - 1;
-                    if (field_length > LIST_SOURCE_MAX_FIELD_BYTES)
-                        return reject("invalid_source", "Invalid nested collection field");
-                    char field_name[LIST_SOURCE_MAX_FIELD_BYTES + 1];
-                    memcpy(field_name, dot + 1, field_length);
-                    field_name[field_length] = '\0';
-                    const ListSourceField* field = list_source_field(owner->source, field_name);
-                    if (!field || field->type != ListSourceFieldType::Collection)
-                        return reject("invalid_source", "Nested source must name a collection field");
-                    result.nested_field = copy_text(field_name, field_length,
-                                                    LIST_SOURCE_MAX_FIELD_BYTES, true);
-                    result.nested_parent_scope = owner->name;
-                    result.nested_field_optional = field->optional;
-                    if (!result.nested_field) return false;
-                    catalog_.nested_sources[index] = {token, field->description,
-                                                       field->item_fields, field->item_field_count};
-                    result.source = &catalog_.nested_sources[index];
+                if (object["source"].is<JsonObjectConst>()) {
+#if HAS_EXTERNAL_DATA
+                    if (!parse_external_collection(object["source"].as<JsonObjectConst>(),
+                                                   index, result)) return false;
+#else
+                    return reject("invalid_source", "External collection sources are unavailable");
+#endif
+                } else {
+                    const char* token = copy_string(object["source"], 191, true);
+                    if (!token) return false;
+                    result.source = list_source_find(token);
+                    if (!result.source) {
+                        if (!binding(token, source, item_scope)) return false;
+                        BindingTokenView parsed{};
+                        if (!binding_template_single_token(token, &parsed) ||
+                            parsed.scheme_len != 4 || strncmp(parsed.scheme, "item", 4))
+                            return reject("invalid_source", "Unknown collection source");
+                        const size_t params_length = parsed.params_len;
+                        const char* dot = static_cast<const char*>(memchr(parsed.params, '.', params_length));
+                        if (!dot || dot == parsed.params || dot[1] == '\0')
+                            return reject("invalid_source", "Invalid nested collection source");
+                        const size_t scope_length = static_cast<size_t>(dot - parsed.params);
+                        char scope_name[33];
+                        if (scope_length >= sizeof(scope_name))
+                            return reject("invalid_source", "Invalid nested collection scope");
+                        memcpy(scope_name, parsed.params, scope_length);
+                        scope_name[scope_length] = '\0';
+                        const ItemBindingScopeSpec* owner = item_scopes;
+                        while (owner && strcmp(owner->name, scope_name)) owner = owner->previous;
+                        if (!owner || owner != item_scopes)
+                            return reject("invalid_source", "Nested collection must belong to the current item");
+                        const size_t field_length = params_length - scope_length - 1;
+                        if (field_length > LIST_SOURCE_MAX_FIELD_BYTES)
+                            return reject("invalid_source", "Invalid nested collection field");
+                        char field_name[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+                        memcpy(field_name, dot + 1, field_length);
+                        field_name[field_length] = '\0';
+                        const ListSourceField* field = list_source_field(owner->source, field_name);
+                        if (!field || field->type != ListSourceFieldType::Collection)
+                            return reject("invalid_source", "Nested source must name a collection field");
+                        result.nested_field = copy_text(field_name, field_length,
+                                                        LIST_SOURCE_MAX_FIELD_BYTES, true);
+                        result.nested_parent_scope = owner->name;
+                        result.nested_field_optional = field->optional;
+                        if (!result.nested_field) return false;
+                        catalog_.nested_sources[index] = {token, field->description,
+                                                           field->item_fields, field->item_field_count};
+                        result.source = &catalog_.nested_sources[index];
+                    }
                 }
             }
             if (catalog_.item_scope_count >= TEMPLATE_CATALOG_MAX_NODES)
@@ -914,12 +1123,7 @@ private:
                     binding_template_has_bindings(result.empty_text))
                     return reject("invalid_binding", "Empty text must be static");
             }
-            Path path(*this, ".item");
-            result.child_count = 1;
-            return node(object["item"], result.children[0], depth + 1, false, parent_definite,
-                        parent_type == TemplateNodeType::Column,
-                        true, result.source, result.item_scope, child_scopes, in_scroll,
-                        parent_type, in_overlay, repeat_depth + 1);
+            return true;
         }
         const bool overlay_child = parent_type == TemplateNodeType::Overlay && !root;
         if (result.type == TemplateNodeType::Overlay && in_overlay)
@@ -1014,18 +1218,6 @@ private:
         JsonArrayConst children = object["children"].as<JsonArrayConst>();
         if (!children.size() || children.size() > TEMPLATE_CATALOG_MAX_CHILDREN)
             return reject("input_limit", "Invalid child count");
-        size_t child_index = 0;
-        for (JsonVariantConst child : children) {
-            char segment[16];
-            snprintf(segment, sizeof(segment), "[%u]", static_cast<unsigned>(child_index));
-            Path child_path(*this, segment);
-            if (!node(child, result.children[child_index], depth + 1, false, definite,
-                      result.type == TemplateNodeType::Column, in_item, source, item_scope,
-                      item_scopes, in_scroll || result.scroll, result.type,
-                      in_overlay || result.type == TemplateNodeType::Overlay, repeat_depth)) return false;
-            ++child_index;
-            result.child_count = static_cast<uint8_t>(child_index);
-        }
         return true;
     }
 
@@ -1082,6 +1274,8 @@ TemplateCatalog* template_catalog_prepare(const char* data, size_t length, Templ
 
 void template_catalog_destroy(TemplateCatalog* catalog) {
     if (!catalog) return;
+    for (size_t index = 0; index < catalog->node_count; ++index)
+        heap_caps_free(catalog->nodes[index].external_fields);
     heap_caps_free(catalog->text);
     heap_caps_free(catalog->pool);
     catalog->~TemplateCatalog();

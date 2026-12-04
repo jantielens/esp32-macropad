@@ -88,6 +88,8 @@ std::string labels(unsigned count) {
     return result;
 }
 std::string tree(unsigned count) {
+    if (count == 2)
+        return R"({"type":"column","children":[{"type":"label","text":"ok"}]})";
     std::string result = R"({"type":"column","children":[)";
     unsigned remaining = count - 1;
     while (remaining) {
@@ -284,6 +286,17 @@ TEST(TemplateCatalog, TemplateAndNodeCountBoundaries) {
     }
     for (unsigned count : {64u, 65u})
         EXPECT_EQ(prepared(catalog(definition("x", tree(count)))), count == 64);
+    for (unsigned count : {64u, 65u}) {
+        const std::string entry = R"({"id":"responsive","name":"Responsive","view":)" +
+            tree(64) + R"(,"variants":[{"min_width":1,"view":)" + tree(count) + "}]}";
+        EXPECT_EQ(prepared(catalog(entry)), count == 64) << count;
+    }
+    const std::string many_views =
+        R"({"id":"many_views","name":"Many views","view":)" + tree(64) +
+        R"(,"variants":[{"min_width":1,"view":)" + tree(64) +
+        R"(},{"min_height":1,"view":)" + tree(64) + "}]}";
+    EXPECT_TRUE(prepared(catalog(many_views)));
+
     for (unsigned total : {256u, 257u}) {
         std::string entries;
         for (unsigned i = 0; i < 4; ++i) {
@@ -292,6 +305,25 @@ TEST(TemplateCatalog, TemplateAndNodeCountBoundaries) {
         }
         if (total == 257) entries += "," + definition("extra", R"({"type":"column","children":[{"type":"label","text":"ok"}]})");
         EXPECT_EQ(prepared(catalog(entries)), total == 256);
+    }
+
+    for (unsigned total : {256u, 257u}) {
+        std::string entries;
+        const unsigned base_counts[] = {32, 32, 32, total == 256 ? 32u : 61u,
+                                        total == 256 ? 0u : 2u};
+        const unsigned variant_counts[] = {32, 32, 32, total == 256 ? 32u : 2u, 0};
+        for (unsigned i = 0; i < 5; ++i) {
+            if (!base_counts[i]) continue;
+            if (!entries.empty()) entries += ',';
+            entries += R"({"id":"variant_)" + std::to_string(i) +
+                R"(","name":"Variant","view":)" + tree(base_counts[i]);
+            if (variant_counts[i]) {
+                entries += R"(,"variants":[{"min_width":1,"view":)" +
+                    tree(variant_counts[i]) + "}]";
+            }
+            entries += "}";
+        }
+        EXPECT_EQ(prepared(catalog(entries)), total == 256) << total;
     }
 }
 
@@ -360,6 +392,24 @@ TEST(TemplateCatalog, RepeatAndItemScopeValidation) {
     EXPECT_FALSE(prepared(catalog(definition("x", R"({"type":"column","children":[{"type":"repeat","source":"[pad:pads]","as":"pad","item":{"type":"label","text":"[item:pad.name]"}}]})")), &error));
     EXPECT_STREQ(error.code, "invalid_item_field");
     EXPECT_STREQ(error.path, "$.templates[0].view.children[0].item.text");
+}
+
+TEST(TemplateCatalog, ExternalCollectionDefinitionsRequireBoundedTypedStableIds) {
+    const std::string repeat = R"({"type":"repeat","source":{"source":"weather","path":"hourly","layout":"parallel","window":{"from":"current.time","count":6},"fields":{"id":{"path":"time","type":"string"},"temperature":{"path":"temperature_2m","type":"number"}}},"as":"hour","item":{"type":"label","text":"[item:hour.temperature]"}})";
+    const std::string entry = R"({"id":"external","name":"External","view":{"type":"column","children":[)" +
+        repeat + R"(]}})";
+    EXPECT_TRUE(prepared(catalog(entry)));
+
+    std::string no_id = repeat;
+    no_id.replace(no_id.find(R"("id":{"path":"time","type":"string"},)"),
+                  strlen(R"("id":{"path":"time","type":"string"},)"), "");
+    EXPECT_FALSE(prepared(catalog(R"({"id":"external","name":"External","view":{"type":"column","children":[)" +
+                                  no_id + R"(]}})")));
+
+    std::string oversized = repeat;
+    oversized.replace(oversized.find(R"("count":6)"), strlen(R"("count":6)"), R"("count":21)");
+    EXPECT_FALSE(prepared(catalog(R"({"id":"external","name":"External","view":{"type":"column","children":[)" +
+                                  oversized + R"(]}})")));
 }
 
 TEST(TemplateCatalog, NestedRepeatsValidateAndVisitAncestorScopes) {

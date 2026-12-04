@@ -21,6 +21,15 @@
 #include <string.h>
 #include <time.h>
 
+constexpr size_t EXTERNAL_DATA_DOCUMENT_LIMIT = 48 * 1024;
+
+struct ExternalDataSnapshot {
+    std::atomic<uint32_t> references{1};
+    BoundedPsramJsonAllocator allocator{EXTERNAL_DATA_DOCUMENT_LIMIT};
+    JsonDocument document{&allocator};
+    uint32_t revision = 0;
+};
+
 #if ESP_ARDUINO_VERSION_MAJOR < 3
 // ESP32 core 3.3.12 trust anchors converted to the legacy bundle format.
 static const uint8_t x509_bundle_start[] = {
@@ -30,7 +39,7 @@ static const uint8_t x509_bundle_start[] = {
 
 namespace {
 constexpr size_t BODY_LIMIT = 16 * 1024;
-constexpr size_t DOCUMENT_LIMIT = 48 * 1024;
+constexpr size_t DOCUMENT_LIMIT = EXTERNAL_DATA_DOCUMENT_LIMIT;
 constexpr uint32_t FETCH_DEADLINE_MS = 30000;
 constexpr uint32_t IO_TIMEOUT_MS = 4000;
 constexpr uint32_t MIN_RETRY_MS = 60000;
@@ -39,12 +48,10 @@ constexpr uint32_t TASK_STACK_BYTES = 16384;
 
 struct Slot {
     ExternalDataSourceConfig config{};
-    BoundedPsramJsonAllocator allocators[2]{
-        BoundedPsramJsonAllocator(DOCUMENT_LIMIT), BoundedPsramJsonAllocator(DOCUMENT_LIMIT)};
-    JsonDocument* document = nullptr;
-    uint8_t document_allocator = 0;
+    ExternalDataSnapshot* document = nullptr;
     uint32_t generation = 1;
     uint32_t document_generation = 0;
+    uint32_t data_revision = 1;
     uint32_t next_attempt = 0;
     uint32_t retry_ms = MIN_RETRY_MS;
     uint64_t last_success_ms = 0;
@@ -79,10 +86,14 @@ RtosTaskPsramAlloc worker_alloc{};
 std::atomic<uint32_t> revision{0};
 std::atomic<bool> worker_failed{false};
 
-void destroy_document(JsonDocument* document) {
-    if (!document) return;
-    document->~JsonDocument();
-    heap_caps_free(document);
+void retain_snapshot(ExternalDataSnapshot* snapshot) {
+    if (snapshot) snapshot->references.fetch_add(1, std::memory_order_relaxed);
+}
+
+void release_snapshot(ExternalDataSnapshot* snapshot) {
+    if (!snapshot || snapshot->references.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
+    snapshot->~ExternalDataSnapshot();
+    heap_caps_free(snapshot);
 }
 
 bool valid_job(const Job& job) {
@@ -404,7 +415,7 @@ void worker(void*) {
     for (;;) {
         Job job{};
         bool found = false;
-        JsonDocument* retired = nullptr;
+        ExternalDataSnapshot* retired = nullptr;
         if (xSemaphoreTake(mutex, portMAX_DELAY) == pdTRUE) {
             const uint32_t now = millis();
             for (unsigned i = 0; i < EXTERNAL_DATA_MAX_SOURCES; ++i) {
@@ -430,7 +441,7 @@ void worker(void*) {
             xSemaphoreGive(mutex);
         }
         if (retired) {
-            destroy_document(retired);
+            release_snapshot(retired);
             continue;
         }
         if (!found) {
@@ -438,12 +449,12 @@ void worker(void*) {
             continue;
         }
         Slot& slot = slots[job.slot];
-        void* memory = heap_caps_malloc(sizeof(JsonDocument), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        const uint8_t candidate_allocator = slot.document_allocator ^ 1;
-        JsonDocument* candidate = memory ? new (memory) JsonDocument(&slot.allocators[candidate_allocator]) : nullptr;
+        void* memory = heap_caps_malloc(sizeof(ExternalDataSnapshot),
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        ExternalDataSnapshot* candidate = memory ? new (memory) ExternalDataSnapshot : nullptr;
         FetchStats stats;
-        const char* error = candidate ? fetch(job, *candidate, stats) : "JSON document allocation failed";
-        JsonDocument* previous = nullptr;
+        const char* error = candidate ? fetch(job, candidate->document, stats) : "JSON document allocation failed";
+        ExternalDataSnapshot* previous = nullptr;
         bool report_error = false;
         if (xSemaphoreTake(mutex, portMAX_DELAY) == pdTRUE) {
             if (slot.active && slot.generation == job.generation) slot.fetching = false;
@@ -453,8 +464,9 @@ void worker(void*) {
                 slot.last_http_status = stats.http_status;
                 if (!error) {
                     previous = slot.document;
+                    if (++slot.data_revision == 0) ++slot.data_revision;
+                    candidate->revision = slot.data_revision;
                     slot.document = candidate;
-                    slot.document_allocator = candidate_allocator;
                     slot.document_generation = slot.generation;
                     candidate = nullptr;
                     slot.last_success_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
@@ -464,6 +476,7 @@ void worker(void*) {
                     slot.retry_ms = MIN_RETRY_MS;
                     slot.next_attempt = millis() + slot.config.refresh_seconds * 1000;
                 } else {
+                    if (++slot.data_revision == 0) ++slot.data_revision;
                     slot.error = error;
                     slot.next_attempt = millis() + slot.retry_ms;
                     slot.retry_ms = slot.retry_ms < MAX_RETRY_MS / 2 ? slot.retry_ms * 2 : MAX_RETRY_MS;
@@ -476,13 +489,14 @@ void worker(void*) {
                 slot.last_duration_ms = uint32_t(millis() - job.started);
                 slot.last_http_status = stats.http_status;
                 slot.error = WiFi.status() == WL_CONNECTED ? "Fetch timed out" : "Wi-Fi disconnected";
+                if (++slot.data_revision == 0) ++slot.data_revision;
                 slot.next_attempt = millis() + MIN_RETRY_MS;
             }
             xSemaphoreGive(mutex);
         }
         if (report_error) LOGW("ExtData", "%s: %s", job.config.name, error);
-        destroy_document(previous);
-        destroy_document(candidate);
+        release_snapshot(previous);
+        release_snapshot(candidate);
     }
 }
 }
@@ -532,8 +546,10 @@ void external_data_configure(const ExternalDataConfig& config) {
             if (strcmp(slot.config.name, config.sources[i].name) == 0) match = &config.sources[i];
         if (!match || strcmp(slot.config.url, match->url)) {
             ++slot.generation;
+            if (++slot.data_revision == 0) ++slot.data_revision;
             slot.active = false;
             slot.success = false;
+            slot.document_generation = 0;
             slot.error = nullptr;
             slot.completed = false;
             slot.fetching = false;
@@ -555,6 +571,7 @@ void external_data_configure(const ExternalDataConfig& config) {
             Slot& slot = slots[index];
             if (slot.active) continue;
             ++slot.generation;
+            if (++slot.data_revision == 0) ++slot.data_revision;
             slot.config = config.sources[i];
             slot.active = true;
             slot.success = false;
@@ -589,13 +606,96 @@ bool external_data_get_value(const char* name, const char* path, char* out, size
         const Slot& slot = slots[index];
         if (slot.active && slot.document && slot.document_generation == slot.generation &&
             strcmp(slot.config.name, name) == 0) {
-            resolved = binding_value_select_json(slot.document->as<JsonVariantConst>(), path, out, out_len);
+            resolved = binding_value_select_json(slot.document->document.as<JsonVariantConst>(),
+                                                 path, out, out_len);
             break;
         }
     }
     xSemaphoreGive(mutex);
     return resolved;
 }
+
+#if HAS_DISPLAY && HAS_PSRAM
+ExternalDataCollectionState external_data_collection_state(const char* name,
+                                                            uint32_t* data_revision,
+                                                            const char** error) {
+    if (data_revision) *data_revision = revision.load(std::memory_order_acquire);
+    if (error) *error = nullptr;
+    if (!name || !mutex || !slots) {
+        if (error) *error = !name ? "invalid external source name" : "external data unavailable";
+        return ExternalDataCollectionState::Error;
+    }
+    if (xSemaphoreTake(mutex, 0) != pdTRUE) {
+        if (error) *error = "external data busy";
+        return ExternalDataCollectionState::Loading;
+    }
+    const Slot* match = nullptr;
+    for (unsigned index = 0; index < EXTERNAL_DATA_MAX_SOURCES; ++index) {
+        const Slot& slot = slots[index];
+        if (slot.active && !strcmp(slot.config.name, name)) {
+            match = &slot;
+            break;
+        }
+    }
+    ExternalDataCollectionState state = ExternalDataCollectionState::Error;
+    if (!match) {
+        if (error) *error = "external source is not configured";
+    } else {
+        if (data_revision) *data_revision = match->data_revision;
+        if (match->document && match->document_generation == match->generation) {
+            state = ExternalDataCollectionState::Ready;
+        } else if (worker_failed || match->error) {
+            if (error) *error = worker_failed ? "external data worker unavailable" : match->error;
+        } else {
+            state = ExternalDataCollectionState::Loading;
+        }
+    }
+    xSemaphoreGive(mutex);
+    return state;
+}
+
+ExternalDataSnapshot* external_data_snapshot_acquire(const char* name, uint32_t* data_revision,
+                                                     const char** error) {
+    if (data_revision) *data_revision = 0;
+    if (error) *error = nullptr;
+    if (!name) {
+        if (error) *error = "invalid external source name";
+        return nullptr;
+    }
+    ExternalDataSnapshot* source = nullptr;
+    if (!mutex || xSemaphoreTake(mutex, 0) != pdTRUE) {
+        if (error) *error = "external data busy";
+        return nullptr;
+    }
+    if (slots) {
+        for (unsigned index = 0; index < EXTERNAL_DATA_MAX_SOURCES; ++index) {
+            Slot& slot = slots[index];
+            if (!slot.active || strcmp(slot.config.name, name)) continue;
+            if (data_revision) *data_revision = slot.data_revision;
+            if (!slot.document || slot.document_generation != slot.generation) {
+                if (error) *error = slot.error ? slot.error : "external source snapshot is unavailable";
+                break;
+            }
+            source = slot.document;
+            retain_snapshot(source);
+            break;
+        }
+    }
+    xSemaphoreGive(mutex);
+    if (!source) {
+        if (error && !*error) *error = "external source is not configured";
+    }
+    return source;
+}
+
+JsonVariantConst external_data_snapshot_root(const ExternalDataSnapshot* snapshot) {
+    return snapshot ? snapshot->document.as<JsonVariantConst>() : JsonVariantConst();
+}
+
+void external_data_snapshot_release(ExternalDataSnapshot* snapshot) {
+    release_snapshot(snapshot);
+}
+#endif
 
 static const char* source_state(const Slot& slot) {
     if (worker_failed) return "error";
@@ -672,7 +772,8 @@ ExternalDataInspectResult external_data_inspect(const char* name, const char* pa
             const uint64_t now = static_cast<uint64_t>(esp_timer_get_time() / 1000);
             result["age_seconds"] = (now - match->last_success_ms) / 1000;
             result["path"] = JsonString(path, JsonString::Copied);
-            status = binding_value_inspect_json(match->document->as<JsonVariantConst>(), path, offset, result)
+            status = binding_value_inspect_json(match->document->document.as<JsonVariantConst>(),
+                                                path, offset, result)
                          ? EXTERNAL_DATA_INSPECT_OK : EXTERNAL_DATA_INSPECT_BAD_PATH;
         }
     }

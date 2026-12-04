@@ -62,6 +62,41 @@ a standalone schema-2 catalog, so saving it replaces the device's current
 catalog. Its event boxes are authored statically; it does not exercise nested
 collection data because the built-in sources do not provide calendar events.
 
+For live external data, use the
+[weather dashboard catalog](../../samples/weather-dashboard.json). Configure an
+External Data source named `weather` with the current, hourly, and daily fields
+shown in this
+[Open-Meteo forecast URL](https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=Etc%2FGMT-1&timeformat=iso8601&forecast_days=2),
+then save the catalog and select **Weather studio** in your Template
+button. Back up or merge your existing catalog first: saving this standalone
+sample replaces it.
+
+The dashboard uses the button's available content dimensions, not the panel
+size. It shows compact conditions from 180 by 140 pixels, adds a summary at
+280 by 240, and selects the full dashboard at 520 by 580. Below the compact
+size, content may not fit. The full view shows humidity and a three-day outlook, and reports the
+provider observation time and cache state. The next-hours repeat selects six
+timestamps beginning at the first forecast timestamp at or after `current.time`.
+It maps the parallel `hourly.time`, `temperature_2m`, and
+`precipitation_probability` arrays into typed item fields. The example URL
+uses fixed CET (UTC+1) through `timezone=Etc%2FGMT-1`. The IANA name uses
+the reversed sign: `GMT-1` means UTC+1. Times and stable IDs remain unambiguous
+year-round, but do not switch to CEST (UTC+2) in summer. Change latitude and
+longitude for another location. If your source already uses UTC, replace its
+`timezone=UTC` parameter and save it under **Connectivity > External Data**;
+updating the catalog alone does not change the source timezone. The rolling
+selection uses provider timestamps, not the device clock. With local timestamps
+that omit an offset, repeated fall-back hours are ambiguous and duplicate IDs
+make the collection unavailable; spring-forward hours absent from the source
+remain absent. `from` uses lexical string ordering, so configure the source to
+provide consistently formatted timestamps in UTC or a fixed-offset timezone
+for reliable selection and identity. Forecast temperatures display one decimal
+place rather than exposing floating-point representation noise. Each forecast
+row includes a bar on a fixed -20 to 40 C scale. Temperatures outside that
+range remain visible as numbers while their bars stop at the scale's edge. See
+[external JSON](../pads/data-sources.md#read-external-json) for source setup,
+stale-cache behavior, and response limits.
+
 The `schema` value must be the integer `2`. Schema 1 catalogs are rejected
 without migration. Each template has `id`, `name`, and `view`, with optional
 responsive `variants`. IDs are case-sensitive, unique, and 1-32 ASCII letters,
@@ -70,9 +105,10 @@ digits, underscores, or hyphens. Names are nonempty UTF-8 strings of at most
 bindings, and trailing non-whitespace input are rejected.
 
 The root `view` and each variant view must be a `row` or `column`. A template
-may have up to eight variants, ordered by increasing `min_width`; each variant
-may also set `min_height`. The first variant whose minimum dimensions both fit
-the available content size is selected. If none match, the base `view` is used.
+may have up to eight variants; each variant sets `min_width`, `min_height`, or
+both. Put more specific, larger layouts first. The first variant whose minimum
+dimensions both fit the available content size is selected. If none match, the
+base `view` is used.
 Breakpoints are inclusive.
 
 Supported nodes are:
@@ -107,6 +143,47 @@ in source order. Missing or duplicate IDs reject the complete source snapshot;
 nested identity follows the ancestor IDs and the local item ID. Reordering or
 changing unrelated item values keeps matching renderer objects where possible.
 
+An external JSON collection can be used as a repeat source with an explicit
+typed schema and a bounded window. `layout` is `objects` for an array of objects
+or `parallel` for an object containing same-length arrays. Each field maps a
+source `path` to `string`, `number`, `boolean`, or `scalar`; `id` must be a
+required string. `window` requires exactly one `offset` or `from` plus a
+`count` from 1 to 20. `from` names a string timestamp in the same response and
+selects from the first item ID at or after that anchor. For example:
+
+```json
+{
+  "type": "repeat",
+  "source": {
+    "source": "weather",
+    "path": "hourly",
+    "layout": "parallel",
+    "window": {"from": "current.time", "count": 6},
+    "fields": {
+      "id": {"path": "time", "type": "string"},
+      "time": {"path": "time", "type": "string"},
+      "temperature": {"path": "temperature_2m", "type": "number"},
+      "rain": {"path": "precipitation_probability", "type": "number"}
+    }
+  },
+  "as": "hour",
+  "item": {"type": "label", "text": "[item:hour.time]"}
+}
+```
+
+The explicit window selects at most `count` entries; it does not change the
+20-item source limit or authorize implicit tail truncation. Mismatched parallel
+array lengths, a missing non-optional field, null or wrongly typed values,
+invalid or duplicate IDs, an unavailable source, a changed source generation,
+or allocation failure makes the whole collection unavailable and reports a
+source error. Field/ID checks apply to selected items; parallel arrays must
+have matching lengths. Optional missing/null fields are omitted. Stale last-good
+source data remains usable and its source status remains stale. Each mapping
+uses one immutable response generation; refresh/reconfiguration cannot mix its
+fields. External mapping is deferred during OTA. Source removal or URL change
+clears the old cache, so the repeat returns to loading/error until the new
+source is ready.
+
 Labels wrap by default. Set `overflow` to `"wrap"`, `"clip"`, or `"ellipsis"`
 to choose the policy explicitly. A node may use `visible_if` with a binding
 that resolves strictly to `"true"` or `"false"`. `visibility` is `"hidden"`
@@ -132,15 +209,19 @@ The `style` object supports:
 Bindings are supported in label `text`, overlay child geometry, and
 `style.background`, `style.border_color`, and `style.text_color`. Use the normal binding syntax,
 including an optional fallback such as `[var:status|Ready]`. A repeat source
-must be a registered collection binding such as `[health:metrics]` or
-`[pad:pads]`; it cannot be an expression or a scalar binding. Its item fields
-must match the selected collection's declared fields. `empty_text` is static
-text, not a binding. Bindable strings and `empty_text` are limited to 191
-UTF-8 bytes each.
+is either a registered collection binding such as `[health:metrics]` or
+`[pad:pads]`, or an external JSON collection definition as described above;
+expressions and scalar bindings are not collection sources. Registered-source
+item fields must match the selected collection's declared fields. `empty_text`
+is static text, not a binding. Bindable strings and `empty_text` are limited to
+191 UTF-8 bytes each.
 
-The device limits a catalog to 32 KiB, 16 templates, 64 authored nodes per
-template and 256 across the catalog. A template can have at most 16 children
-per container, four non-nested repeats, and authored depth 8. JSON parser
+The device limits a catalog to 32 KiB, 16 templates, 64 authored nodes in each
+view (the base view and every responsive variant are counted independently),
+and 256 authored nodes across the whole catalog, including all variants.
+Portal node counts are draft feedback only; firmware validation is authoritative.
+A template can have at most 16 children per container, four non-nested repeats,
+and authored depth 8. JSON parser
 nesting is limited to 24. Each source collection contains at most 20 items,
 with an aggregate limit of 256 items across nested collections. The renderer
 also limits an expanded view to 512 nodes, 512 LVGL objects, and 256 KiB of

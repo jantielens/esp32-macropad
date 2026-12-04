@@ -114,7 +114,39 @@ async function testCatalogEditor() {
     ] });
     input.dispatch('input');
     assert.match(elements.get('templates-syntax').textContent, /^JSON syntax valid/);
-    assert.match(elements.get('templates-node-count').textContent, /7 \/ 256 total; list: 5 \/ 64; overlay: 2 \/ 64/);
+    assert.match(elements.get('templates-node-count').textContent,
+        /7 \/ 256 total; per-view: list base: 5 \/ 64; overlay base: 2 \/ 64/);
+    const makeView = count => {
+        const view = { type: 'column', children: [] };
+        let remaining = count - 1;
+        while (remaining > 0) {
+            if (remaining === 1) {
+                view.children.push({ type: 'label', text: 'Item' });
+                --remaining;
+                continue;
+            }
+            const childCount = Math.min(15, remaining - 1);
+            view.children.push({
+                type: 'column',
+                children: Array.from({ length: childCount }, () => ({ type: 'label', text: 'Item' }))
+            });
+            remaining -= childCount + 1;
+        }
+        return view;
+    };
+    input.value = JSON.stringify({ schema: 2, templates: [
+        { id: 'views', view: makeView(64), variants: [{ min_width: 1, view: makeView(64) }] }
+    ] });
+    input.dispatch('input');
+    assert.match(elements.get('templates-node-count').textContent,
+        /128 \/ 256 total; per-view: views base: 64 \/ 64; views variant 1: 64 \/ 64/);
+    input.value = JSON.stringify({ schema: 2, templates: [
+        { id: 'over', view: makeView(65), variants: [{ min_width: 1, view: makeView(65) }] }
+    ] });
+    input.dispatch('input');
+    assert.match(elements.get('templates-node-count').textContent,
+        /130 \/ 256 total; per-view: over base: 65 \/ 64; over variant 1: 65 \/ 64/);
+    assert.match(elements.get('templates-node-count').textContent, /Draft feedback only/);
     input.value = JSON.stringify({ schema: 1, templates: [] });
     input.dispatch('input');
     assert.match(elements.get('templates-syntax').textContent, /schema must be 2/);

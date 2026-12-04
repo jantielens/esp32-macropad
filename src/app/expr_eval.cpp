@@ -12,6 +12,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits>
+#include <time.h>
 
 // ============================================================================
 // Value type — tagged union for numbers and strings
@@ -188,18 +189,87 @@ static bool format_duration(double value, const char* unit, const char* format,
     return n >= 0 && static_cast<size_t>(n) < out_len;
 }
 
+static bool iso_digits(const char* text, unsigned count, int& value) {
+    value = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (text[i] < '0' || text[i] > '9') return false;
+        value = value * 10 + text[i] - '0';
+    }
+    return true;
+}
+
+static bool format_iso_datetime(const ExprVal& value, const char* format, const char* timezone,
+                                bool timezone_supplied, expr_datetime_format_fn formatter,
+                                char* out, size_t out_len) {
+    const char* s = value.str;
+    const size_t n = value.str_len;
+    if (n < 16 || n > 25 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':')
+        return false;
+    int year, month, day, hour, minute, second = 0;
+    if (!iso_digits(s, 4, year) || !iso_digits(s + 5, 2, month) ||
+        !iso_digits(s + 8, 2, day) || !iso_digits(s + 11, 2, hour) ||
+        !iso_digits(s + 14, 2, minute) || year < 1 || month < 1 || month > 12 ||
+        hour > 23 || minute > 59) return false;
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    static const int month_days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (day < 1 || day > month_days[month - 1] + (month == 2 && leap)) return false;
+    size_t pos = 16;
+    if (pos < n && s[pos] == ':') {
+        if (n - pos < 3 || !iso_digits(s + pos + 1, 2, second) || second > 59) return false;
+        pos += 3;
+    }
+    bool has_offset = false;
+    int offset = 0;
+    if (pos < n && s[pos] == 'Z') {
+        has_offset = true;
+        ++pos;
+    } else if (pos < n && (s[pos] == '+' || s[pos] == '-')) {
+        int hours, minutes;
+        if (n - pos != 6 || s[pos + 3] != ':' ||
+            !iso_digits(s + pos + 1, 2, hours) || !iso_digits(s + pos + 4, 2, minutes) ||
+            hours > 23 || minutes > 59) return false;
+        offset = (hours * 60 + minutes) * 60 * (s[pos] == '-' ? -1 : 1);
+        has_offset = true;
+        pos += 6;
+    }
+    if (pos != n || (!has_offset && timezone_supplied)) return false;
+
+    int adjusted_year = year - (month <= 2);
+    const int era = adjusted_year / 400;
+    const unsigned yoe = static_cast<unsigned>(adjusted_year - era * 400);
+    const unsigned shifted_month = static_cast<unsigned>(month + (month > 2 ? -3 : 9));
+    const unsigned doy = (153 * shifted_month + 2) / 5 + day - 1;
+    const int64_t days = static_cast<int64_t>(era) * 146097 +
+        yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    const int64_t epoch = days * 86400 + hour * 3600 + minute * 60 + second - offset;
+    if (has_offset)
+        return formatter && formatter(static_cast<double>(epoch), format, timezone, out, out_len);
+
+    for (const char* p = format; *p; ++p) {
+        if (*p != '%') continue;
+        if (!*++p || !strchr("%YmdHMSFTRaAbBjwu", *p)) return false;
+    }
+    const time_t timestamp = static_cast<time_t>(epoch);
+    if (static_cast<int64_t>(timestamp) != epoch) return false;
+    struct tm fields{};
+    return gmtime_r(&timestamp, &fields) && strftime(out, out_len, format, &fields) != 0;
+}
+
 static ExprVal parse_format_function(Parser* p, bool datetime) {
     p->pos += 9;
     ExprVal value = parse_nested_ternary(p);
     if (value.type == VAL_ERR) return value;
-    if (value.type != VAL_NUM) return make_err("format: value must be numeric");
+    if (value.type != VAL_NUM && !(datetime && value.type == VAL_STR))
+        return make_err("format: invalid value");
     char first[128] = "";
     char second[128] = "";
+    bool second_supplied = false;
     if (match_char(p, ',')) {
         ExprVal arg = parse_nested_ternary(p);
         if (arg.type == VAL_ERR) return arg;
         if (!copy_arg_string(arg, first, sizeof(first))) return make_err("format: invalid argument");
         if (match_char(p, ',')) {
+            second_supplied = true;
             arg = parse_nested_ternary(p);
             if (arg.type == VAL_ERR) return arg;
             if (!copy_arg_string(arg, second, sizeof(second))) return make_err("format: invalid argument");
@@ -211,8 +281,11 @@ static ExprVal parse_format_function(Parser* p, bool datetime) {
     if (p->stack_check && !p->stack_check(EXPR_PARSE_STACK_RESERVE)) return make_err("stack");
     char result[EXPR_STR_MAX];
     bool ok = datetime
-        ? p->datetime_format && p->datetime_format(value.num, first[0] ? first : "%Y-%m-%d %H:%M",
-                                                    second, result, sizeof(result))
+        ? (value.type == VAL_STR
+            ? format_iso_datetime(value, first[0] ? first : "%Y-%m-%d %H:%M", second,
+                                  second_supplied, p->datetime_format, result, sizeof(result))
+            : p->datetime_format && p->datetime_format(value.num, first[0] ? first : "%Y-%m-%d %H:%M",
+                                                      second, result, sizeof(result)))
         : format_duration(value.num, first, second[0] ? second : "mm:ss", result, sizeof(result));
     if (!ok) return make_err("invalid date or duration");
     size_t len = strlen(result);

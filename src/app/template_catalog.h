@@ -68,6 +68,16 @@ struct TemplateNode {
     const char* nested_field = nullptr;
     const char* nested_parent_scope = nullptr;
     bool nested_field_optional = false;
+    const char* external_name = nullptr;
+    const char* external_path = nullptr;
+    const char* external_window_path = nullptr;
+    size_t external_offset = 0;
+    uint8_t external_limit = 0;
+    bool external_objects = false;
+    bool external_window_from = false;
+    bool external_collection = false;
+    ListSourceField* external_fields = nullptr;
+    uint8_t external_field_count = 0;
     const char* path = nullptr;
     const ListSourceDescriptor* source = nullptr;
     const ListSourceDescriptor* binding_source = nullptr;

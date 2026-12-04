@@ -50,18 +50,41 @@
         if (!isObject(catalog) || !Array.isArray(catalog.templates)) {
             counts.textContent = 'Authored node counts unavailable.';
         } else {
-            const totals = catalog.templates.map(template =>
-                isObject(template) ? nodeCount(template.view) : null);
-            if (totals.some(total => total === null)) {
+            const views = [];
+            for (const template of catalog.templates) {
+                if (!isObject(template)) {
+                    views.push(null);
+                    continue;
+                }
+                views.push({
+                    id: typeof template.id === 'string' && template.id
+                        ? template.id.slice(0, 32) : 'Template ' + (views.length + 1),
+                    kind: 'base',
+                    root: template.view
+                });
+                if (template.variants !== undefined && !Array.isArray(template.variants)) {
+                    views.push(null);
+                    continue;
+                }
+                for (const [index, variant] of (template.variants || []).entries()) {
+                    views.push(isObject(variant) ? {
+                        id: typeof template.id === 'string' && template.id
+                            ? template.id.slice(0, 32) : 'Template ' + (views.length + 1),
+                        kind: 'variant ' + (index + 1),
+                        root: variant.view
+                    } : null);
+                }
+            }
+            const countsByView = views.map(view => view ? nodeCount(view.root) : null);
+            if (countsByView.some(total => total === null)) {
                 counts.textContent = 'Authored node counts unavailable.';
             } else {
-                const details = totals.map((total, index) => {
-                    const id = catalog.templates[index].id;
-                    return (typeof id === 'string' && id ? id.slice(0, 32) : 'Template ' + (index + 1)) +
-                        ': ' + total + ' / 64';
-                });
-                counts.textContent = 'Authored nodes: ' + totals.reduce((sum, total) => sum + total, 0) +
-                    ' / 256 total' + (details.length ? '; ' + details.join('; ') : '');
+                const details = countsByView.map((total, index) =>
+                    views[index].id + ' ' + views[index].kind + ': ' + total + ' / 64');
+                counts.textContent = 'Authored nodes across all views: ' +
+                    countsByView.reduce((sum, total) => sum + total, 0) +
+                    ' / 256 total; per-view: ' + details.join('; ') +
+                    '. Draft feedback only; firmware validates the catalog when saved.';
             }
         }
         return { count, valid: true, catalog };

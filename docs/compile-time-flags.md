@@ -944,6 +944,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/event_binding.cpp
   - src/app/event_binding.h
   - src/app/expr_binding.cpp
+  - src/app/external_data.cpp
+  - src/app/external_data.h
+  - src/app/external_data_collection.cpp
   - src/app/freetype_mono_font.cpp
   - src/app/freetype_mono_font.h
   - src/app/fs_indexed_store.cpp
@@ -1160,17 +1163,20 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ext_binding.h
   - src/app/external_data.cpp
   - src/app/external_data.h
+  - src/app/external_data_collection.cpp
   - src/app/external_data_config.cpp
   - src/app/external_data_config.h
   - src/app/mcp_device_identity.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/mcp_tools_pads.cpp
   - src/app/portal_components.cpp
+  - src/app/template_catalog.cpp
   - src/app/web_mcp.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
+  - src/app/widgets/template_widget.cpp
 - **HAS_FACE_WIDGET**
   - src/app/board_config.h
   - src/app/widgets/face_widget.cpp

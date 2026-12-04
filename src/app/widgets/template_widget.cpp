@@ -7,7 +7,11 @@
 #include "template_widget_metrics.h"
 #include "../item_binding.h"
 #include "../log_manager.h"
+#include "../ota_activity.h"
 #include "../pad_binding.h"
+#if HAS_EXTERNAL_DATA
+#include "../external_data.h"
+#endif
 #include "../screens/pad_screen.h"
 #include "../template_catalog_service.h"
 #include <esp_heap_caps.h>
@@ -403,7 +407,7 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
     node->font = spec.style.font_size ? pad_font_by_size(spec.style.font_size) : inherited;
     if (!node->font) node->font = inherited;
     if (spec.type == TemplateNodeType::Repeat) {
-        if (!spec.nested_field) {
+        if (!spec.nested_field && !spec.external_collection) {
             node->handle = list_source_acquire(spec.source);
             if (!node->handle) state->failure = "Template allocation error";
         }
@@ -556,6 +560,7 @@ void poll_sources(State* state, Node* node, lv_obj_t* parent) {
         const char* error = nullptr;
         JsonArrayConst items;
         const bool nested = node->spec->nested_field != nullptr;
+        const bool external = node->spec->external_collection;
         ListSourceState status;
         ItemFrame* owner = nullptr;
         if (nested) {
@@ -577,6 +582,44 @@ void poll_sources(State* state, Node* node, lv_obj_t* parent) {
                     error = "Nested collection data is invalid";
                 }
             }
+        } else if (external) {
+#if HAS_EXTERNAL_DATA
+            if (ota_activity_is_active()) {
+                poll_sources(state, node->children, parent);
+                continue;
+            }
+            const auto external_state = external_data_collection_state(
+                node->spec->external_name, &revision, &error);
+            status = external_state == ExternalDataCollectionState::Ready ? ListSourceState::Ready :
+                     external_state == ExternalDataCollectionState::Loading ? ListSourceState::Loading :
+                     ListSourceState::Error;
+            if (node->have_revision && revision == node->revision && node->status == status) {
+                poll_sources(state, node->children, parent);
+                continue;
+            }
+            if (node->have_revision && revision == node->revision &&
+                node->status == ListSourceState::Error && status == ListSourceState::Ready) {
+                status = ListSourceState::Error;
+                error = node->text;
+                poll_sources(state, node->children, parent);
+                continue;
+            }
+            if (status == ListSourceState::Ready) {
+                if (!external_data_collection_build(node->spec->external_name,
+                        node->spec->external_path, node->spec->external_objects,
+                        node->spec->external_window_path, node->spec->external_window_from,
+                        node->spec->external_offset, node->spec->external_limit,
+                        node->spec->source, revision, &next, &error)) {
+                    status = ListSourceState::Error;
+                    LOGW("Template", "%s: external collection %s failed: %s",
+                         state->id, node->spec->external_name,
+                         error ? error : "collection build failed");
+                }
+            }
+#else
+            status = ListSourceState::Error;
+            error = "External data is unavailable";
+#endif
         } else {
             status = list_source_read(node->handle, &next, &revision, &error);
             if (next) items = next->items();
@@ -594,6 +637,7 @@ void poll_sources(State* state, Node* node, lv_obj_t* parent) {
             node->snapshot = next;
             if (previous) previous->release();
         }
+        if (next) items = next->items();
         node->revision = revision;
         node->status = status;
         node->have_revision = true;

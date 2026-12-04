@@ -870,6 +870,26 @@ int main(int argc, char** argv) {
         expect(!std::strcmp(value, "invalid"), "fractional epoch uses fallback");
         binding_template_resolve("[expr:datetime(0,\"%H:%M\",\"Not/AZone\")|invalid]", value, sizeof(value));
         expect(!std::strcmp(value, "invalid"), "invalid timezone uses fallback");
+        binding_template_resolve("[expr:datetime(\"2026-12-03T13:45\",\"%H:%M\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "13:45"), "offset-free ISO time retains wall time");
+        binding_template_resolve("[expr:datetime(\"2024-02-29T23:30:00-02:00\",\"%F %R\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "2024-03-01 01:30"), "ISO offset crosses day boundary");
+        binding_template_resolve("[expr:datetime(\"2024-07-01T12:00Z\",\"%H:%M\",\"Europe/Amsterdam\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "14:00"), "ISO instant applies daylight saving");
+        binding_template_resolve("[expr:datetime(\"2024-10-27T02:30:00+02:00\",\"%H:%M\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "00:30"), "first repeated local hour keeps its offset");
+        binding_template_resolve("[expr:datetime(\"2024-10-27T02:30:00+01:00\",\"%H:%M\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "01:30"), "second repeated local hour keeps its offset");
+        for (const char* input : {
+                 "[expr:datetime(\"2023-02-29T12:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T24:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00+24:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00\",\"%H:%M\",\"UTC\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00\",\"%z\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00:00.1Z\")|invalid]"}) {
+            binding_template_resolve(input, value, sizeof(value));
+            expect(!std::strcmp(value, "invalid"), "invalid or ambiguous ISO time uses fallback");
+        }
 #if HAS_PSRAM
         binding_template_resolve("[expr:datetime([item:created_at])|missing]", value, sizeof(value));
         expect(!std::strcmp(value, "missing"), "unavailable nested timestamp uses fallback");

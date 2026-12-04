@@ -141,7 +141,7 @@ bool binding_value_scalar_json_preview(JsonVariantConst value, char* out, size_t
 #endif
 
 #if HAS_EXTERNAL_DATA
-static JsonVariantConst select_json_path(JsonVariantConst value, const char* path) {
+JsonVariantConst binding_value_select_json_value(JsonVariantConst value, const char* path) {
     if (!path) return JsonVariantConst();
     const char* token = path;
     if (strcmp(path, ".") == 0) token += 1;
@@ -175,7 +175,7 @@ bool binding_value_select_json(JsonVariantConst value, const char* path,
                                char* out, size_t out_len) {
     if (!path || !out || !out_len) return false;
     out[0] = '\0';
-    value = select_json_path(value, path);
+    value = binding_value_select_json_value(value, path);
     if (value.is<JsonObjectConst>() || value.is<JsonArrayConst>()) {
         if (measureJson(value) >= out_len) return false;
         return serializeJson(value, out, out_len) < out_len;
@@ -246,7 +246,7 @@ static void inspect_child(JsonObject output, const char* path, JsonString name,
 bool binding_value_inspect_json(JsonVariantConst root, const char* path,
                                 size_t offset, JsonObject result) {
     if (!path || strlen(path) >= CONFIG_JSON_PATH_MAX_LEN || strpbrk(path, ";[]|")) return false;
-    JsonVariantConst value = select_json_path(root, path);
+    JsonVariantConst value = binding_value_select_json_value(root, path);
     if (value.isNull()) return false;
     inspect_value(result, value);
     size_t count = 0;
