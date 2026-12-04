@@ -1319,8 +1319,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/action_run_context.cpp
   - src/app/action_run_context.h
   - src/app/actions/ha_service_action.cpp
-  - src/app/binding_value.cpp
-  - src/app/binding_value.h
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
@@ -1335,7 +1333,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/darkroom_timer/test_strip.cpp
   - src/app/device_classes/darkroom_timer/test_strip.h
   - src/app/device_classes/shutter_tester/mcp/mcp_tools_shutter.cpp
-  - src/app/external_data.cpp
   - src/app/external_data.h
   - src/app/external_data_config.cpp
   - src/app/ha_service.cpp

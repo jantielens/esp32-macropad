@@ -739,7 +739,6 @@ bool external_data_get_stat(const char* name, const char* key, char* out, size_t
     return written >= 0 && static_cast<size_t>(written) < out_len;
 }
 
-#if HAS_MCP
 ExternalDataInspectResult external_data_inspect(const char* name, const char* path,
                                                size_t offset, JsonObject result) {
     if (!mutex) return EXTERNAL_DATA_INSPECT_UNAVAILABLE;
@@ -780,7 +779,6 @@ ExternalDataInspectResult external_data_inspect(const char* name, const char* pa
     xSemaphoreGive(mutex);
     return status;
 }
-#endif
 
 void external_data_write_status(JsonArray output, const ExternalDataConfig& config, bool include_url) {
     const bool locked = mutex && xSemaphoreTake(mutex, pdMS_TO_TICKS(20)) == pdTRUE;

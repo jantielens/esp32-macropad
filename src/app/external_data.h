@@ -16,6 +16,7 @@ bool external_data_config_valid(const ExternalDataConfig& config);
 #if HAS_MCP
 bool external_data_parse_update(JsonObjectConst input, ExternalDataSourceUpdate& update);
 bool external_data_apply_update(ExternalDataConfig& config, const ExternalDataSourceUpdate& update);
+#endif
 enum ExternalDataInspectResult {
     EXTERNAL_DATA_INSPECT_OK,
     EXTERNAL_DATA_INSPECT_BUSY,
@@ -25,7 +26,6 @@ enum ExternalDataInspectResult {
 };
 ExternalDataInspectResult external_data_inspect(const char* name, const char* path,
                                                size_t offset, JsonObject result);
-#endif
 void external_data_init(const ExternalDataConfig& config);
 void external_data_configure(const ExternalDataConfig& config);
 bool external_data_get_value(const char* name, const char* path, char* out, size_t out_len);

@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Browse cached external data as a tree and copy bindings for individual values
+  from **Connectivity > External Data**.
+  See [live data sources](docs/user/pads/data-sources.md#read-external-json).
 * Support independently inherited font families and whole-pixel sizes in
   Template containers, labels, and buttons. Select an uploaded font ID or
   Montserrat; unavailable fonts fall back to the nearest built-in bitmap size.

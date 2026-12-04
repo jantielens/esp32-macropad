@@ -420,6 +420,7 @@ The [device power API](docs/dev/web-portal.md#device-power-control) includes:
 | `GET`, `POST`, `DELETE` | `/api/component/voice-notes/...` | Manage recordings, transcripts, and summaries when Voice Notes is enabled; see the [portal API](docs/dev/web-portal.md#voice-notes-api). |
 | `GET` | `/api/images?file=/images/name.png` | Authenticated local JPEG/PNG preview for [pad backgrounds](docs/user/pads/appearance.md#set-a-pad-background-image); see the [image API](docs/dev/web-portal.md#image-library). |
 | `GET` | `/api/bindings` | Discover binding schemes, named composition support, runtime safety bounds and UTF-8 input byte limits; see the [binding metadata API](docs/dev/web-portal.md#get-apibindings). |
+| `GET` | `/api/external-data` | Inspect cached external JSON values and binding paths; see [external data inspection](docs/dev/web-portal.md#external-data-inspection). |
 | `GET`, `POST` | `/api/templates` | Read or replace the complete Template widget catalog without rebooting; pad exports retain template IDs but not the catalog. See the [Template widget guide](docs/user/widgets/template.md). |
 | `GET`, `POST` | `/api/component/named-colors/config` | Read or replace device-wide named literal colors; references use `[color:name]`. See [named colors](docs/user/pads/appearance.md#reuse-named-colors). |
 | `GET`, `POST` | `/api/component/{pad-defaults,button-defaults,fonts}/config` | Read appearance defaults or replace only the selected section's overrides; see the [defaults API](docs/dev/web-portal.md#pad-and-button-defaults-api). |

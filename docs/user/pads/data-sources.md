@@ -36,6 +36,15 @@ Use the source in a label or widget binding:
 [ext:weather;daily.weather_code.1;%.0f|No data]
 ```
 
+Under **Browse data**, expand a source and its objects or arrays to see cached
+values and bindings. Select the **Copy binding** icon beside a value, then paste
+it into a button or widget. Each expanded node loads its immediate children;
+large arrays can take longer. Expand the source again to reload the view;
+browsing does not fetch the provider. A stale source shows its last successful
+data. Array bindings use
+zero-based positions, which can refer to different items if the source reorders
+the array. Keys that cannot be represented in a binding cannot be expanded.
+
 In the pad editor, open **Binding tools > Edit binding...** and select
 **External Data** from source selection (**Change source** for an existing value).
 Select a configured source, then enter a JSON path or choose a source statistic.
@@ -89,7 +98,8 @@ keeps both the current and replacement snapshots. TLS, the response buffer, and
 the worker stack use additional memory.
 
 Saved URLs are visible in the portal and configuration API. Without portal
-authentication, anyone with access to the device can read them. Avoid using
+authentication, anyone with access to the device can read them and inspect
+cached external data. Avoid using
 sensitive tokens or API keys. Edit the JSON to change or rename a source, and
 remove an entry to delete it. Changes apply without reboot. HTTP exposes URLs
 and data in transit; use HTTPS where possible.

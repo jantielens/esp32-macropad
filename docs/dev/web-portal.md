@@ -1416,6 +1416,23 @@ not every authentication failure, redirect, or early error response is instrumen
 
 ## REST API Reference
 
+### External data inspection
+
+`GET /api/external-data?source=<name>&path=<path>&offset=<offset>` inspects
+cached external JSON when `HAS_EXTERNAL_DATA` is enabled. Portal authentication
+applies. `source` is required; `path` defaults to the root (`.`) and `offset`
+defaults to zero. Paths follow the external binding rules and offsets are
+integers from 0 to 16384.
+
+The response includes the source state, availability, age when available,
+and the selected value's type. Objects and arrays return up to eight children,
+each with a key, type, value or size, and a `bindable` flag. Bindable paths
+include `path`; long strings and keys may be marked truncated. `next_offset`
+indicates another page. Each request reads the current cached snapshot, which
+can change between pages. An unavailable source returns `available: false`;
+invalid parameters or paths return `400`, an unknown source returns `404`,
+and a busy or unavailable inspector returns `503`.
+
 ### Device Power Control
 
 | Method | Path | Description |

@@ -66,6 +66,9 @@ void web_portal_routes_register_all(AsyncWebServer* server) {
 
 static const char* const core_preflight_paths[] = {
 	"/api/config",
+#if HAS_EXTERNAL_DATA
+	"/api/external-data",
+#endif
 	"/api/info",
 	"/api/bindings",
 #if HAS_HA_LIVE
@@ -231,6 +234,9 @@ void web_portal_register_routes(AsyncWebServer* server) {
 
 		server->on("/api/config", HTTP_DELETE, handleDeleteConfig);
 
+#if HAS_EXTERNAL_DATA
+		server->on("/api/external-data", HTTP_GET, handleGetExternalData);
+#endif
 		server->on("/api/info", HTTP_GET, handleGetVersion);
 		server->on("/api/bindings", HTTP_GET, handleGetBindings);
 #if HAS_HA_LIVE

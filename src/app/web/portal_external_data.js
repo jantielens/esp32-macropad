@@ -166,6 +166,156 @@ window.init_external_data_fragment = function () {
     const status = document.getElementById('external-data-status');
     const message = document.getElementById('external-data-message');
     const save = document.getElementById('external-data-save');
+    const browser = document.getElementById('external-data-browser');
+    const browserMessage = document.getElementById('external-data-browser-message');
+    let browserSources = '';
+
+    function renderBrowser(sources) {
+        const names = JSON.stringify(sources.map(source => source.name));
+        if (names === browserSources) return;
+        browserSources = names;
+        browser.replaceChildren();
+        browserMessage.textContent = '';
+        if (!sources.length) {
+            browser.textContent = 'No sources configured.';
+            return;
+        }
+
+        function row(parent, source, item, signal) {
+            const container = item.type === 'object' || item.type === 'array';
+            const line = document.createElement('div');
+            line.className = 'external-data-node';
+            const label = document.createElement('span');
+            label.textContent = item.key + (item.key_truncated ? '…' : '');
+            line.appendChild(label);
+            if (container && item.path !== undefined) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                const children = document.createElement('div');
+                children.className = 'external-data-children';
+                summary.textContent = label.textContent + ' (' + item.size + ' ' +
+                    (item.type === 'array' ? 'items' : 'fields') + ')';
+                details.append(summary, children);
+                details.addEventListener('toggle', () => {
+                    if (details.open && !children.childElementCount) load(children, source, item.path, 0, signal);
+                });
+                line.replaceChildren(details);
+            } else if (container) {
+                line.append(' (' + item.size + ' ' + (item.type === 'array' ? 'items' : 'fields') + ')');
+            } else {
+                line.classList.add('external-data-leaf');
+                const value = document.createElement('code');
+                value.textContent = item.type === 'string' ? JSON.stringify(item.value) : String(item.value ?? 'null');
+                if (item.value_truncated) value.textContent += '…';
+                line.appendChild(value);
+            }
+            if (!container && item.bindable && item.path !== undefined) {
+                const binding = '[ext:' + source + (item.path ? ';' + item.path : '') + ']';
+                const token = document.createElement('code');
+                token.textContent = binding;
+                const copy = document.createElement('button');
+                copy.type = 'button';
+                copy.className = 'btn btn-outline-secondary btn-sm external-data-copy';
+                copy.setAttribute('aria-label', 'Copy binding for ' + item.key);
+                copy.title = 'Copy binding';
+                copy.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" ' +
+                    'stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false">' +
+                    '<rect x="5" y="5" width="9" height="9" rx="1"></rect>' +
+                    '<path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"></path></svg>';
+                copy.addEventListener('click', async () => {
+                    try {
+                        await copyTextToClipboard(binding);
+                        browserMessage.textContent = 'Binding copied.';
+                    } catch (error) {
+                        browserMessage.textContent = 'Could not copy binding: ' + error.message;
+                    }
+                });
+                line.append(token, copy);
+            } else if (!item.bindable) {
+                const warning = document.createElement('small');
+                warning.className = 'ms-2 text-muted';
+                warning.textContent = item.type === 'null' ? 'Null values cannot be bound.' : 'This path cannot be bound or expanded.';
+                line.appendChild(warning);
+            }
+            parent.appendChild(line);
+        }
+
+        async function load(parent, source, path, offset, signal) {
+            const pending = document.createElement('p');
+            pending.className = 'small';
+            pending.textContent = 'Loading...';
+            parent.appendChild(pending);
+            try {
+                while (true) {
+                    const query = new URLSearchParams({ source, path, offset: String(offset) });
+                    const response = await fetch('/api/external-data?' + query, { cache: 'no-store', signal });
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.message || error.error || 'Inspection failed (HTTP ' + response.status + ').');
+                    }
+                    const data = await response.json();
+                    if (signal.aborted || !parent.isConnected) return;
+                    if (!data.available) {
+                        throw new Error('No cached data available' + (data.error ? ': ' + data.error : '.'));
+                    }
+                    if (offset === 0 && path === '.') {
+                        const state = document.createElement('p');
+                        state.className = 'small';
+                        state.textContent = 'Cached data: ' + data.state +
+                            (data.age_seconds !== undefined ? ', last success ' + data.age_seconds + ' seconds ago' : '') +
+                            (data.error ? ' — ' + data.error : '');
+                        parent.insertBefore(state, pending);
+                    }
+                    if (Array.isArray(data.children)) {
+                        data.children.forEach(item => row(parent, source, item, signal));
+                    } else if (path === '.' && offset === 0) {
+                        row(parent, source, { ...data, key: 'Value', path: '', bindable: data.type !== 'null' }, signal);
+                    } else {
+                        throw new Error('The cached data changed. Reopen the source to refresh.');
+                    }
+                    if (data.next_offset === undefined) break;
+                    if (!Number.isSafeInteger(data.next_offset) || data.next_offset <= offset || data.next_offset > 16384) {
+                        throw new Error('Invalid data page. Reopen the source to refresh.');
+                    }
+                    offset = data.next_offset;
+                }
+                pending.remove();
+            } catch (error) {
+                if (signal.aborted || !parent.isConnected) return;
+                pending.textContent = 'Could not load data: ' + error.message + ' ';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn btn-outline-secondary btn-sm';
+                retry.textContent = 'Retry';
+                retry.addEventListener('click', () => {
+                    pending.remove();
+                    load(parent, source, path, offset, signal);
+                });
+                pending.appendChild(retry);
+            }
+        }
+
+        sources.forEach(source => {
+            const details = document.createElement('details');
+            let controller;
+            const summary = document.createElement('summary');
+            const children = document.createElement('div');
+            children.className = 'external-data-children';
+            summary.textContent = 'Data source: ' + source.name;
+            details.appendChild(summary);
+            details.addEventListener('toggle', () => {
+                controller?.abort();
+                if (details.open) {
+                    while (details.children.length > 1) details.lastChild.remove();
+                    controller = new AbortController();
+                    children.replaceChildren();
+                    details.appendChild(children);
+                    load(children, source.name, '.', 0, controller.signal);
+                }
+            });
+            browser.appendChild(details);
+        });
+    }
 
     function render(sources) {
         status.replaceChildren();
@@ -189,6 +339,7 @@ window.init_external_data_fragment = function () {
         const config = await response.json();
         if (!Array.isArray(config.external_data)) throw new Error('External data is unavailable.');
         render(config.external_data);
+        renderBrowser(config.external_data);
         if (updateEditor) {
             editor.value = JSON.stringify(config.external_data.map(function (source) {
                 return { name: source.name, url: source.url, refresh_seconds: source.refresh_seconds };
@@ -226,6 +377,7 @@ window.init_external_data_fragment = function () {
                 body: JSON.stringify({ external_data: sources })
             });
             if (!response.ok) throw new Error('Save failed. Check source names, URLs, intervals, and device availability.');
+            browserSources = '';
             await refresh(false).catch(function (error) {
                 status.textContent = error.message;
             });

@@ -183,7 +183,6 @@ bool binding_value_select_json(JsonVariantConst value, const char* path,
     return binding_value_scalar_json(value, out, out_len);
 }
 
-#if HAS_MCP
 #include "pad_config.h"
 static constexpr size_t INSPECT_PAGE_SIZE = 8;
 static constexpr size_t INSPECT_TEXT_BYTES = 96;
@@ -277,7 +276,6 @@ bool binding_value_inspect_json(JsonVariantConst root, const char* path,
         result["next_offset"] = offset + INSPECT_PAGE_SIZE;
     return true;
 }
-#endif
 #endif
 
 enum class Length { NONE, HH, H, L, LL, J, Z, T, LONG_DOUBLE };
