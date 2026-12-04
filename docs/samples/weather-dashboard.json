@@ -80,10 +80,10 @@
                       "source": "weather",
                       "path": "hourly",
                       "layout": "parallel",
-                      "window": {"from": "current.time", "count": 6},
+                      "window": {"from": "current.time", "order_by": "time", "count": 6},
                       "fields": {
-                        "id": {"path": "time", "type": "string"},
-                        "time": {"path": "time", "type": "string"},
+                        "id": {"path": "time", "type": "integer"},
+                        "time": {"path": "time", "type": "integer"},
                         "temperature": {"path": "temperature_2m", "type": "number"},
                         "rain": {"path": "precipitation_probability", "type": "number"}
                       }
@@ -116,12 +116,21 @@
                 "height": 68,
                 "style": {"gap": 8},
                 "children": [
-                  {"type": "label", "text": "[ext:weather;daily.time.0;%s|--]\n[expr:threshold([ext:weather;daily.weather_code.0],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12, "text_align": "center"}},
-                  {"type": "label", "text": "[ext:weather;daily.time.1;%s|--]\n[expr:threshold([ext:weather;daily.weather_code.1],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12, "text_align": "center"}},
-                  {"type": "label", "text": "[ext:weather;daily.time.2;%s|--]\n[expr:threshold([ext:weather;daily.weather_code.2],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12, "text_align": "center"}}
+                  {"type": "column", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12}, "children": [
+                    {"type": "label", "text": "[expr:datetime([ext:weather;daily.time.0],\"%Y-%m-%d\",\"UTC\")|--] UTC", "style": {"text_align": "center"}},
+                    {"type": "label", "text": "[expr:threshold([ext:weather;daily.weather_code.0],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"text_align": "center"}}
+                  ]},
+                  {"type": "column", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12}, "children": [
+                    {"type": "label", "text": "[expr:datetime([ext:weather;daily.time.1],\"%Y-%m-%d\",\"UTC\")|--] UTC", "style": {"text_align": "center"}},
+                    {"type": "label", "text": "[expr:threshold([ext:weather;daily.weather_code.1],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"text_align": "center"}}
+                  ]},
+                  {"type": "column", "style": {"padding": 8, "font_size": 14, "background": "#14263A", "radius": 12}, "children": [
+                    {"type": "label", "text": "[expr:datetime([ext:weather;daily.time.2],\"%Y-%m-%d\",\"UTC\")|--] UTC", "style": {"text_align": "center"}},
+                    {"type": "label", "text": "[expr:threshold([ext:weather;daily.weather_code.2],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]", "style": {"text_align": "center"}}
+                  ]}
                 ]
               },
-              {"type": "label", "text": "Open-Meteo / [ext:weather;.@state|waiting] / observed [ext:weather;current.time|--] / cache [ext:weather;.@age;%.0f|--] s", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
+              {"type": "label", "text": "Open-Meteo / [ext:weather;.@state|waiting] / observed [expr:datetime([ext:weather;current.time],\"%Y-%m-%d %H:%M\")|--] / cache [ext:weather;.@age;%.0f|--] s", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
             ]
           }
         },
@@ -156,7 +165,7 @@
                   {"type": "box", "width": "[expr:clamp([ext:weather;current.relative_humidity_2m],0,100);%.0f]%", "height": 6, "style": {"background": "#86BFFF", "radius": 3}}
                 ]
               },
-              {"type": "label", "text": "[ext:weather;daily.time.0|--]", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
+              {"type": "label", "text": "[expr:datetime([ext:weather;daily.time.0],\"%Y-%m-%d\",\"UTC\")|--] UTC", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
               {"type": "label", "text": "Open-Meteo / [ext:weather;.@state|waiting]", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
             ]
           }

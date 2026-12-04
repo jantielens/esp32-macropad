@@ -7,6 +7,7 @@
 #include <stddef.h>
 struct ExternalDataSnapshot;
 struct ListSourceDescriptor;
+struct ListSourceField;
 class ListSourceSnapshot;
 enum class ExternalDataCollectionState : uint8_t { Loading, Ready, Error };
 
@@ -42,7 +43,8 @@ bool external_data_collection_build(const char* name, const char* path, bool obj
                                     size_t offset, size_t limit,
                                     const ListSourceDescriptor* schema,
                                     uint32_t expected_revision,
-                                    ListSourceSnapshot** output, const char** error);
+                                    ListSourceSnapshot** output, const char** error,
+                                    const ListSourceField* order_field = nullptr);
 #endif
 void external_data_write_status(JsonArray output, const ExternalDataConfig& config,
                                 bool include_url = true);

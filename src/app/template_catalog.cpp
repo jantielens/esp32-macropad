@@ -761,9 +761,11 @@ private:
         {
             Path path(*this, ".window");
             JsonObjectConst window = definition["window"].as<JsonObjectConst>();
-            if (window.isNull() || !keys(window, "offset", "from", "count")) return false;
+            if (window.isNull() || !keys(window, "offset", "from", "count", "order_by")) return false;
             if (window.containsKey("offset") == window.containsKey("from"))
                 return reject("invalid_source", "Window requires exactly one of offset or from");
+            if (window.containsKey("order_by") && !window.containsKey("from"))
+                return reject("invalid_source", "Window order_by requires from");
             if (!window["count"].is<unsigned>() || !window["count"].as<unsigned>() ||
                 window["count"].as<unsigned>() > LIST_SOURCE_MAX_ITEMS) {
                 Path count_path(*this, ".count");
@@ -827,8 +829,13 @@ private:
             if (!mapping_path || !external_path(mapping_path, false) || !type_name)
                 return reject("invalid_source", "Invalid external field mapping");
             ListSourceFieldType type;
+            bool integer = false;
             if (!strcmp(type_name, "string")) type = ListSourceFieldType::String;
             else if (!strcmp(type_name, "number")) type = ListSourceFieldType::Number;
+            else if (!strcmp(type_name, "integer")) {
+                type = ListSourceFieldType::Number;
+                integer = true;
+            }
             else if (!strcmp(type_name, "boolean")) type = ListSourceFieldType::Boolean;
             else if (!strcmp(type_name, "scalar")) type = ListSourceFieldType::Scalar;
             else return reject("invalid_source", "External fields must be scalar");
@@ -841,20 +848,40 @@ private:
             const char* field_name = copy_text(key.c_str(), key.size(),
                                                LIST_SOURCE_MAX_FIELD_BYTES, true);
             if (!field_name) return false;
-            result.external_fields[field_count++] = {
-                field_name, "External JSON field", type, optional, nullptr, 0, mapping_path
-            };
             if (!strcmp(field_name, "id")) {
-                if (type != ListSourceFieldType::String || optional)
-                    return reject("invalid_source", "External item id must be a required string");
+                if ((!integer && type != ListSourceFieldType::String) || optional)
+                    return reject("invalid_source", "External item id must be a required string or integer");
+                type = ListSourceFieldType::String;
                 have_id = true;
             }
+            result.external_fields[field_count++] = {
+                field_name, "External JSON field", type, optional, nullptr, 0, mapping_path, integer
+            };
         }
         if (!have_id) {
             Path fields_path(*this, ".fields");
-            return reject("invalid_source", "External collection schema requires a string id field");
+            return reject("invalid_source", "External collection schema requires an id field");
         }
         result.external_field_count = field_count;
+        if (result.external_window_from) {
+            JsonObjectConst window = definition["window"].as<JsonObjectConst>();
+            const char* order_name = "id";
+            if (window.containsKey("order_by")) {
+                Path path(*this, ".window.order_by");
+                order_name = copy_string(window["order_by"], LIST_SOURCE_MAX_FIELD_BYTES, true);
+                if (!order_name) return false;
+            }
+            for (uint8_t i = 0; i < field_count; ++i) {
+                if (!strcmp(result.external_fields[i].name, order_name))
+                    result.external_order_field = &result.external_fields[i];
+            }
+            if (!result.external_order_field || result.external_order_field->optional ||
+                (!result.external_order_field->external_integer &&
+                 result.external_order_field->type != ListSourceFieldType::String))
+                return reject("invalid_source", "Window order_by must name a required string or integer field");
+            if (!window.containsKey("order_by") && result.external_order_field->external_integer)
+                return reject("invalid_source", "Integer rolling windows require order_by");
+        }
         char token[192];
         const int length = snprintf(token, sizeof(token), "[ext:%s;%s]",
                                     result.external_name, result.external_path);

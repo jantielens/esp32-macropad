@@ -609,7 +609,8 @@ void poll_sources(State* state, Node* node, lv_obj_t* parent) {
                         node->spec->external_path, node->spec->external_objects,
                         node->spec->external_window_path, node->spec->external_window_from,
                         node->spec->external_offset, node->spec->external_limit,
-                        node->spec->source, revision, &next, &error)) {
+                        node->spec->source, revision, &next, &error,
+                        node->spec->external_order_field)) {
                     status = ListSourceState::Error;
                     LOGW("Template", "%s: external collection %s failed: %s",
                          state->id, node->spec->external_name,

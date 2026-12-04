@@ -66,7 +66,7 @@ For live external data, use the
 [weather dashboard catalog](../../samples/weather-dashboard.json). Configure an
 External Data source named `weather` with the current, hourly, and daily fields
 shown in this
-[Open-Meteo forecast URL](https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=Etc%2FGMT-1&timeformat=iso8601&forecast_days=2),
+[Open-Meteo forecast URL](https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=UTC&timeformat=unixtime&forecast_days=3),
 then save the catalog and select **Weather studio** in your Template
 button. Back up or merge your existing catalog first: saving this standalone
 sample replaces it.
@@ -76,21 +76,20 @@ size. It shows compact conditions from 180 by 140 pixels, adds a summary at
 280 by 240, and selects the full dashboard at 520 by 580. Below the compact
 size, content may not fit. The full view shows humidity and a three-day outlook, and reports the
 provider observation time and cache state. The next-hours repeat selects six
-timestamps beginning at the first forecast timestamp at or after `current.time`.
+instants beginning at the first forecast timestamp at or after `current.time`.
 It maps the parallel `hourly.time`, `temperature_2m`, and
-`precipitation_probability` arrays into typed item fields. The example URL
-uses fixed CET (UTC+1) through `timezone=Etc%2FGMT-1`. The IANA name uses
-the reversed sign: `GMT-1` means UTC+1. Times and stable IDs remain unambiguous
-year-round, but do not switch to CEST (UTC+2) in summer. Change latitude and
-longitude for another location. If your source already uses UTC, replace its
-`timezone=UTC` parameter and save it under **Connectivity > External Data**;
-updating the catalog alone does not change the source timezone. The rolling
-selection uses provider timestamps, not the device clock. With local timestamps
-that omit an offset, repeated fall-back hours are ambiguous and duplicate IDs
-make the collection unavailable; spring-forward hours absent from the source
-remain absent. `from` uses lexical string ordering, so configure the source to
-provide consistently formatted timestamps in UTC or a fixed-offset timezone
-for reliable selection and identity. Forecast temperatures display one decimal
+`precipitation_probability` arrays into typed item fields. The source URL uses
+UTC Unix seconds for unambiguous identity and selection. Set the device timezone
+to `Europe/Brussels` or `Europe/Berlin` to display hourly and observation times
+in CET or CEST. During the autumn clock change, two distinct instants can both
+display `02:00`; their IDs remain different. During the spring change, the
+skipped local hour does not appear. The three daily summaries are labeled UTC
+because the provider aggregates them over UTC days, not local days.
+
+Change latitude and longitude for another location. Save the updated URL under
+**Connectivity > External Data**; updating the catalog does not update the
+source. The rolling selection uses the provider's observation time, not the
+device clock. Forecast temperatures display one decimal
 place rather than exposing floating-point representation noise. Each forecast
 row includes a bar on a fixed -20 to 40 C scale. Temperatures outside that
 range remain visible as numbers while their bars stop at the scale's edge. See
@@ -138,18 +137,29 @@ item, for example `[item:metric.events]`; that field must be declared as a
 typed child collection by its source. Nested repeats are limited to three
 levels. Repeats may be children of rows, columns, and overlays. A scroll
 viewport must be a definite-height column; keep its header outside the viewport.
-Each item needs a stable string `id`, unique within its collection. Items render
-in source order. Missing or duplicate IDs reject the complete source snapshot;
+Each item needs a stable `id`, unique within its collection. Registered sources
+use string IDs; external mappings may also declare integer IDs, which are
+converted to decimal strings. Items render in source order. Missing or duplicate
+IDs reject the complete source snapshot;
 nested identity follows the ancestor IDs and the local item ID. Reordering or
 changing unrelated item values keeps matching renderer objects where possible.
 
 An external JSON collection can be used as a repeat source with an explicit
 typed schema and a bounded window. `layout` is `objects` for an array of objects
 or `parallel` for an object containing same-length arrays. Each field maps a
-source `path` to `string`, `number`, `boolean`, or `scalar`; `id` must be a
-required string. `window` requires exactly one `offset` or `from` plus a
-`count` from 1 to 20. `from` names a string timestamp in the same response and
-selects from the first item ID at or after that anchor. For example:
+source `path` to `string`, `integer`, `number`, `boolean`, or `scalar`; `id`
+must be a required string or integer. Integers must be JSON integer values
+from -9223372036854775808 through 9223372036854775807, inclusive; numeric
+strings, fractions and out-of-range values are rejected. Integer IDs become
+canonical decimal strings without loss, for example `-42` or `0`. Map an
+integer separately if it is also needed as a numeric item field.
+
+`window` requires exactly one `offset` or `from` plus a `count` from 1 to 20.
+For `from`, `order_by` names a required mapped string or integer field, and
+`from` names a same-typed anchor path in the same response. The first ordering
+value greater than or equal to the anchor starts the window. Without `order_by`,
+the existing behavior compares string IDs. Integer-ID rolling windows must
+specify `order_by`. For example:
 
 ```json
 {
@@ -158,18 +168,35 @@ selects from the first item ID at or after that anchor. For example:
     "source": "weather",
     "path": "hourly",
     "layout": "parallel",
-    "window": {"from": "current.time", "count": 6},
+    "window": {"from": "current.time", "order_by": "time", "count": 6},
     "fields": {
-      "id": {"path": "time", "type": "string"},
-      "time": {"path": "time", "type": "string"},
+      "id": {"path": "time", "type": "integer"},
+      "time": {"path": "time", "type": "integer"},
       "temperature": {"path": "temperature_2m", "type": "number"},
       "rain": {"path": "precipitation_probability", "type": "number"}
     }
   },
   "as": "hour",
-  "item": {"type": "label", "text": "[item:hour.time]"}
+  "item": {"type": "label", "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]"}
 }
 ```
+
+The source must provide items in ascending ordering-field order for a
+chronological rolling window. Selection scans in source order; it neither
+sorts nor verifies that order. The selected items are consecutive, even if a
+later ordering value is below the anchor. Strings use bytewise lexical
+comparison, so use consistently formatted values. The anchor and ordering
+values encountered during the search must have the declared type and range.
+String anchors and ordering values cannot contain NUL characters. Selected
+ordering values and IDs must also be valid. Missing or invalid values fail the
+collection rather than being skipped.
+
+For Unix-second instants, `datetime()` formats numeric values in the device
+timezone when no timezone is supplied. Numeric values must be exactly
+representable integers between -9007199254740991 and 9007199254740991 and
+fit the platform `time_t` range. Offset-free local timestamp strings cannot
+distinguish a repeated daylight-saving hour; use unambiguous instants for IDs
+and ordering, and format them separately for display.
 
 The explicit window selects at most `count` entries; it does not change the
 20-item source limit or authorize implicit tail truncation. Mismatched parallel

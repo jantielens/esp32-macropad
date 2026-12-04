@@ -71,6 +71,7 @@ struct TemplateNode {
     const char* external_name = nullptr;
     const char* external_path = nullptr;
     const char* external_window_path = nullptr;
+    const ListSourceField* external_order_field = nullptr;
     size_t external_offset = 0;
     uint8_t external_limit = 0;
     bool external_objects = false;

@@ -25,8 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 * Support bounded Template repeats over external JSON object arrays and
-  parallel arrays, with typed item fields and stable IDs. Add a weather
-  dashboard sample with rolling forecasts and temperature bars.
+  parallel arrays, with typed item fields, stable string or integer IDs, and
+  rolling windows ordered independently of identity. Add a weather dashboard
+  sample with device-local forecast times, UTC daily summaries, and temperature
+  bars.
   See the [Template widget guide](docs/user/widgets/template.md).
 * Format supported ISO timestamp strings with `datetime()` expressions,
   preserving offset-free wall times and converting offset-bearing timestamps

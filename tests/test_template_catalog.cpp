@@ -410,6 +410,30 @@ TEST(TemplateCatalog, ExternalCollectionDefinitionsRequireBoundedTypedStableIds)
     oversized.replace(oversized.find(R"("count":6)"), strlen(R"("count":6)"), R"("count":21)");
     EXPECT_FALSE(prepared(catalog(R"({"id":"external","name":"External","view":{"type":"column","children":[)" +
                                   oversized + R"(]}})")));
+
+    std::string integer = repeat;
+    integer.replace(integer.find(R"("from":"current.time")"), strlen(R"("from":"current.time")"),
+                    R"("from":"current.time","order_by":"time")");
+    integer.replace(integer.find(R"("id":{"path":"time","type":"string"})"),
+                    strlen(R"("id":{"path":"time","type":"string"})"),
+                    R"("id":{"path":"key","type":"integer"},"time":{"path":"time","type":"integer"})");
+    const auto wrap = [](const std::string& value) {
+        return catalog(R"({"id":"external","name":"External","view":{"type":"column","children":[)" +
+                       value + R"(]}})");
+    };
+    EXPECT_TRUE(prepared(wrap(integer)));
+    std::string invalid = integer;
+    invalid.replace(invalid.find(R"("order_by":"time")"), strlen(R"("order_by":"time")"),
+                    R"("order_by":"temperature")");
+    EXPECT_FALSE(prepared(wrap(invalid)));
+    invalid = integer;
+    invalid.replace(invalid.find(R"(,"order_by":"time")"), strlen(R"(,"order_by":"time")"), "");
+    EXPECT_FALSE(prepared(wrap(invalid)));
+    invalid = integer;
+    invalid.replace(invalid.find(R"("time":{"path":"time","type":"integer"})"),
+                    strlen(R"("time":{"path":"time","type":"integer"})"),
+                    R"("time":{"path":"time","type":"integer","optional":true})");
+    EXPECT_FALSE(prepared(wrap(invalid)));
 }
 
 TEST(TemplateCatalog, NestedRepeatsValidateAndVisitAncestorScopes) {

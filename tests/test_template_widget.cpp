@@ -9,6 +9,7 @@
 #include "ext_binding.h"
 #include "binding_value.h"
 #include "external_data.h"
+#include "time_service.h"
 #include "ota_activity.h"
 #include "swipe_config.h"
 #include "template_catalog_service.h"
@@ -218,6 +219,12 @@ lv_obj_t* label(lv_obj_t* root, const char* text) {
         if (auto* found = label(lv_obj_get_child(root, i), text)) return found;
     return nullptr;
 }
+void labels(lv_obj_t* root, const char* text, std::vector<lv_obj_t*>& result) {
+    if (lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), text))
+        result.push_back(root);
+    for (unsigned i = 0; i < lv_obj_get_child_count(root); ++i)
+        labels(lv_obj_get_child(root, i), text, result);
+}
 int top(lv_obj_t* object) { lv_area_t bounds; lv_obj_get_coords(object, &bounds); return bounds.y1; }
 
 class TemplateWidget : public ::testing::Test {
@@ -268,6 +275,7 @@ protected:
         runtime_variable_set("status", "Ready");
     }
     void TearDown() override {
+        EXPECT_TRUE(time_service_set_timezone("UTC"));
         fail_allocations = false;
         fail_after = SIZE_MAX;
         template_catalog_service_reset_for_test();
@@ -618,22 +626,22 @@ TEST_F(TemplateWidget, LabelOverflowPoliciesHandleLongAndShortContent) {
 }
 
 TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
+    ASSERT_TRUE(time_service_set_timezone("Europe/Brussels"));
+    constexpr int64_t first_hour = 1796252400;
+    constexpr int64_t first_day = 1796256000;
     weather_data.clear();
-    weather_data["current"]["time"] = "2026-12-03T12:45";
+    weather_data["current"]["time"] = first_hour + 12 * 3600 + 45 * 60;
     weather_data["current"]["temperature_2m"] = 6.6;
     weather_data["current"]["relative_humidity_2m"] = 88;
     weather_data["current"]["weather_code"] = 3;
-    weather_data["timezone"] = "Etc/GMT-1";
+    weather_data["timezone"] = "UTC";
     for (unsigned hour = 0; hour < 48; ++hour) {
-        char timestamp[24];
-        snprintf(timestamp, sizeof(timestamp), "2026-12-%02uT%02u:00",
-                 hour < 24 ? 3u : 4u, hour % 24);
-        weather_data["hourly"]["time"].add(timestamp);
+        weather_data["hourly"]["time"].add(first_hour + hour * 3600);
         weather_data["hourly"]["temperature_2m"].add(hour == 13 ? 6.7000003 : 6 + int(hour) % 4);
         weather_data["hourly"]["precipitation_probability"].add(20 + hour);
     }
     for (unsigned day = 0; day < 3; ++day) {
-        weather_data["daily"]["time"].add(std::string("2026-12-0") + char('3' + day));
+        weather_data["daily"]["time"].add(first_day + day * 86400);
         weather_data["daily"]["weather_code"].add(day == 1 ? 71 : 61);
     }
     weather_state = "healthy";
@@ -666,8 +674,10 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
         if (full) {
             TemplateWidgetMetrics repeat_metrics;
             ASSERT_TRUE(template_widget_metrics_snapshot(&repeat_metrics));
-            EXPECT_NE(consumer.find("2026-12-03\nRain"), nullptr);
-            EXPECT_NE(consumer.find("2026-12-04\nSnow"), nullptr);
+            EXPECT_NE(consumer.find("2026-12-03 UTC"), nullptr);
+            EXPECT_NE(consumer.find("2026-12-04 UTC"), nullptr);
+            EXPECT_NE(consumer.find("Rain"), nullptr);
+            EXPECT_NE(consumer.find("Snow"), nullptr);
             EXPECT_NE(consumer.find("13:00"), nullptr)
                 << repeat_metrics.last_error << " at " << repeat_metrics.node_path;
             EXPECT_NE(consumer.find("6.7 C"), nullptr)
@@ -748,9 +758,8 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     auto* fifteen = consumer.find("15:00");
     ASSERT_NE(fourteen, nullptr);
     ASSERT_NE(fifteen, nullptr);
-    char time14[24], time15[24];
-    strlcpy(time14, weather_data["hourly"]["time"][14], sizeof(time14));
-    strlcpy(time15, weather_data["hourly"]["time"][15], sizeof(time15));
+    const int64_t time14 = weather_data["hourly"]["time"][14];
+    const int64_t time15 = weather_data["hourly"]["time"][15];
     const int temperature14 = weather_data["hourly"]["temperature_2m"][14];
     const int temperature15 = weather_data["hourly"]["temperature_2m"][15];
     const int rain14 = weather_data["hourly"]["precipitation_probability"][14];
@@ -795,12 +804,12 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     ++weather_revision;
     consumer.poll();
     EXPECT_NE(consumer.find("13:00"), nullptr);
-    weather_data["current"]["time"] = "2026-12-03T23:45";
+    weather_data["current"]["time"] = first_hour + 23 * 3600 + 45 * 60;
     ++weather_revision;
     consumer.poll();
     EXPECT_NE(consumer.find("00:00"), nullptr);
     EXPECT_EQ(consumer.find("13:00"), nullptr);
-    auto* status = consumer.find("Open-Meteo / stale / observed 2026-12-03T23:45 / cache 42 s");
+    auto* status = consumer.find("Open-Meteo / stale / observed 2026-12-03 23:45 / cache 42 s");
     ASSERT_NE(status, nullptr);
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(status, LV_PART_MAIN)), 0xfff5bb74u);
 
@@ -815,12 +824,9 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     EXPECT_TRUE(!binding_error || lv_obj_is_hidden(binding_error));
     weather_data["current"]["temperature_2m"] = 22.5;
     weather_data["current"]["weather_code"] = 0;
-    weather_data["current"]["time"] = "2026-12-03T12:45";
+    weather_data["current"]["time"] = first_hour + 12 * 3600 + 45 * 60;
     for (unsigned hour = 0; hour < 48; ++hour) {
-        char timestamp[24];
-        snprintf(timestamp, sizeof(timestamp), "2026-12-%02uT%02u:00",
-                 hour < 24 ? 3u : 4u, hour % 24);
-        weather_data["hourly"]["time"].add(timestamp);
+        weather_data["hourly"]["time"].add(first_hour + hour * 3600);
         weather_data["hourly"]["temperature_2m"].add(hour == 13 ? -25 : 0);
         weather_data["hourly"]["precipitation_probability"].add(0);
     }
@@ -832,6 +838,56 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     EXPECT_NE(consumer.find("13:00"), nullptr);
     weather_data.clear();
     ++weather_revision;
+}
+
+TEST_F(TemplateWidget, WeatherDashboardKeepsDistinctInstantsAcrossDst) {
+    ASSERT_TRUE(time_service_set_timezone("Europe/Brussels"));
+    std::ifstream input(TEMPLATE_WEATHER_STRESS, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    Fixture fixture(1024, 1024);
+    fixture.pad->hide();
+    lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_HIDDEN);
+    save_catalog(text);
+
+    constexpr int64_t fold = 1792886400;
+    weather_data["current"]["time"] = fold - 60;
+    weather_data["current"]["temperature_2m"] = 10;
+    weather_data["current"]["relative_humidity_2m"] = 60;
+    weather_data["current"]["weather_code"] = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        weather_data["hourly"]["time"].add(fold + i * 3600);
+        weather_data["hourly"]["temperature_2m"].add(10 + i);
+        weather_data["hourly"]["precipitation_probability"].add(i);
+    }
+    ++weather_revision;
+    Consumer consumer(600, 1024, "berlin_weather");
+    consumer.poll();
+    std::vector<lv_obj_t*> fold_labels;
+    labels(consumer.tile.obj, "02:00", fold_labels);
+    ASSERT_EQ(fold_labels.size(), 2u);
+    EXPECT_NE(fold_labels[0], fold_labels[1]);
+    EXPECT_NE(consumer.find("03:00"), nullptr);
+
+    weather_data["hourly"]["time"][0] = fold + 3600;
+    weather_data["hourly"]["time"][1] = fold;
+    ++weather_revision;
+    consumer.poll();
+    std::vector<lv_obj_t*> reordered;
+    labels(consumer.tile.obj, "02:00", reordered);
+    ASSERT_EQ(reordered.size(), 2u);
+    EXPECT_EQ(reordered[0], fold_labels[1]);
+    EXPECT_EQ(reordered[1], fold_labels[0]);
+
+    constexpr int64_t gap = 1774742400;
+    weather_data["current"]["time"] = gap - 60;
+    for (unsigned i = 0; i < 3; ++i)
+        weather_data["hourly"]["time"][i] = gap + i * 3600;
+    ++weather_revision;
+    consumer.poll();
+    EXPECT_NE(consumer.find("01:00"), nullptr);
+    EXPECT_EQ(consumer.find("02:00"), nullptr);
+    EXPECT_NE(consumer.find("03:00"), nullptr);
 }
 
 TEST_F(TemplateWidget, ExternalParallelCollectionsUseBoundedCoherentWindows) {
@@ -974,6 +1030,147 @@ TEST_F(TemplateWidget, ExternalParallelCollectionsUseBoundedCoherentWindows) {
     ++weather_revision;
     EXPECT_FALSE(external_data_collection_build("weather", "hourly", false, "current.time",
         true, 0, 4, &source, weather_revision, &snapshot, &error));
+}
+
+TEST_F(TemplateWidget, ExternalIntegerIdsAndOrderingAreIndependentAndChecked) {
+    static const ListSourceField fields[] = {
+        {"id", "ID", ListSourceFieldType::String, false, nullptr, 0, "key", true},
+        {"when", "When", ListSourceFieldType::Number, false, nullptr, 0, "when", true}
+    };
+    static const ListSourceDescriptor source{"[ext:weather;records]", "Records", fields, 2};
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":0,"records":[{"key":-9223372036854775808,"when":-1},{"key":9223372036854775807,"when":0},{"key":-2,"when":1}]})"));
+    ++weather_revision;
+    ListSourceSnapshot* snapshot = nullptr;
+    const char* error = nullptr;
+    const auto build = [&] {
+        return external_data_collection_build("weather", "records", true, "anchor", true, 0, 3,
+                                              &source, weather_revision, &snapshot, &error, &fields[1]);
+    };
+    ASSERT_TRUE(build()) << (error ? error : "");
+    ASSERT_EQ(snapshot->items().size(), 2u);
+    EXPECT_STREQ(snapshot->items()[0]["id"], "9223372036854775807");
+    EXPECT_STREQ(snapshot->items()[1]["id"], "-2");
+    snapshot->release();
+
+    weather_data["anchor"] = INT64_MIN;
+    ++weather_revision;
+    ASSERT_TRUE(build()) << (error ? error : "");
+    EXPECT_STREQ(snapshot->items()[0]["id"], "-9223372036854775808");
+    snapshot->release();
+
+    weather_data["records"][0]["when"] = INT64_MIN;
+    weather_data["records"][2]["when"] = INT64_MAX;
+    weather_data["anchor"] = INT64_MAX;
+    ++weather_revision;
+    ASSERT_TRUE(build()) << (error ? error : "");
+    ASSERT_EQ(snapshot->items().size(), 1u);
+    EXPECT_STREQ(snapshot->items()[0]["id"], "-2");
+    snapshot->release();
+    weather_data["anchor"] = INT64_MIN;
+    weather_data["records"][2]["key"] = INT64_MAX;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    EXPECT_NE(error, nullptr);
+    weather_data["records"][2]["key"] = static_cast<uint64_t>(INT64_MAX) + 1;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["records"][2]["key"] = 1.5;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["records"][2]["key"] = "2";
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["records"][2]["key"] = true;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["records"][2]["key"] = -2;
+    weather_data["records"][1]["when"] = 1.0;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["records"][1]["when"] = 0;
+    weather_data["anchor"] = true;
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    weather_data["anchor"] = 0;
+    ++weather_revision;
+    change_weather_revision_on_root = true;
+    EXPECT_FALSE(build());
+
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":0,"records":[{"key":-9223372036854775809,"when":0}]})"));
+    ++weather_revision;
+    EXPECT_FALSE(build());
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":9223372036854775808,"records":[{"key":1,"when":0}]})"));
+    ++weather_revision;
+    EXPECT_FALSE(build());
+}
+
+TEST_F(TemplateWidget, ExternalStringOrderingCanDifferFromId) {
+    static const ListSourceField fields[] = {
+        {"id", "ID", ListSourceFieldType::String, false, nullptr, 0, "key"},
+        {"when", "When", ListSourceFieldType::String, false, nullptr, 0, "when"}
+    };
+    static const ListSourceDescriptor source{"[ext:weather;records]", "Records", fields, 2};
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":"b","records":[{"key":"z","when":"a"},{"key":"x","when":"b"},{"key":"y","when":"c"}]})"));
+    ++weather_revision;
+    ListSourceSnapshot* snapshot = nullptr;
+    const char* error = nullptr;
+    ASSERT_TRUE(external_data_collection_build("weather", "records", true, "anchor", true, 0, 2,
+                                              &source, weather_revision, &snapshot, &error, &fields[1]))
+        << (error ? error : "");
+    ASSERT_EQ(snapshot->items().size(), 2u);
+    EXPECT_STREQ(snapshot->items()[0]["id"], "x");
+    EXPECT_STREQ(snapshot->items()[1]["id"], "y");
+    snapshot->release();
+
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":"b\u0000z","records":[{"key":"x","when":"b"}]})"));
+    ++weather_revision;
+    EXPECT_FALSE(external_data_collection_build("weather", "records", true, "anchor", true, 0, 2,
+                                               &source, weather_revision, &snapshot, &error, &fields[1]));
+    EXPECT_NE(error, nullptr);
+    EXPECT_EQ(snapshot, nullptr);
+
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":"b","records":[{"key":"z","when":"a\u0000z"},{"key":"x","when":"b"}]})"));
+    ++weather_revision;
+    EXPECT_FALSE(external_data_collection_build("weather", "records", true, "anchor", true, 0, 2,
+                                               &source, weather_revision, &snapshot, &error, &fields[1]));
+    EXPECT_NE(error, nullptr);
+    EXPECT_EQ(snapshot, nullptr);
+}
+
+TEST_F(TemplateWidget, ExternalOrderingKeepsIndependentIdsOnRefreshAndReorder) {
+    const std::string text = R"({"schema":2,"templates":[{"id":"ordered","name":"Ordered","view":{"type":"column","children":[{"type":"repeat","source":{"source":"weather","path":"records","layout":"objects","window":{"from":"anchor","order_by":"when","count":2},"fields":{"id":{"path":"key","type":"integer"},"when":{"path":"when","type":"integer"}}},"as":"row","item":{"type":"label","text":"[item:row.id]"}}]}}]})";
+    ASSERT_FALSE(deserializeJson(weather_data,
+        R"({"anchor":10,"records":[{"key":1,"when":10},{"key":2,"when":20},{"key":3,"when":30}]})"));
+    ++weather_revision;
+    Fixture fixture(400, 400);
+    save_catalog(text);
+    Consumer consumer(300, 300, "ordered");
+    consumer.poll();
+    auto* one = consumer.find("1");
+    auto* two = consumer.find("2");
+    ASSERT_NE(one, nullptr);
+    ASSERT_NE(two, nullptr);
+    weather_data["records"][0]["key"] = 2;
+    weather_data["records"][0]["when"] = 20;
+    weather_data["records"][1]["key"] = 1;
+    weather_data["records"][1]["when"] = 10;
+    ++weather_revision;
+    consumer.poll();
+    EXPECT_EQ(consumer.find("1"), one);
+    EXPECT_EQ(consumer.find("2"), two);
+    EXPECT_LT(top(two), top(one));
+    weather_data["anchor"] = 25;
+    ++weather_revision;
+    consumer.poll();
+    EXPECT_EQ(consumer.find("1"), nullptr);
+    EXPECT_EQ(consumer.find("2"), nullptr);
+    EXPECT_NE(consumer.find("3"), nullptr);
 }
 
 TEST_F(TemplateWidget, ExternalObjectCollectionsMapReorderedObjectsAndExplicitBoundaries) {

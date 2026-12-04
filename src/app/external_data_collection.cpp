@@ -6,12 +6,33 @@
 #include "list_source.h"
 #include "ota_activity.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace {
 
+bool valid_order_value(JsonVariantConst value, bool integer) {
+    if (integer) return value.is<int64_t>();
+    if (!value.is<const char*>()) return false;
+    const JsonString text = value.as<JsonString>();
+    return text.c_str() && !memchr(text.c_str(), '\0', text.size());
+}
+
 bool add_value(JsonObject output, const ListSourceField& field, JsonVariantConst value) {
     if (value.isNull()) return field.optional;
+    if (field.external_integer) {
+        if (!value.is<int64_t>()) return false;
+        if (!strcmp(field.name, "id")) {
+            char text[21];
+            const int length = snprintf(text, sizeof(text), "%" PRId64, value.as<int64_t>());
+            if (length < 0 || static_cast<size_t>(length) >= sizeof(text)) return false;
+            output[field.name] = JsonString(text, static_cast<size_t>(length), JsonString::Copied);
+        } else {
+            output[field.name] = value;
+        }
+        return true;
+    }
     if (value.is<const char*>()) {
         const JsonString text = value.as<JsonString>();
         output[field.name] = JsonString(text.c_str(), text.size(), JsonString::Copied);
@@ -38,7 +59,8 @@ bool external_data_collection_build(const char* name, const char* path, bool obj
                                     size_t offset, size_t limit,
                                     const ListSourceDescriptor* schema,
                                     uint32_t expected_revision,
-                                    ListSourceSnapshot** output, const char** error) {
+                                    ListSourceSnapshot** output, const char** error,
+                                    const ListSourceField* order_field) {
     if (output) *output = nullptr;
     if (error) *error = nullptr;
     if (!name || !path || !schema || !schema->fields || !schema->field_count ||
@@ -111,27 +133,32 @@ bool external_data_collection_build(const char* name, const char* path, bool obj
 
     if (valid && window_from) {
         const JsonVariantConst anchor = binding_value_select_json_value(root, window_path);
-        const ListSourceField* id_field = list_source_field(schema, "id");
-        if (!anchor.is<const char*>()) {
+        if (!order_field) order_field = list_source_field(schema, "id");
+        size_t order_index = schema->field_count;
+        for (size_t i = 0; i < schema->field_count; ++i)
+            if (&schema->fields[i] == order_field) order_index = i;
+        if (!order_field || order_index == schema->field_count || order_field->optional ||
+            (!order_field->external_integer && order_field->type != ListSourceFieldType::String)) {
             valid = false;
-            failure = "external rolling window start is unavailable or not text";
-        } else if (!id_field || id_field->type != ListSourceFieldType::String) {
+            failure = "invalid external rolling window ordering field";
+        } else if (!valid_order_value(anchor, order_field->external_integer)) {
             valid = false;
-            failure = "external collection requires a string id field";
+            failure = "external rolling window anchor is invalid";
         } else {
             size_t first = row_count;
-            const size_t id_index = static_cast<size_t>(id_field - schema->fields);
             for (size_t index = 0; index < row_count; ++index) {
                 const JsonVariantConst row = objects ? rows[index] : JsonVariantConst();
-                const JsonVariantConst id =
-                    mapped_value(row, arrays, *id_field, static_cast<uint8_t>(id_index),
+                const JsonVariantConst order =
+                    mapped_value(row, arrays, *order_field, static_cast<uint8_t>(order_index),
                                  index, objects);
-                if (!id.is<const char*>()) {
+                if (!valid_order_value(order, order_field->external_integer)) {
                     valid = false;
-                    failure = "external collection id is missing or not text";
+                    failure = "external rolling window ordering value is invalid";
                     break;
                 }
-                if (strcmp(id.as<const char*>(), anchor.as<const char*>()) >= 0) {
+                if (order_field->external_integer
+                        ? order.as<int64_t>() >= anchor.as<int64_t>()
+                        : strcmp(order.as<const char*>(), anchor.as<const char*>()) >= 0) {
                     first = index;
                     break;
                 }
@@ -170,6 +197,8 @@ bool external_data_collection_build(const char* name, const char* path, bool obj
                 valid = false;
                 failure = value.isNull()
                     ? "external collection required field is missing or null"
+                    : field.external_integer
+                    ? "external collection integer field has the wrong type or range"
                     : "external collection field could not be copied";
                 break;
             }

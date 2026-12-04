@@ -31,6 +31,7 @@ struct ListSourceField {
     const ListSourceField* item_fields = nullptr;
     uint8_t item_field_count = 0;
     const char* external_path = nullptr;
+    bool external_integer = false;
 };
 
 class ListSourceSnapshot;
