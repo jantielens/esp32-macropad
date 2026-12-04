@@ -263,7 +263,15 @@ TEST(TemplateCatalog, BindingAndLayoutExamples) {
     EXPECT_TRUE(prepared(catalog(definition("x", valid_node))));
     for (const char* node : {
              R"({"type":"column","children":[{"type":"box","height":2,"style":{"background":"#xyzxyz"}}]})",
-             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":13}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":0}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":1.5}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":-1}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":null}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font":"Invalid"}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font":"@other"}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font":""}}]})",
+             R"({"type":"column","children":[{"type":"label","text":"x","style":{"font":"a\u0000b"}}]})",
+             R"({"type":"column","children":[{"type":"box","height":2,"style":{"font":"@builtin"}}]})",
              R"({"type":"column","children":[{"type":"label","text":"x","style":{"radius":-1}}]})",
              R"({"type":"column","children":[{"type":"box","height":2,"style":{"text_color":"#ffffff"}}]})",
              R"({"type":"column","children":[{"type":"label","text":"[health:heap_free"}]})",
@@ -273,9 +281,14 @@ TEST(TemplateCatalog, BindingAndLayoutExamples) {
              R"({"type":"column","children":[{"type":"repeat","source":"[health:metrics]","item":{"type":"column","children":[{"type":"label","text":"x","height":"fill"}]}}]})"}) {
         EXPECT_FALSE(prepared(catalog(definition("x", node)))) << node;
     }
-    for (unsigned font : {12u, 14u, 18u, 24u, 32u, 36u}) {
+    for (unsigned font : {1u, 13u, 36u, 65535u, 65536u}) {
         const std::string node = R"({"type":"column","children":[{"type":"label","text":"x","style":{"font_size":)" +
             std::to_string(font) + "}}]}";
+        EXPECT_EQ(prepared(catalog(definition("x", node))), font <= 65535) << font;
+    }
+    for (const char* font : {"@builtin", "my-font_1"}) {
+        const std::string node = R"({"type":"column","style":{"font":")" + std::string(font) +
+            R"("},"children":[{"type":"label","text":"x"}]})";
         EXPECT_TRUE(prepared(catalog(definition("x", node)))) << font;
     }
     for (unsigned depth : {5u, 6u}) {

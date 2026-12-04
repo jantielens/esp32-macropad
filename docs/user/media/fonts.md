@@ -70,6 +70,14 @@ A numeric multiplier such as `font_metrics:2` is another option.
 Neither changes glyph size or fixes a label wider than its button.
 Different sizes/metrics create additional font instances; reuse combinations.
 
+Template containers and text controls can override family and size
+independently. An explicit Template `font_size` inherits the family; it no
+longer forces Montserrat. Use `"font": "@builtin"` in the Template style object
+to select Montserrat explicitly. See [Template widget](../widgets/template.md)
+for the JSON syntax and inheritance rules. Template font combinations use the
+existing font caches and add memory pressure, not a separate Template quota.
+The allocation warning above applies to them too.
+
 Bitmap text and failed TTF requests use the nearest builtin size among
 12, 14, 18, 24, 32, and 36, with ties upward and endpoint clamping.
 An unavailable selection remains saved; a fallback is not proof the uploaded

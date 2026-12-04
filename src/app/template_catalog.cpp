@@ -4,6 +4,7 @@
 
 #include "binding_template.h"
 #include "expr_binding.h"
+#include "font_store.h"
 #include "item_binding.h"
 #include "list_source.h"
 #include "pad_binding.h"
@@ -969,7 +970,7 @@ private:
         if (!value.is<JsonObjectConst>()) return reject("invalid_type", "Style must be an object");
         JsonObjectConst object = value.as<JsonObjectConst>();
         if (!keys(object, "padding", "gap", "align", "background", "border_color",
-                  "border_width", "radius", "text_color", "text_align", "font_size",
+                  "border_width", "radius", "text_color", "text_align", "font_size", "font",
                   result.type == TemplateNodeType::Button ? "pressed_background" : nullptr,
                   result.type == TemplateNodeType::Button ? "pressed_text_color" : nullptr)) return false;
         const bool container = result.type == TemplateNodeType::Row || result.type == TemplateNodeType::Column;
@@ -978,6 +979,7 @@ private:
         else if (!container && object.containsKey("align")) disallowed = "align";
         else if (result.type == TemplateNodeType::Box && object.containsKey("text_color")) disallowed = "text_color";
         else if (result.type == TemplateNodeType::Box && object.containsKey("font_size")) disallowed = "font_size";
+        else if (result.type == TemplateNodeType::Box && object.containsKey("font")) disallowed = "font";
         else if (result.type != TemplateNodeType::Label && result.type != TemplateNodeType::Button &&
                  object.containsKey("text_align")) disallowed = "text_align";
         if (disallowed) {
@@ -988,17 +990,23 @@ private:
         uint16_t padding = 0, gap = 0, border = 0, radius = 0, font = 0;
         if (!number(object, "padding", 32, padding) || !number(object, "gap", 32, gap) ||
             !number(object, "border_width", 8, border) || !number(object, "radius", 64, radius) ||
-            !number(object, "font_size", 36, font)) return false;
-        if (object.containsKey("font_size") && font != 12 && font != 14 && font != 18 &&
-            font != 24 && font != 32 && font != 36) {
+            !number(object, "font_size", UINT16_MAX, font)) return false;
+        if (object.containsKey("font_size") && !font) {
             Path path(*this, ".font_size");
-            return reject("invalid_property", "Unsupported font size");
+            return reject("invalid_property", "Font size must be positive");
+        }
+        if (object.containsKey("font")) {
+            Path path(*this, ".font");
+            result.style.font = copy_string(object["font"], FONT_NAME_MAX_LEN - 1, true);
+            if (!result.style.font) return false;
+            if (strcmp(result.style.font, "@builtin") && !font_store_validate_name(result.style.font))
+                return reject("invalid_property", "Invalid font ID");
         }
         result.style.padding = static_cast<uint8_t>(padding);
         result.style.gap = static_cast<uint8_t>(gap);
         result.style.border_width = static_cast<uint8_t>(border);
         result.style.radius = static_cast<uint8_t>(radius);
-        result.style.font_size = static_cast<uint8_t>(font);
+        result.style.font_size = font;
         if (!color(object, "background", true, source, item_scope, result.style.background) ||
             !color(object, "border_color", false, source, item_scope, result.style.border_color) ||
             !color(object, "text_color", false, source, item_scope, result.style.text_color) ||

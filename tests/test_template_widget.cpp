@@ -27,6 +27,12 @@
 #include <unordered_set>
 #include <vector>
 
+#if HAS_TTF_FONTS
+static const uint8_t template_font_fixture[] = {
+#include "fixtures/BebasNeue.inc"
+};
+#endif
+
 struct ExternalDataSnapshot {
     JsonDocument document;
     uint32_t revision = 0;
@@ -39,6 +45,7 @@ FakeIndexedStorage LittleFS;
 DeviceConfig device_config{};
 #endif
 size_t heap_caps_get_free_size(uint32_t) { return 1024 * 1024; }
+size_t heap_caps_get_largest_free_block(uint32_t) { return 1024 * 1024; }
 size_t heap_caps_get_minimum_free_size(uint32_t) { return 512 * 1024; }
 void template_discovery_init();
 bool template_reconcile_mqtt();
@@ -281,6 +288,10 @@ protected:
 #endif
         template_catalog_service_reset_for_test();
         LittleFS = {};
+#if HAS_TTF_FONTS
+        LittleFS.files["/fonts/test-font.ttf"] =
+            std::vector<uint8_t>(template_font_fixture, template_font_fixture + sizeof(template_font_fixture));
+#endif
         const auto text = catalog_text();
         LittleFS.files["/config/templates.json"] = std::vector<uint8_t>(text.begin(), text.end());
         template_catalog_service_init();
@@ -295,6 +306,8 @@ protected:
         change_weather_revision_on_root = false;
         event_x_offset = 0;
         fail_after = SIZE_MAX;
+        device_typography_init("@builtin", 0);
+        device_typography_fonts().clear();
         pending_pad = -1;
         destroy_on_navigation = show_on_navigation = nullptr;
         runtime_variable_set("status", "Ready");
@@ -304,6 +317,8 @@ protected:
         fail_allocations = false;
         fail_after = SIZE_MAX;
         template_catalog_service_reset_for_test();
+        device_typography_init("@builtin", 0);
+        device_typography_fonts().clear();
         for (auto& pad : configs) action_storage_clear(pad.action_storage);
         // The global variable/action stores intentionally outlive individual tests.
     }
@@ -1397,6 +1412,140 @@ TEST_F(TemplateWidget, ButtonLayoutsPreserveLabelStylesAndInheritedPressedColors
     EXPECT_FALSE(lv_obj_has_flag(surface, LV_OBJ_FLAG_CLICKABLE));
 #endif
 }
+
+TEST_F(TemplateWidget, FontSizesAndFamiliesInheritIndependently) {
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Fonts",
+        "view":{"type":"column","children":[
+          {"type":"label","text":"Default"},
+          {"type":"column","style":{"font_size":13},"children":[
+            {"type":"label","text":"Inherited"},
+            {"type":"label","text":"Builtin","style":{"font":"@builtin"}},
+            {"type":"label","text":"Missing","style":{"font":"missing"}},
+            {"type":"label","text":"Explicit","style":{"font":"test-font"}},
+            {"type":"label","text":"Explicit again","style":{"font":"test-font"}}
+          ]},
+          {"type":"column","style":{"font":"@builtin"},"children":[
+            {"type":"label","text":"Tie","style":{"font_size":21}},
+            {"type":"button","text":"Button","style":{"font_size":15}},
+            {"type":"label","text":"Smallest","style":{"font_size":1}},
+            {"type":"label","text":"Largest","style":{"font_size":65535}},
+            {"type":"label","text":"Broken","style":{"font":"bad","font_size":21}}
+          ]},
+          {"type":"column","style":{"font":"test-font"},"children":[
+            {"type":"label","text":"Child size","style":{"font_size":18}}
+          ]}
+        ]}}]})");
+    device_typography_init("test-font", 21);
+#if HAS_TTF_FONTS
+    LittleFS.files["/fonts/bad.ttf"] = {0, 1, 2, 3};
+#endif
+    Fixture fixture(320, 240);
+    auto font = [&](const char* text) -> const lv_font_t* {
+        lv_obj_t* object = fixture.find(text);
+        EXPECT_NE(object, nullptr) << text;
+        return object ? lv_obj_get_style_text_font(object, LV_PART_MAIN) : nullptr;
+    };
+    EXPECT_EQ(font("Default"), pad_resolve_font(LabelStyle{}, pad_get_scale_info().font_small));
+    EXPECT_EQ(font("Builtin"), &lv_font_montserrat_14);
+    EXPECT_EQ(font("Missing"), &lv_font_montserrat_14);
+    EXPECT_EQ(font("Tie"), &lv_font_montserrat_24);
+    EXPECT_EQ(font("Button"), &lv_font_montserrat_14);
+    EXPECT_EQ(font("Smallest"), &lv_font_montserrat_12);
+    EXPECT_EQ(font("Largest"), &lv_font_montserrat_36);
+    EXPECT_EQ(font("Broken"), &lv_font_montserrat_24);
+#if HAS_TTF_FONTS
+    LabelStyle inherited{};
+    inherited.font_size = 13;
+    EXPECT_EQ(font("Inherited"), pad_resolve_font(inherited, pad_get_scale_info().font_small));
+    EXPECT_NE(font("Inherited"), &lv_font_montserrat_14);
+    const lv_font_t* explicit_font = font("Explicit");
+    ASSERT_NE(explicit_font, nullptr);
+    EXPECT_NE(explicit_font, &lv_font_montserrat_14);
+    EXPECT_EQ(explicit_font->fallback, &lv_font_montserrat_14);
+    EXPECT_EQ(font("Explicit again"), explicit_font);
+    ASSERT_NE(font("Child size"), nullptr);
+    EXPECT_NE(font("Child size"), &lv_font_montserrat_18);
+    EXPECT_EQ(font("Child size")->fallback, &lv_font_montserrat_18);
+    lv_font_t* reference = lv_tiny_ttf_create_data_ex(template_font_fixture, sizeof(template_font_fixture),
+                                                       13, LV_FONT_KERNING_NORMAL, 16);
+    ASSERT_NE(reference, nullptr);
+    lv_font_glyph_dsc_t actual_glyph{}, reference_glyph{};
+    ASSERT_TRUE(lv_font_get_glyph_dsc(explicit_font, &actual_glyph, 'M', 0));
+    ASSERT_TRUE(lv_font_get_glyph_dsc(reference, &reference_glyph, 'M', 0));
+    EXPECT_EQ(actual_glyph.adv_w, reference_glyph.adv_w);
+    lv_font_glyph_release_draw_data(&actual_glyph);
+    lv_font_glyph_release_draw_data(&reference_glyph);
+    lv_tiny_ttf_destroy(reference);
+    const unsigned opens = LittleFS.opens["/fonts/test-font.ttf"];
+    fixture.pad->hide();
+    fixture.pad->evict();
+    fixture.pad->show();
+    fixture.pad->update();
+    fixture.settle();
+    EXPECT_NE(font("Explicit"), &lv_font_montserrat_14);
+    EXPECT_EQ(LittleFS.opens["/fonts/test-font.ttf"], opens + 1);
+#else
+    EXPECT_EQ(font("Inherited"), &lv_font_montserrat_14);
+    EXPECT_EQ(font("Explicit"), &lv_font_montserrat_14);
+    EXPECT_EQ(font("Child size"), &lv_font_montserrat_18);
+#endif
+}
+
+TEST_F(TemplateWidget, RepeatedTextInheritsContainerFont) {
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Repeated fonts",
+        "view":{"type":"column","style":{"font":"@builtin","font_size":21},"children":[
+          {"type":"repeat","source":"[health:metrics]","as":"metric",
+           "item":{"type":"label","text":"[item:metric.title]"}}
+        ]}}]})");
+    source_count = 1;
+    Fixture fixture(320, 240);
+    auto* label = fixture.find("Metric 01");
+    ASSERT_NE(label, nullptr);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_24);
+}
+
+#if HAS_TTF_FONTS
+TEST_F(TemplateWidget, ResponsiveFontLoadInterruptedByOtaRetriesAfterUpdate) {
+    Fixture fixture(200, 140);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"responsive","name":"Responsive",
+        "view":{"type":"column","style":{"font":"@builtin"},"children":[{"type":"label","text":"Narrow"}]},
+        "variants":[{"min_width":140,"view":{"type":"column","children":[{"type":"label","text":"Wide"}]}}]}]})");
+    device_typography_init("test-font", 0);
+    Consumer consumer(100, 80, "responsive");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Narrow"), nullptr);
+    LittleFS.read_hook = [](const char* path, size_t) {
+        if (strcmp(path, "/fonts/test-font.ttf")) return;
+        LittleFS.read_hook = nullptr;
+        EXPECT_TRUE(ota_activity_try_begin());
+        ota_activity_finish();
+    };
+    lv_obj_set_width(consumer.tile.obj, 160);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    auto* label = consumer.find("Wide");
+    ASSERT_NE(label, nullptr);
+    EXPECT_TRUE(lv_obj_is_visible(label));
+    EXPECT_NE(lv_obj_get_style_text_font(label, LV_PART_MAIN), pad_get_scale_info().font_small);
+}
+
+TEST_F(TemplateWidget, FontLoadInterruptedByOtaRetriesAfterUpdate) {
+    save_button_view(R"({"type":"label","text":"Retry","style":{"font":"test-font","font_size":13}})");
+    LittleFS.read_hook = [](const char* path, size_t) {
+        if (strcmp(path, "/fonts/test-font.ttf")) return;
+        LittleFS.read_hook = nullptr;
+        EXPECT_TRUE(ota_activity_try_begin());
+        ota_activity_finish();
+    };
+    Fixture fixture(320, 240);
+    fixture.settle();
+    auto* label = fixture.find("Retry");
+    ASSERT_NE(label, nullptr);
+    EXPECT_NE(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_14);
+    EXPECT_GE(LittleFS.opens["/fonts/test-font.ttf"], 2u);
+}
+#endif
 
 TEST_F(TemplateWidget, ButtonAllocationFailuresAndObjectBudgetReleaseEverything) {
     save_button_view(R"({"type":"button","text":"Go","height":44})");

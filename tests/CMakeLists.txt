@@ -55,6 +55,7 @@ endfunction()
 
 set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
     ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
     ${PROJECT_SOURCE_DIR}/src/app/item_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
@@ -1550,6 +1551,7 @@ set(TEMPLATE_WIDGET_TEST_SOURCES test_template_widget.cpp
     ${PROJECT_SOURCE_DIR}/src/app/widgets/template_config.cpp
     ${PROJECT_SOURCE_DIR}/src/app/widgets/widget.cpp
     ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
     ${PROJECT_SOURCE_DIR}/src/app/template_catalog_service.cpp
     ${PROJECT_SOURCE_DIR}/src/app/storage.cpp ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
     ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
@@ -1565,7 +1567,7 @@ set(TEMPLATE_WIDGET_TEST_SOURCES test_template_widget.cpp
     ${PROJECT_SOURCE_DIR}/src/app/action_dispatch.cpp ${PROJECT_SOURCE_DIR}/src/app/action_continuation.cpp
     ${PROJECT_SOURCE_DIR}/src/app/action_run_context.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp
     ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp)
-foreach(template_target test_template_widget test_template_widget_notouch)
+foreach(template_target test_template_widget test_template_widget_notouch test_template_widget_ttf)
 add_host_gtest(${template_target} ${TEMPLATE_WIDGET_TEST_SOURCES})
 target_include_directories(${template_target} BEFORE PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/template_widget ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
@@ -1584,6 +1586,7 @@ target_link_options(${template_target} PRIVATE -Wl,--gc-sections)
 target_link_libraries(${template_target} PRIVATE host_lvgl m pthread)
 endforeach()
 target_compile_definitions(test_template_widget_notouch PRIVATE HAS_TOUCH=0)
+target_compile_definitions(test_template_widget_ttf PRIVATE HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0)
 
 add_host_legacy_test(test_list_source_pads
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_pads.cpp

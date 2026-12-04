@@ -29,6 +29,7 @@ ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t, const char*)
     : snapshot_(nullptr), item_(), name_(nullptr), previous_(nullptr) {}
 ItemBindingScope::~ItemBindingScope() {}
 bool ota_activity_is_active() { return false; }
+uint32_t ota_activity_epoch() { return 0; }
 bool binding_template_display_resolution_active() { return false; }
 bool font_store_validate_name(const char* name) { return name && *name && strlen(name) < FONT_NAME_MAX_LEN; }
 uint8_t* font_store_load(const char* name, size_t& length) {

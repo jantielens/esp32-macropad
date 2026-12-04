@@ -26,6 +26,7 @@ bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) 
     return true;
 }
 bool ota_activity_is_active() { return false; }
+uint32_t ota_activity_epoch() { return 0; }
 static bool psram_available = true;
 static bool palette_allocation_checks = false;
 static bool palette_allocation_fails = false;

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+* Template `font_size` no longer forces Montserrat. It inherits the font family
+  from the enclosing container or device default. Add `"font": "@builtin"` to
+  retain Montserrat.
 * Remove Coffee Scale `tpl_N_*` and `template_count` bindings. Choose templates
   through the `[brew:templates]` List source and pass `[item:id]` to
   **Set brew template**. Remove the duplicate `brew:weight`,
@@ -24,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Support independently inherited font families and whole-pixel sizes in
+  Template containers, labels, and buttons. Select an uploaded font ID or
+  Montserrat; unavailable fonts fall back to the nearest built-in bitmap size.
+  See the [Template widget guide](docs/user/widgets/template.md) and
+  [font memory warning](docs/user/media/fonts.md#upload-a-font).
 * Add interactive Template buttons with text or a passive child layout.
   Route tap and long-tap gestures independently to the enclosing button's tap
   or hold action group, or neither, and pass static or bound `[event:value]`

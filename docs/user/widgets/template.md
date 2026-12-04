@@ -261,11 +261,12 @@ The `style` object supports:
 | `radius`       | Integer 0-64                                            | Render nodes         |
 | `text_color`   | `#RRGGBB` or a scalar binding                           | Labels and containers |
 | `text_align`   | `"left"`, `"center"`, or `"right"`                      | Labels and text-form buttons |
-| `font_size`    | 12, 14, 18, 24, 32, or 36                               | Labels and containers |
+| `font`         | Uploaded font ID or `"@builtin"`                         | Labels, buttons, and containers |
+| `font_size`    | Whole pixels from 1 to 65535                             | Labels, buttons, and containers |
 | `pressed_background` | `#RRGGBB`, `"transparent"`, or a scalar binding   | Buttons              |
 | `pressed_text_color` | `#RRGGBB` or a scalar binding                    | Buttons              |
 
-Buttons also accept `text_color` and `font_size`. Bindings are supported in
+Buttons also accept `text_color`. Bindings are supported in
 label and button `text`, button `value`, overlay child geometry, and
 `style.background`, `style.border_color`, and `style.text_color`. Use the normal binding syntax,
 including an optional fallback such as `[var:status|Ready]`. A repeat source
@@ -275,6 +276,23 @@ expressions and scalar bindings are not collection sources. Registered-source
 item fields must match the selected collection's declared fields. `empty_text`
 is static text, not a binding. Bindable strings and `empty_text` are limited to
 191 UTF-8 bytes each.
+
+Font family and size inherit independently from the enclosing container.
+Without either property, Template text uses the device-default family and
+the Template's small text role, including device base-size scaling.
+For example, set `"font": "my-font"` on a column and `"font_size": 21`
+on one label to change its size without changing its family. Use
+`"font": "@builtin"` to select Montserrat while inheriting the size.
+An explicit size alone now inherits the family instead of forcing Montserrat;
+add `"font": "@builtin"` to retain the previous appearance.
+
+Montserrat and unavailable or failed TrueType requests use the nearest built-in
+bitmap size (12, 14, 18, 24, 32, or 36), with ties rounded up and endpoints
+clamped. TrueType fonts use the requested pixel size. Each distinct cached
+family and size can consume additional memory. Font allocation can hang or
+crash the device, especially with large sizes or many combinations. See
+[Fonts and device typography](../media/fonts.md) for upload, caching, and
+recovery guidance.
 
 ### Add interactive buttons
 

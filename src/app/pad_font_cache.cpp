@@ -99,6 +99,7 @@ static bool font_correct_metrics(lv_font_t* font, const uint8_t* data, size_t le
 
 const lv_font_t* PadFontCache::resolve(const char* name, uint16_t size, const lv_font_t* fallback, float metrics) {
     if (!fallback || !font_store_validate_name(name) || ota_activity_is_active()) return fallback;
+    const uint32_t ota_epoch = ota_activity_epoch();
     if (!size) size = lv_font_get_line_height(fallback);
     Asset* asset = assets;
     while (asset && strcmp(asset->name, name) != 0) asset = asset->next;
@@ -113,6 +114,12 @@ const lv_font_t* PadFontCache::resolve(const char* name, uint16_t size, const lv
         asset->next = assets;
         assets = asset;
         asset->data = font_store_load(name, asset->length);
+        if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+            assets = asset->next;
+            heap_caps_free(asset->data);
+            delete asset;
+            return fallback;
+        }
         if (!asset->data) LOGW("Fonts", "Cache %p: '%s' unavailable; using automatic bitmap fallback", static_cast<void*>(this), name);
     }
     if (!asset->data) return fallback;
@@ -128,6 +135,7 @@ const lv_font_t* PadFontCache::resolve(const char* name, uint16_t size, const lv
         if (instance->asset == asset && instance->size == size && instance->fallback == fallback && instance->metrics == metrics)
             return instance->font ? instance->font : fallback;
     }
+    if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) return fallback;
     if (instance_limit && instance_count >= instance_limit) return fallback;
     Instance* instance = new (std::nothrow) Instance;
     if (!instance) {
@@ -158,6 +166,12 @@ const lv_font_t* PadFontCache::resolve(const char* name, uint16_t size, const lv
 #endif
     {
         instance->font = lv_tiny_ttf_create_data_ex(asset->data, asset->length, size, LV_FONT_KERNING_NORMAL, 16);
+    }
+    if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+        instances = instance->next;
+        if (instance->font) instance->destroy_font();
+        delete instance;
+        return fallback;
     }
     if (!instance->font) {
         LOGW("Fonts", "Cache %p: '%s' size=%u creation failed; using automatic bitmap fallback", static_cast<void*>(this), name, static_cast<unsigned>(size));

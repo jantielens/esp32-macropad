@@ -85,6 +85,8 @@ struct Node {
     lv_obj_t* object = nullptr;
     lv_obj_t* content_object = nullptr;
     const lv_font_t* font = nullptr;
+    const char* font_name = nullptr;
+    uint16_t font_size = 0;
     ListSourceHandle* handle = nullptr;
     ListSourceSnapshot* snapshot = nullptr;
     uint32_t revision = 0;
@@ -110,6 +112,7 @@ struct State {
     lv_obj_t* parent = nullptr;
     lv_obj_t* diagnostic = nullptr;
     const lv_font_t* font = nullptr;
+    PadFontCache* font_owner = nullptr;
     TemplateCatalogGeneration* generation = nullptr;
     const TemplateCatalog* catalog = nullptr;
     Node* root = nullptr;
@@ -126,6 +129,7 @@ struct State {
     char scroll_identity[640] = {};
     int32_t scroll = 0;
     uint32_t adopted = UINT32_MAX;
+    uint32_t ota_epoch = 0;
     uint16_t active_view = UINT16_MAX;
     bool has_buttons = false;
     TemplateCatalogState service_state = TemplateCatalogState::Initializing;
@@ -407,8 +411,13 @@ ItemFrame* find_item_frame(ItemFrame* scopes, const char* name) {
     return nullptr;
 }
 
-Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inherited,
+Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherited_name,
+            uint16_t inherited_size,
             ItemFrame* inherited_scopes = nullptr, const ItemFrameInit* item = nullptr) {
+    if (ota_activity_is_active() || ota_activity_epoch() != state->ota_epoch) {
+        state->failure = "Loading";
+        return nullptr;
+    }
     const TemplateNode* node_spec = template_catalog_node(state->catalog, index);
     if (!node_spec) {
         state->failure = "Template definition error";
@@ -445,8 +454,12 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
         node->item_scopes = inherited_scopes;
     }
     const auto& spec = *node->spec;
-    node->font = spec.style.font_size ? pad_font_by_size(spec.style.font_size) : inherited;
-    if (!node->font) node->font = inherited;
+    node->font_name = spec.style.font ? spec.style.font : inherited_name;
+    node->font_size = spec.style.font_size ? spec.style.font_size : inherited_size;
+    LabelStyle font_style{};
+    if (node->font_name) strlcpy(font_style.font_name, node->font_name, sizeof(font_style.font_name));
+    font_style.font_size = node->font_size;
+    node->font = pad_resolve_font(font_style, state->font, state->font_owner);
     if (spec.type == TemplateNodeType::Repeat) {
         if (!spec.nested_field && !spec.external_collection) {
             node->handle = list_source_acquire(spec.source);
@@ -532,7 +545,8 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const lv_font_t* inh
     Node** tail = &node->children;
     for (uint8_t child = 0; child < spec.child_count && !state->failure; ++child) {
         *tail = build(state, spec.children[child],
-                      node->content_object ? node->content_object : node->object, node->font,
+                      node->content_object ? node->content_object : node->object,
+                      node->font_name, node->font_size,
                       node->item_scopes);
         if (*tail) (*tail)->ancestor = node;
         if (*tail) tail = &(*tail)->next;
@@ -581,7 +595,7 @@ void reconcile_repeat_children(State* state, Node* repeat, JsonArrayConst items,
                 index,
                 repeat->spec->item_scope
             };
-            child = build(state, repeat->spec->children[0], parent, repeat->font,
+            child = build(state, repeat->spec->children[0], parent, repeat->font_name, repeat->font_size,
                           repeat->item_scopes, &item);
             structure_changed = true;
         }
@@ -1380,7 +1394,7 @@ void adopt(State* state) {
     if (strcmp(next_identity, state->scroll_identity)) state->scroll = 0;
     strlcpy(state->scroll_identity, next_identity, sizeof(state->scroll_identity));
     state->active_view = selected;
-    state->root = build(state, selected, state->parent, state->font);
+    state->root = build(state, selected, state->parent, nullptr, 0);
     state->layout_dirty = true;
     state->restore_scroll = true;
     if (state->failure) {
@@ -1394,7 +1408,9 @@ void adopt(State* state) {
 
 void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     State* state = get(runtime);
-    if (!state || !state->visible) return;
+    if (!state || !state->visible || ota_activity_is_active()) return;
+    const uint32_t ota_epoch = ota_activity_epoch();
+    state->ota_epoch = ota_epoch;
     MetricsScope metrics_scope(state);
     const char* id = reinterpret_cast<const char*>(config->data);
     if (strcmp(id, state->id)) {
@@ -1406,6 +1422,11 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
         state->failure_item_path[0] = 0;
     }
     adopt(state);
+    if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+        clear(state);
+        state->adopted = UINT32_MAX;
+        return;
+    }
     if (state->root && state->failure && !strcmp(state->failure, "Binding error")) {
         state->failure = nullptr;
         state->failure_detail[0] = 0;
@@ -1432,9 +1453,14 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
         identity(state->catalog, selected, next_identity, sizeof(next_identity), path, sizeof(path));
         if (strcmp(next_identity, state->scroll_identity)) state->scroll = 0;
         strlcpy(state->scroll_identity, next_identity, sizeof(state->scroll_identity));
-        state->root = build(state, selected, state->parent, state->font);
+        state->root = build(state, selected, state->parent, nullptr, 0);
         state->layout_dirty = true;
         state->restore_scroll = true;
+        if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+            clear(state);
+            state->adopted = UINT32_MAX;
+            return;
+        }
         if (state->failure) {
             clear(state);
             diagnostic(state, "Template allocation error");
@@ -1443,6 +1469,11 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     }
     if (!state->restore_scroll) remember_scroll(state);
     poll_sources(state, state->root, state->parent);
+    if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+        clear(state);
+        state->adopted = UINT32_MAX;
+        return;
+    }
     if (state->pressed && !press_sources_current(state->pressed)) cancel(state);
     const PadBinding* previous = nullptr;
     uint8_t previous_count = 0;
@@ -1534,7 +1565,8 @@ void create(lv_obj_t* parent, const WidgetConfig* config, const ScreenButtonConf
     set(runtime, state);
     state->parent = parent;
     state->diagnostic = message;
-    state->font = pad_typography_font(scale->font_small);
+    state->font = scale->font_small;
+    state->font_owner = runtime->font_owner;
     state->tile = reinterpret_cast<ButtonTile*>(reinterpret_cast<uint8_t*>(runtime) - offsetof(ButtonTile, widget_state));
     lv_obj_set_event_bubble(parent, true);
     lv_obj_set_gesture_bubble(parent, true);
