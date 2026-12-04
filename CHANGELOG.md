@@ -30,24 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Browse cached external data as a tree and copy bindings for individual values
   from **Connectivity > External Data**.
   See [live data sources](docs/user/pads/data-sources.md#read-external-json).
-* Support independently inherited font families and whole-pixel sizes in
-  Template containers, labels, and buttons. Select an uploaded font ID or
-  Montserrat; unavailable fonts fall back to the nearest built-in bitmap size.
-  See the [Template widget guide](docs/user/widgets/template.md) and
-  [font memory warning](docs/user/media/fonts.md#upload-a-font).
-* Add interactive Template buttons with text or a passive child layout.
-  Route tap and long-tap gestures independently to the enclosing button's tap
-  or hold action group, or neither, and pass static or bound `[event:value]`
-  data safely through asynchronous actions. Support pressed colors and the
-  device's configured button sounds. Make the weather sample's hourly
-  forecasts and current conditions interactive.
-  See the [Template widget guide](docs/user/widgets/template.md#add-interactive-buttons).
-* Support bounded Template repeats over external JSON object arrays and
-  parallel arrays, with typed item fields, stable string or integer IDs, and
-  rolling windows ordered independently of identity. Add a weather dashboard
-  sample with device-local forecast times, UTC daily summaries, and temperature
-  bars.
-  See the [Template widget guide](docs/user/widgets/template.md).
+* Add a reusable Template widget for responsive layouts, bounded repeats over
+  external JSON, interactive child buttons, and independently inherited
+  typography. Child buttons route gestures to the enclosing button's action
+  groups; layouts without child buttons retain whole-widget actions. Edit the
+  shared catalog in the portal, with authored-node limits checked per view and
+  across the catalog. See the [Template widget guide](docs/user/widgets/template.md).
 * Format supported ISO timestamp strings with `datetime()` expressions,
   preserving offset-free wall times and converting offset-bearing timestamps
   to the requested or device timezone.
@@ -105,12 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-* Limit touch actions to Template buttons in responsive views containing
-  authored button nodes, including hidden buttons and empty repeats.
-  Preserve full-widget tap and hold actions in views without button nodes.
-* Apply the Template authored-node limit independently to each base view and
-  responsive variant, while retaining the catalog-wide limit. Show per-view
-  and aggregate draft counts in the portal.
 * Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
   and **Named colors**. Combine typography selection and font management under
   **Display > Fonts and typography**; each defaults section saves only its own
@@ -132,8 +114,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-* Reduce recursive Template catalog parser stack usage to prevent boot-time
-  stack protection faults when loading deeply nested layouts.
 * Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
   background, respecting transparent and semi-transparent button backgrounds.
 * Reserve at least 4 KiB of internal RAM for each core's idle-task stack,
