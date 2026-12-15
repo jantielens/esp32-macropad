@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add generic Template drawing primitives, responsive square fitting, relative
+  drawing sizes, and inherited drawing colors. Include clock, target gauge,
+  and line chart examples in a combined copy-and-paste sample catalog.
+  See the [Template widget guide](docs/user/widgets/template.md).
 * Add an offline Template preview CLI that renders PNGs with host LVGL and
   watches catalog and fixture edits. Include a preview-only nested-collection
   example and [VS Code workflow](docs/user/widgets/template.md#preview-a-template-locally).
@@ -133,6 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Preserve the underlying error when a Template catalog upload fails instead of
+  reporting that the catalog is empty.
 * Reduce Template catalog validation stack usage by moving nested node traversal
   to a bounded PSRAM workspace.
 * Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual

@@ -65,11 +65,39 @@ a standalone schema-2 catalog, so saving it replaces the device's current
 catalog. Its event boxes are authored statically; it does not exercise nested
 collection data because the built-in sources do not provide calendar events.
 
+For all device-ready examples in one catalog, copy
+[all template samples](../../samples/template-all-samples.json). Saving it
+replaces the device's current catalog. It requires firmware with the 512-node
+catalog limit, drawing primitives, responsive sizing, and inherited drawing
+colors; back up or merge your existing catalog first.
+
 The [launcher, timer, and health catalog](../../samples/pad-launcher-timer-health.json)
 shows responsive layouts, pad navigation, timer actions, and live health values.
 It is also a complete catalog and replaces the saved catalog on upload. Its
 compact layouts are designed for content areas from 180 by 140 pixels; actual
-fit also depends on the device font and displayed values.
+fit also depends on the device font and displayed values. Larger health layouts
+show CPU on a gauge and internal RAM and PSRAM usage as bars.
+
+The [graphics catalog](../../samples/template-graphics.json) contains five analog
+clocks, a gauge with a target zone, and a supplied-point line chart. The clocks
+fit the largest square inside their available content area; the gauge scales its
+dial to the space between its labels. The gauge fits a 120 by 120 pixel content
+area with its demonstration values and built-in font; fit depends on the device
+font and displayed values. The chart stretches horizontally. These are complete catalogs: merge entries
+with your saved catalog before uploading if you want to retain existing entries.
+They require firmware with the drawing primitives and responsive sizing described below.
+
+The clocks use the device's local time; they require a synchronized clock.
+An unavailable numeric time binding produces a binding diagnostic rather than
+hands indicating a made-up time. The gauge uses runtime variables `temperature`
+and `target`, with demonstration defaults of 68 and 75. Replace these with
+your own bindings or set the variables with actions. Its example range is
+0-100. The line chart contains explicitly authored points and a deliberate gap;
+it does not collect samples or use Sparkline history.
+
+The clocks inherit the enclosing button's background and foreground colors.
+Their colored accents remain fixed; edit them if they lack contrast with your
+background.
 
 For **Pad launcher**, add a **Navigate to screen** Tap action to the enclosing
 button. Set its **Screen** to **Dynamic** and enter `[event:value]`. Each card
@@ -165,6 +193,21 @@ python3 tools/template-preview.py docs/samples/template-preview-nested.json \
   --output build/template-preview.png --watch
 ```
 
+For a fixed-time graphics preview, use:
+
+```bash
+python3 tools/template-preview.py docs/samples/template-graphics.json \
+  --id clock_classic --size 320x320 \
+  --fixtures docs/samples/template-graphics-fixtures.json \
+  --output build/template-clock-classic.png
+```
+
+Select `clock_modern`, `clock_station`, `clock_bauhaus`, `clock_aviation`,
+`gauge_target`, or `line_chart` with `--id` to render the other examples.
+The same fixtures can preview `device_health` from the launcher, timer, and
+health catalog. Edit the fixture strings to inspect different times and
+readings. This uses the production renderer, not a graphics mockup.
+
 Open the JSON and PNG side by side in VS Code. Save changes to the catalog or
 fixture file to rerender. The terminal reports errors; an existing PNG remains
 the last successful render and is stale until the next successful update. Stop
@@ -181,6 +224,10 @@ Fixtures are a JSON object with optional sections:
 * `variables`: string values for `[var:name]`
 * `values`: string values keyed by the parameter of the host's `health` and
   `timer` binding doubles, for example `"cpu": "37"`
+* `time`: fixed strings keyed by the exact `time` binding parameters, for
+  example `{"%H": "10", "%M": "08", "%S": "30"}`. Compound formats and
+  timezone-qualified parameters need their own entries. Values do not advance
+  or derive from one another; unprovided formats remain unavailable.
 * `collections`: arrays keyed by `[health:metrics]`, `[pad:pads]`, or the
   preview-only `[preview:groups]`. Supply `[]` for an empty source or
   `{"error": "Offline"}` to render its source-error state. When an error is
@@ -191,7 +238,7 @@ Fixtures are a JSON object with optional sections:
 An unprovided collection or invalid item fails the preview rather than
 pretending it is empty. The host uses built-in fonts and a neutral background;
 it does not simulate device fonts, panel rendering, touch, live MQTT, Home
-Assistant, or a real clock. Health and timer fixture keys share one namespace.
+Assistant, or a running clock. Health and timer fixture keys share one namespace.
 Other device-only bindings can resolve to their fallback or be unavailable.
 The host fixture's available schemes and sources differ from each board, so
 successful local validation does not replace a device save and visual check.
@@ -223,6 +270,10 @@ Supported nodes are:
 | `box`    | Fixed `height`                               | Zero only as an overlay child       |
 | `repeat` | Collection `source`, item scope `as`, and `item` | Static `empty_text`             |
 | `overlay` | Definite `height` and nonempty `children`      | Positioned children and repeats |
+| `line` | Two `points` | Drawing properties below |
+| `arc` | `center`, `radius`, `start`, and `sweep` | Drawing properties below |
+| `polygon` | 3-16 convex `points` | Drawing properties below |
+| `polyline` | 2-16 ordered `points` | Drawing properties below |
 
 Render nodes other than `repeat` accept `width`, `height`, `min_width`,
 `min_height`, `max_width`, and `style`. Width is `"fill"` or an integer from 1 to 4096.
@@ -234,6 +285,15 @@ applies only to fill-width children outside overlays. It does not apply to
 the root or fixed-width children.
 Fill height is supported only for a direct child of a definite-height column.
 It is not supported inside repeated items or within a scrollable content area.
+
+For a fill-width, fill-height child of a column, `aspect_ratio` sets a numeric
+width-to-height ratio from 0.01 to 100. The child fits inside its allocated
+slot without changing the slot's height or the space given to siblings. The
+column's `align` and `justify` position it within the slot. For example, an
+overlay with `"height": "fill", "aspect_ratio": 1` fits a square; `width`
+defaults to `"fill"`. Padding and borders are inside that fitted rectangle.
+Minimum dimensions still apply, and a fit that cannot satisfy them is a layout
+error. `max_width` limits the available width before fitting.
 
 A repeat expands each collection item into its `item` render node without
 adding a wrapper. The required `as` value names that item scope. Use
@@ -378,12 +438,13 @@ For a size that scales with the enclosing button's content area, set
 }
 ```
 
-`relative_to` is `"width"` or `"height"`; `scale` is a number greater than
-zero and at most 4. `min` and `max` are whole pixels from 1 to 4096, with
-`min` no greater than `max`. The requested size is the chosen content
+`relative_to` is `"width"` or `"height"` for the full Template content area.
+For a label directly inside an overlay, it can also be `"overlay"`, which uses
+the overlay's shorter inner dimension after padding and border. `scale` is
+greater than zero and at most 4. `min` and `max` are whole pixels from 1 to
+4096, with `min` no greater than `max`. The requested size is the chosen
 dimension multiplied by `scale`, rounded to the nearest pixel, and clamped to
-the bounds. Font size and family still inherit independently. The reference
-is the full Template content area, not the individual label or its parent.
+the bounds. Font size and family still inherit independently.
 
 The size changes when the content area changes, not when a binding's text
 changes. This keeps a timer stable while it counts, but does not guarantee text
@@ -521,7 +582,8 @@ existing controls remain available.
 
 The device limits a catalog to 128 KiB (131,072 bytes), 16 templates, 64 authored nodes in each
 view (the base view and every responsive variant are counted independently),
-and 256 authored nodes across the whole catalog, including all variants.
+and 512 authored nodes across the whole catalog, including all variants.
+Firmware with the older 256-node limit cannot load larger catalogs after a downgrade.
 The portal keeps the editor readable but uploads compact JSON, so indentation
 and formatting whitespace do not count toward the displayed upload size.
 Whitespace inside string values is preserved. Direct API uploads count the
@@ -724,6 +786,97 @@ For example, set the style on the scrollable column:
 }
 ```
 
+### Draw lines, arcs, and shapes
+
+Drawing nodes must be direct overlay children, including repeat items expanded
+into an overlay. Each drawing uses the whole overlay's inner rectangle, with
+the same clipping and child order as other overlay content. Drawing nodes do
+not accept `x`, `y`, `width`, `height`, or `style`; put coordinates on their
+points instead. They are decorations, not independent input targets.
+
+Each point is a two-element `[x, y]` array. Numbers are pixels, and percentage
+strings use the overlay's inner width for X and height for Y. Numeric strings
+may include fractions. Coordinates can be scalar bindings. For example:
+
+```json
+{
+  "type": "line",
+  "points": [["50%", "50%"], ["50%", "12%"]],
+  "color": "#64D6C1",
+  "stroke": 4,
+  "rounded": true,
+  "pivot": ["50%", "50%"],
+  "angle": "[expr:[time:%M]*6+[time:%S]/10]"
+}
+```
+
+This line starts pointing upward; `angle` rotates it clockwise around `pivot`
+in degrees. The pivot defaults to the overlay's center. Rotation happens in
+pixel coordinates after percentage conversion. A line uses exactly two points.
+A polyline connects its points in authored order. Use separate polylines for
+disconnected runs; invalid or missing values are errors, not gap markers.
+A polygon closes and fills its convex outline; concave and degenerate shapes
+are unsupported. Do not repeat the first vertex at the end. Its color is a fill,
+not a stroke.
+
+Lines, polylines, and polygons accept `angle`, `pivot`, an integer `repeat`
+from 1 to 60, and `step` in degrees. Each copy rotates by
+`angle + copy_index * step`. This is bounded rotational repetition, not a
+collection or a new item scope. For 60 dial marks:
+
+```json
+{
+  "type": "line",
+  "points": [["50%", "5%"], ["50%", "8%"]],
+  "repeat": 60,
+  "step": 6,
+  "color": "#8194A8",
+  "stroke": 1
+}
+```
+
+An arc uses a two-coordinate `center`, a positive `radius`, `start`, and
+`sweep`. A percentage radius uses the smaller inner dimension so it stays
+circular. Start angles follow the Gauge convention: 0 points right, 90 down,
+180 left, and 270 up. Sweep runs clockwise from 0 to 360 degrees; zero draws
+nothing and 360 draws a complete circle.
+
+```json
+{
+  "type": "arc",
+  "center": ["50%", "50%"],
+  "radius": "42%",
+  "start": 135,
+  "sweep": "[expr:clamp([var:temperature|68],0,100)*2.7]",
+  "stroke": 12,
+  "color": "#64D6C1"
+}
+```
+
+Line, polyline, and arc `stroke` defaults to 1 pixel. It accepts a number from
+1 to 64 pixels or a percentage from `"0.01%"` to `"64%"` of the overlay's
+shorter inner dimension. A scalar binding may provide either form. The resulting
+width is rounded to the nearest pixel and clamped to 1-64 pixels. Their optional
+Boolean `rounded` defaults to false. `color` accepts a `#RRGGBB` color or scalar
+binding. When omitted, a drawing inherits the enclosing text color, which
+defaults to the button's foreground color and can be overridden by a container's
+`text_color`. Angles, arc radius, and point
+coordinates accept scalar bindings; angles are limited to -3600 through 3600
+degrees, and sweep to 0-360. `repeat` and `rounded` are static values.
+All drawing nodes support the usual `visible_if` and `visibility` properties.
+Pixel coordinates are limited to -4096 through 4096; percentages to -1000%
+through 1000%. Resolved and rotated coordinates must also fit the pixel limits.
+The overlay clips drawing outside its visible rectangle.
+
+A drawing has at most 16 points. The expanded widget has a 512-operation budget:
+one per arc, one per line segment, and `point_count - 2` per filled polygon,
+multiplied by rotational repetition. Drawings also count toward the existing
+node, object, and storage limits. Keep dense charts as a bounded set of points
+rather than expanding every segment into an LVGL object.
+For history sampling, automatic range selection, smoothing, or Home Assistant
+backfill, use the [Sparkline widget](sparkline.md); these drawing primitives
+do not add a second history pipeline.
+
 ## Understand missing and error states
 
 The button editor keeps an ID that is not in the current catalog and labels it
@@ -732,7 +885,9 @@ available again. A catalog that is loading or cannot be read is shown as
 **Loading** or **Catalog unavailable**; it is not treated as an empty catalog.
 
 Invalid binding context can show **Binding error**. Invalid or overflowing
-geometry shows **Layout does not fit**. Collection nodes report loading, source
+layout geometry shows **Layout does not fit**. Unsupported drawing geometry,
+such as a non-convex polygon, shows **Invalid drawing geometry**. Invalid
+drawing bindings show **Binding error**. Collection nodes report loading, source
 errors, or the configured empty text. On firmware without touch input, content
 that overflows its viewport shows **Layout does not fit** because it cannot be
 scrolled.

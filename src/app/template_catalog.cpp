@@ -677,6 +677,125 @@ private:
         return true;
     }
 
+    bool draw_value(JsonVariantConst input, TemplateDrawValue& out, bool percent_allowed,
+                    float minimum, float maximum) {
+        out = {};
+        if (input.is<const char*>()) {
+            out.binding = copy_string(input, 191, true);
+            if (!out.binding) return false;
+            if (binding_template_has_bindings(out.binding)) return true;
+            if (!template_geometry_decode(out.binding, true, &out.value, &out.percent) ||
+                (!percent_allowed && out.percent) || out.value < minimum || out.value > maximum)
+                return reject("invalid_property", "Invalid drawing value");
+            out.binding = nullptr;
+            return true;
+        }
+        if (!input.is<double>()) return reject("invalid_type", "Drawing value must be numeric or a binding");
+        const double value = input.as<double>();
+        if (!std::isfinite(value) || value < minimum || value > maximum)
+            return reject("invalid_property", "Drawing value outside range");
+        out.value = static_cast<float>(value);
+        return true;
+    }
+
+    bool draw_pair(JsonVariantConst input, TemplateDrawValue* out) {
+        if (!input.is<JsonArrayConst>() || input.as<JsonArrayConst>().size() != 2)
+            return reject("invalid_type", "Drawing point must contain two coordinates");
+        for (unsigned i = 0; i < 2; ++i) {
+            char segment[8];
+            snprintf(segment, sizeof(segment), "[%u]", i);
+            Path path(*this, segment);
+            if (!draw_value(input[i], out[i], true, -4096, 4096)) return false;
+        }
+        return true;
+    }
+
+    bool drawing(JsonObjectConst object, TemplateNode& node,
+                 const ListSourceDescriptor* source, const char* scope) {
+        const bool arc = node.type == TemplateNodeType::Arc;
+        const bool polygon = node.type == TemplateNodeType::Polygon;
+        if (!keys(object, "type", "color", "visible_if", "visibility",
+                  arc ? "center" : "points", arc ? "radius" : "pivot",
+                  arc ? "start" : "angle", arc ? "sweep" : "repeat",
+                  arc ? nullptr : "step", polygon ? nullptr : "stroke",
+                  polygon ? nullptr : "rounded")) return false;
+        void* memory = heap_caps_malloc(sizeof(TemplateDrawing), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) return reject("out_of_memory", "Cannot allocate drawing");
+        node.drawing = new(memory) TemplateDrawing;
+        auto& draw = *node.drawing;
+        node.height.mode = TemplateSizeMode::Fill;
+        draw.pivot[0].value = draw.pivot[1].value = 50;
+        draw.pivot[0].percent = draw.pivot[1].percent = true;
+        draw.stroke.value = 1;
+        if (object.containsKey("rounded")) {
+            Path path(*this, ".rounded");
+            if (!object["rounded"].is<bool>())
+                return reject("invalid_type", "Rounded must be a boolean");
+            draw.rounded = object["rounded"].as<bool>();
+        }
+        if (!color(object, "color", false, source, scope, draw.color)) return false;
+        if (object.containsKey("visible_if")) {
+            Path path(*this, ".visible_if");
+            node.visible_if = copy_string(object["visible_if"], 191, true);
+            if (!node.visible_if) return false;
+        }
+        if (object.containsKey("visibility")) {
+            Path path(*this, ".visibility");
+            const char* value = copy_string(object["visibility"], 16, true);
+            if (!value) return false;
+            if (!node.visible_if) return reject("invalid_property", "Visibility requires visible_if");
+            if (!strcmp(value, "collapsed")) node.visibility = TemplateVisibility::Collapsed;
+            else if (strcmp(value, "hidden")) return reject("invalid_property", "Invalid visibility mode");
+        }
+        if (arc) {
+            { Path path(*this, ".center"); if (!draw_pair(object["center"], draw.center)) return false; }
+        } else {
+            Path path(*this, ".points");
+            if (!object["points"].is<JsonArrayConst>()) return reject("invalid_type", "Points must be an array");
+            auto points = object["points"].as<JsonArrayConst>();
+            const size_t count = points.size();
+            if (count > TEMPLATE_DRAW_MAX_POINTS || count < (polygon ? 3u : 2u) ||
+                (node.type == TemplateNodeType::Line && count != 2))
+                return reject("input_limit", "Invalid drawing point count");
+            draw.point_count = static_cast<uint8_t>(count);
+            for (unsigned i = 0; i < count; ++i) {
+                char segment[8]; snprintf(segment, sizeof(segment), "[%u]", i);
+                Path index(*this, segment);
+                if (!draw_pair(points[i], draw.points[i])) return false;
+            }
+        }
+        if (!arc && object.containsKey("pivot")) {
+            Path path(*this, ".pivot");
+            if (!draw_pair(object["pivot"], draw.pivot)) return false;
+        }
+        struct Field { const char* name; TemplateDrawValue* value; bool percent; float min, max; bool required; };
+        const Field fields[] = {
+            {"radius", &draw.radius, true, 0, 4096, arc},
+            {"start", &draw.start, false, -3600, 3600, arc},
+            {"sweep", &draw.sweep, false, 0, 360, arc},
+            {"angle", &draw.angle, false, -3600, 3600, false},
+            {"step", &draw.step, false, -3600, 3600, false},
+            {"stroke", &draw.stroke, true, 0.01f, 64, false},
+        };
+        for (const auto& field : fields) {
+            if (!object.containsKey(field.name) && !field.required) continue;
+            Path dot(*this, "."); Path path(*this, field.name);
+            if (!object.containsKey(field.name))
+                return reject("invalid_property", "Missing drawing property");
+            if (!draw_value(object[field.name], *field.value, field.percent, field.min, field.max)) return false;
+            if (!field.value->binding && !strcmp(field.name, "radius") && field.value->value <= 0)
+                return reject("invalid_property", "Radius must be positive");
+            if (!field.value->binding && !strcmp(field.name, "stroke") &&
+                !field.value->percent && field.value->value < 1)
+                return reject("invalid_property", "Pixel stroke must be at least one");
+        }
+        uint16_t repeat = 1;
+        if (!number(object, "repeat", 60, repeat) || !repeat)
+            return reject("invalid_property", "Repeat must be between 1 and 60");
+        draw.repeat = static_cast<uint8_t>(repeat);
+        return true;
+    }
+
     bool position(JsonObjectConst object, const char* name, const ListSourceDescriptor* source,
                   const char* item_scope,
                   TemplatePosition& output) {
@@ -1011,7 +1130,8 @@ private:
                 return reject("invalid_property", "Invalid font reference");
             if (!strcmp(reference, "width")) result.style.font_reference = TemplateFontReference::Width;
             else if (!strcmp(reference, "height")) result.style.font_reference = TemplateFontReference::Height;
-            else return reject("invalid_property", "Font reference must be width or height");
+            else if (!strcmp(reference, "overlay")) result.style.font_reference = TemplateFontReference::Overlay;
+            else return reject("invalid_property", "Invalid font reference");
             const double scale = relative["scale"].as<double>();
             if (!std::isfinite(scale) || scale <= 0 || scale > 4)
                 return reject("invalid_property", "Font scale must be greater than zero and at most 4");
@@ -1200,6 +1320,10 @@ private:
         else if (!strcmp(type.c_str(), "repeat")) result.type = TemplateNodeType::Repeat;
         else if (!strcmp(type.c_str(), "overlay")) result.type = TemplateNodeType::Overlay;
         else if (!strcmp(type.c_str(), "button")) result.type = TemplateNodeType::Button;
+        else if (!strcmp(type.c_str(), "line")) result.type = TemplateNodeType::Line;
+        else if (!strcmp(type.c_str(), "arc")) result.type = TemplateNodeType::Arc;
+        else if (!strcmp(type.c_str(), "polygon")) result.type = TemplateNodeType::Polygon;
+        else if (!strcmp(type.c_str(), "polyline")) result.type = TemplateNodeType::Polyline;
         else return reject("invalid_property", "Unknown node type");
         if (in_button && (result.type == TemplateNodeType::Button || object.containsKey("scroll")))
             return reject("invalid_layout", "Buttons cannot contain buttons or scroll viewports");
@@ -1207,6 +1331,11 @@ private:
         if (!result.path) return false;
         if (root && result.type != TemplateNodeType::Row && result.type != TemplateNodeType::Column)
             return reject("invalid_layout", "Root must be a row or column");
+        if (result.type >= TemplateNodeType::Line) {
+            if (parent_type != TemplateNodeType::Overlay)
+                return reject("invalid_layout", "Drawing must be an overlay child");
+            return drawing(object, result, source, item_scope);
+        }
         if (result.type == TemplateNodeType::Repeat) {
             if (!keys(object, "type", "source", "item", "empty_text", "as")) return false;
             if (parent_type != TemplateNodeType::Row && parent_type != TemplateNodeType::Column &&
@@ -1302,7 +1431,7 @@ private:
         const bool overlay_child = parent_type == TemplateNodeType::Overlay && !root;
         if (result.type == TemplateNodeType::Overlay && in_overlay)
             return reject("invalid_layout", "Nested overlays are not supported");
-        if (!keys(object, "type", "width", "height", "min_width", "min_height", "max_width", "style",
+        if (!keys(object, "type", "width", "height", "min_width", "min_height", "max_width", "aspect_ratio", "style",
                   result.type == TemplateNodeType::Row || result.type == TemplateNodeType::Column ||
                   result.type == TemplateNodeType::Overlay ||
                   result.type == TemplateNodeType::Button ? "children" :
@@ -1331,6 +1460,19 @@ private:
             (root || overlay_child || result.width.mode != TemplateSizeMode::Fill ||
              !result.max_width || result.max_width < result.min_width))
             return reject("invalid_layout", "Maximum width requires a fill width and must be at least its minimum");
+        if (object.containsKey("aspect_ratio")) {
+            Path path(*this, ".aspect_ratio");
+            if (!object["aspect_ratio"].is<double>())
+                return reject("invalid_type", "Aspect ratio must be numeric");
+            const double ratio = object["aspect_ratio"].as<double>();
+            if (!std::isfinite(ratio) || ratio < 0.01 || ratio > 100)
+                return reject("invalid_property", "Aspect ratio must be between 0.01 and 100");
+            if (root || overlay_child || parent_type != TemplateNodeType::Column ||
+                result.width.mode != TemplateSizeMode::Fill ||
+                result.height.mode != TemplateSizeMode::Fill)
+                return reject("invalid_layout", "Aspect ratio requires a fill-sized column child");
+            result.aspect_ratio = static_cast<float>(ratio);
+        }
         if (overlay_child && (!position(object, "x", source, item_scope, result.x) ||
                               !position(object, "y", source, item_scope, result.y))) return false;
         if (object.containsKey("visible_if")) {
@@ -1381,6 +1523,9 @@ private:
             if (!style(object["style"], result, source, item_scope,
                        result.type == TemplateNodeType::Column && object.containsKey("scroll"))) return false;
         }
+        if (result.style.font_reference == TemplateFontReference::Overlay &&
+            (!overlay_child || result.type != TemplateNodeType::Label))
+            return reject("invalid_layout", "Overlay-relative font requires a direct overlay label");
         if (result.type == TemplateNodeType::Button) {
             if (object.containsKey("children") &&
                 (object.containsKey("overflow") ||
@@ -1493,8 +1638,13 @@ TemplateCatalog* template_catalog_prepare(const char* data, size_t length, Templ
 
 void template_catalog_destroy(TemplateCatalog* catalog) {
     if (!catalog) return;
-    for (size_t index = 0; index < catalog->node_count; ++index)
+    for (size_t index = 0; index < catalog->node_count; ++index) {
         heap_caps_free(catalog->nodes[index].external_fields);
+        if (catalog->nodes[index].drawing) {
+            catalog->nodes[index].drawing->~TemplateDrawing();
+            heap_caps_free(catalog->nodes[index].drawing);
+        }
+    }
     heap_caps_free(catalog->text);
     heap_caps_free(catalog->pool);
     catalog->~TemplateCatalog();
@@ -1552,6 +1702,29 @@ void visit_node_properties(const TemplateNode& node, char* path, size_t capacity
     visit(".style.scrollbar_color", node.style.scrollbar_color);
     visit(".style.pressed_background", node.style.pressed_background);
     visit(".style.pressed_text_color", node.style.pressed_text_color);
+    if (node.drawing) {
+        const auto& draw = *node.drawing;
+        visit(".color", draw.color);
+        for (unsigned i = 0; i < draw.point_count; ++i)
+            for (unsigned j = 0; j < 2; ++j) {
+                char suffix[32];
+                snprintf(suffix, sizeof(suffix), ".points[%u][%u]", i, j);
+                visit(suffix, draw.points[i][j].binding);
+            }
+        for (unsigned i = 0; i < 2; ++i) {
+            char suffix[20];
+            snprintf(suffix, sizeof(suffix), ".pivot[%u]", i);
+            visit(suffix, draw.pivot[i].binding);
+            snprintf(suffix, sizeof(suffix), ".center[%u]", i);
+            visit(suffix, draw.center[i].binding);
+        }
+        visit(".radius", draw.radius.binding);
+        visit(".start", draw.start.binding);
+        visit(".sweep", draw.sweep.binding);
+        visit(".angle", draw.angle.binding);
+        visit(".step", draw.step.binding);
+        visit(".stroke", draw.stroke.binding);
+    }
 }
 
 void visit_node(const TemplateCatalog* catalog, const TemplateNode& node,

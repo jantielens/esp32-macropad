@@ -10,7 +10,7 @@
 constexpr size_t TEMPLATE_CATALOG_MAX_BYTES = 128 * 1024;
 constexpr unsigned TEMPLATE_CATALOG_JSON_NESTING = 24;
 constexpr size_t TEMPLATE_CATALOG_MAX_TEMPLATES = 16;
-constexpr size_t TEMPLATE_CATALOG_MAX_NODES = 256;
+constexpr size_t TEMPLATE_CATALOG_MAX_NODES = 512;
 constexpr size_t TEMPLATE_CATALOG_MAX_CHILDREN = 16;
 constexpr size_t TEMPLATE_CATALOG_MAX_VARIANTS = 8;
 
@@ -19,15 +19,32 @@ struct ListSourceField;
 struct PadBinding;
 struct ItemBindingScopeSpec;
 
-enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay, Button };
+enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay, Button, Line, Arc, Polygon, Polyline };
 enum class TemplateActionGroup : uint8_t { None, Tap, Hold };
 enum class TemplateSizeMode : uint8_t { Auto, Fill, Fixed };
 enum class TemplateAlign : uint8_t { Start, Center, End };
 enum class TemplateJustify : uint8_t { Start, Center, End, SpaceBetween };
-enum class TemplateFontReference : uint8_t { None, Width, Height };
+enum class TemplateFontReference : uint8_t { None, Width, Height, Overlay };
 enum class TemplateTextAlign : uint8_t { Left, Center, Right };
 enum class TemplateTextOverflow : uint8_t { Wrap, Clip, Ellipsis };
 enum class TemplateVisibility : uint8_t { Hidden, Collapsed };
+
+constexpr unsigned TEMPLATE_DRAW_MAX_POINTS = 16;
+struct TemplateDrawValue {
+    float value = 0;
+    const char* binding = nullptr;
+    bool percent = false;
+};
+struct TemplateDrawing {
+    TemplateDrawValue points[TEMPLATE_DRAW_MAX_POINTS][2];
+    TemplateDrawValue pivot[2];
+    TemplateDrawValue center[2];
+    TemplateDrawValue radius, start, sweep, angle, step, stroke;
+    const char* color = nullptr;
+    uint8_t point_count = 0;
+    uint8_t repeat = 1;
+    bool rounded = false;
+};
 
 struct TemplateSize {
     TemplateSizeMode mode = TemplateSizeMode::Fill;
@@ -72,6 +89,7 @@ struct TemplateNode {
     uint16_t min_width = 0;
     uint16_t min_height = 0;
     uint16_t max_width = 0;
+    float aspect_ratio = 0;
     TemplatePosition x;
     TemplatePosition y;
     uint8_t weight = 1;
@@ -83,6 +101,7 @@ struct TemplateNode {
     const char* empty_text = nullptr;
     const char* visible_if = nullptr;
     const char* item_scope = nullptr;
+    TemplateDrawing* drawing = nullptr;
     const char* nested_field = nullptr;
     const char* nested_parent_scope = nullptr;
     bool nested_field_optional = false;

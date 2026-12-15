@@ -1,5 +1,6 @@
 (() => {
     const maxBytes = 131072;
+    const maxNodes = 512;
 
     function status(message, kind) {
         const element = document.getElementById('templates-status');
@@ -96,12 +97,12 @@
                 counts.textContent = 'Authored nodes: unavailable.';
             } else {
                 const total = countsByView.reduce((sum, count) => sum + count, 0);
-                counts.textContent = 'Authored nodes: ' + total + ' / 256';
-                if (total > 256) counts.textContent += '. Catalog node limit exceeded';
+                counts.textContent = 'Authored nodes: ' + total + ' / ' + maxNodes;
+                if (total > maxNodes) counts.textContent += '. Catalog node limit exceeded';
                 if (countsByView.some(count => count > 64)) {
                     counts.textContent += '. A view exceeds the 64-node limit.';
                 }
-                if (total > 256 || countsByView.some(count => count > 64)) {
+                if (total > maxNodes || countsByView.some(count => count > 64)) {
                     counts.className += ' text-danger';
                 }
                 countsByView.forEach((count, index) => {

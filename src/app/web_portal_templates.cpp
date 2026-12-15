@@ -230,7 +230,7 @@ void handleGetTemplateCatalog(AsyncWebServerRequest* request) {
 
 void handlePostTemplateCatalogBody(AsyncWebServerRequest* request, uint8_t* data,
                                    size_t length, size_t index, size_t total) {
-    if (request->isSent()) return;
+    if (request->isSent() || request->getResponse()) return;
     if (!portal_auth_gate(request)) return;
 
     auto* upload = static_cast<CatalogUpload*>(request->_tempObject);
@@ -338,7 +338,7 @@ void handlePostTemplateCatalogBody(AsyncWebServerRequest* request, uint8_t* data
 }
 
 void handlePostTemplateCatalogComplete(AsyncWebServerRequest* request) {
-    if (request->isSent()) return;
+    if (request->isSent() || request->getResponse()) return;
     if (!portal_auth_gate(request)) return;
     auto* upload = static_cast<CatalogUpload*>(request->_tempObject);
     if (!upload) {

@@ -48,12 +48,17 @@ public:
     using ResponseFiller = AsyncWebServerResponse::Filler;
     ~AsyncWebServerRequest() { delete response; }
     void* _tempObject = nullptr;
-    bool isSent() const { return response_code != 0; }
+    bool isSent() const { return response_code != 0 && !defer_response_send; }
+    AsyncWebServerResponse* getResponse() {
+        return response ? response : response_code ? &pending_response : nullptr;
+    }
     int response_code = 0;
     std::string response_body;
     bool authorized = true;
     bool fail_response_allocation = false;
+    bool defer_response_send = false;
     AsyncWebServerResponse* response = nullptr;
+    AsyncWebServerResponse pending_response{0, "", 0, {}};
     size_t body_length = 0;
     std::map<std::string, AsyncWebParameter> parameters;
     std::function<void()> disconnect_handler;

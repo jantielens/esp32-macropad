@@ -305,8 +305,13 @@ protected:
         static const ListSourceDescriptor pads{"[pad:pads]", "Pads", pad_fields, 2,
             source.revision, pads_step, source.finish};
         ASSERT_TRUE(list_source_register(&pads));
-        auto unavailable = [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; };
-        ASSERT_TRUE(binding_template_register("time", unavailable, nullptr,
+        auto preview_time = [](const char* params, char* output, size_t capacity) {
+            const auto value = preview_data["time"][params].as<JsonVariantConst>();
+            if (!preview_mode || !value.is<const char*>()) return BINDING_RESOLVER_UNAVAILABLE;
+            strlcpy(output, value.as<const char*>(), capacity);
+            return BINDING_RESOLVER_RESOLVED;
+        };
+        ASSERT_TRUE(binding_template_register("time", preview_time, nullptr,
             {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
         auto showcase_value = [](const char* params, char* output, size_t capacity) {
             ++showcase_resolutions;
@@ -354,6 +359,8 @@ protected:
         source_error = reverse_items = nested_items = fail_allocations = false;
         weather_data.clear();
         showcase_values.clear();
+        preview_data.clear();
+        preview_mode = preview_expected_source_error = preview_unexpected_source_error = false;
         weather_state = "healthy";
         ++weather_revision;
         weather_configured = true;
@@ -501,9 +508,7 @@ protected:
             settle();
             ASSERT_EQ(lv_screen_active(), before);
         }
-        void capture(const char* name, int width, int height) {
-            const char* directory = getenv("TEMPLATE_WIDGET_PREVIEW_DIR");
-            if (!directory) return;
+        std::vector<uint8_t> render_pixels() {
             const int display_width = manager.width, display_height = manager.height;
             std::vector<uint8_t> pixels(display_width * display_height * 3);
             std::vector<uint8_t> draw_buffer(pixels.size());
@@ -525,6 +530,18 @@ protected:
             lv_obj_invalidate(lv_screen_active());
             lv_refr_now(display);
             EXPECT_TRUE(std::any_of(pixels.begin(), pixels.end(), [](uint8_t pixel) { return pixel != 0; }));
+            lv_display_set_user_data(display, nullptr);
+            lv_display_set_flush_cb(display,
+                [](lv_display_t* display, const lv_area_t*, uint8_t*) { lv_display_flush_ready(display); });
+            lv_display_set_color_format(display, previous_format);
+            lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+            return pixels;
+        }
+        void capture(const char* name, int width, int height) {
+            const char* directory = getenv("TEMPLATE_WIDGET_PREVIEW_DIR");
+            if (!directory) return;
+            const auto pixels = render_pixels();
+            const int display_width = manager.width;
             const std::string path = std::string(directory) + "/" + name + "-" +
                 std::to_string(width) + "x" + std::to_string(height) + ".ppm";
             std::ofstream output(path, std::ios::binary);
@@ -537,11 +554,6 @@ protected:
                     output.write(rgb, 3);
                 }
             EXPECT_TRUE(output.good());
-            lv_display_set_user_data(display, nullptr);
-            lv_display_set_flush_cb(display,
-                [](lv_display_t* display, const lv_area_t*, uint8_t*) { lv_display_flush_ready(display); });
-            lv_display_set_color_format(display, previous_format);
-            lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
         }
     };
 
@@ -830,6 +842,348 @@ TEST_F(TemplateWidget, DISABLED_RenderAuthorPreview) {
     fixture.capture("preview", width, height);
 }
 
+TEST_F(TemplateWidget, GraphicsPrimitivesPaintAndRotateFromBindings) {
+    Fixture fixture(120, 120);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(R"({"schema":2,"templates":[{"id":"drawing","name":"Drawing","view":{
+      "type":"column","children":[{"type":"overlay","height":"fill","style":{"background":"#102030"},
+      "children":[
+        {"type":"line","points":[[20,30],[80,30]],"pivot":[50,30],"angle":"[var:rotation]",
+         "stroke":3,"color":"#FF0000"},
+        {"type":"polygon","points":[[20,60],[40,60],[30,90]],"color":"#00FF00"},
+        {"type":"arc","center":[90,90],"radius":15,"start":0,"sweep":360,
+         "stroke":3,"color":"#0000FF"}]}]}}]})");
+    runtime_variable_set("rotation", "0");
+    TemplateWidgetMetrics before;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&before));
+    Consumer consumer(120, 120, "drawing");
+    consumer.poll();
+    auto pixels = fixture.render_pixels();
+    const auto rgb = [&](int x, int y) {
+        const size_t index = (y * 120 + x) * 3;
+        return (unsigned(pixels[index + 2]) << 16) | (unsigned(pixels[index + 1]) << 8) | pixels[index];
+    };
+    EXPECT_EQ(rgb(70, 30), 0xFF0000u);
+    EXPECT_EQ(rgb(30, 70), 0x00FF00u);
+    EXPECT_EQ(rgb(103, 90), 0x0000FFu);
+    EXPECT_EQ(rgb(90, 90), 0x102030u);
+    runtime_variable_set("rotation", "90");
+    consumer.poll();
+    pixels = fixture.render_pixels();
+    EXPECT_EQ(rgb(70, 30), 0x102030u);
+    EXPECT_EQ(rgb(50, 15), 0xFF0000u);
+    TemplateWidgetMetrics after;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&after));
+    EXPECT_EQ(after.error_count, before.error_count) << after.last_error;
+}
+
+TEST_F(TemplateWidget, DrawingsInheritAndUpdateTextColorWithoutChangingExplicitColors) {
+    Fixture fixture(100, 100);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(R"({"schema":2,"templates":[{"id":"inherit","name":"Inherit","view":{
+      "type":"column","children":[{"type":"overlay","height":"fill","children":[
+        {"type":"line","points":[[10,20],[90,20]],"stroke":4},
+        {"type":"polyline","points":[[10,30],[50,30],[90,30]],"stroke":4},
+        {"type":"polygon","points":[[10,50],[30,50],[30,70],[10,70]]},
+        {"type":"arc","center":[70,60],"radius":12,"start":0,"sweep":360,"stroke":4},
+        {"type":"line","points":[[10,85],[90,85]],"stroke":4,"color":"#FF0000"}
+      ]}]}},{"id":"override","name":"Override","view":{
+      "type":"column","children":[{"type":"overlay","height":"fill",
+      "style":{"text_color":"[var:ink]"},"children":[
+        {"type":"line","points":[[10,20],[90,20]],"stroke":4}
+      ]}]}}]})");
+    const auto rgb = [](const std::vector<uint8_t>& pixels, int x, int y) {
+        const size_t index = (y * 100 + x) * 3;
+        return (unsigned(pixels[index + 2]) << 16) | (unsigned(pixels[index + 1]) << 8) | pixels[index];
+    };
+    {
+        Consumer consumer(100, 100, "inherit");
+        lv_obj_set_style_bg_color(consumer.tile.obj, lv_color_hex(0x102030), 0);
+        lv_obj_set_style_bg_opa(consumer.tile.obj, LV_OPA_COVER, 0);
+        lv_obj_set_style_text_color(consumer.tile.obj, lv_color_hex(0xABCDEF), 0);
+        consumer.poll();
+        auto pixels = fixture.render_pixels();
+        for (const auto& point : {lv_point_t{50, 20}, lv_point_t{25, 30},
+                                  lv_point_t{16, 60}, lv_point_t{80, 60}})
+            EXPECT_EQ(rgb(pixels, point.x, point.y), 0xABCDEFu);
+        EXPECT_EQ(rgb(pixels, 50, 85), 0xFF0000u);
+        EXPECT_EQ(rgb(pixels, 5, 5), 0x102030u);
+        lv_obj_set_style_bg_color(consumer.tile.obj, lv_color_hex(0xF0E0D0), 0);
+        lv_obj_set_style_text_color(consumer.tile.obj, lv_color_hex(0x123456), 0);
+        consumer.poll();
+        pixels = fixture.render_pixels();
+        for (const auto& point : {lv_point_t{50, 20}, lv_point_t{25, 30},
+                                  lv_point_t{16, 60}, lv_point_t{80, 60}})
+            EXPECT_EQ(rgb(pixels, point.x, point.y), 0x123456u);
+        EXPECT_EQ(rgb(pixels, 50, 85), 0xFF0000u);
+        EXPECT_EQ(rgb(pixels, 5, 5), 0xF0E0D0u);
+    }
+    runtime_variable_set("ink", "#2468AC");
+    Consumer override(100, 100, "override");
+    lv_obj_set_style_text_color(override.tile.obj, lv_color_hex(0xFFFFFF), 0);
+    override.poll();
+    auto pixels = fixture.render_pixels();
+    EXPECT_EQ(rgb(pixels, 50, 20), 0x2468ACu);
+    runtime_variable_set("ink", "#13579B");
+    override.poll();
+    pixels = fixture.render_pixels();
+    EXPECT_EQ(rgb(pixels, 50, 20), 0x13579Bu);
+}
+
+TEST_F(TemplateWidget, AspectRatioFitsAvailableSlotAndScalesOverlayText) {
+    Fixture fixture(400, 400);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(R"({"schema":2,"templates":[{"id":"fit","name":"Fit","view":{
+      "type":"column","style":{"align":"center","justify":"center","font":"@builtin"},"children":[
+        {"type":"overlay","height":"fill","aspect_ratio":1,"children":[
+          {"type":"label","width":"100%","height":"100%","text":"A",
+           "style":{"font_size":{"relative_to":"overlay","scale":0.1,"min":12,"max":36}}}
+        ]}
+      ]}},{"id":"wide","name":"Wide","view":{
+      "type":"column","style":{"align":"center","justify":"center"},"children":[
+        {"type":"overlay","height":"fill","aspect_ratio":1.7777778,"children":[
+          {"type":"label","text":"Wide"}
+        ]}
+      ]}}]})");
+    Consumer square(320, 240, "fit");
+    square.poll();
+    auto* label = square.find("A");
+    ASSERT_NE(label, nullptr);
+    auto* overlay = lv_obj_get_parent(lv_obj_get_parent(label));
+    EXPECT_EQ(lv_obj_get_width(overlay), 240);
+    EXPECT_EQ(lv_obj_get_height(overlay), 240);
+    EXPECT_EQ(lv_obj_get_x(overlay), 40);
+    EXPECT_EQ(lv_obj_get_y(overlay), 0);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), pad_font_by_size(24));
+    lv_obj_set_size(square.tile.obj, 160, 320);
+    lv_obj_update_layout(square.tile.obj);
+    square.poll();
+    EXPECT_EQ(lv_obj_get_width(overlay), 160);
+    EXPECT_EQ(lv_obj_get_height(overlay), 160);
+    EXPECT_EQ(lv_obj_get_x(overlay), 0);
+    EXPECT_EQ(lv_obj_get_y(overlay), 80);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), pad_nearest_bitmap_font(16));
+
+    Consumer wide(320, 240, "wide");
+    wide.poll();
+    auto* wide_label = wide.find("Wide");
+    ASSERT_NE(wide_label, nullptr);
+    auto* wide_overlay = lv_obj_get_parent(lv_obj_get_parent(wide_label));
+    EXPECT_EQ(lv_obj_get_width(wide_overlay), 320);
+    EXPECT_EQ(lv_obj_get_height(wide_overlay), 180);
+    EXPECT_EQ(lv_obj_get_y(wide_overlay), 30);
+}
+
+TEST_F(TemplateWidget, PercentageStrokeScalesWithOverlay) {
+    Fixture fixture(200, 200);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(R"({"schema":2,"templates":[{"id":"stroke","name":"Stroke","view":{
+      "type":"column","children":[{"type":"overlay","height":"fill",
+      "style":{"background":"#102030"},"children":[
+        {"type":"line","points":[["20%","50%"],["80%","50%"]],"stroke":"10%","color":"#FF0000"}
+      ]}]}}]})");
+    Consumer consumer(100, 100, "stroke");
+    consumer.poll();
+    auto pixels = fixture.render_pixels();
+    const auto rgb = [&](int x, int y) {
+        const size_t index = (y * 200 + x) * 3;
+        return (unsigned(pixels[index + 2]) << 16) | (unsigned(pixels[index + 1]) << 8) | pixels[index];
+    };
+    EXPECT_EQ(rgb(50, 54), 0xFF0000u);
+    EXPECT_EQ(rgb(50, 58), 0x102030u);
+    lv_obj_set_size(consumer.tile.obj, 200, 200);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    pixels = fixture.render_pixels();
+    EXPECT_EQ(rgb(100, 108), 0xFF0000u);
+    EXPECT_EQ(rgb(100, 113), 0x102030u);
+}
+
+TEST_F(TemplateWidget, GraphicsSamplesRenderWithFixedTimeAndDifferentAspectRatios) {
+    std::ifstream input(TEMPLATE_GRAPHICS);
+    ASSERT_TRUE(input.is_open());
+    const std::string catalog{std::istreambuf_iterator<char>(input), {}};
+    Fixture fixture(480, 360);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(catalog);
+    ASSERT_FALSE(HasFailure());
+    preview_mode = true;
+    preview_data["time"]["%H"] = "10";
+    preview_data["time"]["%M"] = "08";
+    preview_data["time"]["%S"] = "36";
+    preview_data["time"]["%H:%M:%S"] = "10:08:36";
+    preview_data["time"]["%a %d %b"] = "Tue 15 Dec";
+    for (const auto& size : {lv_point_t{320, 320}, lv_point_t{480, 320}}) {
+        for (const char* id : {"clock_classic", "clock_modern", "clock_station", "clock_bauhaus",
+                               "clock_aviation", "gauge_target", "line_chart"}) {
+            TemplateWidgetMetrics before;
+            ASSERT_TRUE(template_widget_metrics_snapshot(&before));
+            Consumer consumer(size.x, size.y, id);
+            consumer.poll();
+            const auto pixels = fixture.render_pixels();
+            EXPECT_TRUE(std::any_of(pixels.begin(), pixels.end(),
+                                    [](uint8_t pixel) { return pixel != 0; }));
+            if (strncmp(id, "clock_", 6) == 0) {
+                int left = size.x, right = -1, top = size.y, bottom = -1;
+                for (int y = 0; y < size.y; ++y) {
+                    for (int x = 0; x < size.x; ++x) {
+                        const size_t index = (y * 480 + x) * 3;
+                        if (pixels[index] != pixels[0] || pixels[index + 1] != pixels[1] ||
+                            pixels[index + 2] != pixels[2]) {
+                            left = std::min(left, x); right = std::max(right, x);
+                            top = std::min(top, y); bottom = std::max(bottom, y);
+                        }
+                    }
+                }
+                const int face = std::min(size.x, size.y);
+                EXPECT_GE(right - left + 1, face * 88 / 100) << id;
+                EXPECT_GE(bottom - top + 1, face * 88 / 100) << id;
+                EXPECT_NEAR((left + right) / 2.0, size.x / 2.0, 2) << id;
+                EXPECT_NEAR((top + bottom) / 2.0, size.y / 2.0, 2) << id;
+            }
+            TemplateWidgetMetrics after;
+            ASSERT_TRUE(template_widget_metrics_snapshot(&after));
+            EXPECT_EQ(after.error_count, before.error_count)
+                << id << " " << after.last_error << " " << after.node_path;
+        }
+    }
+}
+
+TEST_F(TemplateWidget, GaugeSampleFitsCompactButtons) {
+    std::ifstream input(TEMPLATE_GRAPHICS);
+    ASSERT_TRUE(input.is_open());
+    const std::string catalog{std::istreambuf_iterator<char>(input), {}};
+    Fixture fixture(320, 480);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(catalog);
+    ASSERT_FALSE(HasFailure());
+    for (const auto& size : {lv_point_t{120, 120}, lv_point_t{160, 120}, lv_point_t{240, 240},
+                             lv_point_t{320, 240}, lv_point_t{320, 480}}) {
+        SCOPED_TRACE(std::to_string(size.x) + "x" + std::to_string(size.y));
+        TemplateWidgetMetrics before;
+        ASSERT_TRUE(template_widget_metrics_snapshot(&before));
+        Consumer consumer(size.x, size.y, "gauge_target");
+        consumer.poll();
+        TemplateWidgetMetrics after;
+        ASSERT_TRUE(template_widget_metrics_snapshot(&after));
+        EXPECT_EQ(after.error_count, before.error_count) << after.last_error << " " << after.node_path;
+        for (const char* text : {"TEMPERATURE", "68 C", "Target 75 C", "0", "100"}) {
+            auto* label = consumer.find(text);
+            ASSERT_NE(label, nullptr) << text;
+            EXPECT_FALSE(lv_obj_is_hidden(label)) << text;
+        }
+        const auto pixels = fixture.render_pixels();
+        unsigned value_pixels = 0, target_pixels = 0;
+        for (size_t i = 0; i < pixels.size(); i += 3) {
+            const uint32_t color = (unsigned(pixels[i + 2]) << 16) |
+                                   (unsigned(pixels[i + 1]) << 8) | pixels[i];
+            value_pixels += color == 0x64D6C1;
+            target_pixels += color == 0xF6B66C;
+        }
+        EXPECT_GT(value_pixels, 0u);
+        EXPECT_GT(target_pixels, 0u);
+    }
+}
+
+TEST_F(TemplateWidget, ClockSamplesFollowButtonColorsAndKeepAccents) {
+    std::ifstream input(TEMPLATE_GRAPHICS);
+    ASSERT_TRUE(input.is_open());
+    const std::string catalog{std::istreambuf_iterator<char>(input), {}};
+    Fixture fixture(240, 240);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(catalog);
+    ASSERT_FALSE(HasFailure());
+    preview_mode = true;
+    preview_data["time"]["%H"] = "10";
+    preview_data["time"]["%M"] = "08";
+    preview_data["time"]["%S"] = "36";
+    struct Clock { const char* id; uint32_t accent; };
+    for (const auto& clock : {Clock{"clock_classic", 0xD64C38}, Clock{"clock_modern", 0xF6B66C},
+                              Clock{"clock_station", 0xD13D37}, Clock{"clock_bauhaus", 0xC44335},
+                              Clock{"clock_aviation", 0xE8A64B}}) {
+        Consumer consumer(240, 240, clock.id);
+        lv_obj_set_style_bg_opa(consumer.tile.obj, LV_OPA_COVER, 0);
+        for (const auto& colors : {std::pair<uint32_t, uint32_t>{0x102030, 0xF0E0D0},
+                                   std::pair<uint32_t, uint32_t>{0xF0E0D0, 0x102030}}) {
+            lv_obj_set_style_bg_color(consumer.tile.obj, lv_color_hex(colors.first), 0);
+            lv_obj_set_style_text_color(consumer.tile.obj, lv_color_hex(colors.second), 0);
+            consumer.poll();
+            const auto pixels = fixture.render_pixels();
+            unsigned foreground = 0, accent = 0;
+            for (size_t i = 0; i < pixels.size(); i += 3) {
+                const uint32_t rgb = (unsigned(pixels[i + 2]) << 16) |
+                                     (unsigned(pixels[i + 1]) << 8) | pixels[i];
+                foreground += rgb == colors.second;
+                accent += rgb == clock.accent;
+            }
+            const uint32_t corner = (unsigned(pixels[2]) << 16) | (unsigned(pixels[1]) << 8) | pixels[0];
+            EXPECT_EQ(corner, colors.first) << clock.id;
+            EXPECT_GT(foreground, 100u) << clock.id;
+            EXPECT_GT(accent, 0u) << clock.id;
+        }
+    }
+}
+
+TEST_F(TemplateWidget, GraphicsRejectInvalidBindingsAndBoundExpandedWork) {
+    Fixture fixture(120, 120);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    save_catalog(R"({"schema":2,"templates":[{"id":"invalid","name":"Invalid","view":{
+      "type":"column","children":[{"type":"overlay","height":"fill","children":[
+        {"type":"line","points":[[20,30],[80,30]],"angle":"[var:rotation]","color":"#FF0000"}
+      ]}]}},{"id":"polygon","name":"Polygon","view":{"type":"column","children":[
+        {"type":"overlay","height":"fill","children":[
+          {"type":"polygon","points":[[10,10],[100,10],["[var:vertex]",50],[10,100]],
+           "color":"#00FF00"}
+        ]}
+      ]}},{"id":"budget","name":"Budget","view":{"type":"column","children":[
+        {"type":"overlay","height":"fill","children":[
+          {"type":"polyline","points":[[1,1],[2,2],[3,3],[4,4],[5,5],[6,6],[7,7],[8,8],[9,9],[10,10]],
+           "repeat":60,"step":6,"color":"#FFFFFF"}
+        ]}
+      ]}}]})");
+    runtime_variable_set("rotation", "not a number");
+    {
+        Consumer consumer(120, 120, "invalid");
+        consumer.poll();
+        ASSERT_NE(consumer.find("Binding error"), nullptr);
+        runtime_variable_set("rotation", "45");
+        consumer.poll();
+        auto* diagnostic = consumer.find("Binding error");
+        EXPECT_TRUE(!diagnostic || !lv_obj_is_visible(diagnostic));
+        const auto pixels = fixture.render_pixels();
+        const size_t index = (32 * 120 + 74) * 3;
+        EXPECT_GT(unsigned(pixels[index + 2]), unsigned(pixels[index + 1]) + 100);
+        EXPECT_GT(unsigned(pixels[index + 2]), unsigned(pixels[index]) + 100);
+    }
+    runtime_variable_set("vertex", "20");
+    {
+        Consumer polygon(120, 120, "polygon");
+        polygon.poll();
+        auto* diagnostic = polygon.find("Invalid drawing geometry");
+        ASSERT_NE(diagnostic, nullptr);
+        EXPECT_TRUE(lv_obj_is_visible(diagnostic));
+        runtime_variable_set("vertex", "100");
+        polygon.poll();
+        EXPECT_FALSE(lv_obj_is_visible(diagnostic));
+        const auto pixels = fixture.render_pixels();
+        const size_t index = (30 * 120 + 40) * 3;
+        EXPECT_EQ(pixels[index + 2], 0);
+        EXPECT_EQ(pixels[index + 1], 255);
+        EXPECT_EQ(pixels[index], 0);
+    }
+    Consumer expensive(120, 120, "budget");
+    expensive.poll();
+    EXPECT_NE(expensive.find("Template resource limit"), nullptr);
+}
+
 TEST_F(TemplateWidget, VisibilityUsesExplicitConditionsInRowsColumnsAndOverlays) {
     Fixture fixture(180, 130);
     fixture.pad->hide();
@@ -1036,7 +1390,7 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
     };
     for (const char* id : {"pad_gallery", "metro_timer", "device_health"}) {
         int small_line_height = 0;
-        for (const auto dimensions : {lv_point_t{200, 500}, {240, 320}, {320, 720}, {720, 720}, {1024, 360}}) {
+        for (const auto dimensions : {lv_point_t{200, 500}, {240, 320}, {320, 720}, {640, 240}, {720, 720}, {1024, 360}}) {
             SCOPED_TRACE(std::string(id) + " " + std::to_string(dimensions.x) + "x" + std::to_string(dimensions.y));
             Consumer consumer(dimensions.x, dimensions.y, id);
             consumer.poll();
@@ -1129,27 +1483,17 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 ASSERT_NE(ram, nullptr);
                 ASSERT_NE(psram, nullptr);
                 const bool wide = dimensions.x >= 640;
-                auto* cpu_section = lv_obj_get_parent(percent);
                 auto* ram_section = lv_obj_get_parent(ram);
                 auto* psram_section = lv_obj_get_parent(psram);
                 if (!wide) {
-                    cpu_section = lv_obj_get_parent(cpu_section);
                     ram_section = lv_obj_get_parent(ram_section);
                     psram_section = lv_obj_get_parent(psram_section);
                 }
                 EXPECT_NEAR(lv_obj_get_height(ram_section), lv_obj_get_height(psram_section), 1);
-                if (wide) {
-                    EXPECT_NEAR(lv_obj_get_height(ram_section), lv_obj_get_height(cpu_section), 1);
-                } else {
-                    EXPECT_GE(lv_obj_get_height(ram_section), lv_obj_get_height(cpu_section));
-                }
                 EXPECT_NE(consumer.find("192.168.1.123"), nullptr);
                 EXPECT_NE(consumer.find("-62 dBm"), nullptr);
-                auto* track = lv_obj_get_child(cpu_section, wide ? 2 : 1);
-                auto* fill = lv_obj_get_child(lv_obj_get_child(track, 0), 0);
-                EXPECT_NEAR(lv_obj_get_width(fill), lv_obj_get_width(track) * 0.37, 1);
                 if (!wide) {
-                    for (auto* section : {cpu_section, ram_section, psram_section}) {
+                    for (auto* section : {ram_section, psram_section}) {
                         auto* heading = lv_obj_get_child(section, 0);
                         auto* bar = lv_obj_get_child(section, 1);
                         EXPECT_LE(top(bar) - top(heading) - lv_obj_get_height(heading), 6);
@@ -1176,6 +1520,17 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 consumer.poll();
                 EXPECT_EQ(consumer.find("100%"), percent);
                 expect_text_fits(percent);
+                auto* gauge = lv_obj_get_child(lv_obj_get_parent(percent), 2);
+                ASSERT_TRUE(lv_obj_is_visible(gauge));
+                showcase_values["cpu"] = "0";
+                consumer.poll();
+                EXPECT_EQ(consumer.find("0%"), percent);
+                auto* binding_error = consumer.find("Binding error");
+                EXPECT_TRUE(!binding_error || !lv_obj_is_visible(binding_error));
+                showcase_values.remove("cpu");
+                consumer.poll();
+                EXPECT_NE(consumer.find("?"), nullptr);
+                EXPECT_FALSE(lv_obj_is_visible(gauge));
                 showcase_values["cpu"] = "37";
                 showcase_values["heap_internal_total"] = "0";
                 showcase_values["psram_total"] = "0";

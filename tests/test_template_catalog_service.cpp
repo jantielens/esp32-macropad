@@ -550,6 +550,44 @@ TEST_F(TemplateCatalogService, TemplateCatalogTransportRejectsInvalidAndIncomple
     EXPECT_NE(oversized.response_body.find("\"code\":\"input_limit\""), std::string::npos);
 }
 
+TEST_F(TemplateCatalogService, TemplateCatalogTransportPreservesQueuedErrorsUntilCompletion) {
+    template_catalog_service_init();
+    const char* invalid = "{\"schema\":3,\"templates\":[]}";
+    AsyncWebServerRequest validation;
+    validation.defer_response_send = true;
+    post_chunk(validation, invalid, strlen(invalid), 0, strlen(invalid));
+    ASSERT_EQ(validation.response_code, 400);
+    ASSERT_FALSE(validation.isSent());
+    const std::string validation_error = validation.response_body;
+    EXPECT_EQ(validation_error.find("Template catalog must not be empty"), std::string::npos);
+    handlePostTemplateCatalogComplete(&validation);
+    EXPECT_EQ(validation.response_code, 400);
+    EXPECT_EQ(validation.response_body, validation_error);
+    EXPECT_EQ(active_text(), first);
+
+    AsyncWebServerRequest oversized;
+    oversized.defer_response_send = true;
+    post_chunk(oversized, nullptr, 0, 0, TEMPLATE_CATALOG_MAX_BYTES + 1);
+    ASSERT_EQ(oversized.response_code, 413);
+    const std::string size_error = oversized.response_body;
+    EXPECT_NE(size_error.find("\"code\":\"input_limit\""), std::string::npos);
+    post_chunk(oversized, first, strlen(first), 0, strlen(first));
+    handlePostTemplateCatalogComplete(&oversized);
+    EXPECT_EQ(oversized.response_code, 413);
+    EXPECT_EQ(oversized.response_body, size_error);
+    EXPECT_EQ(active_text(), first);
+
+    AsyncWebServerRequest success;
+    success.defer_response_send = true;
+    post_chunk(success, second, strlen(second), 0, strlen(second));
+    ASSERT_EQ(success.response_code, 200);
+    ASSERT_FALSE(success.isSent());
+    handlePostTemplateCatalogComplete(&success);
+    EXPECT_EQ(response_text(success), "{\"success\":true,\"generation\":2}");
+    EXPECT_EQ(active_text(), second);
+    success.disconnect();
+}
+
 TEST_F(TemplateCatalogService, TemplateCatalogTransportAdmissionFailuresAndDisconnectCleanup) {
     template_catalog_service_init();
     uint32_t admission = 0;

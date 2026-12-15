@@ -70,6 +70,24 @@ class TemplatePreviewTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
+    def test_combined_device_samples(self):
+        samples = ROOT / "docs/samples"
+        combined = json.loads((samples / "template-all-samples.json").read_text(encoding="utf-8"))
+        sources = ("template-catalog.json", "pad-launcher-timer-health.json",
+                   "week-calendar-stress.json", "weather-dashboard.json", "template-graphics.json")
+        expected = [entry for name in sources
+                    for entry in json.loads((samples / name).read_text(encoding="utf-8"))["templates"]]
+        self.assertEqual(combined["templates"], expected)
+        self.catalog.write_text(json.dumps(combined), encoding="utf-8")
+        fixtures = json.loads((samples / "template-graphics-fixtures.json").read_text(encoding="utf-8"))
+        fixtures["collections"] = {"[health:metrics]": [], "[pad:pads]": []}
+        self.fixtures.write_text(json.dumps(fixtures), encoding="utf-8")
+        command = list(self.command)
+        command[command.index("preview_schedule")] = "clock_station"
+        command[command.index("320x240")] = "320x320"
+        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_diagnostic_words_are_valid_label_text(self):
         catalog = {
             "schema": 2, "templates": [{
@@ -87,6 +105,32 @@ class TemplatePreviewTest(unittest.TestCase):
         command[command.index("preview_schedule")] = "labels"
         result = subprocess.run(command, text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_time_fixtures_drive_nested_expressions(self):
+        catalog = {
+            "schema": 2, "templates": [{
+                "id": "clock", "name": "Clock", "view": {
+                    "type": "column", "children": [{
+                        "type": "label", "text": "[expr:[time:%H]*60+[time:%M];%.0f]"
+                    }]
+                }
+            }]
+        }
+        self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
+        command = list(self.command)
+        command[command.index("preview_schedule")] = "clock"
+        self.fixtures.write_text(json.dumps({"time": {"%H": "10", "%M": "08"}}), encoding="utf-8")
+        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        previous = self.output.read_bytes()
+        self.fixtures.write_text(json.dumps({"time": {"%H": "15", "%M": "30"}}), encoding="utf-8")
+        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(previous, self.output.read_bytes())
+        self.fixtures.write_text(json.dumps({"time": {"%H": 15}}), encoding="utf-8")
+        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be a string", result.stderr)
 
     def test_layout_failure_does_not_replace_image(self):
         result = subprocess.run(self.command, text=True, capture_output=True, check=False)

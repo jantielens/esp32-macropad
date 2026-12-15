@@ -130,7 +130,7 @@ async function testCatalogEditor() {
     ] });
     input.dispatch('input');
     assert.equal(elements.get('templates-syntax').textContent, 'JSON: Valid. Schema: 2.');
-    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 7 / 256');
+    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 7 / 512');
     const viewRows = () => elements.get('templates-node-details').options.map(row =>
         row.options.map(cell => cell.textContent));
     assert.deepEqual(viewRows(), [['list', 'base', '5 / 64'], ['overlay', 'base', '2 / 64']]);
@@ -158,20 +158,27 @@ async function testCatalogEditor() {
         { id: 'views', view: makeView(64), variants: [{ min_width: 1, view: makeView(64) }] }
     ] });
     input.dispatch('input');
-    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 128 / 256');
+    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 128 / 512');
     assert.deepEqual(viewRows(), [['views', 'base', '64 / 64'], ['views', 'variant 1', '64 / 64']]);
     input.value = JSON.stringify({ schema: 2, templates: [
         { id: 'over', view: makeView(65), variants: [{ min_width: 1, view: makeView(65) }] }
     ] });
     input.dispatch('input');
     assert.match(elements.get('templates-node-count').textContent,
-        /130 \/ 256\. A view exceeds the 64-node limit/);
+        /130 \/ 512\. A view exceeds the 64-node limit/);
     assert.deepEqual(viewRows(), [['over', 'base', '65 / 64'], ['over', 'variant 1', '65 / 64']]);
     assert.match(elements.get('templates-node-count').className, /text-danger/);
-    input.value = JSON.stringify({ schema: 2, templates: Array.from({ length: 5 }, (_, index) =>
+    input.value = JSON.stringify({ schema: 2, templates: Array.from({ length: 8 }, (_, index) =>
         ({ id: 'template_' + index, view: makeView(64) })) });
     input.dispatch('input');
-    assert.match(elements.get('templates-node-count').textContent, /320 \/ 256\. Catalog node limit exceeded/);
+    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 512 / 512');
+    assert.doesNotMatch(elements.get('templates-node-count').className, /text-danger/);
+    const overLimit = JSON.parse(input.value);
+    overLimit.templates[7].view = makeView(63);
+    overLimit.templates.push({ id: 'extra', view: makeView(2) });
+    input.value = JSON.stringify(overLimit);
+    input.dispatch('input');
+    assert.match(elements.get('templates-node-count').textContent, /513 \/ 512\. Catalog node limit exceeded/);
     input.value = JSON.stringify({ schema: 1, templates: [] });
     input.dispatch('input');
     assert.match(elements.get('templates-syntax').textContent, /Schema 2 is required/);

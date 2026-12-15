@@ -51,14 +51,14 @@ def check_fixtures(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("fixtures must be a JSON object")
-    allowed = {"variables", "values", "collections", "external"}
+    allowed = {"variables", "values", "time", "collections", "external"}
     unknown = set(data) - allowed
     if unknown:
         raise ValueError(f"unknown fixture sections: {', '.join(sorted(unknown))}")
     for key in allowed:
         if key in data and not isinstance(data[key], dict):
             raise ValueError(f"fixtures.{key} must be an object")
-    for section in ("variables", "values"):
+    for section in ("variables", "values", "time"):
         for key, value in data.get(section, {}).items():
             if not isinstance(value, str):
                 raise ValueError(f"fixtures.{section}.{key} must be a string")

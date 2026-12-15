@@ -36,6 +36,7 @@ namespace template_widget_impl {
 constexpr size_t renderer_max_nodes = 512;
 constexpr size_t renderer_max_objects = 512;
 constexpr size_t renderer_max_storage = 256 * 1024;
+constexpr size_t renderer_max_draw_operations = 512;
 constexpr size_t renderer_max_items = LIST_SOURCE_MAX_AGGREGATE_ITEMS;
 constexpr uint32_t refresh_interval_ms = 100;
 constexpr int32_t scrollbar_margin = 5;
@@ -83,6 +84,16 @@ struct ItemFrame {
 
 struct State;
 
+struct DrawRuntime {
+    float points[TEMPLATE_DRAW_MAX_POINTS][2] = {};
+    float pivot[2] = {}, center[2] = {};
+    float radius = 0, start = 0, sweep = 0, angle = 0, step = 0, stroke = 1;
+    uint32_t point_percent = 0;
+    uint8_t other_percent = 0;
+    uint32_t color = 0;
+    bool valid = false;
+};
+
 struct Node {
     State* owner = nullptr;
     const TemplateNode* spec = nullptr;
@@ -91,6 +102,7 @@ struct Node {
     Node* ancestor = nullptr;
     lv_obj_t* object = nullptr;
     lv_obj_t* content_object = nullptr;
+    DrawRuntime* drawing = nullptr;
     const lv_font_t* font = nullptr;
     const char* font_name = nullptr;
     uint16_t font_size = 0;
@@ -146,9 +158,12 @@ struct State {
     bool restore_scroll = false;
     bool layout_dirty = true;
     bool layout_ok = false;
+    bool drawing_dirty = true;
+    bool drawing_geometry_error = false;
     size_t expanded_nodes = 0;
     size_t expanded_objects = 0;
     size_t renderer_storage = 0;
+    size_t draw_operations = 0;
     size_t expanded_items = 0;
     uint32_t layout_us = 0;
     uint32_t resource_failure_revision = 0;
@@ -347,6 +362,13 @@ void destroy_nodes(Node* node) {
         if (node->owner) {
             --node->owner->expanded_nodes;
             node->owner->renderer_storage -= sizeof(Node);
+            if (node->drawing) node->owner->renderer_storage -= sizeof(DrawRuntime);
+            if (node->drawing) {
+                const auto& spec = *node->spec->drawing;
+                const unsigned segments = node->spec->type == TemplateNodeType::Arc ? 1 :
+                    node->spec->type == TemplateNodeType::Polygon ? spec.point_count - 2 : spec.point_count - 1;
+                node->owner->draw_operations -= segments * spec.repeat;
+            }
             node->owner->expanded_items -= node->expanded_item_count;
             if (node->object)
                 node->owner->expanded_objects -= node->content_object ? 2 : 1;
@@ -354,6 +376,10 @@ void destroy_nodes(Node* node) {
         if (node->object) lv_obj_delete(node->object);
         if (node->snapshot) node->snapshot->release();
         if (node->handle) list_source_release(node->handle);
+        if (node->drawing) {
+            node->drawing->~DrawRuntime();
+            heap_caps_free(node->drawing);
+        }
         node->~Node();
         heap_caps_free(node);
         node = next;
@@ -420,14 +446,170 @@ ItemFrame* find_item_frame(ItemFrame* scopes, const char* name) {
     return nullptr;
 }
 
-uint16_t resolved_font_size(State* state, const TemplateStyle& style, uint16_t inherited) {
+uint16_t resolved_font_size(State* state, const TemplateStyle& style, uint16_t inherited,
+                            int32_t overlay_shorter = -1) {
     if (style.font_reference == TemplateFontReference::None)
         return style.font_size ? style.font_size : inherited;
-    const int32_t dimension = style.font_reference == TemplateFontReference::Width ?
-        lv_obj_get_content_width(state->parent) : lv_obj_get_content_height(state->parent);
+    if (style.font_reference == TemplateFontReference::Overlay && overlay_shorter < 0)
+        return inherited;
+    const int32_t dimension = style.font_reference == TemplateFontReference::Overlay ? overlay_shorter :
+        style.font_reference == TemplateFontReference::Width ?
+            lv_obj_get_content_width(state->parent) : lv_obj_get_content_height(state->parent);
     const float scaled = std::max<int32_t>(0, dimension) * style.font_scale;
     return static_cast<uint16_t>(std::max<float>(style.font_min,
         std::min<float>(style.font_max, std::floor(scaled + 0.5f))));
+}
+
+float draw_coordinate(float value, bool percent, int32_t axis) {
+    return percent ? value * axis / 100.0f : value;
+}
+
+int32_t drawing_stroke(const DrawRuntime& value, int32_t width, int32_t height) {
+    const float stroke = draw_coordinate(value.stroke, value.other_percent & 32, std::min(width, height));
+    return std::max<int32_t>(1, std::min<int32_t>(64, lroundf(stroke)));
+}
+
+bool drawing_geometry_valid(const Node* node) {
+    const auto& spec = *node->spec->drawing;
+    const auto& value = *node->drawing;
+    const int32_t width = node->width, height = node->height;
+    auto bounded = [](float number) { return std::isfinite(number) && fabsf(number) <= 4096; };
+    if (!value.valid || width <= 0 || height <= 0) return false;
+    if (node->spec->type == TemplateNodeType::Arc) {
+        const float x = draw_coordinate(value.center[0], value.other_percent & 4, width);
+        const float y = draw_coordinate(value.center[1], value.other_percent & 8, height);
+        const float radius = draw_coordinate(value.radius, value.other_percent & 16, std::min(width, height));
+        return std::isfinite(radius) && radius >= 0.5f && radius <= 4096 &&
+            bounded(x - radius) && bounded(x + radius) && bounded(y - radius) && bounded(y + radius);
+    }
+    float x[TEMPLATE_DRAW_MAX_POINTS], y[TEMPLATE_DRAW_MAX_POINTS];
+    for (unsigned i = 0; i < spec.point_count; ++i) {
+        x[i] = draw_coordinate(value.points[i][0], value.point_percent & (1u << (i * 2)), width);
+        y[i] = draw_coordinate(value.points[i][1], value.point_percent & (1u << (i * 2 + 1)), height);
+        if (!bounded(x[i]) || !bounded(y[i])) return false;
+    }
+    if (node->spec->type == TemplateNodeType::Polygon) {
+        float sign = 0;
+        for (unsigned i = 0; i < spec.point_count; ++i) {
+            const unsigned j = (i + 1) % spec.point_count;
+            for (unsigned k = i + 1; k < spec.point_count; ++k)
+                if (x[i] == x[k] && y[i] == y[k]) return false;
+            for (unsigned k = 0; k < spec.point_count; ++k) {
+                if (k == i || k == j) continue;
+                const float cross = (x[j] - x[i]) * (y[k] - y[i]) - (y[j] - y[i]) * (x[k] - x[i]);
+                if (fabsf(cross) < 0.001f) continue;
+                if (sign && (cross > 0) != (sign > 0)) return false;
+                sign = cross;
+            }
+        }
+        if (!sign) return false;
+    }
+    const float px = draw_coordinate(value.pivot[0], value.other_percent & 1, width);
+    const float py = draw_coordinate(value.pivot[1], value.other_percent & 2, height);
+    if (!bounded(px) || !bounded(py)) return false;
+    for (unsigned repeat = 0; repeat < spec.repeat; ++repeat) {
+        const float radians = (value.angle + repeat * value.step) * 0.017453292519943295f;
+        const float c = cosf(radians), s = sinf(radians);
+        for (unsigned i = 0; i < spec.point_count; ++i) {
+            const float dx = x[i] - px, dy = y[i] - py;
+            if (!bounded(px + dx * c - dy * s) || !bounded(py + dx * s + dy * c)) return false;
+        }
+    }
+    return true;
+}
+
+Node* invalid_drawing(Node* node) {
+    for (; node; node = node->next) {
+        if (!node->message && node->spec->type == TemplateNodeType::Repeat) {
+            if (Node* invalid = invalid_drawing(node->children)) return invalid;
+            continue;
+        }
+        if (!node->layout_visible || (!node->message && !node->condition_visible)) continue;
+        if (node->drawing && !drawing_geometry_valid(node)) return node;
+        if (Node* invalid = invalid_drawing(node->children)) return invalid;
+    }
+    return nullptr;
+}
+
+bool validate_drawings(State* state) {
+    state->drawing_dirty = false;
+    Node* invalid = invalid_drawing(state->root);
+    state->drawing_geometry_error = invalid != nullptr;
+    if (!invalid) return true;
+    state->layout_ok = false;
+    capture_item_path(state, invalid);
+    strlcpy(state->failure_detail, invalid->spec->path, sizeof(state->failure_detail));
+    diagnostic(state, "Invalid drawing geometry", state->failure_detail);
+    return false;
+}
+
+void draw_primitive(lv_event_t* event) {
+    auto* node = static_cast<Node*>(lv_event_get_user_data(event));
+    const auto& spec = *node->spec->drawing;
+    const auto& value = *node->drawing;
+    if (!value.valid) return;
+    lv_area_t bounds;
+    lv_obj_get_coords(node->object, &bounds);
+    const int32_t width = lv_area_get_width(&bounds), height = lv_area_get_height(&bounds);
+    auto* layer = lv_event_get_layer(event);
+    const lv_color_t color = lv_color_hex(value.color);
+    if (node->spec->type == TemplateNodeType::Arc) {
+        const float x = draw_coordinate(value.center[0], value.other_percent & 4, width);
+        const float y = draw_coordinate(value.center[1], value.other_percent & 8, height);
+        const float radius = draw_coordinate(value.radius, value.other_percent & 16, std::min(width, height));
+        if (value.sweep <= 0) return;
+        lv_draw_arc_dsc_t arc;
+        lv_draw_arc_dsc_init(&arc);
+        arc.center = {bounds.x1 + static_cast<int32_t>(lroundf(x)),
+                      bounds.y1 + static_cast<int32_t>(lroundf(y))};
+        arc.radius = static_cast<uint16_t>(lroundf(radius));
+        arc.width = drawing_stroke(value, width, height);
+        arc.color = color;
+        arc.rounded = spec.rounded;
+        float start = fmodf(value.start, 360.0f);
+        if (start < 0) start += 360;
+        arc.start_angle = static_cast<lv_value_precise_t>(start);
+        arc.end_angle = static_cast<lv_value_precise_t>(start + value.sweep);
+        lv_draw_arc(layer, &arc);
+        return;
+    }
+    float x[TEMPLATE_DRAW_MAX_POINTS], y[TEMPLATE_DRAW_MAX_POINTS];
+    for (unsigned i = 0; i < spec.point_count; ++i) {
+        x[i] = draw_coordinate(value.points[i][0], value.point_percent & (1u << (i * 2)), width);
+        y[i] = draw_coordinate(value.points[i][1], value.point_percent & (1u << (i * 2 + 1)), height);
+    }
+    const float px = draw_coordinate(value.pivot[0], value.other_percent & 1, width);
+    const float py = draw_coordinate(value.pivot[1], value.other_percent & 2, height);
+    for (unsigned repeat = 0; repeat < spec.repeat; ++repeat) {
+        const float radians = (value.angle + repeat * value.step) * 0.017453292519943295f;
+        const float c = cosf(radians), s = sinf(radians);
+        lv_point_precise_t points[TEMPLATE_DRAW_MAX_POINTS];
+        for (unsigned i = 0; i < spec.point_count; ++i) {
+            const float dx = x[i] - px, dy = y[i] - py;
+            points[i] = {static_cast<lv_value_precise_t>(lroundf(bounds.x1 + px + dx * c - dy * s)),
+                         static_cast<lv_value_precise_t>(lroundf(bounds.y1 + py + dx * s + dy * c))};
+        }
+        if (node->spec->type == TemplateNodeType::Polygon) {
+            lv_draw_triangle_dsc_t triangle;
+            lv_draw_triangle_dsc_init(&triangle);
+            triangle.color = color;
+            triangle.p[0] = points[0];
+            for (unsigned i = 1; i + 1 < spec.point_count; ++i) {
+                triangle.p[1] = points[i]; triangle.p[2] = points[i + 1];
+                lv_draw_triangle(layer, &triangle);
+            }
+        } else {
+            lv_draw_line_dsc_t line;
+            lv_draw_line_dsc_init(&line);
+            line.color = color;
+            line.width = drawing_stroke(value, width, height);
+            line.round_start = line.round_end = spec.rounded;
+            for (unsigned i = 1; i < spec.point_count; ++i) {
+                line.p1 = points[i - 1]; line.p2 = points[i];
+                lv_draw_line(layer, &line);
+            }
+        }
+    }
 }
 
 Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherited_name,
@@ -496,6 +678,25 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherite
         return node;
     }
     ++state->expanded_objects;
+    if (spec.drawing) {
+        const unsigned segments = spec.type == TemplateNodeType::Arc ? 1 :
+            spec.type == TemplateNodeType::Polygon ? spec.drawing->point_count - 2 : spec.drawing->point_count - 1;
+        const size_t operations = segments * spec.drawing->repeat;
+        if (sizeof(DrawRuntime) > renderer_max_storage - state->renderer_storage ||
+            operations > renderer_max_draw_operations - state->draw_operations) {
+            resource_failure(state, &spec, node);
+            return node;
+        }
+        void* memory = heap_caps_malloc(sizeof(DrawRuntime), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) { state->failure = "Template allocation error"; return node; }
+        node->drawing = new(memory) DrawRuntime;
+        state->renderer_storage += sizeof(DrawRuntime);
+        state->draw_operations += operations;
+        if (!lv_obj_add_event_cb(node->object, draw_primitive, LV_EVENT_DRAW_MAIN, node)) {
+            state->failure = "Template allocation error";
+            return node;
+        }
+    }
     lv_obj_set_style_text_font(node->object, node->font, 0);
     lv_obj_set_style_border_width(node->object, spec.style.border_width, 0);
     lv_obj_set_style_radius(node->object, spec.style.radius, 0);
@@ -580,21 +781,25 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherite
     return node;
 }
 
+void set_node_font(State* state, Node* node, const char* name, uint16_t size) {
+    if (node->font_name == name && node->font_size == size) return;
+    node->font_name = name;
+    node->font_size = size;
+    LabelStyle style{};
+    if (name) strlcpy(style.font_name, name, sizeof(style.font_name));
+    style.font_size = size;
+    node->font = pad_resolve_font(style, state->font, state->font_owner);
+    if (node->object) lv_obj_set_style_text_font(node->object, node->font, 0);
+}
+
 void resize_fonts(State* state, Node* nodes, const char* inherited_name, uint16_t inherited_size) {
     for (Node* node = nodes; node; node = node->next) {
         const char* name = node->message ? inherited_name :
             node->spec->style.font ? node->spec->style.font : inherited_name;
         const uint16_t size = node->message ? inherited_size :
             resolved_font_size(state, node->spec->style, inherited_size);
-        if (node->font_name != name || node->font_size != size) {
-            node->font_name = name;
-            node->font_size = size;
-            LabelStyle style{};
-            if (name) strlcpy(style.font_name, name, sizeof(style.font_name));
-            style.font_size = size;
-            node->font = pad_resolve_font(style, state->font, state->font_owner);
-            if (node->object) lv_obj_set_style_text_font(node->object, node->font, 0);
-        }
+        if (node->message || node->spec->style.font_reference != TemplateFontReference::Overlay)
+            set_node_font(state, node, name, size);
         resize_fonts(state, node->children, name, size);
     }
 }
@@ -838,6 +1043,100 @@ bool resolve(State* state, Node* node, const char* source, char* out, size_t cap
     return false;
 }
 
+bool same_drawing(const DrawRuntime& a, const DrawRuntime& b) {
+    if (a.valid != b.valid || a.point_percent != b.point_percent ||
+        a.other_percent != b.other_percent || a.color != b.color ||
+        a.radius != b.radius || a.start != b.start || a.sweep != b.sweep ||
+        a.angle != b.angle || a.step != b.step || a.stroke != b.stroke)
+        return false;
+    for (unsigned i = 0; i < 2; ++i)
+        if (a.pivot[i] != b.pivot[i] || a.center[i] != b.center[i]) return false;
+    for (unsigned i = 0; i < TEMPLATE_DRAW_MAX_POINTS; ++i)
+        for (unsigned j = 0; j < 2; ++j)
+            if (a.points[i][j] != b.points[i][j]) return false;
+    return true;
+}
+
+bool refresh_drawing(State* state, Node* node) {
+    const auto& spec = *node->spec->drawing;
+    DrawRuntime next{};
+    const char* invalid = nullptr;
+    auto read = [&](const TemplateDrawValue& input, float& output, bool allow_percent,
+                    float minimum, float maximum, bool& percent) {
+        output = input.value;
+        percent = input.percent;
+        if (input.binding) {
+            char text[BINDING_TEMPLATE_MAX_LEN];
+            if (!binding_template_resolve_display(input.binding, text, sizeof(text)) ||
+                !template_geometry_decode(text, true, &output, &percent)) {
+                invalid = input.binding;
+                return false;
+            }
+        }
+        if ((!allow_percent && percent) || output < minimum || output > maximum) {
+            invalid = input.binding ? input.binding : node->spec->path;
+            return false;
+        }
+        return true;
+    };
+    bool ok = true;
+    for (unsigned i = 0; i < spec.point_count && ok; ++i)
+        for (unsigned j = 0; j < 2 && ok; ++j) {
+            bool percent = false;
+            ok = read(spec.points[i][j], next.points[i][j], true, -4096, 4096, percent);
+            if (percent) next.point_percent |= 1u << (i * 2 + j);
+        }
+    for (unsigned i = 0; i < 2 && ok; ++i) {
+        bool percent = false;
+        ok = read(spec.pivot[i], next.pivot[i], true, -4096, 4096, percent);
+        if (percent) next.other_percent |= 1u << i;
+        if (ok) ok = read(spec.center[i], next.center[i], true, -4096, 4096, percent);
+        if (percent) next.other_percent |= 1u << (i + 2);
+    }
+    bool percent = false;
+    if (ok) ok = read(spec.radius, next.radius, true, 0, 4096, percent);
+    if (percent) next.other_percent |= 16;
+    if (ok && node->spec->type == TemplateNodeType::Arc && next.radius <= 0) {
+        ok = false; invalid = spec.radius.binding ? spec.radius.binding : node->spec->path;
+    }
+    if (ok) ok = read(spec.start, next.start, false, -3600, 3600, percent);
+    if (ok) ok = read(spec.sweep, next.sweep, false, 0, 360, percent);
+    if (ok) ok = read(spec.angle, next.angle, false, -3600, 3600, percent);
+    if (ok) ok = read(spec.step, next.step, false, -3600, 3600, percent);
+    if (ok) {
+        ok = read(spec.stroke, next.stroke, true, 0.01f, 64, percent);
+        if (ok && !percent && next.stroke < 1) {
+            ok = false;
+            invalid = spec.stroke.binding ? spec.stroke.binding : node->spec->path;
+        }
+        if (percent) next.other_percent |= 32;
+    }
+    char color[BINDING_TEMPLATE_MAX_LEN];
+    if (ok && spec.color) {
+        if (!binding_template_resolve_display(spec.color, color, sizeof(color)) ||
+            !parse_hex_color(color, &next.color)) {
+            ok = false; invalid = spec.color;
+        }
+    } else if (ok) {
+        next.color = lv_color_to_u32(lv_obj_get_style_text_color(node->object, LV_PART_MAIN)) & 0xFFFFFFu;
+    }
+    if (!ok) {
+        if (node->drawing->valid) {
+            node->drawing->valid = false;
+            lv_obj_invalidate(node->object);
+        }
+        binding_error(state, invalid, node);
+        return false;
+    }
+    next.valid = true;
+    if (!same_drawing(*node->drawing, next)) {
+        *node->drawing = next;
+        state->drawing_dirty = true;
+        lv_obj_invalidate(node->object);
+    }
+    return true;
+}
+
 struct ItemScopeCallbackContext {
     ItemFrame* frame;
     void (*callback)(void*);
@@ -907,6 +1206,7 @@ bool refresh_node(State* state, Node* node) {
          (spec.width.geometry ? node->geometry[2] == 0 : spec.width.value == 0)) ||
         (spec.height.mode == TemplateSizeMode::Fixed &&
          (spec.height.geometry ? node->geometry[3] == 0 : spec.height.value == 0))) return false;
+    if (spec.drawing && !refresh_drawing(state, node)) return false;
     if (spec.text &&
         resolve(state, node, spec.text, text, sizeof(text)) &&
         strcmp(text, node->text)) {
@@ -1179,7 +1479,7 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure,
         content = measured.y;
         if (!node->message && measured.x > inner &&
             spec->style.text_overflow == TemplateTextOverflow::Wrap) return fail();
-    } else if (spec->type == TemplateNodeType::Box) {
+    } else if (spec->type == TemplateNodeType::Box || spec->drawing) {
         content = 0;
     } else if (spec->type == TemplateNodeType::Row) {
         Children remaining_children{node->children};
@@ -1301,6 +1601,11 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure,
                 child->layout_visible = false;
                 continue;
             }
+            if (child_spec && child_spec->style.font_reference == TemplateFontReference::Overlay) {
+                const uint16_t size = resolved_font_size(child->owner, child_spec->style,
+                    node->font_size, std::min(inner, inner_height));
+                set_node_font(child->owner, child, child->font_name, size);
+            }
             if (!layout(child, values[2], values[3], failure)) return false;
             child->x = values[0];
             child->y = values[1];
@@ -1347,7 +1652,21 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure,
             if (height_spec(child).mode == TemplateSizeMode::Fill) {
                 const int32_t allocated = min_height(child) + remaining * weight(child) / weights +
                     (extra ? (--extra, 1) : 0);
-                if (!layout(child, child->width, allocated, failure)) return false;
+                int32_t fitted_width = child->width, fitted_height = allocated;
+                if (!child->message && child->spec->aspect_ratio) {
+                    const float ratio = child->spec->aspect_ratio;
+                    if (fitted_width > fitted_height * ratio)
+                        fitted_width = std::max<int32_t>(1, floorf(fitted_height * ratio));
+                    else
+                        fitted_height = std::max<int32_t>(1, floorf(fitted_width / ratio));
+                }
+                if (!layout(child, fitted_width, fitted_height, failure)) return false;
+                child->x = cross_position(spec->style.align, inner - child->width);
+                const int32_t unused = allocated - child->height;
+                child->y = content + (spec->style.justify == TemplateJustify::Center ? unused / 2 :
+                    spec->style.justify == TemplateJustify::End ? unused : 0);
+                content += allocated;
+                continue;
             }
             child->x = cross_position(spec->style.align, inner - child->width);
             child->y = content;
@@ -1619,6 +1938,12 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     state->width = width;
     state->height = height;
     if (!state->layout_dirty) {
+        if (state->drawing_dirty && (state->layout_ok || state->drawing_geometry_error)) {
+            if (!validate_drawings(state)) return;
+            state->layout_ok = true;
+            state->failure_detail[0] = 0;
+            state->failure_item_path[0] = 0;
+        }
         if (state->layout_ok) diagnostic(state, nullptr);
         return;
     }
@@ -1627,6 +1952,7 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     const uint32_t layout_started = micros();
     state->layout_ok = layout(state->root, width, height, &failed_node);
     state->layout_us = micros() - layout_started;
+    state->drawing_geometry_error = false;
     if (!state->layout_ok) {
         const char* path = failed_node && failed_node->spec ? failed_node->spec->path : "view";
         if (failed_node && failed_node->spec && failed_node->spec->path)
@@ -1647,6 +1973,9 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     }
 #endif
     publish(state->root);
+    if (!validate_drawings(state)) return;
+    state->failure_detail[0] = 0;
+    state->failure_item_path[0] = 0;
     diagnostic(state, nullptr);
     if (state->viewport) {
         lv_obj_update_layout(state->parent);

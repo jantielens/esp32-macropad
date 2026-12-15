@@ -1613,6 +1613,9 @@ rebooting.
 | `POST` | `/api/templates`  | Validate and replace the complete catalog without rebooting     |
 
 The catalog body is limited to 128 KiB (131,072 bytes), including whitespace.
+It can contain 512 authored nodes across all views. Each catalog generation
+reserves PSRAM for this limit, and a save can temporarily retain both the old
+and new generations.
 The portal displays readable JSON but measures and posts compact UTF-8 JSON.
 Its draft checks summarize syntax/schema, upload bytes, and total authored
 nodes, with an expandable per-view breakdown; only firmware performs full

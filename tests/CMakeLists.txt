@@ -1578,6 +1578,7 @@ target_compile_definitions(${template_target} PRIVATE TEMPLATE_CATALOG_HOST_TEST
     TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
     TEMPLATE_SHOWCASE="${PROJECT_SOURCE_DIR}/docs/samples/pad-launcher-timer-health.json"
     TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json"
+    TEMPLATE_GRAPHICS="${PROJECT_SOURCE_DIR}/docs/samples/template-graphics.json"
     TEMPLATE_WEATHER_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/weather-dashboard.json")
 target_compile_options(${template_target} PRIVATE -Wno-deprecated-declarations -Wno-unused-parameter
     -Wno-error=class-memaccess -Wno-error=extra -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable

@@ -469,21 +469,21 @@ TEST(TemplateCatalog, TemplateAndNodeCountBoundaries) {
         R"(},{"min_height":1,"view":)" + tree(64) + "}]}";
     EXPECT_TRUE(prepared(catalog(many_views)));
 
-    for (unsigned total : {256u, 257u}) {
+    for (unsigned total : {512u, 513u}) {
         std::string entries;
-        for (unsigned i = 0; i < 4; ++i) {
+        for (unsigned i = 0; i < 8; ++i) {
             if (i) entries += ',';
-            entries += definition("x" + std::to_string(i), tree(total == 257 && i == 3 ? 63 : 64));
+            entries += definition("x" + std::to_string(i), tree(total == 513 && i == 7 ? 63 : 64));
         }
-        if (total == 257) entries += "," + definition("extra", R"({"type":"column","children":[{"type":"label","text":"ok"}]})");
-        EXPECT_EQ(prepared(catalog(entries)), total == 256);
+        if (total == 513) entries += "," + definition("extra", R"({"type":"column","children":[{"type":"label","text":"ok"}]})");
+        EXPECT_EQ(prepared(catalog(entries)), total == 512);
     }
 
-    for (unsigned total : {256u, 257u}) {
+    for (unsigned total : {512u, 513u}) {
         std::string entries;
-        const unsigned base_counts[] = {32, 32, 32, total == 256 ? 32u : 61u,
-                                        total == 256 ? 0u : 2u};
-        const unsigned variant_counts[] = {32, 32, 32, total == 256 ? 32u : 2u, 0};
+        const unsigned base_counts[] = {64, 64, 64, total == 512 ? 64u : 63u,
+                                        total == 512 ? 0u : 2u};
+        const unsigned variant_counts[] = {64, 64, 64, 64, 0};
         for (unsigned i = 0; i < 5; ++i) {
             if (!base_counts[i]) continue;
             if (!entries.empty()) entries += ',';
@@ -495,7 +495,7 @@ TEST(TemplateCatalog, TemplateAndNodeCountBoundaries) {
             }
             entries += "}";
         }
-        EXPECT_EQ(prepared(catalog(entries)), total == 256) << total;
+        EXPECT_EQ(prepared(catalog(entries)), total == 512) << total;
     }
 }
 
@@ -508,6 +508,7 @@ TEST(TemplateCatalog, OverlayAndWeightedGeometryValidation) {
     EXPECT_TRUE(prepared(wrap(R"({"type":"overlay","height":40,"children":[{"type":"box","x":"[var:x|0]","y":"-20%","width":"[var:width|50]%","height":10}]})")));
     EXPECT_TRUE(prepared(wrap(R"({"type":"overlay","height":12,"style":{"background":"[color:track]"},"children":[{"type":"box","x":0,"y":0,"width":"[expr:clamp([pad:progress],0,100);%.0f]%","height":12,"style":{"background":"[color:accent]"}}]})")));
     EXPECT_TRUE(prepared(wrap(R"({"type":"overlay","height":432,"children":[{"type":"box","x":"[expr:([time:%u]-1)*100/7;%.2f]%","y":"[expr:(([time:%H]*60+[time:%M])-540)*48/60;%.0f]","width":8,"height":8,"style":{"background":"[color:accent]","radius":4}}]})")));
+    EXPECT_TRUE(prepared(wrap(R"({"type":"overlay","height":"fill","aspect_ratio":1.7778,"children":[{"type":"label","text":"x","style":{"font_size":{"relative_to":"overlay","scale":0.1,"min":8,"max":64}}}]})")));
     for (const char* node : {
         R"({"type":"label","text":"x","weight":0})",
         R"({"type":"label","text":"x","weight":1})",
@@ -516,11 +517,127 @@ TEST(TemplateCatalog, OverlayAndWeightedGeometryValidation) {
         R"({"type":"overlay","height":40,"children":[{"type":"box","x":"NaN","height":10}]})",
         R"({"type":"overlay","height":40,"children":[{"type":"box","width":"-1%","height":10}]})",
         R"({"type":"overlay","height":40,"children":[{"type":"box","x":4097,"height":10}]})",
+        R"({"type":"overlay","height":"fill","aspect_ratio":0,"children":[{"type":"box","height":10}]})",
+        R"({"type":"overlay","height":"fill","aspect_ratio":101,"children":[{"type":"box","height":10}]})",
+        R"({"type":"overlay","height":"fill","width":40,"aspect_ratio":1,"children":[{"type":"box","height":10}]})",
+        R"({"type":"overlay","height":40,"aspect_ratio":1,"children":[{"type":"box","height":10}]})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"overlay","scale":0.1,"min":8,"max":64}}})",
         R"({"type":"overlay","height":40,"children":[{"type":"overlay","height":10,"children":[{"type":"box","height":1}]}]})",
         R"({"type":"overlay","height":40,"children":[{"type":"column","height":20,"scroll":"vertical","children":[{"type":"label","text":"x"}]}]})"}) {
         EXPECT_FALSE(prepared(wrap(node))) << node;
     }
+}
 
+TEST(TemplateCatalog, DrawingPrimitivesValidateAndDiscoverBindings) {
+    const auto wrap = [](const std::string& child) {
+        return catalog(definition("x", R"({"type":"column","children":[{"type":"overlay","height":100,"children":[)" +
+            child + "]}]}"));
+    };
+    for (const char* node : {
+        R"({"type":"line","points":[["50%","50%"],["50%","10%"]],"color":"#ffffff","stroke":2,"pivot":["50%","50%"],"angle":"[var:angle]","repeat":12,"step":30,"rounded":true})",
+        R"({"type":"arc","center":["50%","50%"],"radius":"40%","start":-90,"sweep":"[var:sweep]","color":"#00ff00","stroke":3,"rounded":false})",
+        R"({"type":"polygon","points":[["48%","50%"],["50%","10%"],["52%","50%"]],"color":"#ffffff","pivot":["50%","50%"],"angle":90})",
+        R"({"type":"polyline","points":[[0,"90%"],["25%","40%"],["50%","60%"],["100%",0]],"color":"#00ff00","stroke":2,"rounded":true})"}) {
+        TemplateCatalogError error;
+        EXPECT_TRUE(prepared(wrap(node), &error)) << node << " " << error.message << " " << error.path;
+    }
+    EXPECT_TRUE(prepared(wrap(R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","stroke":"2.5%"})")));
+    EXPECT_TRUE(prepared(wrap(R"({"type":"line","points":[[0,0],[1,1]]})")));
+    for (const char* node : {
+        R"({"type":"line","points":[[0,0],[1,1]],"color":null})",
+        R"({"type":"line","points":[[0,0],[1,1],[2,2]],"color":"#ffffff"})",
+        R"({"type":"line","points":[[0,0],[1,null]],"color":"#ffffff"})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","repeat":0})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","repeat":61})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","stroke":0})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","stroke":"0%"})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","stroke":0.5})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","angle":"nan"})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","angle":"[unknown:x]"})",
+        R"({"type":"line","points":[[0,0],[1,1]],"color":"#ffffff","rounded":"true"})",
+        R"({"type":"arc","center":[0,0],"radius":0,"start":0,"sweep":90,"color":"#ffffff"})",
+        R"({"type":"arc","center":[0,0],"radius":10,"start":0,"sweep":361,"color":"#ffffff"})",
+        R"({"type":"arc","center":[0,0],"radius":10,"start":0,"color":"#ffffff"})",
+        R"({"type":"polygon","points":[[0,0],[1,1]],"color":"#ffffff"})",
+        R"({"type":"polygon","points":[[0,0],[1,1],[2,2]],"color":"#ffffff","stroke":1})",
+        R"({"type":"polygon","points":[[0,0],[1,1],[2,2]],"color":"#ffffff","rounded":true})"}) {
+        EXPECT_FALSE(prepared(wrap(node))) << node;
+    }
+    std::string points;
+    for (unsigned i = 0; i < 17; ++i) {
+        if (i) points += ",";
+        points += "[0,0]";
+    }
+    EXPECT_FALSE(prepared(wrap(R"({"type":"polyline","points":[)" + points +
+                               R"(],"color":"#ffffff"})")));
+    EXPECT_FALSE(prepared(catalog(definition("x",
+        R"({"type":"column","children":[{"type":"line","points":[[0,0],[1,1]],"color":"#ffffff"}]})"))));
+
+    const std::string input = wrap(
+        R"({"type":"line","points":[["[mqtt:chart/x]","50%"],[1,2]],"color":"[pad:ink]","angle":"[pad:angle]"})");
+    TemplateCatalogError error;
+    TemplateCatalog* result = template_catalog_prepare(input.data(), input.size(), &error);
+    ASSERT_NE(result, nullptr) << error.message;
+    const auto* entry = template_catalog_find(result, "x");
+    std::vector<std::string> paths;
+    ASSERT_TRUE(template_catalog_visit_bindings(result, entry,
+        [](const char*, const ListSourceDescriptor*, const ItemBindingScopeSpec*, const char* path, void* context) {
+            static_cast<std::vector<std::string>*>(context)->emplace_back(path);
+        }, &paths));
+    auto has_suffix = [&](const char* suffix) {
+        return std::any_of(paths.begin(), paths.end(), [&](const std::string& path) {
+            return path.size() >= strlen(suffix) && path.compare(path.size() - strlen(suffix), strlen(suffix), suffix) == 0;
+        });
+    };
+    EXPECT_TRUE(has_suffix(".points[0][0]"));
+    EXPECT_TRUE(has_suffix(".color"));
+    EXPECT_TRUE(has_suffix(".angle"));
+    EXPECT_FALSE(template_catalog_validate_consumer_bindings(result, entry, nullptr, 0, &error));
+    EXPECT_STREQ(error.code, "invalid_binding");
+    template_catalog_destroy(result);
+    EXPECT_EQ(live_allocations, 0u);
+}
+
+TEST(TemplateCatalog, DrawingAllocationFailureDoesNotLeak) {
+    const std::string input = catalog(definition("x",
+        R"({"type":"column","children":[{"type":"overlay","height":50,"children":[{"type":"line","points":[[0,0],[1,1]],"color":"#ffffff"},{"type":"arc","center":[2,2],"radius":2,"start":0,"sweep":90,"color":"#ffffff"}]}]})"));
+    allocation_calls = 0;
+    TemplateCatalog* result = template_catalog_prepare(input.data(), input.size(), nullptr);
+    ASSERT_NE(result, nullptr);
+    const size_t total = allocation_calls;
+    template_catalog_destroy(result);
+    ASSERT_EQ(live_allocations, 0u);
+    for (size_t i = 1; i <= total; ++i) {
+        allocation_calls = 0;
+        fail_at = i;
+        TemplateCatalogError error;
+        result = template_catalog_prepare(input.data(), input.size(), &error);
+        fail_at = 0;
+        EXPECT_EQ(result, nullptr) << i;
+        if (result) template_catalog_destroy(result);
+        EXPECT_STREQ(error.code, "out_of_memory") << i;
+        EXPECT_EQ(live_allocations, 0u) << i;
+    }
+}
+
+TEST(TemplateCatalog, DrawingNumericPivotOverridesPercentDefaults) {
+    const std::string input = catalog(definition("x",
+        R"({"type":"column","children":[{"type":"overlay","height":100,"children":[{"type":"line","points":[[20,30],[80,30]],"pivot":[50,"30%"],"color":"#ffffff"}]}]})"));
+    TemplateCatalog* result = template_catalog_prepare(input.data(), input.size(), nullptr);
+    ASSERT_NE(result, nullptr);
+    const auto* definition = template_catalog_find(result, "x");
+    const auto* root = template_catalog_node(result, definition->root);
+    const auto* overlay = template_catalog_node(result, root->children[0]);
+    const auto* line = template_catalog_node(result, overlay->children[0]);
+    ASSERT_NE(line->drawing, nullptr);
+    EXPECT_EQ(line->drawing->pivot[0].value, 50);
+    EXPECT_FALSE(line->drawing->pivot[0].percent);
+    EXPECT_EQ(line->drawing->pivot[1].value, 30);
+    EXPECT_TRUE(line->drawing->pivot[1].percent);
+    template_catalog_destroy(result);
+}
+
+TEST(TemplateCatalog, OverlayGeometryNumericConversions) {
     float value;
     bool percent;
     int32_t pixels;

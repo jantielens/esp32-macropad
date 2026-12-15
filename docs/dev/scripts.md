@@ -21,6 +21,10 @@ The renderer executable defaults to
 to use an executable built in another host-test directory. Failed renders do
 not replace an existing PNG.
 
+The optional fixture `time` object supplies fixed strings keyed by exact
+`time` binding parameters, including any format and timezone. It does not
+simulate a running clock or derive other formats.
+
 ## tools/build-c6-updater.sh
 
 Build a standalone, serial-only updater for an ESP32-P4 board family's C6.
