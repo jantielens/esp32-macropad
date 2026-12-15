@@ -153,7 +153,7 @@ static const WidgetType state_icon_widget_type{
 #endif
     nullptr, nullptr, state_icon_validate, &state_icon_widget_impl::preview, nullptr,
     state_icon_parse, state_icon_retain, state_icon_release, state_icon_visit, nullptr, nullptr, false,
-    state_icon_visit_metadata, state_icon_widget_impl::render_key, state_icon_widget_impl::attach
+    state_icon_visit_metadata, state_icon_widget_impl::render_key, state_icon_widget_impl::attach, false
 };
 static struct StateIconRegistration {
     StateIconRegistration() { widget_register(&state_icon_widget_type); }

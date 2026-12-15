@@ -47,6 +47,7 @@ class Element {
         };
     }
     appendChild(opt) { this.options.push(opt); return opt; }
+    replaceChildren() { this.children = []; this.options = []; }
     remove(index) { this.options.splice(index, 1); }
     addEventListener() {}
     setCustomValidity() {}

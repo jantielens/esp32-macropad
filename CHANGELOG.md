@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.53.0] - 2026-12-15
+
 ### Breaking changes
 
 * Template `font_size` no longer forces Montserrat. It inherits the font family
@@ -27,146 +29,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* Add generic Template drawing primitives, responsive square fitting, relative
-  drawing sizes, and inherited drawing colors. Include clock, target gauge,
-  and line chart examples in a combined copy-and-paste sample catalog.
-  See the [Template widget guide](docs/user/widgets/template.md).
-* Add an offline Template preview CLI that renders PNGs with host LVGL and
-  watches catalog and fixture edits. Include a preview-only nested-collection
-  example and [VS Code workflow](docs/user/widgets/template.md#preview-a-template-locally).
-* Browse cached external data as a tree and copy bindings for individual values
+* Add a reusable Template widget for custom dashboards with responsive layouts,
+  live bindings, repeated collections, interactive child buttons, scrolling,
+  drawing primitives, and inherited typography. Manage the shared catalog in
+  the portal and preview layouts as PNGs offline with a watch-mode CLI and
+  VS Code workflow. Include weather, clock, gauge, chart, timer, pad launcher,
+  and device health examples. See the
+  [Template widget guide](docs/user/widgets/template.md).
+* Add device-wide named colors for pad backgrounds, buttons, and supported
+  widget fields. Manage up to 32 shared colors in **Pads > Named colors** or
+  through MCP, and update their uses without editing each pad or rebooting.
+  See [named colors](docs/user/pads/appearance.md#reuse-named-colors).
+* Support complete multi-pad recipes with fixed grids, Main and Overlay buttons,
+  pad settings, bindings, and linked navigation that follows selected
+  destinations. Confirm before replacing pads or conflicting shared colors.
+  See [full recipe installation](docs/user/pads/recipes.md#install-complete-pads).
+* Add a five-pad Coffee Scale recipe for free weighing, brew template selection,
+  guided brewing, summaries, and calibration, with a shared palette and font.
+  Add template and recent-brew collection sources, plus shared visualizations
+  for planned pours, flow guidance, and stage progress.
+  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
+* Expand Progress with positive and negative contributions around zero,
+  three bindable reference lines, per-series Material icons, and automatic
+  unit density and spacing. Preserve existing saved numeric unit counts unless
+  auto-fit is enabled. See the [Progress guide](docs/user/widgets/progress.md).
+* Browse cached external JSON as a tree and copy bindings for individual values
   from **Connectivity > External Data**.
   See [live data sources](docs/user/pads/data-sources.md#read-external-json).
-* Add a reusable Template widget for responsive layouts, bounded repeats over
-  external JSON, interactive child buttons, and independently inherited
-  typography. Child buttons route gestures to the enclosing button's action
-  groups; layouts without child buttons retain whole-widget actions. Edit the
-  shared catalog in the portal, with authored-node limits checked per view and
-  across the catalog. See the [Template widget guide](docs/user/widgets/template.md).
-* Show a configurable scrollbar when a Template viewport overflows. Its gutter
-  can cause content to reflow or fixed-width layouts to no longer fit.
-* Increase the Template catalog limit to 128 KiB. Group portal draft checks
-  into a compact summary with expandable per-view node counts, and upload
-  compact JSON so editor formatting cannot make a saved catalog exceed its limit.
-* Support bounded Template font sizes relative to the button's content width or
-  height, maximum widths for fill children, and main-axis alignment with
-  `justify`, including centered wrapping rows and `space-between` spacing.
-  Add pad gallery, timer, and device health samples, and adapt the weather
-  dashboard with responsive typography and capped forecast cards.
-* Show clickable **Widget event data** bindings beside dynamic widget action
-  arguments. Offer event values, Numeric Rocker adjustment steps, and collection
-  item fields appropriate to the selected widget and source, inserting tokens
-  at the cursor without replacing existing input automatically.
+* Add contextual **Widget event data** helpers for dynamic action arguments
+  and searchable collection item fields in the Binding editor, so event values,
+  adjustment steps, and item bindings can be inserted at the cursor.
 * Format supported ISO timestamp strings with `datetime()` expressions,
   preserving offset-free wall times and converting offset-bearing timestamps
   to the requested or device timezone.
-* Allow a different Material icon shape for each Progress series, using the
-  existing icon picker, saved artwork regeneration, and PSRAM cache. Keep the
-  shared Circle/Block shape for inactive positions. Whole rounds each position's
-  combined coverage to the nearest full unit (50% rounds up) and uses its
-  largest contributor's full shape/icon and color, with ties going to the
-  earlier series. Size and Fill clip icons at fractional boundaries.
-* Default Progress unit count to Auto, choosing density from the available
-  pixels and filling complete grids. Add optional complete-grid fitting for
-  numeric counts, with even signed layouts and proportional zero placement.
-  Default to independent Auto spacing to spread units across both dimensions.
-  Keep existing saved numeric counts exact unless auto-fit is enabled.
-* Add automatic diverging Progress for ranges crossing zero, stacking positive
-  and negative contributions independently away from zero. These ranges require
-  Rows or Columns order and inversion off; other ranges use ordinary progress.
-  Group minimum and maximum under Scale. Add three individually colored, solid/dotted/dashed
-  reference boundaries with bindable values, including zero dividers and limits.
-  See the [Progress guide](docs/user/widgets/progress.md).
-* Support full-pad recipes with fixed grids, Main and Overlay buttons, pad
-  settings, bindings, and linked navigation that follows selected destinations.
-  Add device-class requirements, sequential destination defaults, and confirmation
-  before replacing complete pads or conflicting shared named colors.
-* Add a five-pad Coffee Scale recipe for free weighing, brew template selection,
-  guided brewing, summaries, and calibration controls. Include its shared palette,
-  pad defaults, and Atkinson Hyperlegible Next font, downloading only when missing
-  and selecting it as the device-wide default.
-  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
-* Offer **Reboot Now** after successful recipe installation when a font was
-  uploaded or the default font or base text size changed, without rebooting
-  automatically.
-* Add reusable, device-wide named colors for pad backgrounds, buttons, and
-  supported widget color fields. Store references such as `[color:media-bg]`
-  and update their definitions without editing each pad or rebooting.
-  Manage up to 32 colors under **Pads > Named colors** or through MCP
-  component configuration tools. Missing definitions display bright magenta.
-  See [named colors](docs/user/pads/appearance.md#reuse-named-colors).
-* Support shared Coffee Scale brew visualizations with planned pour intervals,
-  template-controlled flow guidance, positive-only flow readings, and stage
-  transition bindings. Add independent Gauge target visibility.
-* Search collection item fields in the Binding editor by collection name,
-  source token, field name, or description. Results insert `[item:field]`
-  and identify their List row and item action scope.
-* Add Coffee Scale List sources for brew templates and the newest 20 brew
-  records. Lists and Option selectors can select templates by stable ID.
-  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
-* Add Coffee Scale report save status and actions to retry a failed save or
-  discard its retained report.
-* Expose the latest Coffee Scale brew error through `[brew:error]`.
-* Support `mode:wrap` for List labels within fixed-height rows. Reserve one
-  title line when a description is present, let the description use the
-  remaining height, and clip overflow without changing the visible-item count.
+* Support wrapped List titles and descriptions within fixed-height rows
+  without changing the visible-item count.
   See the [List guide](docs/user/widgets/list.md).
 
 ### Changed
 
-* Limit routine Template data refreshes to every 100 ms while keeping layout
-  changes, catalog updates, and pressed interactions responsive.
 * Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
   and **Named colors**. Combine typography selection and font management under
   **Display > Fonts and typography**; each defaults section saves only its own
   settings.
-* Keep running Coffee Scale brews on their original template snapshots when
-  templates are uploaded or deleted; edits apply to subsequent brews.
-* Use shared calibration persistence and atomic template writes for Coffee
-  Scale, with synchronized brew status and queued control operations.
 * Align Button Builder value customization with the Binding editor: show compact
-  attribute lists, visible formatting controls, display bindings and byte budgets,
-  labelled lookup samples, and inline errors. Return from source selection with
+  attribute lists, formatting controls, lookup samples, and inline errors.
+  Return from source selection with
   **Back to button draft** without losing the button design.
-* Simplify Coffee Scale guidance: leave idle instructions empty by default,
-  show "Brew complete." after completion, and reserve `[brew:stage_status]`
-  for active-stage progress. Preserve custom template instruction overrides.
-* Add descriptions to the built-in Free Pour and V60 Pour-Over templates.
-  Clarify temporary brew tare versus scale tare with a saved offset in action
-  labels, and align binding descriptions and authoring samples with runtime values.
+* Add independent Gauge target visibility for binding-controlled guidance.
 
 ### Fixed
 
-* Preserve the underlying error when a Template catalog upload fails instead of
-  reporting that the catalog is empty.
-* Reduce Template catalog validation stack usage by moving nested node traversal
-  to a bounded PSRAM workspace.
 * Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
   background, respecting transparent and semi-transparent button backgrounds.
-* Reserve at least 4 KiB of internal RAM for each core's idle-task stack,
-  preserving larger SDK defaults, to provide cleanup headroom after a retained
-  CrowPanel IDLE0 stack-overflow crash.
-* Accept recipe catalogs with nested full-pad action arguments by increasing
-  the JSON nesting limit to 16. Distinguish excessive nesting and memory
-  allocation failures from malformed JSON in catalog upload errors.
-* Restore collection sources in Binding Reference with one entry per available
-  collection, searchable item fields, types, descriptions, and optionality.
-* Verify Coffee Scale brew records before publishing them. Keep saved records
-  when retention cleanup fails, retry cleanup on later saves, and report
-  partial history-import failures.
-* Validate Coffee Scale calibration settings before applying them and retain
-  sensor sampling while calibration persistence is retried.
+* Increase idle-task stack headroom to address a CrowPanel stack-overflow crash.
+* Restore collection sources and their field descriptions in Binding Reference.
+* Improve Coffee Scale brew-record saving, history imports, and calibration
+  validation. Report save failures and allow retrying or discarding a retained
+  report; keep active brews on their original template when templates change.
 * Preserve edited decimal places and fallback text when changing Button Builder
   attributes or sources; clear incompatible display units with an explanation.
 * Show an actionable **Stop** label during running automatic brew stages.
-  Reserve the automatic advance state for preparation where tapping has no effect.
 * Honor `[brew:ratio]` fallback values when no coffee dose is available.
-* Avoid repeated List text measurement and ellipsis calculations when resolved
-  text and available width are unchanged, reducing idle display-task CPU usage.
-* Make List style validation errors identify the List, field, rejected mode or
-  binding-valued property, supported modes, and applicable length limits.
-* Prevent an LVGL crash while editing pads by resetting released button runtime
-  state before reuse, including deleted tap-overlay pointers and cached flags.
+* Reduce idle display-task CPU usage for Lists and clarify their style
+  validation errors.
+* Prevent an LVGL crash while editing pads.
 
 ## [1.52.0] - 2026-11-29
 

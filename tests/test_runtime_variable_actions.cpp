@@ -3885,7 +3885,7 @@ static bool item_action_validation() {
     actions[2]["args"]["value"]["$template"] = "[pad:chosen]";
     if (item_binding_validate_actions(actions, &source, &alias, 1)) return false;
     actions[0]["args"]["value"]["$template"] = "[item:unknown]";
-    if (item_binding_validate_actions(actions, &source, &alias, 1)) return false;
+    if (!item_binding_validate_actions(actions, &source, &alias, 1)) return false;
     actions[0]["args"]["value"]["$template"] = "[item:id]";
     if (!item_binding_validate_actions(actions, nullptr, &alias, 1)) return false;
     actions[0]["type"] = "set_var";

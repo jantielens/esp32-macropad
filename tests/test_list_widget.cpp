@@ -92,7 +92,7 @@ ListSourceLoadStep load(void**, ListSourceSnapshot* snapshot, const char** error
 void finish(void*) {}
 const ListSourceField fields[] = {
     {"id", "ID", ListSourceFieldType::String, false},
-    {"title", "Title", ListSourceFieldType::String, false},
+    {"title", "Title", ListSourceFieldType::String, true},
 };
 const ListSourceDescriptor source{"[test:items]", "Items", fields, 2, source_revision, load, finish};
 }
@@ -143,6 +143,7 @@ protected:
         lv_obj_set_style_border_width(button, 0, 0);
         input = lv_indev_create();
         lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_display(input, display);
         lv_indev_set_user_data(input, this);
         lv_indev_set_read_cb(input, [](lv_indev_t* device, lv_indev_data_t* data) {
             auto* self = static_cast<ListWidget*>(lv_indev_get_user_data(device));
@@ -167,6 +168,7 @@ protected:
         tile.lp_action_count = 1;
         list_widget_impl::create(button, &config, nullptr, nullptr, &pad_get_scale_info(), &tile.widget_state);
         list_widget_impl::show(&tile.widget_state);
+        list_widget_impl::tick(button, &config, &tile.widget_state);
         list_source_loop();
         list_widget_impl::tick(button, &config, &tile.widget_state);
     }
@@ -220,6 +222,7 @@ protected:
         ASSERT_TRUE(list_parse_config(json, config.data));
         list_widget_impl::create(button, &config, nullptr, nullptr, &pad_get_scale_info(), &tile.widget_state);
         list_widget_impl::show(&tile.widget_state);
+        list_widget_impl::tick(button, &config, &tile.widget_state);
         list_source_loop();
         list_widget_impl::tick(button, &config, &tile.widget_state);
     }

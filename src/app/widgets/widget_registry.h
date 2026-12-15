@@ -91,7 +91,7 @@ struct WidgetType {
     uint32_t (*iconRenderKey)(JsonObjectConst pad, JsonObjectConst button, uint8_t slot);
     void (*attachIcons)(WidgetState* state, uint8_t page, bool overlay,
                         uint8_t col, uint8_t row);
-    bool preservesParentInput = false;
+    bool preservesParentInput;
 };
 
 inline bool widget_owns_input(const WidgetType* type) {

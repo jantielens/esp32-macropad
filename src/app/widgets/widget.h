@@ -246,7 +246,7 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
         prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
         nullptr, nullptr, nullptr, nullptr, &prefix##_preview, nullptr,        \
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr                                              \
+        nullptr, nullptr, nullptr, false                                      \
     };                                                                         \
     static struct prefix##AutoReg {                                            \
         prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
@@ -266,7 +266,7 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
         prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
         prefix##_describe, nullptr, nullptr, nullptr, &prefix##_preview, nullptr, \
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr                                              \
+        nullptr, nullptr, nullptr, false                                      \
     };                                                                         \
     static struct prefix##AutoReg {                                            \
         prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
@@ -280,7 +280,7 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
         prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
         prefix##_describe, prefix##_show, prefix##_hide, validate_fn, &prefix##_preview, cancel_fn, \
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr                                              \
+        nullptr, nullptr, nullptr, false                                      \
     };                                                                         \
     static struct prefix##AutoReg {                                            \
         prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
@@ -294,7 +294,7 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
         prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,     \
         nullptr, nullptr, nullptr, nullptr, &prefix##_preview, nullptr,        \
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr                                              \
+        nullptr, nullptr, nullptr, false                                      \
     };                                                                         \
     static struct prefix##AutoReg {                                            \
         prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
@@ -308,7 +308,7 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
         prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
         nullptr, prefix##_show, prefix##_hide, validate_fn, &prefix##_preview, cancel_fn, \
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr                                              \
+        nullptr, nullptr, nullptr, false                                      \
     };                                                                         \
     static struct prefix##AutoReg {                                            \
         prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \

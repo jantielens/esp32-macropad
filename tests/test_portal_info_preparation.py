@@ -42,6 +42,11 @@ harness = r'''
 #include <string>
 #include <thread>
 #include <vector>
+enum class StorageReplaceResult : uint8_t {
+    ActivityBusy, Failed, RecoveryFailed, Committed, CommittedCleanupPending
+};
+StorageReplaceResult storage_write_atomic_detailed(const char*, const uint8_t*, size_t,
+                                                   bool = false, bool* = nullptr);
 using std::min;
 static bool fail_allocation = false;
 void* heap_caps_malloc(size_t size, uint32_t) {
@@ -72,6 +77,7 @@ static size_t test_strlcpy(char* dst, const char* src, size_t capacity) {
 }
 #define strlcpy test_strlcpy
 #include "pad_composition.h"
+#include "list_source.h"
 static std::map<std::string, std::string> files;
 static bool ota_active = false;
 static bool fail_write = false;
@@ -138,6 +144,7 @@ struct TestStorage {
 } Storage;
 bool storage_mount() { return true; }
 void storage_publish_usage(bool) {}
+const ListSourceDescriptor* list_source_find(const char*) { return nullptr; }
 static std::atomic<bool> g_ready{true};
 static void icon_store_preload_pad(uint8_t) {}
 enum IconKind : uint8_t { ICON_KIND_COLOR = 0, ICON_KIND_MONO = 1 };
