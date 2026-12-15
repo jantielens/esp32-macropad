@@ -5,6 +5,22 @@ description: Build, upload, monitoring, and local portal development script refe
 
 This project includes several bash scripts to streamline ESP32 development workflow.
 
+## tools/template-preview.py
+
+Render a catalog entry with the host LVGL Template fixture. Follow the
+[local preview quick start](../user/widgets/template.md#preview-a-template-locally)
+to build the host target and use watch mode. The script accepts a catalog path,
+`--id`, `--size WIDTHxHEIGHT` (1 to 1024 pixels per dimension), `--fixtures`,
+and `--output`; `--watch` monitors both input files. It writes PNG without an
+additional Python image package.
+
+The host uses production catalog parsing and rendering with simulated sources.
+Fixture coverage and device differences are documented in the quick start.
+The renderer executable defaults to
+`build/host-tests/tests/test_template_widget`; set `TEMPLATE_PREVIEW_RENDERER`
+to use an executable built in another host-test directory. Failed renders do
+not replace an existing PNG.
+
 ## tools/build-c6-updater.sh
 
 Build a standalone, serial-only updater for an ESP32-P4 board family's C6.

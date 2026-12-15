@@ -401,6 +401,9 @@ For a feature-size attribution report from an existing build, use the
 For the standalone P4 board-family C6 updater, see the
 [C6 updater instructions](docs/dev/scripts.md#toolsbuild-c6-updatersh).
 For portal-only UI work, use the [device-free portal development server](docs/dev/web-portal.md#local-device-free-development) to work against production assets without flashing a board. Its default P4 profile includes memory-backed pad editor fixtures and failure scenarios.
+For Template widget layouts, use the
+[local preview workflow](docs/user/widgets/template.md#preview-a-template-locally)
+to render a catalog entry without a device.
 Widget firmware and portal packaging share one explicit manifest; see the
 [widget manifest generator](docs/dev/scripts.md#toolswidget_manifestpy) and
 [editor extension contract](docs/dev/web-portal.md).

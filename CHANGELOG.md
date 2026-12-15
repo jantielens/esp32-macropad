@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add an offline Template preview CLI that renders PNGs with host LVGL and
+  watches catalog and fixture edits. Include a preview-only nested-collection
+  example and [VS Code workflow](docs/user/widgets/template.md#preview-a-template-locally).
 * Browse cached external data as a tree and copy bindings for individual values
   from **Connectivity > External Data**.
   See [live data sources](docs/user/pads/data-sources.md#read-external-json).

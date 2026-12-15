@@ -73,6 +73,10 @@ size_t fail_after = SIZE_MAX;
 std::unordered_set<void*> allocations;
 JsonDocument weather_data;
 JsonDocument showcase_values;
+JsonDocument preview_data;
+bool preview_mode = false;
+bool preview_expected_source_error = false;
+bool preview_unexpected_source_error = false;
 unsigned showcase_resolutions = 0;
 const char* weather_state = "healthy";
 uint32_t weather_revision = 1;
@@ -95,10 +99,40 @@ const ListSourceField fields[] = {
     {"unit", "Unit", ListSourceFieldType::String, false},
     {"events", "Events", ListSourceFieldType::Collection, true, event_fields, 6}
 };
-const ListSourceDescriptor source{
+const ListSourceField preview_health_fields[] = {
+    {"id", "ID", ListSourceFieldType::String, false},
+    {"title", "Title", ListSourceFieldType::String, false},
+    {"value", "Value", ListSourceFieldType::Scalar, true},
+    {"unit", "Unit", ListSourceFieldType::String, false},
+    {"severity", "Severity", ListSourceFieldType::String, true},
+};
+ListSourceLoadStep preview_collection(const char* token, ListSourceSnapshot* snapshot, const char** error) {
+    JsonVariantConst value = preview_data["collections"][token];
+    if (value["error"].is<const char*>()) {
+        preview_expected_source_error = true;
+        *error = value["error"];
+        return ListSourceLoadStep::Failed;
+    }
+    if (!value.is<JsonArrayConst>()) {
+        preview_unexpected_source_error = true;
+        *error = "collection is missing from preview fixtures";
+        return ListSourceLoadStep::Failed;
+    }
+    for (JsonObjectConst item : value.as<JsonArrayConst>()) {
+        if ((*error = snapshot->append(item))) {
+            preview_unexpected_source_error = true;
+            return ListSourceLoadStep::Failed;
+        }
+    }
+    return ListSourceLoadStep::Complete;
+}
+ListSourceDescriptor source{
     "[health:metrics]", "Metrics", fields, 5,
     [] { return source_revision; },
     [](void**, ListSourceSnapshot* snapshot, const char** error) {
+        if (preview_mode) {
+            return preview_collection("[health:metrics]", snapshot, error);
+        }
         if (source_error) { *error = "fixture source failure"; return ListSourceLoadStep::Failed; }
         for (unsigned i = 0; i < source_count; ++i) {
             unsigned index = reverse_items ? source_count - i : i + 1;
@@ -138,6 +172,9 @@ const ListSourceField pad_fields[] = {
     {"title", "Title", ListSourceFieldType::String, false},
 };
 ListSourceLoadStep pads_step(void**, ListSourceSnapshot* snapshot, const char** error) {
+    if (preview_mode) {
+        return preview_collection("[pad:pads]", snapshot, error);
+    }
     for (unsigned i = 0; i < source_count; ++i) {
         JsonDocument document;
         auto item = document.to<JsonObject>();
@@ -568,6 +605,8 @@ void* heap_caps_malloc(size_t size, uint32_t) {
     return memory;
 }
 bool external_data_get_value(const char* name, const char* path, char* out, size_t out_len) {
+    if (preview_mode)
+        return binding_value_select_json(preview_data["external"][name].as<JsonVariantConst>(), path, out, out_len);
     return weather_configured && !strcmp(name, "weather") &&
         binding_value_select_json(weather_data.as<JsonVariantConst>(), path, out, out_len);
 }
@@ -582,6 +621,12 @@ ExternalDataCollectionState external_data_collection_state(const char* name, uin
                                                             const char** error) {
     if (revision) *revision = weather_revision;
     if (error) *error = nullptr;
+    if (preview_mode) {
+        if (preview_data["external"][name].is<JsonObjectConst>()) return ExternalDataCollectionState::Ready;
+        preview_unexpected_source_error = true;
+        if (error) *error = "external source is missing from preview fixtures";
+        return ExternalDataCollectionState::Error;
+    }
     if (strcmp(name, "weather") || !weather_configured) {
         if (error) *error = "external source is not configured";
         return ExternalDataCollectionState::Error;
@@ -594,6 +639,27 @@ ExternalDataCollectionState external_data_collection_state(const char* name, uin
 ExternalDataSnapshot* external_data_snapshot_acquire(const char* name, uint32_t* revision,
                                                      const char** error) {
     if (error) *error = nullptr;
+    if (preview_mode) {
+        auto value = preview_data["external"][name].as<JsonVariantConst>();
+        if (!value.is<JsonObjectConst>()) {
+            if (error) *error = "external source is missing from preview fixtures";
+            return nullptr;
+        }
+        auto* snapshot = new(std::nothrow) ExternalDataSnapshot;
+        if (!snapshot) {
+            if (error) *error = "snapshot allocation failed";
+            return nullptr;
+        }
+        snapshot->revision = weather_revision;
+        snapshot->document.set(value);
+        if (snapshot->document.overflowed()) {
+            delete snapshot;
+            if (error) *error = "snapshot allocation failed";
+            return nullptr;
+        }
+        if (revision) *revision = snapshot->revision;
+        return snapshot;
+    }
     if (strcmp(name, "weather") || !weather_configured ||
         !weather_data.is<JsonObjectConst>()) {
         if (error) *error = "external source snapshot is unavailable";
@@ -678,6 +744,90 @@ TEST(TemplateWidgetCatalog, AdvertisesRegisteredTemplate) {
         }
     }
     EXPECT_TRUE(found);
+}
+
+TEST_F(TemplateWidget, DISABLED_RenderAuthorPreview) {
+    const char* catalog_path = getenv("TEMPLATE_PREVIEW_CATALOG");
+    if (!catalog_path) GTEST_SKIP() << "Invoked by the template preview tool";
+    const char* fixture_path = getenv("TEMPLATE_PREVIEW_FIXTURES");
+    const char* id = getenv("TEMPLATE_PREVIEW_ID");
+    const char* width_text = getenv("TEMPLATE_PREVIEW_WIDTH");
+    const char* height_text = getenv("TEMPLATE_PREVIEW_HEIGHT");
+    ASSERT_TRUE(fixture_path && id && width_text && height_text);
+    const int width = atoi(width_text), height = atoi(height_text);
+    ASSERT_GE(width, 1);
+    ASSERT_LE(width, 1024);
+    ASSERT_GE(height, 1);
+    ASSERT_LE(height, 1024);
+
+    std::ifstream fixture_input(fixture_path);
+    ASSERT_TRUE(fixture_input.is_open()) << fixture_path;
+    std::string fixture_text{std::istreambuf_iterator<char>(fixture_input), {}};
+    ASSERT_FALSE(deserializeJson(preview_data, fixture_text, DeserializationOption::NestingLimit(24)));
+    ASSERT_TRUE(preview_data.is<JsonObjectConst>());
+    for (JsonPairConst pair : preview_data["variables"].as<JsonObjectConst>()) {
+        ASSERT_TRUE(pair.value().is<const char*>()) << pair.key().c_str();
+        const auto result = runtime_variable_set(pair.key().c_str(), pair.value().as<const char*>());
+        ASSERT_TRUE(result == RUNTIME_VARIABLE_STORED || result == RUNTIME_VARIABLE_UNCHANGED)
+            << "Could not set preview variable: " << pair.key().c_str();
+    }
+    for (JsonPairConst pair : preview_data["values"].as<JsonObjectConst>())
+        showcase_values[pair.key()] = pair.value();
+    weather_data.set(preview_data["external"]["weather"]);
+
+    static const ListSourceField preview_event_fields[] = {
+        {"id", "ID", ListSourceFieldType::String, false},
+        {"title", "Title", ListSourceFieldType::String, false},
+    };
+    static const ListSourceField group_fields[] = {
+        {"id", "ID", ListSourceFieldType::String, false},
+        {"title", "Title", ListSourceFieldType::String, false},
+        {"events", "Events", ListSourceFieldType::Collection, false, preview_event_fields, 2},
+    };
+    static const ListSourceDescriptor groups{
+        "[preview:groups]", "Preview-only groups", group_fields, 3,
+        [] { return source_revision; },
+        [](void**, ListSourceSnapshot* snapshot, const char** error) {
+            return preview_collection("[preview:groups]", snapshot, error);
+        }, [](void*) {}
+    };
+    ASSERT_TRUE(list_source_register(&groups));
+    source.fields = preview_health_fields;
+    source.field_count = sizeof(preview_health_fields) / sizeof(preview_health_fields[0]);
+    preview_mode = true;
+    std::ifstream input(catalog_path, std::ios::binary);
+    ASSERT_TRUE(input.is_open()) << catalog_path;
+    const std::string catalog{std::istreambuf_iterator<char>(input), {}};
+    save_catalog(catalog);
+    ASSERT_FALSE(HasFailure());
+    TemplateCatalogGeneration* generation = template_catalog_service_acquire();
+    ASSERT_NE(generation, nullptr);
+    const bool found = template_catalog_find(template_catalog_service_catalog(generation), id) != nullptr;
+    template_catalog_service_release(generation);
+    ASSERT_TRUE(found) << "Template not found: " << id;
+    Fixture fixture(width, height);
+    fixture.pad->hide();
+    lv_screen_load(lv_obj_create(nullptr));
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x202020), 0);
+    lv_obj_set_style_text_color(lv_screen_active(), lv_color_white(), 0);
+    TemplateWidgetMetrics before;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&before));
+    Consumer consumer(width, height, id);
+    consumer.poll();
+    TemplateWidgetMetrics metrics;
+    ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+    ASSERT_FALSE(preview_unexpected_source_error) << metrics.last_error << " at " << metrics.node_path;
+    if (!preview_expected_source_error) {
+        ASSERT_EQ(metrics.error_count, before.error_count)
+            << metrics.last_error << " at " << metrics.node_path
+            << " property=" << metrics.property_path << " binding=" << metrics.binding;
+        ASSERT_EQ(metrics.source_errors, 0) << metrics.last_error << " at " << metrics.node_path;
+    } else {
+        ASSERT_STREQ(metrics.last_error, "Source error")
+            << metrics.last_error << " at " << metrics.node_path;
+    }
+    ASSERT_EQ(metrics.source_loading, 0) << "Collection is still loading";
+    fixture.capture("preview", width, height);
 }
 
 TEST_F(TemplateWidget, VisibilityUsesExplicitConditionsInRowsColumnsAndOverlays) {

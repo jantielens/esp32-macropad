@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "templates": [
+    {
+      "id": "preview_schedule",
+      "name": "Preview-only schedule",
+      "view": {
+        "type": "column",
+        "style": {"padding": 8, "gap": 6},
+        "children": [
+          {"type": "label", "text": "Schedule for [var:location|Home]", "style": {"font_size": 18}},
+          {
+            "type": "repeat",
+            "source": "[preview:groups]",
+            "as": "day",
+            "empty_text": "No days",
+            "item": {
+              "type": "column",
+              "style": {"gap": 2},
+              "children": [
+                {"type": "label", "text": "[item:day.title]"},
+                {
+                  "type": "repeat",
+                  "source": "[item:day.events]",
+                  "as": "event",
+                  "empty_text": "No events",
+                  "item": {"type": "label", "text": "  [item:event.title]"}
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

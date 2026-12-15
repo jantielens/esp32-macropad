@@ -1,0 +1,27 @@
+{
+  "variables": {"location": "Studio"},
+  "values": {},
+  "collections": {
+    "[preview:groups]": [
+      {
+        "id": "monday",
+        "title": "Monday",
+        "events": [
+          {"id": "one", "title": "Planning"},
+          {"id": "two", "title": "Review"}
+        ]
+      },
+      {
+        "id": "tuesday",
+        "title": "Tuesday!!",
+        "events": [
+          {"id": "three", "title": "Build A"},
+          {"id": "three1", "title": "Build B"},
+          {"id": "three2", "title": "Build C"},
+          {"id": "three3", "title": "Build D"}
+        ]
+      }
+    ]
+  },
+  "external": {}
+}

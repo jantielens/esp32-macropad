@@ -65,6 +65,10 @@ a standalone schema-2 catalog, so saving it replaces the device's current
 catalog. Its event boxes are authored statically; it does not exercise nested
 collection data because the built-in sources do not provide calendar events.
 
+The [gallery, timer, and health catalog](../../samples/pad-gallery-timer.json)
+shows responsive layouts, pad navigation, timer actions, and live health values.
+It is also a complete catalog and replaces the saved catalog on upload.
+
 For live external data, use the
 [weather dashboard catalog](../../samples/weather-dashboard.json). Configure an
 External Data source named `weather` with the current, hourly, and daily fields
@@ -127,6 +131,54 @@ Template button event value. On firmware without touch, the full view shows
 
 See [external JSON](../pads/data-sources.md#read-external-json) for source setup,
 stale-cache behavior, and response limits.
+
+### Preview a template locally
+
+The host preview uses the production Template renderer with offline fixtures.
+It requires the host-test CMake prerequisites; no device or firmware build is
+needed. From the repository root, build the renderer and start watch mode:
+
+```bash
+cmake -S . -B build/host-tests
+cmake --build build/host-tests --target test_template_widget --parallel
+python3 tools/template-preview.py docs/samples/template-preview-nested.json \
+  --id preview_schedule --size 320x240 \
+  --fixtures docs/samples/template-preview-fixtures.json \
+  --output build/template-preview.png --watch
+```
+
+Open the JSON and PNG side by side in VS Code. Save changes to the catalog or
+fixture file to rerender. The terminal reports errors; an existing PNG remains
+the last successful render and is stale until the next successful update. Stop
+watch mode with Ctrl+C. Omit `--watch` for one render and a nonzero exit on
+failure.
+
+The example uses a **preview-only** `[preview:groups]` collection to illustrate
+nested repeats. It cannot be uploaded unchanged: current device collection
+sources do not expose the nested fields used by this example. For a real
+device, choose a source whose metadata declares the required collection field.
+
+Fixtures are a JSON object with optional sections:
+
+* `variables`: string values for `[var:name]`
+* `values`: string values keyed by the parameter of the host's `health` and
+  `timer` binding doubles, for example `"cpu": "37"`
+* `collections`: arrays keyed by `[health:metrics]`, `[pad:pads]`, or the
+  preview-only `[preview:groups]`. Supply `[]` for an empty source or
+  `{"error": "Offline"}` to render its source-error state. When an error is
+  simulated, inspect the preview for additional source errors too.
+* `external`: source-name keys containing cached JSON objects for `[ext:...]`
+  and external collection mappings
+
+An unprovided collection or invalid item fails the preview rather than
+pretending it is empty. The host uses built-in fonts and a neutral background;
+it does not simulate device fonts, panel rendering, touch, live MQTT, Home
+Assistant, or a real clock. Health and timer fixture keys share one namespace.
+Other device-only bindings can resolve to their fallback or be unavailable.
+The host fixture's available schemes and sources differ from each board, so
+successful local validation does not replace a device save and visual check.
+See the [preview script reference](../../dev/scripts.md#toolstemplate-previewpy)
+for the fixture and command details.
 
 The `schema` value must be the integer `2`. Schema 1 catalogs are rejected
 without migration. Each template has `id`, `name`, and `view`, with optional

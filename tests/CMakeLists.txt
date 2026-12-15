@@ -1588,6 +1588,9 @@ target_link_libraries(${template_target} PRIVATE host_lvgl m pthread)
 endforeach()
 target_compile_definitions(test_template_widget_notouch PRIVATE HAS_TOUCH=0)
 target_compile_definitions(test_template_widget_ttf PRIVATE HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0)
+add_test(NAME test_template_preview COMMAND ${CMAKE_COMMAND} -E env
+    TEMPLATE_PREVIEW_RENDERER=$<TARGET_FILE:test_template_widget>
+    python3 ${PROJECT_SOURCE_DIR}/tests/test_template_preview.py)
 
 add_host_legacy_test(test_list_source_pads
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_pads.cpp
