@@ -22,6 +22,8 @@ size_t live_allocations = 0;
 size_t allocation_calls = 0;
 size_t fail_at = 0;
 uintptr_t binding_validation_stack_address = 0;
+uintptr_t field_allocation_stack_address = 0;
+bool capture_field_allocation_stack = false;
 
 bool probe_binding_stack(const char*, size_t) {
     unsigned char marker = 0;
@@ -122,6 +124,10 @@ bool prepared(const std::string& input, TemplateCatalogError* error = nullptr) {
 
 void* heap_caps_malloc(size_t size, uint32_t caps) {
     EXPECT_TRUE(caps & MALLOC_CAP_SPIRAM);
+    if (capture_field_allocation_stack && size == 2 * sizeof(ListSourceField)) {
+        unsigned char marker = 0;
+        field_allocation_stack_address = reinterpret_cast<uintptr_t>(&marker);
+    }
     if (++allocation_calls == fail_at) return nullptr;
     void* memory = malloc(size);
     if (memory) ++live_allocations;
@@ -298,6 +304,28 @@ TEST(TemplateCatalog, BindingAndLayoutExamples) {
             expression + R"("}]})";
         EXPECT_EQ(prepared(catalog(definition("x", node))), depth == 5);
     }
+}
+
+TEST(TemplateCatalog, ResponsiveLayoutPropertiesValidate) {
+    const auto wrap = [](const std::string& child) {
+        return catalog(definition("responsive", R"({"type":"column","children":[)" + child + "]}"));
+    };
+    EXPECT_TRUE(prepared(wrap(R"({"type":"row","style":{"justify":"space-between"},"children":[{"type":"label","text":"x","min_width":20,"max_width":100,"style":{"font_size":{"relative_to":"height","scale":0.3,"min":12,"max":100}}}]})")));
+    for (const char* child : {
+        R"({"type":"label","text":"x","max_width":0})",
+        R"({"type":"label","text":"x","width":40,"max_width":100})",
+        R"({"type":"label","text":"x","min_width":101,"max_width":100})",
+        R"({"type":"label","text":"x","style":{"justify":"center"}})",
+        R"({"type":"row","style":{"justify":"between"},"children":[{"type":"label","text":"x"}]})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"parent","scale":0.3,"min":12,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":0,"min":12,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":4.1,"min":12,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":0.3,"min":0,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":0.3,"min":101,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":0.3,"min":12}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":"0.3","min":12,"max":100}}})",
+        R"({"type":"label","text":"x","style":{"font_size":{"relative_to":"width","scale":0.3,"min":12,"max":100,"extra":1}}})"
+    }) EXPECT_FALSE(prepared(wrap(child))) << child;
 }
 
 TEST(TemplateCatalog, ButtonsValidateRoutesValuesStylesAndTextFormBoundaries) {
@@ -509,6 +537,34 @@ TEST(TemplateCatalog, BindingValidationStackDoesNotGrowWithNodeDepth) {
             EXPECT_LE(difference, 256u);
         }
     }
+}
+
+TEST(TemplateCatalog, NodePropertyParsingStackDoesNotGrowWithNodeDepth) {
+    uintptr_t shallow_address = 0;
+    for (unsigned depth : {3u, 8u}) {
+        std::string node = R"({"type":"repeat","source":{"source":"weather","path":"hourly",)"
+            R"("layout":"objects","window":{"offset":0,"count":6},)"
+            R"("fields":{"id":{"path":"id","type":"string"},"title":{"path":"title","type":"string"}}},)"
+            R"("as":"hour","item":{"type":"label","text":"[item:hour.title]"}})";
+        for (unsigned i = 2; i < depth; ++i)
+            node = R"({"type":"column","children":[)" + node + "]}";
+        const auto text = catalog(definition("stack", node));
+        field_allocation_stack_address = 0;
+        capture_field_allocation_stack = true;
+        TemplateCatalogError error;
+        const bool ok = prepared(text, &error);
+        capture_field_allocation_stack = false;
+        ASSERT_TRUE(ok) << error.message << " " << error.path;
+        ASSERT_NE(field_allocation_stack_address, 0u);
+        if (depth == 3) shallow_address = field_allocation_stack_address;
+        else {
+            const uintptr_t difference = shallow_address > field_allocation_stack_address
+                ? shallow_address - field_allocation_stack_address
+                : field_allocation_stack_address - shallow_address;
+            EXPECT_LE(difference, 256u);
+        }
+    }
+    EXPECT_EQ(live_allocations, 0u);
 }
 
 TEST(TemplateCatalog, DeepVariantGeometryRetainsBindingLimitsScopesAndErrorPaths) {

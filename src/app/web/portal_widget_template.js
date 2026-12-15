@@ -86,7 +86,11 @@
         available: info => !!info?.widget_catalog?.some(widget => widget.type === 'template'),
         sections: [{ id: 'pad-edit-template-section', tab: 'Content' }],
         fields: [{ id: selectId, key: 'widget_template_id', kind: 'text', default: '' }],
-        actions: { tap: true, longPress: true },
+        actions: {
+            tap: true, longPress: true,
+            bindings: () => [{ token: '[event:value]',
+                description: 'Activated Template button value; available only when the button supplies a value.' }]
+        },
         load(config) {
             const value = typeof config.widget_template_id === 'string' ? config.widget_template_id : '';
             syncSelector(value);

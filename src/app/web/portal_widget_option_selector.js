@@ -49,6 +49,7 @@
         document.getElementById(prefix + 'selected-group').hidden = !collection || !bound;
         const select = document.getElementById(prefix + 'collection');
         select.value = collection ? document.getElementById(prefix + 'source').value.trim() : '';
+        padRefreshActionBindingHints();
     }
     function syncColors() {
         const track = PAD_FIRMWARE_DEFAULTS.widget_track_color || '';
@@ -94,6 +95,10 @@
         })),
         actions: {
             tap: true, longPress: false,
+            bindings: gesture => gesture === 'tap' ? [
+                { token: '[event:value]', description: 'Selected option value, not its label; requires a configured value or List source.' },
+                ...padWidgetItemActionBindings(document.getElementById(prefix + 'source').value.trim())
+            ] : [],
             labels: () => ['Option action', 'Long-press action'],
             buildTap: () => actionEditorListBuild(padActionPrefixes('tap'))
         },

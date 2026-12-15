@@ -25,6 +25,7 @@
 #include <mutex>
 #endif
 #include <algorithm>
+#include <cmath>
 #include <new>
 #include <stddef.h>
 #include <stdio.h>
@@ -36,6 +37,7 @@ constexpr size_t renderer_max_nodes = 512;
 constexpr size_t renderer_max_objects = 512;
 constexpr size_t renderer_max_storage = 256 * 1024;
 constexpr size_t renderer_max_items = LIST_SOURCE_MAX_AGGREGATE_ITEMS;
+constexpr uint32_t refresh_interval_ms = 100;
 
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
 static portMUX_TYPE metrics_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -130,6 +132,8 @@ struct State {
     int32_t scroll = 0;
     uint32_t adopted = UINT32_MAX;
     uint32_t ota_epoch = 0;
+    uint32_t last_refresh_ms = 0;
+    bool refresh_pending = true;
     uint16_t active_view = UINT16_MAX;
     bool has_buttons = false;
     TemplateCatalogState service_state = TemplateCatalogState::Initializing;
@@ -411,6 +415,16 @@ ItemFrame* find_item_frame(ItemFrame* scopes, const char* name) {
     return nullptr;
 }
 
+uint16_t resolved_font_size(State* state, const TemplateStyle& style, uint16_t inherited) {
+    if (style.font_reference == TemplateFontReference::None)
+        return style.font_size ? style.font_size : inherited;
+    const int32_t dimension = style.font_reference == TemplateFontReference::Width ?
+        lv_obj_get_content_width(state->parent) : lv_obj_get_content_height(state->parent);
+    const float scaled = std::max<int32_t>(0, dimension) * style.font_scale;
+    return static_cast<uint16_t>(std::max<float>(style.font_min,
+        std::min<float>(style.font_max, std::floor(scaled + 0.5f))));
+}
+
 Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherited_name,
             uint16_t inherited_size,
             ItemFrame* inherited_scopes = nullptr, const ItemFrameInit* item = nullptr) {
@@ -455,7 +469,7 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherite
     }
     const auto& spec = *node->spec;
     node->font_name = spec.style.font ? spec.style.font : inherited_name;
-    node->font_size = spec.style.font_size ? spec.style.font_size : inherited_size;
+    node->font_size = resolved_font_size(state, spec.style, inherited_size);
     LabelStyle font_style{};
     if (node->font_name) strlcpy(font_style.font_name, node->font_name, sizeof(font_style.font_name));
     font_style.font_size = node->font_size;
@@ -552,6 +566,25 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherite
         if (*tail) tail = &(*tail)->next;
     }
     return node;
+}
+
+void resize_fonts(State* state, Node* nodes, const char* inherited_name, uint16_t inherited_size) {
+    for (Node* node = nodes; node; node = node->next) {
+        const char* name = node->message ? inherited_name :
+            node->spec->style.font ? node->spec->style.font : inherited_name;
+        const uint16_t size = node->message ? inherited_size :
+            resolved_font_size(state, node->spec->style, inherited_size);
+        if (node->font_name != name || node->font_size != size) {
+            node->font_name = name;
+            node->font_size = size;
+            LabelStyle style{};
+            if (name) strlcpy(style.font_name, name, sizeof(style.font_name));
+            style.font_size = size;
+            node->font = pad_resolve_font(style, state->font, state->font_owner);
+            if (node->object) lv_obj_set_style_text_font(node->object, node->font, 0);
+        }
+        resize_fonts(state, node->children, name, size);
+    }
 }
 
 Node* take_item(Node** head, const char* id) {
@@ -1100,6 +1133,7 @@ TemplateSize height_spec(Node* n) {
 }
 int32_t min_width(Node* n) { return n->message ? 0 : n->spec->min_width; }
 int32_t min_height(Node* n) { return n->message ? 0 : n->spec->min_height; }
+int32_t max_width(Node* n) { return n->message || !n->spec->max_width ? LV_COORD_MAX : n->spec->max_width; }
 unsigned weight(Node* n) { return n->message ? 1 : n->spec->weight; }
 int32_t cross_position(TemplateAlign align, int32_t space) {
     return align == TemplateAlign::Center ? space / 2 : align == TemplateAlign::End ? space : 0;
@@ -1155,26 +1189,57 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
                 ++line_count;
             }
             if (!line_count) break;
-            int32_t x = 0, line_height = 0;
-            const int32_t remaining_space = inner - used;
-            int32_t extra = remaining_space;
+            int32_t line_height = 0;
+            int32_t remaining_space = inner - used;
             Children line{remaining_children};
             for (unsigned i = 0; i < line_count; ++i) {
                 auto* child = line.take();
                 if (width_spec(child).mode != TemplateSizeMode::Fixed)
-                    extra -= remaining_space * weight(child) / weights;
+                    child->width = min_width(child);
             }
+            while (remaining_space && weights) {
+                unsigned eligible = 0;
+                int32_t extra = remaining_space;
+                line = remaining_children;
+                for (unsigned i = 0; i < line_count; ++i) {
+                    Node* child = line.take();
+                    if (width_spec(child).mode != TemplateSizeMode::Fixed && child->width < max_width(child))
+                        eligible += weight(child);
+                }
+                if (!eligible) break;
+                line = remaining_children;
+                for (unsigned i = 0; i < line_count; ++i) {
+                    Node* child = line.take();
+                    if (width_spec(child).mode != TemplateSizeMode::Fixed && child->width < max_width(child))
+                        extra -= remaining_space * weight(child) / eligible;
+                }
+                const int32_t available = remaining_space;
+                line = remaining_children;
+                for (unsigned i = 0; i < line_count; ++i) {
+                    Node* child = line.take();
+                    if (width_spec(child).mode == TemplateSizeMode::Fixed || child->width >= max_width(child)) continue;
+                    const int32_t share = available * weight(child) / eligible + (extra ? (--extra, 1) : 0);
+                    const int32_t added = std::min(share, max_width(child) - child->width);
+                    child->width += added;
+                    remaining_space -= added;
+                }
+            }
+            int32_t x = spec->style.justify == TemplateJustify::Center ? remaining_space / 2 :
+                spec->style.justify == TemplateJustify::End ? remaining_space : 0;
+            const int32_t spread = spec->style.justify == TemplateJustify::SpaceBetween && line_count > 1 ?
+                remaining_space / (line_count - 1) : 0;
+            int32_t spread_extra = spec->style.justify == TemplateJustify::SpaceBetween && line_count > 1 ?
+                remaining_space % (line_count - 1) : 0;
             line = remaining_children;
             for (unsigned i = 0; i < line_count; ++i) {
                 auto* child = line.take();
                 const auto child_width = width_spec(child);
                 const int32_t allocated = child_width.mode == TemplateSizeMode::Fixed ?
-                    child_width.value : min_width(child) + remaining_space * weight(child) / weights +
-                    (extra ? (--extra, 1) : 0);
+                    child_width.value : child->width;
                 if (!layout(child, allocated, -1, failure)) return false;
                 child->x = x;
                 line_height = std::max(line_height, child->height);
-                x += allocated + spec->style.gap;
+                x += allocated + spec->style.gap + spread + (spread_extra ? (--spread_extra, 1) : 0);
             }
             if (content) content += spec->style.gap;
             if (!spec->wrap && height >= 0)
@@ -1230,7 +1295,8 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
         Children children{node->children};
         while (auto* child = children.take()) {
             const auto cw = width_spec(child);
-            const int32_t allocated = cw.mode == TemplateSizeMode::Fixed ? cw.value : inner;
+            const int32_t allocated = cw.mode == TemplateSizeMode::Fixed ? cw.value :
+                std::min(inner, max_width(child));
             if (allocated > inner) return fail();
             if (height_spec(child).mode == TemplateSizeMode::Fill) {
                 weights += weight(child);
@@ -1250,8 +1316,17 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
         while (auto* child = children.take())
             if (height_spec(child).mode == TemplateSizeMode::Fill)
                 extra -= remaining * weight(child) / weights;
+        const int32_t slack = height >= 0 && !weights ? std::max<int32_t>(0, height - 2 * inset - reserved) : 0;
+        content = spec->style.justify == TemplateJustify::Center ? slack / 2 :
+            spec->style.justify == TemplateJustify::End ? slack : 0;
+        const int32_t spread = spec->style.justify == TemplateJustify::SpaceBetween && count > 1 ?
+            slack / (count - 1) : 0;
+        int32_t spread_extra = spec->style.justify == TemplateJustify::SpaceBetween && count > 1 ?
+            slack % (count - 1) : 0;
+        unsigned positioned = 0;
         children = {node->children};
         while (auto* child = children.take()) {
+            if (positioned++) content += spec->style.gap + spread + (spread_extra ? (--spread_extra, 1) : 0);
             if (height_spec(child).mode == TemplateSizeMode::Fill) {
                 const int32_t allocated = min_height(child) + remaining * weight(child) / weights +
                     (extra ? (--extra, 1) : 0);
@@ -1259,9 +1334,8 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
             }
             child->x = cross_position(spec->style.align, inner - child->width);
             child->y = content;
-            content += child->height + spec->style.gap;
+            content += child->height;
         }
-        if (count) content -= spec->style.gap;
     }
     if (content > LV_COORD_MAX - 2 * inset) return fail();
     node->extent = content;
@@ -1409,10 +1483,23 @@ void adopt(State* state) {
 void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     State* state = get(runtime);
     if (!state || !state->visible || ota_activity_is_active()) return;
+    const uint32_t now = millis();
+    const char* id = reinterpret_cast<const char*>(config->data);
+    const int32_t width = lv_obj_get_content_width(state->parent);
+    const int32_t height = lv_obj_get_content_height(state->parent);
+    const bool needs_rebuild = strcmp(id, state->id) ||
+        state->adopted != template_catalog_service_generation() ||
+        state->service_state != template_catalog_service_state() ||
+        state->resource_failure_blocked;
+    const bool needs_layout = state->layout_dirty || state->width != width || state->height != height;
+    const bool refresh_due = state->refresh_pending ||
+        static_cast<uint32_t>(now - state->last_refresh_ms) >= refresh_interval_ms;
+    if (!refresh_due && !needs_rebuild && !needs_layout && !state->pressed) return;
+    state->refresh_pending = false;
+    state->last_refresh_ms = now;
     const uint32_t ota_epoch = ota_activity_epoch();
     state->ota_epoch = ota_epoch;
     MetricsScope metrics_scope(state);
-    const char* id = reinterpret_cast<const char*>(config->data);
     if (strcmp(id, state->id)) {
         clear(state);
         strlcpy(state->id, id, sizeof(state->id));
@@ -1435,8 +1522,6 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
     }
     if (state->failure) { diagnostic(state, state->failure, state->failure_detail); return; }
     if (!state->root) return;
-    const int32_t width = lv_obj_get_content_width(state->parent);
-    const int32_t height = lv_obj_get_content_height(state->parent);
     const auto* definition = template_catalog_find(state->catalog, state->id);
     const uint16_t selected = template_catalog_select_view(definition, width, height);
     if (selected != state->active_view) {
@@ -1466,6 +1551,13 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
             diagnostic(state, "Template allocation error");
             return;
         }
+    }
+    if (state->width != width || state->height != height)
+        resize_fonts(state, state->root, nullptr, 0);
+    if (ota_activity_is_active() || ota_activity_epoch() != ota_epoch) {
+        clear(state);
+        state->adopted = UINT32_MAX;
+        return;
     }
     if (!state->restore_scroll) remember_scroll(state);
     poll_sources(state, state->root, state->parent);
@@ -1583,7 +1675,10 @@ void hide(WidgetState* runtime) {
 }
 
 void show(WidgetState* runtime) {
-    if (auto* state = get(runtime)) state->visible = true;
+    if (auto* state = get(runtime)) {
+        state->visible = true;
+        state->refresh_pending = true;
+    }
 }
 
 void destroy(WidgetState* runtime) {

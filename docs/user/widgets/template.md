@@ -76,7 +76,9 @@ sample replaces it.
 The dashboard uses the button's available content dimensions, not the panel
 size. It shows compact conditions from 180 by 140 pixels, adds a summary at
 280 by 240, and selects the full dashboard at 520 by 580. Below the compact
-size, content may not fit. The full view shows humidity and a three-day outlook, and reports the
+size, content may not fit. Temperature and humidity text scale with the
+available width. The full view centers its three daily cards and limits their
+width on larger buttons. It shows humidity and a three-day outlook, and reports the
 provider observation time and cache state. The next-hours repeat selects six
 instants beginning at the first forecast timestamp at or after `current.time`.
 It maps the parallel `hourly.time`, `temperature_2m`, and
@@ -152,10 +154,13 @@ Supported nodes are:
 | `overlay` | Definite `height` and nonempty `children`      | Positioned children and repeats |
 
 Render nodes other than `repeat` accept `width`, `height`, `min_width`,
-`min_height`, and `style`. Width is `"fill"` or an integer from 1 to 4096.
+`min_height`, `max_width`, and `style`. Width is `"fill"` or an integer from 1 to 4096.
 Height is `"auto"`, `"fill"`, or an integer from 1 to 4096. Minimum dimensions
 are integers from 0 to 4096. Non-root nodes default to fill width and auto
 height; the root fills the button's available content area.
+Optional `max_width` is an integer from 1 to 4096, at least `min_width`, and
+applies only to fill-width children outside overlays. It does not apply to
+the root or fixed-width children.
 Fill height is supported only for a direct child of a definite-height column.
 It is not supported inside repeated items or within a scrollable content area.
 
@@ -255,6 +260,7 @@ The `style` object supports:
 | `padding`      | Integer 0-32                                            | Render nodes         |
 | `gap`          | Integer 0-32                                            | Rows and columns     |
 | `align`        | `"start"`, `"center"`, or `"end"`                       | Rows and columns     |
+| `justify`      | `"start"`, `"center"`, `"end"`, or `"space-between"`    | Rows and columns     |
 | `background`   | `#RRGGBB`, `"transparent"`, or a scalar binding         | Render nodes         |
 | `border_color` | `#RRGGBB` or a scalar binding                           | Render nodes         |
 | `border_width` | Integer 0-8                                             | Render nodes         |
@@ -262,7 +268,7 @@ The `style` object supports:
 | `text_color`   | `#RRGGBB` or a scalar binding                           | Labels and containers |
 | `text_align`   | `"left"`, `"center"`, or `"right"`                      | Labels and text-form buttons |
 | `font`         | Uploaded font ID or `"@builtin"`                         | Labels, buttons, and containers |
-| `font_size`    | Whole pixels from 1 to 65535                             | Labels, buttons, and containers |
+| `font_size`    | Whole pixels from 1 to 65535, or a bounded relative size | Labels, buttons, and containers |
 | `pressed_background` | `#RRGGBB`, `"transparent"`, or a scalar binding   | Buttons              |
 | `pressed_text_color` | `#RRGGBB` or a scalar binding                    | Buttons              |
 
@@ -285,6 +291,33 @@ on one label to change its size without changing its family. Use
 `"font": "@builtin"` to select Montserrat while inheriting the size.
 An explicit size alone now inherits the family instead of forcing Montserrat;
 add `"font": "@builtin"` to retain the previous appearance.
+
+For a size that scales with the enclosing button's content area, set
+`font_size` to an object with all four properties:
+
+```json
+{
+  "relative_to": "height",
+  "scale": 0.3,
+  "min": 24,
+  "max": 100
+}
+```
+
+`relative_to` is `"width"` or `"height"`; `scale` is a number greater than
+zero and at most 4. `min` and `max` are whole pixels from 1 to 4096, with
+`min` no greater than `max`. The requested size is the chosen content
+dimension multiplied by `scale`, rounded to the nearest pixel, and clamped to
+the bounds. Font size and family still inherit independently. The reference
+is the full Template content area, not the individual label or its parent.
+
+The size changes when the content area changes, not when a binding's text
+changes. This keeps a timer stable while it counts, but does not guarantee text
+fits: use suitable bounds and an `overflow` policy, or choose another variant
+for very small areas. A TrueType font can use each requested size. Built-in
+bitmap fallback uses the nearest available size, which can be outside the
+requested bounds. Each distinct size can consume a font-cache entry; the
+device-default font cache has a limit and uses bitmap fallback when full.
 
 Montserrat and unavailable or failed TrueType requests use the nearest built-in
 bitmap size (12, 14, 18, 24, 32, or 36), with ties rounded up and endpoints
@@ -430,7 +463,88 @@ Rows and columns reserve fixed sizes, gaps, and fill minima before sharing
 remaining space. Add an integer `weight` from 1 to 255 to a fill-width child
 of a row or a fill-height child of a column to change its share. The default
 weight is 1, so existing siblings retain equal shares. Rounding leftovers go
-to earlier children in order. Weight is not allowed on other children.
+to earlier children in order. Weight is not allowed on other children. When a
+fill-width child reaches `max_width`, its unused share goes to other
+fill-width children until they reach their limits.
+
+### Make layouts responsive
+
+These patterns use the Template button's content area, not the display size.
+For three equal-width buttons, put fill-width children in a row:
+
+```json
+{
+  "type": "row",
+  "style": {"gap": 8},
+  "children": [
+    {"type": "button", "width": "fill", "text": "One", "value": "one"},
+    {"type": "button", "width": "fill", "text": "Two", "value": "two"},
+    {"type": "button", "width": "fill", "text": "Three", "value": "three"}
+  ]
+}
+```
+
+All three share the available width after gaps. Their `value` can be used as
+`[event:value]` by the enclosing button's action group. Use `weight` when
+some buttons should receive a larger share.
+
+For cards that wrap as the area changes, combine `wrap`, fill, and minimum and
+maximum widths:
+
+```json
+{
+  "type": "row",
+  "wrap": true,
+  "style": {"gap": 8, "justify": "center"},
+  "children": [
+    {
+      "type": "repeat",
+      "source": "[pad:pads]",
+      "as": "pad",
+      "item": {
+        "type": "button",
+        "width": "fill",
+        "min_width": 120,
+        "max_width": 180,
+        "height": 48,
+        "text": "[item:pad.title]",
+        "value": "[item:pad.id]"
+      }
+    }
+  ]
+}
+```
+
+Each row fits as many cards as their minimum widths and gaps permit, then
+shares its remaining width up to each card's maximum. A short last row is
+centered instead of stretching its cards. If the area is narrower than one
+card's minimum, the layout does not fit. Place the row inside a definite-height
+scrollable column if the cards can exceed the available height.
+
+`align` positions children across the main axis: vertically in a row, or
+horizontally in a column. `justify` positions unused space along the main
+axis, after fill children have received their shares. Its default is `start`;
+`center` and `end` move the group, while `space-between` distributes extra space
+between children in addition to `gap`. Wrapped rows justify each line
+independently. A single child with `space-between` stays at the start. In an
+auto-height column there is no extra vertical space to distribute.
+
+For a timer or other prominent value, combine a bounded relative font size
+with a fill-height label in a definite-height column:
+
+```json
+{
+  "type": "label",
+  "height": "fill",
+  "text": "[timer:1]",
+  "overflow": "clip",
+  "style": {
+    "font_size": {"relative_to": "height", "scale": 0.3, "min": 24, "max": 100}
+  }
+}
+```
+
+Fill height remains unavailable inside repeated items or scrollable content.
 
 ### Position overlay children
 

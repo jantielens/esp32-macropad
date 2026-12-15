@@ -37,6 +37,28 @@ function padWidgetActionPrefixes() {
     return Array.from(padWidgetEditors.values()).flatMap(editor => editor.actions.prefixes || []);
 }
 
+function padWidgetActionBindings(gesture) {
+    const select = document.getElementById('pad-edit-widget-type');
+    const editor = select && padWidgetEditor(select.value);
+    return editor && editor.supported !== false && editor.actions.bindings
+        ? editor.actions.bindings(gesture) : [];
+}
+
+function padWidgetItemActionBindings(sourceToken) {
+    const source = (deviceInfoCache?.list_sources || []).find(source => source.token === sourceToken);
+    return source ? source.fields.map(field => ({
+        token: '[item:' + field.name + ']',
+        description: field.description || field.name
+    })) : [];
+}
+
+function padRefreshActionBindingHints() {
+    padActionPrefixes('tap').concat(padActionPrefixes('lp'), padWidgetActionPrefixes()).forEach(prefix => {
+        const select = document.getElementById(prefix + '-type');
+        if (select && select.value.startsWith('@')) actionEditorOperationRefresh(prefix, select.value.slice(1));
+    });
+}
+
 function padWidgetEditorsLoad(button) {
     padWidgetEditors.forEach(editor => {
         const config = button.widget_type === editor.type ? button : {};

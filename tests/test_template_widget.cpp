@@ -72,6 +72,8 @@ bool fail_allocations = false;
 size_t fail_after = SIZE_MAX;
 std::unordered_set<void*> allocations;
 JsonDocument weather_data;
+JsonDocument showcase_values;
+unsigned showcase_resolutions = 0;
 const char* weather_state = "healthy";
 uint32_t weather_revision = 1;
 bool weather_configured = true;
@@ -269,7 +271,21 @@ protected:
         auto unavailable = [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; };
         ASSERT_TRUE(binding_template_register("time", unavailable, nullptr,
             {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
-        ASSERT_TRUE(binding_template_register("health", unavailable, nullptr,
+        auto showcase_value = [](const char* params, char* output, size_t capacity) {
+            ++showcase_resolutions;
+            const char* separator = strchr(params, ';');
+            const std::string key(params, separator ? size_t(separator - params) : strlen(params));
+            const auto value = showcase_values[key].as<JsonVariantConst>();
+            if (value.isNull()) return BINDING_RESOLVER_UNAVAILABLE;
+            if (separator && key == "wifi_rssi")
+                snprintf(output, capacity, "%d dBm", value.as<int>());
+            else
+                strlcpy(output, value.as<const char*>(), capacity);
+            return BINDING_RESOLVER_RESOLVED;
+        };
+        ASSERT_TRUE(binding_template_register("timer", showcase_value, nullptr,
+            {1, 1, 0, -1, BINDING_VALIDATION_STANDARD, true}));
+        ASSERT_TRUE(binding_template_register("health", showcase_value, nullptr,
             {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
         parse_action(right_swipe, swipe_storage, R"({"op":"screen.open","args":{"target":"pad_1"}})");
         parse_action(vertical_swipe, swipe_storage,
@@ -300,6 +316,7 @@ protected:
         source_count = 20;
         source_error = reverse_items = nested_items = fail_allocations = false;
         weather_data.clear();
+        showcase_values.clear();
         weather_state = "healthy";
         ++weather_revision;
         weather_configured = true;
@@ -321,6 +338,19 @@ protected:
         device_typography_fonts().clear();
         for (auto& pad : configs) action_storage_clear(pad.action_storage);
         // The global variable/action stores intentionally outlive individual tests.
+    }
+
+    void use_sample_font() {
+#if HAS_TTF_FONTS
+        if (const char* path = getenv("TEMPLATE_WIDGET_FONT_FILE")) {
+            std::ifstream input(path, std::ios::binary);
+            ASSERT_TRUE(input.is_open()) << path;
+            auto& bytes = LittleFS.files["/fonts/test-font.ttf"];
+            bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+            ASSERT_FALSE(bytes.empty()) << path;
+        }
+        device_typography_init("test-font", 0);
+#endif
     }
 
     struct Fixture {
@@ -375,6 +405,7 @@ protected:
         }
         void settle() {
             for (int i = 0; i < 8; ++i) {
+                lv_tick_inc(100);
                 list_source_loop();
                 pad->pollLiveData(true);
             }
@@ -433,6 +464,48 @@ protected:
             settle();
             ASSERT_EQ(lv_screen_active(), before);
         }
+        void capture(const char* name, int width, int height) {
+            const char* directory = getenv("TEMPLATE_WIDGET_PREVIEW_DIR");
+            if (!directory) return;
+            const int display_width = manager.width, display_height = manager.height;
+            std::vector<uint8_t> pixels(display_width * display_height * 3);
+            std::vector<uint8_t> draw_buffer(pixels.size());
+            const auto previous_format = lv_display_get_color_format(display);
+            lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB888);
+            lv_display_set_buffers(display, draw_buffer.data(), nullptr, draw_buffer.size(),
+                                   LV_DISPLAY_RENDER_MODE_PARTIAL);
+            lv_display_set_user_data(display, &pixels);
+            lv_display_set_flush_cb(display,
+                [](lv_display_t* display, const lv_area_t* area, uint8_t* data) {
+                    auto& pixels = *static_cast<std::vector<uint8_t>*>(lv_display_get_user_data(display));
+                    const int stride = lv_draw_buf_width_to_stride(lv_area_get_width(area), LV_COLOR_FORMAT_RGB888);
+                    const int width = lv_display_get_horizontal_resolution(display);
+                    for (int y = area->y1; y <= area->y2; ++y)
+                        memcpy(pixels.data() + (y * width + area->x1) * 3,
+                               data + (y - area->y1) * stride, lv_area_get_width(area) * 3);
+                    lv_display_flush_ready(display);
+                });
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(display);
+            EXPECT_TRUE(std::any_of(pixels.begin(), pixels.end(), [](uint8_t pixel) { return pixel != 0; }));
+            const std::string path = std::string(directory) + "/" + name + "-" +
+                std::to_string(width) + "x" + std::to_string(height) + ".ppm";
+            std::ofstream output(path, std::ios::binary);
+            EXPECT_TRUE(output.is_open());
+            output << "P6\n" << width << ' ' << height << "\n255\n";
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x) {
+                    const size_t offset = (y * display_width + x) * 3;
+                    const char rgb[] = {char(pixels[offset + 2]), char(pixels[offset + 1]), char(pixels[offset])};
+                    output.write(rgb, 3);
+                }
+            EXPECT_TRUE(output.good());
+            lv_display_set_user_data(display, nullptr);
+            lv_display_set_flush_cb(display,
+                [](lv_display_t* display, const lv_area_t*, uint8_t*) { lv_display_flush_ready(display); });
+            lv_display_set_color_format(display, previous_format);
+            lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        }
     };
 
     struct Consumer {
@@ -461,6 +534,7 @@ protected:
         }
         void poll() {
             for (int i = 0; i < 8; ++i) {
+                lv_tick_inc(100);
                 list_source_loop();
                 type->tick(tile.obj, &tile.widget_cfg, &tile.widget_state);
             }
@@ -634,6 +708,67 @@ TEST_F(TemplateWidget, VisibilityUsesExplicitConditionsInRowsColumnsAndOverlays)
     EXPECT_TRUE(lv_obj_is_hidden(lv_obj_get_child(overlay_content, 1)));
 }
 
+TEST_F(TemplateWidget, PassiveRefreshIsBoundedAndSurvivesClockWrap) {
+    Fixture fixture(180, 130);
+    fixture.pad->hide();
+    save_button_view(R"({"type":"label","text":"[health:status]"})");
+    showcase_values["status"] = "First";
+    Consumer consumer(160, 100);
+    auto tick = [&] {
+        consumer.type->tick(consumer.tile.obj, &consumer.tile.widget_cfg, &consumer.tile.widget_state);
+    };
+    ASSERT_NE(consumer.find("First"), nullptr);
+    showcase_resolutions = 0;
+    showcase_values["status"] = "Second";
+    for (unsigned i = 0; i < 20; ++i) tick();
+    lv_tick_inc(99);
+    tick();
+    EXPECT_EQ(showcase_resolutions, 0u);
+    EXPECT_NE(consumer.find("First"), nullptr);
+    lv_tick_inc(1);
+    tick();
+    EXPECT_EQ(showcase_resolutions, 1u);
+    EXPECT_NE(consumer.find("Second"), nullptr);
+
+    lv_tick_inc(UINT32_MAX - lv_tick_get() - 49);
+    tick();
+    showcase_resolutions = 0;
+    showcase_values["status"] = "After wrap";
+    lv_tick_inc(99);
+    tick();
+    EXPECT_EQ(showcase_resolutions, 0u);
+    lv_tick_inc(1);
+    tick();
+    EXPECT_EQ(showcase_resolutions, 1u);
+    EXPECT_NE(consumer.find("After wrap"), nullptr);
+}
+
+TEST_F(TemplateWidget, StructuralChangesAndShowBypassPassiveRefreshDelay) {
+    Fixture fixture(200, 140);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"responsive","name":"Responsive",
+        "view":{"type":"column","children":[{"type":"label","text":"Small"}]},
+        "variants":[{"min_width":140,"view":{"type":"column",
+            "children":[{"type":"label","text":"Wide"}]}}]}]})");
+    Consumer consumer(100, 100, "responsive");
+    auto tick = [&] {
+        consumer.type->tick(consumer.tile.obj, &consumer.tile.widget_cfg, &consumer.tile.widget_state);
+    };
+    ASSERT_NE(consumer.find("Small"), nullptr);
+    lv_obj_set_width(consumer.tile.obj, 160);
+    lv_obj_update_layout(consumer.tile.obj);
+    tick();
+    EXPECT_NE(consumer.find("Wide"), nullptr);
+    save_catalog(R"({"schema":2,"templates":[{"id":"responsive","name":"Responsive",
+        "view":{"type":"column","children":[{"type":"label","text":"Replaced"}]}}]})");
+    tick();
+    EXPECT_NE(consumer.find("Replaced"), nullptr);
+    consumer.type->onHide(&consumer.tile.widget_state);
+    consumer.type->onShow(&consumer.tile.widget_state);
+    tick();
+    EXPECT_NE(consumer.find("Replaced"), nullptr);
+}
+
 TEST_F(TemplateWidget, VisibilityConditionsRejectNonBooleanValuesAndRecover) {
     Fixture fixture(150, 100);
     fixture.pad->hide();
@@ -714,6 +849,198 @@ TEST_F(TemplateWidget, LabelOverflowPoliciesHandleLongAndShortContent) {
     }
 }
 
+TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
+    std::ifstream input(TEMPLATE_SHOWCASE, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    Fixture fixture(1024, 1024);
+    fixture.pad->hide();
+    lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x101010), 0);
+    lv_obj_set_style_text_color(lv_screen_active(), lv_color_white(), 0);
+    source_count = 5;
+    ++source_revision;
+    showcase_values["1"] = "125";
+    showcase_values["1_state"] = "running";
+    showcase_values["1_expired"] = "OFF";
+    showcase_values["cpu"] = "37";
+    showcase_values["heap_internal_used"] = "196608";
+    showcase_values["heap_internal_total"] = "393216";
+    showcase_values["psram_used"] = "8388608";
+    showcase_values["psram_total"] = "33554432";
+    showcase_values["uptime"] = "3661";
+    showcase_values["wifi_state"] = "connected";
+    showcase_values["wifi_ip"] = "192.168.1.123";
+    showcase_values["wifi_rssi"] = -62;
+    showcase_values["board"] = "esp32-p4-lcd4b-sd";
+    showcase_values["chip"] = "ESP32-P4";
+    showcase_values["firmware"] = "v1.52.0";
+    showcase_values["reset_reason"] = "POWERON";
+    save_catalog(text);
+    use_sample_font();
+    const auto expect_text_fits = [](lv_obj_t* label) {
+        lv_point_t measured;
+        lv_text_get_size(&measured, lv_label_get_text(label),
+            lv_obj_get_style_text_font(label, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        EXPECT_LE(measured.x, lv_obj_get_width(label)) << lv_label_get_text(label);
+    };
+    for (const char* id : {"pad_gallery", "metro_timer", "device_health"}) {
+        int small_line_height = 0;
+        for (const auto dimensions : {lv_point_t{200, 500}, {240, 320}, {320, 720}, {720, 720}, {1024, 360}}) {
+            SCOPED_TRACE(std::string(id) + " " + std::to_string(dimensions.x) + "x" + std::to_string(dimensions.y));
+            Consumer consumer(dimensions.x, dimensions.y, id);
+            consumer.poll();
+            TemplateWidgetMetrics metrics;
+            ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
+            auto* layout_error = consumer.find("Layout does not fit");
+            const bool layout_failed = layout_error && lv_obj_is_visible(layout_error);
+#if !HAS_TOUCH
+            if (strcmp(id, "metro_timer") && layout_failed) {
+                EXPECT_STREQ(metrics.node_path, "view: scroll_input_unavailable");
+                continue;
+            }
+#endif
+            ASSERT_FALSE(layout_failed) << metrics.last_error << ": " << metrics.node_path;
+            for (const char* diagnostic : {"Binding error", "Template resource limit"}) {
+                auto* error = consumer.find(diagnostic);
+                ASSERT_TRUE(!error || !lv_obj_is_visible(error)) << diagnostic << ": " << metrics.node_path;
+            }
+            if (!strcmp(id, "pad_gallery")) {
+                auto* first = consumer.find("Pad 00");
+                auto* second = consumer.find("Pad 01");
+                auto* last = consumer.find("Pad 04");
+                ASSERT_NE(first, nullptr);
+                ASSERT_NE(second, nullptr);
+                ASSERT_NE(last, nullptr);
+                auto* first_card = lv_obj_get_parent(lv_obj_get_parent(first));
+                auto* second_card = lv_obj_get_parent(lv_obj_get_parent(second));
+                EXPECT_GE(lv_obj_get_width(first_card), 144);
+                EXPECT_LE(lv_obj_get_width(first_card), 280);
+                if (dimensions.x <= 320)
+                    EXPECT_GT(top(second_card), top(first_card));
+                else {
+                    EXPECT_EQ(top(second_card), top(first_card));
+                    EXPECT_NEAR(lv_obj_get_width(first_card), lv_obj_get_width(second_card), 1);
+                    auto* last_card = lv_obj_get_parent(lv_obj_get_parent(last));
+                    if (dimensions.x == 720) {
+                        lv_area_t bounds;
+                        lv_obj_get_coords(last_card, &bounds);
+                        EXPECT_NEAR((bounds.x1 + bounds.x2 + 1) / 2.0, dimensions.x / 2.0, 1);
+                    }
+                }
+            } else if (!strcmp(id, "metro_timer")) {
+                auto* value = consumer.find("2:05");
+                auto* toggle = consumer.find("TOGGLE");
+                auto* reset = consumer.find("RESET");
+                ASSERT_NE(value, nullptr);
+                ASSERT_NE(toggle, nullptr);
+                ASSERT_NE(reset, nullptr);
+                auto* toggle_button = lv_obj_get_parent(toggle);
+                auto* reset_button = lv_obj_get_parent(reset);
+                EXPECT_NEAR(lv_obj_get_width(toggle_button), lv_obj_get_width(reset_button), 1);
+                if (dimensions.x < 800) {
+                    EXPECT_NEAR(top(toggle_button) + lv_obj_get_height(toggle_button), dimensions.y - 13, 2);
+                } else {
+                    EXPECT_GT(top(reset_button), top(toggle_button));
+                    lv_area_t value_bounds, controls_bounds;
+                    lv_obj_get_coords(value, &value_bounds);
+                    lv_obj_get_coords(toggle_button, &controls_bounds);
+                    EXPECT_GT(controls_bounds.x1, value_bounds.x2);
+                }
+                const int line_height = lv_font_get_line_height(lv_obj_get_style_text_font(value, LV_PART_MAIN));
+                if (dimensions.x == 320) small_line_height = line_height;
+#if HAS_TTF_FONTS
+                if (dimensions.x == 720) {
+                    EXPECT_GT(line_height, small_line_height * 2);
+                }
+#endif
+                showcase_values["1"] = "127";
+                consumer.poll();
+                EXPECT_EQ(consumer.find("2:07"), value);
+                expect_text_fits(value);
+                showcase_values["1"] = "-3661";
+                showcase_values["1_expired"] = "ON";
+                consumer.poll();
+                EXPECT_EQ(consumer.find("-61:01"), value);
+                EXPECT_NE(consumer.find("OVERTIME"), nullptr);
+                expect_text_fits(value);
+                showcase_values["1"] = "125";
+                showcase_values["1_expired"] = "OFF";
+                consumer.poll();
+            } else {
+                auto* percent = consumer.find("37%");
+                auto* ram = consumer.find("50%");
+                auto* psram = consumer.find("25%");
+                ASSERT_NE(percent, nullptr);
+                ASSERT_NE(ram, nullptr);
+                ASSERT_NE(psram, nullptr);
+                const bool wide = dimensions.x >= 640;
+                auto* cpu_section = lv_obj_get_parent(percent);
+                auto* ram_section = lv_obj_get_parent(ram);
+                auto* psram_section = lv_obj_get_parent(psram);
+                if (!wide) {
+                    cpu_section = lv_obj_get_parent(cpu_section);
+                    ram_section = lv_obj_get_parent(ram_section);
+                    psram_section = lv_obj_get_parent(psram_section);
+                }
+                EXPECT_NEAR(lv_obj_get_height(ram_section), lv_obj_get_height(psram_section), 1);
+                if (wide) {
+                    EXPECT_NEAR(lv_obj_get_height(ram_section), lv_obj_get_height(cpu_section), 1);
+                } else {
+                    EXPECT_GE(lv_obj_get_height(ram_section), lv_obj_get_height(cpu_section));
+                }
+                EXPECT_NE(consumer.find("192.168.1.123"), nullptr);
+                EXPECT_NE(consumer.find("-62 dBm"), nullptr);
+                auto* track = lv_obj_get_child(cpu_section, wide ? 2 : 1);
+                auto* fill = lv_obj_get_child(lv_obj_get_child(track, 0), 0);
+                EXPECT_NEAR(lv_obj_get_width(fill), lv_obj_get_width(track) * 0.37, 1);
+                if (!wide) {
+                    for (auto* section : {cpu_section, ram_section, psram_section}) {
+                        auto* heading = lv_obj_get_child(section, 0);
+                        auto* bar = lv_obj_get_child(section, 1);
+                        EXPECT_LE(top(bar) - top(heading) - lv_obj_get_height(heading), 6);
+                    }
+                    auto* memory_bar = lv_obj_get_child(ram_section, 1);
+                    auto* caption = consumer.find("192 / 384 KiB used");
+                    ASSERT_NE(caption, nullptr);
+                    EXPECT_LE(top(caption) - top(memory_bar) - lv_obj_get_height(memory_bar), 6);
+                    auto* ram_heading = consumer.find("INTERNAL RAM");
+                    ASSERT_NE(ram_heading, nullptr);
+                    const auto* font = lv_obj_get_style_text_font(ram_heading, LV_PART_MAIN);
+                    EXPECT_EQ(lv_obj_get_height(ram_heading), lv_font_get_line_height(font));
+                    expect_text_fits(consumer.find("192.168.1.123"));
+                }
+                const int line_height = lv_font_get_line_height(lv_obj_get_style_text_font(percent, LV_PART_MAIN));
+                if (dimensions.x == 320) small_line_height = line_height;
+#if HAS_TTF_FONTS
+                if (dimensions.x == 720) {
+                    EXPECT_GT(line_height, small_line_height * 1.8);
+                }
+#endif
+                fixture.capture(id, dimensions.x, dimensions.y);
+                showcase_values["cpu"] = "100";
+                consumer.poll();
+                EXPECT_EQ(consumer.find("100%"), percent);
+                expect_text_fits(percent);
+                showcase_values["cpu"] = "37";
+                showcase_values["heap_internal_total"] = "0";
+                showcase_values["psram_total"] = "0";
+                consumer.poll();
+                std::vector<lv_obj_t*> unavailable;
+                labels(consumer.tile.obj, "N/A", unavailable);
+                ASSERT_EQ(unavailable.size(), 2u);
+                for (auto* label : unavailable) EXPECT_TRUE(lv_obj_is_visible(label));
+                layout_error = consumer.find("Layout does not fit");
+                EXPECT_TRUE(!layout_error || !lv_obj_is_visible(layout_error));
+                showcase_values["heap_internal_total"] = "393216";
+                showcase_values["psram_total"] = "33554432";
+                continue;
+            }
+            fixture.capture(id, dimensions.x, dimensions.y);
+        }
+    }
+}
+
 TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     ASSERT_TRUE(time_service_set_timezone("Europe/Brussels"));
     constexpr int64_t first_hour = 1796252400;
@@ -742,10 +1069,12 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     fixture.pad->hide();
     lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_HIDDEN);
     save_catalog(text);
+    use_sample_font();
 
-    for (const auto dimensions : {lv_point_t{180, 140}, {279, 239}, {280, 240},
+    for (const auto dimensions : {lv_point_t{180, 140}, {240, 320}, {279, 239}, {280, 240},
+                                  {320, 720},
                                   {400, 300}, {519, 580}, {520, 579}, {520, 580},
-                                  {600, 1024}, {1024, 600}}) {
+                                  {600, 1024}, {720, 720}, {1024, 360}, {1024, 600}}) {
         SCOPED_TRACE(std::to_string(dimensions.x) + "x" + std::to_string(dimensions.y));
         Consumer consumer(dimensions.x, dimensions.y, "berlin_weather");
         consumer.poll();
@@ -781,10 +1110,10 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
             ASSERT_NE(humidity, nullptr);
             auto* conditions = consumer.find("CURRENT CONDITIONS");
             ASSERT_NE(conditions, nullptr);
-            EXPECT_EQ(lv_obj_get_height(lv_obj_get_parent(humidity)),
-                      lv_obj_get_height(lv_obj_get_parent(lv_obj_get_parent(conditions))));
-            EXPECT_EQ(top(lv_obj_get_parent(humidity)),
-                      top(lv_obj_get_parent(lv_obj_get_parent(conditions))));
+            auto* humidity_card = lv_obj_get_parent(humidity);
+            auto* conditions_card = lv_obj_get_parent(lv_obj_get_parent(conditions));
+            EXPECT_NEAR(top(humidity_card) + lv_obj_get_height(humidity_card) / 2.0,
+                        top(conditions_card) + lv_obj_get_height(conditions_card) / 2.0, 1);
             EXPECT_NE(consumer.find("Temperature bars: -20 to 40 C"), nullptr);
             auto* track = lv_obj_get_child(lv_obj_get_parent(humidity), 2);
             auto* fill = lv_obj_get_child(lv_obj_get_child(track, 0), 0);
@@ -792,45 +1121,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
             EXPECT_FALSE(lv_obj_is_hidden(fill));
             EXPECT_NEAR(lv_obj_get_width(fill), lv_obj_get_width(track) * 0.88, 1);
         }
-        if (const char* directory = getenv("TEMPLATE_WIDGET_PREVIEW_DIR")) {
-            std::vector<uint8_t> pixels(1024 * 1024 * 3);
-            std::vector<uint8_t> draw_buffer(pixels.size());
-            const auto previous_format = lv_display_get_color_format(fixture.display);
-            lv_display_set_color_format(fixture.display, LV_COLOR_FORMAT_RGB888);
-            lv_display_set_buffers(fixture.display, draw_buffer.data(), nullptr, draw_buffer.size(),
-                                   LV_DISPLAY_RENDER_MODE_PARTIAL);
-            lv_display_set_user_data(fixture.display, &pixels);
-            lv_display_set_flush_cb(fixture.display,
-                [](lv_display_t* display, const lv_area_t* area, uint8_t* data) {
-                    auto& pixels = *static_cast<std::vector<uint8_t>*>(lv_display_get_user_data(display));
-                    const int stride = lv_draw_buf_width_to_stride(lv_area_get_width(area), LV_COLOR_FORMAT_RGB888);
-                    for (int y = area->y1; y <= area->y2; ++y)
-                        memcpy(pixels.data() + (y * 1024 + area->x1) * 3,
-                               data + (y - area->y1) * stride, lv_area_get_width(area) * 3);
-                    lv_display_flush_ready(display);
-                });
-            lv_obj_invalidate(lv_screen_active());
-            lv_refr_now(fixture.display);
-            EXPECT_TRUE(std::any_of(pixels.begin(), pixels.end(), [](uint8_t pixel) { return pixel != 0; }));
-            const std::string path = std::string(directory) + "/weather-" +
-                std::to_string(dimensions.x) + "x" + std::to_string(dimensions.y) + ".ppm";
-            std::ofstream output(path, std::ios::binary);
-            ASSERT_TRUE(output.is_open());
-            output << "P6\n" << dimensions.x << ' ' << dimensions.y << "\n255\n";
-            for (int y = 0; y < dimensions.y; ++y)
-                for (int x = 0; x < dimensions.x; ++x) {
-                    const size_t offset = (y * 1024 + x) * 3;
-                    const char rgb[] = {char(pixels[offset + 2]), char(pixels[offset + 1]), char(pixels[offset])};
-                    output.write(rgb, 3);
-                }
-            ASSERT_TRUE(output.good());
-            lv_display_set_user_data(fixture.display, nullptr);
-            lv_display_set_flush_cb(fixture.display,
-                [](lv_display_t* display, const lv_area_t*, uint8_t*) { lv_display_flush_ready(display); });
-            lv_display_set_color_format(fixture.display, previous_format);
-            lv_display_set_buffers(fixture.display, fixture.buffer, nullptr, sizeof(fixture.buffer),
-                                   LV_DISPLAY_RENDER_MODE_PARTIAL);
-        }
+        fixture.capture("weather", dimensions.x, dimensions.y);
     }
 
     Consumer consumer(600, 1024, "berlin_weather");
@@ -1504,7 +1795,90 @@ TEST_F(TemplateWidget, RepeatedTextInheritsContainerFont) {
     EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_24);
 }
 
+TEST_F(TemplateWidget, RelativeFontsResizeAndInheritWithoutChangingFixedSizes) {
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"relative","name":"Relative",
+        "view":{"type":"column","style":{"font":"@builtin","font_size":{"relative_to":"height","scale":0.25,"min":12,"max":36}},"children":[
+          {"type":"label","text":"[var:status]"},
+          {"type":"label","text":"Fixed","style":{"font_size":14}}
+        ]}}]})");
+    Consumer consumer(200, 80, "relative");
+    consumer.poll();
+    auto* label = consumer.find("Ready");
+    auto* fixed = consumer.find("Fixed");
+    ASSERT_NE(label, nullptr);
+    ASSERT_NE(fixed, nullptr);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_18);
+    EXPECT_EQ(lv_obj_get_style_text_font(fixed, LV_PART_MAIN), &lv_font_montserrat_14);
+    runtime_variable_set("status", "Running");
+    consumer.poll();
+    ASSERT_EQ(consumer.find("Running"), label);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_18);
+    lv_obj_set_height(consumer.tile.obj, 120);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    EXPECT_EQ(consumer.find("Running"), label);
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_32);
+    EXPECT_EQ(lv_obj_get_style_text_font(fixed, LV_PART_MAIN), &lv_font_montserrat_14);
+    lv_obj_set_height(consumer.tile.obj, 200);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), &lv_font_montserrat_36);
+}
+
 #if HAS_TTF_FONTS
+TEST_F(TemplateWidget, RelativeTrueTypeFontResolvesOncePerSize) {
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    device_typography_init("test-font", 0);
+    save_catalog(R"({"schema":2,"templates":[{"id":"relative","name":"Relative",
+        "view":{"type":"column","children":[{"type":"label","text":"TTF",
+          "style":{"font_size":{"relative_to":"width","scale":0.2,"min":12,"max":40}}}]}}]})");
+    Consumer consumer(100, 100, "relative");
+    consumer.poll();
+    auto* label = consumer.find("TTF");
+    ASSERT_NE(label, nullptr);
+    const lv_font_t* first = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    ASSERT_NE(first, &lv_font_montserrat_18);
+    EXPECT_EQ(first->fallback, &lv_font_montserrat_18);
+    consumer.poll();
+    EXPECT_EQ(lv_obj_get_style_text_font(label, LV_PART_MAIN), first);
+    lv_obj_set_width(consumer.tile.obj, 150);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    const lv_font_t* second = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    ASSERT_NE(second, first);
+    EXPECT_EQ(second->fallback, &lv_font_montserrat_32);
+}
+
+TEST_F(TemplateWidget, RelativeFontResizeInterruptedByOtaRetries) {
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"relative","name":"Relative",
+        "view":{"type":"column","children":[{"type":"label","text":"TTF",
+          "style":{"font_size":{"relative_to":"width","scale":0.2,"min":12,"max":40}}}]}}]})");
+    Consumer consumer(100, 100, "relative");
+    consumer.poll();
+    ASSERT_NE(consumer.find("TTF"), nullptr);
+    device_typography_init("test-font", 0);
+    LittleFS.read_hook = [](const char* path, size_t) {
+        if (strcmp(path, "/fonts/test-font.ttf")) return;
+        LittleFS.read_hook = nullptr;
+        EXPECT_TRUE(ota_activity_try_begin());
+        ota_activity_finish();
+    };
+    lv_obj_set_width(consumer.tile.obj, 150);
+    lv_obj_update_layout(consumer.tile.obj);
+    consumer.poll();
+    auto* label = consumer.find("TTF");
+    ASSERT_NE(label, nullptr);
+    EXPECT_TRUE(lv_obj_is_visible(label));
+    const lv_font_t* font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    ASSERT_NE(font, &lv_font_montserrat_32);
+    EXPECT_EQ(font->fallback, &lv_font_montserrat_32);
+}
+
 TEST_F(TemplateWidget, ResponsiveFontLoadInterruptedByOtaRetriesAfterUpdate) {
     Fixture fixture(200, 140);
     fixture.pad->hide();
@@ -1673,6 +2047,46 @@ TEST_F(TemplateWidget, HeaderReflowRetainsObjectsAndScroll) {
         fixture.settle();
         EXPECT_EQ(fixture.find("Metric 01"), first);
         EXPECT_EQ(lv_obj_get_scroll_y(body), 50);
+    }
+}
+
+TEST_F(TemplateWidget, ShowcaseButtonsPreservePadValuesAndTimerRoutes) {
+    std::ifstream input(TEMPLATE_SHOWCASE, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    Fixture fixture(720, 720);
+    save_catalog(text);
+    source_count = 5;
+    ++source_revision;
+    showcase_values["1"] = "125";
+    showcase_values["1_state"] = "running";
+    showcase_values["1_expired"] = "OFF";
+    JsonDocument document;
+    document["widget_template_id"] = "pad_gallery";
+    ASSERT_TRUE(widget_find("template")->parseOwnedConfig(document.as<JsonObject>(), buttons[0].widget.data));
+    fixture.set_actions(R"([{"op":"variable.set","args":{"name":"selected_pad","value":{"$template":"[event:value]"}}}])");
+    fixture.gesture("Pad 01");
+    char selected[32];
+    ASSERT_EQ(runtime_variable_get("selected_pad", selected, sizeof(selected)), RUNTIME_VARIABLE_FOUND);
+    EXPECT_STREQ(selected, "pad_01");
+
+    for (const int width : {720, 1024}) {
+        fixture.manager.width = width;
+        lv_display_set_resolution(fixture.display, width, 720);
+        document["widget_template_id"] = "metro_timer";
+        ASSERT_TRUE(widget_find("template")->parseOwnedConfig(document.as<JsonObject>(), buttons[0].widget.data));
+        fixture.set_actions(
+            R"([{"op":"variable.set","args":{"name":"taps","value":{"$template":"[expr:[var:taps|0]+1;%.0f]"}}}])",
+            R"([{"op":"variable.set","args":{"name":"holds","value":{"$template":"[expr:[var:holds|0]+1;%.0f]"}}}])");
+        reset_counters();
+        fixture.gesture("TOGGLE");
+        EXPECT_EQ(counter("taps"), 1);
+        EXPECT_EQ(counter("holds"), 0);
+        fixture.gesture("RESET");
+        EXPECT_EQ(counter("taps"), 1);
+        EXPECT_EQ(counter("holds"), 1);
+        fixture.gesture("RESET", true);
+        EXPECT_EQ(counter("holds"), 1);
     }
 }
 
@@ -2133,8 +2547,11 @@ TEST_F(TemplateWidget, ButtonPressCancelsOnValueChangesHideReplacementAndMovemen
         lv_area_t area; lv_obj_get_coords(object, &area);
         fixture.sample((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
     };
+    fixture.pad->pollLiveData(true);
     press();
     runtime_variable_set("status", "changed");
+    fixture.pad->pollLiveData(true);
+    EXPECT_FALSE(lv_obj_has_state(fixture.find("Go"), LV_STATE_PRESSED));
     fixture.sample(fixture.point.x, fixture.point.y, false);
     EXPECT_EQ(counter("taps"), 0);
     press();
@@ -2629,6 +3046,81 @@ TEST_F(TemplateWidget, WeightedFillAndLabelPadding) {
     EXPECT_EQ(lv_obj_get_style_pad_left(padded.find("Padded"), LV_PART_MAIN), 4);
 }
 
+TEST_F(TemplateWidget, CappedWidthsRedistributeAndJustifyRowsAndColumns) {
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[
+      {"id":"weighted","name":"Weighted","view":{"type":"row","style":{"font_size":14},"children":[
+        {"type":"label","text":"A","min_width":20,"max_width":100},
+        {"type":"label","text":"B","min_width":20,"max_width":60},
+        {"type":"label","text":"C","min_width":20}
+      ]}},
+      {"id":"aligned","name":"Aligned","view":{"type":"column","style":{"gap":3,"justify":"space-between","font_size":14},"children":[
+        {"type":"label","text":"Top","height":20,"max_width":80},
+        {"type":"label","text":"Bottom","height":20,"max_width":80}
+      ]}},
+      {"id":"centered","name":"Centered","view":{"type":"row","style":{"gap":5,"justify":"center","font_size":14},"children":[
+        {"type":"label","text":"L","width":20},{"type":"label","text":"R","width":30}
+      ]}},
+      {"id":"spread","name":"Spread","view":{"type":"row","style":{"gap":5,"justify":"space-between","font_size":14},"children":[
+        {"type":"label","text":"First","width":30},{"type":"label","text":"Last","width":30}
+      ]}}
+    ]})");
+    Consumer weighted(300, 100, "weighted");
+    weighted.poll();
+    ASSERT_NE(weighted.find("A"), nullptr);
+    ASSERT_NE(weighted.find("B"), nullptr);
+    ASSERT_NE(weighted.find("C"), nullptr);
+    EXPECT_EQ(lv_obj_get_width(weighted.find("A")), 100);
+    EXPECT_EQ(lv_obj_get_width(weighted.find("B")), 60);
+    EXPECT_EQ(lv_obj_get_width(weighted.find("C")), 140);
+    Consumer aligned(200, 80, "aligned");
+    aligned.poll();
+    ASSERT_NE(aligned.find("Top"), nullptr);
+    ASSERT_NE(aligned.find("Bottom"), nullptr);
+    EXPECT_EQ(lv_obj_get_width(aligned.find("Top")), 80);
+    EXPECT_EQ(lv_obj_get_y(aligned.find("Top")), 0);
+    EXPECT_EQ(lv_obj_get_y(aligned.find("Bottom")), 60);
+    Consumer centered(200, 80, "centered");
+    centered.poll();
+    ASSERT_NE(centered.find("L"), nullptr);
+    ASSERT_NE(centered.find("R"), nullptr);
+    EXPECT_EQ(lv_obj_get_x(centered.find("L")), 72);
+    EXPECT_EQ(lv_obj_get_x(centered.find("R")), 97);
+    Consumer spread(200, 80, "spread");
+    spread.poll();
+    ASSERT_NE(spread.find("First"), nullptr);
+    ASSERT_NE(spread.find("Last"), nullptr);
+    EXPECT_EQ(lv_obj_get_x(spread.find("First")), 0);
+    EXPECT_EQ(lv_obj_get_x(spread.find("Last")), 170);
+}
+
+TEST_F(TemplateWidget, WrappedRepeatedCardsRespectMaximumAndCenterLastRow) {
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    source_count = 3;
+    save_catalog(R"({"schema":2,"templates":[{"id":"gallery","name":"Gallery",
+      "view":{"type":"row","wrap":true,"style":{"gap":8,"justify":"center","font_size":14},
+        "children":[{"type":"repeat","source":"[pad:pads]","as":"pad","item":{
+          "type":"button","width":"fill","min_width":120,"max_width":150,"height":48,"text":"[item:pad.title]"}}]}}]})");
+    Consumer gallery(250, 160, "gallery");
+    gallery.poll();
+    auto* a = gallery.find("Pad 00");
+    auto* b = gallery.find("Pad 01");
+    auto* c = gallery.find("Pad 02");
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    ASSERT_NE(c, nullptr);
+    auto* first = lv_obj_get_parent(a);
+    auto* second = lv_obj_get_parent(b);
+    auto* third = lv_obj_get_parent(c);
+    EXPECT_EQ(lv_obj_get_width(first), 121);
+    EXPECT_EQ(lv_obj_get_width(second), 121);
+    EXPECT_EQ(lv_obj_get_width(third), 150);
+    EXPECT_EQ(lv_obj_get_x(third), 50);
+    EXPECT_GT(lv_obj_get_y(third), lv_obj_get_y(first));
+}
+
 TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
     Fixture fixture(210, 240);
     fixture.pad->hide();
@@ -2861,6 +3353,7 @@ TEST_F(TemplateWidget, AllocationFailureCleansPartialTreesAndHiddenGenerations) 
         Consumer consumer(210, 240);
         for (int i = 0; i < 8; ++i) list_source_loop();
         fail_after = 3;
+        lv_tick_inc(100);
         consumer.type->tick(consumer.tile.obj, &consumer.tile.widget_cfg, &consumer.tile.widget_state);
         fail_after = SIZE_MAX;
         auto* error = consumer.find("Template allocation error");

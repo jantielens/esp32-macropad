@@ -23,6 +23,8 @@ enum class TemplateNodeType : uint8_t { Row, Column, Label, Box, Repeat, Overlay
 enum class TemplateActionGroup : uint8_t { None, Tap, Hold };
 enum class TemplateSizeMode : uint8_t { Auto, Fill, Fixed };
 enum class TemplateAlign : uint8_t { Start, Center, End };
+enum class TemplateJustify : uint8_t { Start, Center, End, SpaceBetween };
+enum class TemplateFontReference : uint8_t { None, Width, Height };
 enum class TemplateTextAlign : uint8_t { Left, Center, Right };
 enum class TemplateTextOverflow : uint8_t { Wrap, Clip, Ellipsis };
 enum class TemplateVisibility : uint8_t { Hidden, Collapsed };
@@ -44,7 +46,12 @@ struct TemplateStyle {
     uint8_t border_width = 0;
     uint8_t radius = 0;
     uint16_t font_size = 0;
+    uint16_t font_min = 0;
+    uint16_t font_max = 0;
+    float font_scale = 0;
+    TemplateFontReference font_reference = TemplateFontReference::None;
     TemplateAlign align = TemplateAlign::Start;
+    TemplateJustify justify = TemplateJustify::Start;
     TemplateTextAlign text_align = TemplateTextAlign::Left;
     TemplateTextOverflow text_overflow = TemplateTextOverflow::Wrap;
     const char* background = nullptr;
@@ -61,6 +68,7 @@ struct TemplateNode {
     TemplateSize height = {TemplateSizeMode::Auto, 0};
     uint16_t min_width = 0;
     uint16_t min_height = 0;
+    uint16_t max_width = 0;
     TemplatePosition x;
     TemplatePosition y;
     uint8_t weight = 1;

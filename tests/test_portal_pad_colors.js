@@ -477,6 +477,7 @@ assert.strictEqual(backgroundReset.style.display, 'none');
         PAD_FIRMWARE_DEFAULTS: { widget_track_color: '#111111', widget_option_selected_fg_color: '#FFFFFF', widget_option_selected_bg_color: '#00AA00' },
         deviceInfoCache: { list_sources: [{ token: '[brew:templates]', title: 'Brew templates' }] },
         padWorkspaceEdit() {},
+        padActionPrefixes: () => [],
         padGetEffectiveDefault: () => '#222222',
         padLabelToInput: value => value,
         padLabelFromInput: id => inputs.get(id).value,

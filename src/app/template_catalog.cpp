@@ -600,8 +600,7 @@ private:
         scroll_count_ = 0;
         {
             Path path(*this, ".view");
-            if (!node(object["view"], def.root, 1, true, true, false, false, nullptr, nullptr,
-                      nullptr, false, TemplateNodeType::Column, false, 0)) return false;
+            if (!node(object["view"], def.root)) return false;
         }
         if (object.containsKey("variants")) {
             Path variants_path(*this, ".variants");
@@ -643,9 +642,7 @@ private:
                 scroll_count_ = 0;
                 {
                     Path path(*this, ".view");
-                    if (!node(variant["view"], output.root, 1, true, true, false, false,
-                              nullptr, nullptr, nullptr, false,
-                              TemplateNodeType::Column, false, 0)) return false;
+                    if (!node(variant["view"], output.root)) return false;
                 }
                 ++variant_index;
                 def.variant_count = static_cast<uint8_t>(variant_index);
@@ -969,7 +966,7 @@ private:
                const char* item_scope) {
         if (!value.is<JsonObjectConst>()) return reject("invalid_type", "Style must be an object");
         JsonObjectConst object = value.as<JsonObjectConst>();
-        if (!keys(object, "padding", "gap", "align", "background", "border_color",
+        if (!keys(object, "padding", "gap", "align", "justify", "background", "border_color",
                   "border_width", "radius", "text_color", "text_align", "font_size", "font",
                   result.type == TemplateNodeType::Button ? "pressed_background" : nullptr,
                   result.type == TemplateNodeType::Button ? "pressed_text_color" : nullptr)) return false;
@@ -977,6 +974,7 @@ private:
         const char* disallowed = nullptr;
         if (!container && object.containsKey("gap")) disallowed = "gap";
         else if (!container && object.containsKey("align")) disallowed = "align";
+        else if (!container && object.containsKey("justify")) disallowed = "justify";
         else if (result.type == TemplateNodeType::Box && object.containsKey("text_color")) disallowed = "text_color";
         else if (result.type == TemplateNodeType::Box && object.containsKey("font_size")) disallowed = "font_size";
         else if (result.type == TemplateNodeType::Box && object.containsKey("font")) disallowed = "font";
@@ -989,11 +987,35 @@ private:
         }
         uint16_t padding = 0, gap = 0, border = 0, radius = 0, font = 0;
         if (!number(object, "padding", 32, padding) || !number(object, "gap", 32, gap) ||
-            !number(object, "border_width", 8, border) || !number(object, "radius", 64, radius) ||
-            !number(object, "font_size", UINT16_MAX, font)) return false;
-        if (object.containsKey("font_size") && !font) {
+            !number(object, "border_width", 8, border) || !number(object, "radius", 64, radius)) return false;
+        if (object["font_size"].is<JsonObjectConst>()) {
             Path path(*this, ".font_size");
-            return reject("invalid_property", "Font size must be positive");
+            JsonObjectConst relative = object["font_size"].as<JsonObjectConst>();
+            if (!keys(relative, "relative_to", "scale", "min", "max")) return false;
+            if (!relative["relative_to"].is<const char*>() ||
+                !relative["scale"].is<double>() || !relative.containsKey("min") || !relative.containsKey("max"))
+                return reject("invalid_type", "Relative font size requires relative_to, scale, min and max");
+            JsonString reference_string = relative["relative_to"].as<JsonString>();
+            const char* reference = reference_string.c_str();
+            if (!reference || strlen(reference) != reference_string.size())
+                return reject("invalid_property", "Invalid font reference");
+            if (!strcmp(reference, "width")) result.style.font_reference = TemplateFontReference::Width;
+            else if (!strcmp(reference, "height")) result.style.font_reference = TemplateFontReference::Height;
+            else return reject("invalid_property", "Font reference must be width or height");
+            const double scale = relative["scale"].as<double>();
+            if (!std::isfinite(scale) || scale <= 0 || scale > 4)
+                return reject("invalid_property", "Font scale must be greater than zero and at most 4");
+            if (!number(relative, "min", 4096, result.style.font_min) ||
+                !number(relative, "max", 4096, result.style.font_max)) return false;
+            if (!result.style.font_min || result.style.font_min > result.style.font_max)
+                return reject("invalid_property", "Font bounds must be positive and ordered");
+            result.style.font_scale = static_cast<float>(scale);
+        } else {
+            if (!number(object, "font_size", UINT16_MAX, font)) return false;
+            if (object.containsKey("font_size") && !font) {
+                Path path(*this, ".font_size");
+                return reject("invalid_property", "Font size must be positive");
+            }
         }
         if (object.containsKey("font")) {
             Path path(*this, ".font");
@@ -1012,7 +1034,7 @@ private:
             !color(object, "text_color", false, source, item_scope, result.style.text_color) ||
             !color(object, "pressed_background", true, source, item_scope, result.style.pressed_background) ||
             !color(object, "pressed_text_color", false, source, item_scope, result.style.pressed_text_color)) return false;
-        for (const char* name : {"align", "text_align"}) {
+        for (const char* name : {"align", "justify", "text_align"}) {
             if (!object.containsKey(name)) continue;
             Path dot(*this, ".");
             Path property(*this, name);
@@ -1023,6 +1045,12 @@ private:
                 else if (!strcmp(text, "center")) result.style.align = TemplateAlign::Center;
                 else if (!strcmp(text, "end")) result.style.align = TemplateAlign::End;
                 else return reject("invalid_property", "Invalid alignment");
+            } else if (!strcmp(name, "justify")) {
+                if (!strcmp(text, "start")) result.style.justify = TemplateJustify::Start;
+                else if (!strcmp(text, "center")) result.style.justify = TemplateJustify::Center;
+                else if (!strcmp(text, "end")) result.style.justify = TemplateJustify::End;
+                else if (!strcmp(text, "space-between")) result.style.justify = TemplateJustify::SpaceBetween;
+                else return reject("invalid_property", "Invalid main-axis alignment");
             } else {
                 if (!strcmp(text, "left")) result.style.text_align = TemplateTextAlign::Left;
                 else if (!strcmp(text, "center")) result.style.text_align = TemplateTextAlign::Center;
@@ -1033,46 +1061,101 @@ private:
         return true;
     }
 
-    bool node(JsonVariantConst input, uint16_t& index, unsigned depth, bool root,
-              bool parent_definite, bool parent_column, bool in_item,
-              const ListSourceDescriptor* source, const char* item_scope,
-              const ItemBindingScopeSpec* item_scopes, bool in_scroll,
-              TemplateNodeType parent_type, bool in_overlay, unsigned repeat_depth,
-              bool in_button = false) {
-        if (!node_properties(input, index, depth, root, parent_definite, parent_column,
-                             in_item, source, item_scope, item_scopes, in_scroll,
-                             parent_type, in_overlay, repeat_depth, in_button)) return false;
-        TemplateNode& result = catalog_.nodes[index];
-        if (result.type == TemplateNodeType::Repeat) {
-            Path path(*this, ".item");
-            result.child_count = 1;
-            return node(input["item"], result.children[0], depth + 1, false, parent_definite,
-                        parent_type == TemplateNodeType::Column, true, result.source,
-                        result.item_scope, &catalog_.item_scope_specs[catalog_.item_scope_count - 1], in_scroll,
-                        parent_type, in_overlay, repeat_depth + 1, in_button);
-        }
-        if (result.type == TemplateNodeType::Label || result.type == TemplateNodeType::Box ||
-            (result.type == TemplateNodeType::Button && result.text))
-            return true;
-        Path path(*this, ".children");
-        size_t child_index = 0;
-        for (JsonVariantConst child : input["children"].as<JsonArrayConst>()) {
-            char segment[16];
-            snprintf(segment, sizeof(segment), "[%u]", static_cast<unsigned>(child_index));
-            Path child_path(*this, segment);
-            if (!node(child, result.children[child_index], depth + 1, false,
-                      root || result.height.mode != TemplateSizeMode::Auto,
-                      result.type == TemplateNodeType::Column, in_item, source, item_scope,
-                      item_scopes, in_scroll || result.scroll, result.type,
-                      in_overlay || result.type == TemplateNodeType::Overlay, repeat_depth,
-                      in_button || result.type == TemplateNodeType::Button)) return false;
-            ++child_index;
-            result.child_count = static_cast<uint8_t>(child_index);
+    bool node(JsonVariantConst input, uint16_t& index) {
+        struct Frame {
+            JsonVariantConst input;
+            uint16_t* index = nullptr;
+            const ListSourceDescriptor* source = nullptr;
+            const char* item_scope = nullptr;
+            const ItemBindingScopeSpec* item_scopes = nullptr;
+            size_t path_length = 0;
+            unsigned repeat_depth = 0;
+            unsigned next_child = 0;
+            TemplateNodeType parent_type = TemplateNodeType::Column;
+            bool parent_definite = true;
+            bool in_item = false;
+            bool in_scroll = false;
+            bool in_overlay = false;
+            bool in_button = false;
+            bool path_complete = true;
+            bool entered = false;
+        };
+        // Include one extra frame so depth nine retains its normal validation error.
+        struct Workspace {
+            Frame frames[9];
+        };
+        struct Owner {
+            Workspace* workspace;
+            ~Owner() {
+                workspace->~Workspace();
+                heap_caps_free(workspace);
+            }
+        };
+        void* memory = heap_caps_malloc(sizeof(Workspace), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) return reject("out_of_memory", "Cannot allocate node traversal workspace");
+        Owner owner{new (memory) Workspace{}};
+        Path restore_path(*this, "");
+        auto* frames = owner.workspace->frames;
+        frames[0].input = input;
+        frames[0].index = &index;
+        frames[0].path_length = strlen(path_);
+        frames[0].path_complete = path_complete_;
+        unsigned count = 1;
+        while (count) {
+            Frame& frame = frames[count - 1];
+            path_[frame.path_length] = '\0';
+            path_complete_ = frame.path_complete;
+            const bool root = count == 1;
+            if (!frame.entered) {
+                if (!node_properties(frame.input, *frame.index, count, root, frame.parent_definite,
+                                     frame.parent_type == TemplateNodeType::Column, frame.in_item,
+                                     frame.source, frame.item_scope, frame.item_scopes, frame.in_scroll,
+                                     frame.parent_type, frame.in_overlay, frame.repeat_depth,
+                                     frame.in_button)) return false;
+                frame.entered = true;
+            }
+            TemplateNode& result = catalog_.nodes[*frame.index];
+            const bool repeat = result.type == TemplateNodeType::Repeat;
+            const bool leaf = result.type == TemplateNodeType::Label || result.type == TemplateNodeType::Box ||
+                              (result.type == TemplateNodeType::Button && result.text);
+            const auto children = frame.input["children"].as<JsonArrayConst>();
+            if (leaf || frame.next_child >= (repeat ? 1u : children.size())) {
+                --count;
+                continue;
+            }
+            const unsigned child_index = frame.next_child++;
+            result.child_count = static_cast<uint8_t>(frame.next_child);
+            Frame& child = frames[count];
+            child = Frame{};
+            child.input = repeat ? frame.input["item"] : children[child_index];
+            child.index = &result.children[child_index];
+            child.source = repeat ? result.source : frame.source;
+            child.item_scope = repeat ? result.item_scope : frame.item_scope;
+            child.item_scopes = repeat ?
+                &catalog_.item_scope_specs[catalog_.item_scope_count - 1] : frame.item_scopes;
+            child.repeat_depth = frame.repeat_depth + (repeat ? 1 : 0);
+            child.parent_type = repeat ? frame.parent_type : result.type;
+            child.parent_definite = repeat ? frame.parent_definite :
+                root || result.height.mode != TemplateSizeMode::Auto;
+            child.in_item = frame.in_item || repeat;
+            child.in_scroll = frame.in_scroll || result.scroll;
+            child.in_overlay = frame.in_overlay || result.type == TemplateNodeType::Overlay;
+            child.in_button = frame.in_button || result.type == TemplateNodeType::Button;
+            char segment[24];
+            if (repeat) strlcpy(segment, ".item", sizeof(segment));
+            else snprintf(segment, sizeof(segment), ".children[%u]", child_index);
+            const size_t added = strlen(segment);
+            if (added < sizeof(path_) - frame.path_length)
+                memcpy(path_ + frame.path_length, segment, added + 1);
+            else path_complete_ = false;
+            child.path_length = strlen(path_);
+            child.path_complete = path_complete_;
+            ++count;
         }
         return true;
     }
 
-    // Keep validation's larger frame out of the recursive traversal stack.
+    // Keep validation's larger frame separate from traversal workspace management.
     [[gnu::noinline]] bool node_properties(
               JsonVariantConst input, uint16_t& index, unsigned depth, bool root,
               bool parent_definite, bool parent_column, bool in_item,
@@ -1206,7 +1289,7 @@ private:
         const bool overlay_child = parent_type == TemplateNodeType::Overlay && !root;
         if (result.type == TemplateNodeType::Overlay && in_overlay)
             return reject("invalid_layout", "Nested overlays are not supported");
-        if (!keys(object, "type", "width", "height", "min_width", "min_height", "style",
+        if (!keys(object, "type", "width", "height", "min_width", "min_height", "max_width", "style",
                   result.type == TemplateNodeType::Row || result.type == TemplateNodeType::Column ||
                   result.type == TemplateNodeType::Overlay ||
                   result.type == TemplateNodeType::Button ? "children" :
@@ -1229,7 +1312,12 @@ private:
         if (!dimension(object, "width", root, true, overlay_child, source, item_scope, result.width) ||
             !dimension(object, "height", root, false, overlay_child, source, item_scope, result.height) ||
             !number(object, "min_width", 4096, result.min_width) ||
-            !number(object, "min_height", 4096, result.min_height)) return false;
+            !number(object, "min_height", 4096, result.min_height) ||
+            !number(object, "max_width", 4096, result.max_width)) return false;
+        if (object.containsKey("max_width") &&
+            (root || overlay_child || result.width.mode != TemplateSizeMode::Fill ||
+             !result.max_width || result.max_width < result.min_width))
+            return reject("invalid_layout", "Maximum width requires a fill width and must be at least its minimum");
         if (overlay_child && (!position(object, "x", source, item_scope, result.x) ||
                               !position(object, "y", source, item_scope, result.y))) return false;
         if (object.containsKey("visible_if")) {

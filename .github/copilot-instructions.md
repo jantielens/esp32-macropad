@@ -52,6 +52,9 @@ For device-class wiring and branding, use the
 [build/release guide](../docs/dev/build-and-release-process.md).
 The [AI assistant guide](../docs/user/integrations/ai-assistants.md) covers device
 control and pad authoring.
+For Template widget authoring, use the
+[template guide](../docs/user/widgets/template.md#make-layouts-responsive) for
+responsive fonts, equal and weighted fills, wrapping, and spacing.
 
 ## Local Portal Development
 

@@ -318,8 +318,10 @@ async function padInit() {
             '<div id="pad-edit-tap-actions"></div>' +
             '<div class="action-group-heading" id="pad-edit-lp-heading">Long-press actions</div>' +
             '<div id="pad-edit-lp-actions"></div>';
-        actionEditorListRender('pad-edit-tap-actions', padActionPrefixes('tap'), padDefaultActionLabels('Tap action'), { actionOptions: aeOpts });
-        actionEditorListRender('pad-edit-lp-actions', padActionPrefixes('lp'), padDefaultActionLabels('Long-press action'), { actionOptions: aeOpts });
+        actionEditorListRender('pad-edit-tap-actions', padActionPrefixes('tap'), padDefaultActionLabels('Tap action'),
+            { actionOptions: { ...aeOpts, bindingSuggestions: () => padWidgetActionBindings('tap') } });
+        actionEditorListRender('pad-edit-lp-actions', padActionPrefixes('lp'), padDefaultActionLabels('Long-press action'),
+            { actionOptions: { ...aeOpts, bindingSuggestions: () => padWidgetActionBindings('lp') } });
     }
 
     const padActionContainer = document.getElementById('pad-level-action-editors');
@@ -630,6 +632,7 @@ function padRefreshWidgetEditor() {
     const widget = document.getElementById('pad-edit-widget-type');
     const editor = widget && padWidgetEditor(widget.value);
     if (editor && editor.refresh) editor.refresh();
+    padRefreshActionBindingHints();
 }
 
 function padContentFitWarning() {

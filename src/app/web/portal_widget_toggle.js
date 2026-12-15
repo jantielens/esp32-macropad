@@ -15,7 +15,10 @@ padRegisterWidgetEditor({
         { id: 'pad-edit-toggle-knob-color', key: 'widget_toggle_knob_color', kind: 'color', default: () => PAD_FIRMWARE_DEFAULTS.widget_indicator_color },
         { id: 'pad-edit-toggle-width-pct', key: 'widget_toggle_width_pct', kind: 'number', default: 50 }
     ],
-    actions: { tap: true, longPress: true, labels: () => ['Turn-on actions', 'Turn-off actions'] },
+    actions: {
+        tap: true, longPress: true, labels: () => ['Turn-on actions', 'Turn-off actions'],
+        bindings: () => [{ token: '[event:value]', description: 'Configured on or off value for this action group.' }]
+    },
     build(button) {
         const fail = (message, fieldIds) => { throw Object.assign(new Error(message), { fieldIds }); };
         const on = padToggleNormalize(button.widget_toggle_on_value || '');
