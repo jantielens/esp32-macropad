@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-04
+ms.date: 2026-12-15
 ms.topic: reference
 ---
 
@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   groups; layouts without child buttons retain whole-widget actions. Edit the
   shared catalog in the portal, with authored-node limits checked per view and
   across the catalog. See the [Template widget guide](docs/user/widgets/template.md).
+* Support bounded Template font sizes relative to the button's content width or
+  height, maximum widths for fill children, and main-axis alignment with
+  `justify`, including centered wrapping rows and `space-between` spacing.
+  Add pad gallery, timer, and device health samples, and adapt the weather
+  dashboard with responsive typography and capped forecast cards.
+* Show clickable **Widget event data** bindings beside dynamic widget action
+  arguments. Offer event values, Numeric Rocker adjustment steps, and collection
+  item fields appropriate to the selected widget and source, inserting tokens
+  at the cursor without replacing existing input automatically.
 * Format supported ISO timestamp strings with `datetime()` expressions,
   preserving offset-free wall times and converting offset-bearing timestamps
   to the requested or device timezone.
@@ -93,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Limit routine Template data refreshes to every 100 ms while keeping layout
+  changes, catalog updates, and pressed interactions responsive.
 * Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
   and **Named colors**. Combine typography selection and font management under
   **Display > Fonts and typography**; each defaults section saves only its own
@@ -114,6 +125,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Reduce Template catalog validation stack usage by moving nested node traversal
+  to a bounded PSRAM workspace.
 * Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
   background, respecting transparent and semi-transparent button backgrounds.
 * Reserve at least 4 KiB of internal RAM for each core's idle-task stack,
