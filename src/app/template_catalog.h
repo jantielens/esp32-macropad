@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-constexpr size_t TEMPLATE_CATALOG_MAX_BYTES = 32768;
+constexpr size_t TEMPLATE_CATALOG_MAX_BYTES = 128 * 1024;
 constexpr unsigned TEMPLATE_CATALOG_JSON_NESTING = 24;
 constexpr size_t TEMPLATE_CATALOG_MAX_TEMPLATES = 16;
 constexpr size_t TEMPLATE_CATALOG_MAX_NODES = 256;

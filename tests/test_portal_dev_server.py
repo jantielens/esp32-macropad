@@ -1567,14 +1567,18 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(saved, self.server.mock_template_catalog)
 
-        updated = {"schema": 1, "templates": []}
+        updated = {"schema": 2, "templates": []}
         status, result = self.request("/api/templates", "POST", updated)
         self.assertEqual(status, 200)
         self.assertEqual(result, {"success": True, "generation": 2})
         self.assertEqual(self.request("/api/templates")[1], updated)
 
         self.assertEqual(self.request("/api/templates", "POST", b"{" )[0], 400)
-        self.assertEqual(self.request("/api/templates", "POST", b"x" * 32769)[0], 413)
+        self.assertEqual(self.request("/api/templates", "POST", {"schema": 1, "templates": []})[0], 400)
+        compact = json.dumps(updated).encode()
+        maximum = compact + b" " * (131072 - len(compact))
+        self.assertEqual(self.request("/api/templates", "POST", maximum)[0], 200)
+        self.assertEqual(self.request("/api/templates", "POST", maximum + b" ")[0], 413)
         self.assertEqual(self.request("/api/templates", "GET", profile="reterminal-e1003-frame")[0], 404)
         self.assertEqual(self.request("/api/templates", "POST", updated,
                                       profile="reterminal-e1003-frame")[0], 404)

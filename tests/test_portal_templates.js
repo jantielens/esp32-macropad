@@ -79,26 +79,42 @@ async function testCatalogEditor() {
     await init;
     assert.equal(input.value, 'user edited while loading', 'late catalog reads must preserve drafts');
 
-    input.value = '"' + 'x'.repeat(32766) + '"';
+    const maxBytes = 131072;
+    const boundaryCatalog = { schema: 2, templates: [], note: 'é'.repeat(100) + ' spaces  inside ' };
+    const initialBytes = new TextEncoder().encode(JSON.stringify(boundaryCatalog)).length;
+    boundaryCatalog.note += 'x'.repeat(maxBytes - initialBytes);
+    input.value = JSON.stringify(boundaryCatalog, null, 2);
     input.dispatch('input');
+    assert.ok(new TextEncoder().encode(input.value).length > maxBytes,
+        'editor formatting must not count against the upload limit');
     postResult = response(200, { success: true, generation: 3 });
     elements.get('templates-save').dispatch('click');
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.find(call => call.options.method === 'POST').options.body.length, 32768);
+    const uploaded = calls.find(call => call.options.method === 'POST').options.body;
+    assert.equal(new TextEncoder().encode(uploaded).length, maxBytes);
+    assert.equal(uploaded, JSON.stringify(boundaryCatalog),
+        'the counted compact JSON must be the exact upload, preserving string whitespace and Unicode');
+    assert.equal(input.value, JSON.stringify(boundaryCatalog, null, 2), 'saving must keep the readable draft');
+    assert.equal(elements.get('templates-byte-count').textContent, 'Upload size: 131,072 / 131,072 bytes');
 
-    input.value = 'é'.repeat(16385);
+    boundaryCatalog.note += 'é';
+    input.value = JSON.stringify(boundaryCatalog);
     input.dispatch('input');
     const countBefore = calls.filter(call => call.options.method === 'POST').length;
     elements.get('templates-save').dispatch('click');
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.filter(call => call.options.method === 'POST').length, countBefore,
         'UTF-8 byte limit must reject oversized drafts');
-    assert.match(elements.get('templates-byte-count').textContent, /^32770 \/ 32768 bytes$/);
+    assert.match(elements.get('templates-byte-count').textContent, /131,074 \/ 131,072 bytes\. 2 bytes over/);
+    assert.match(elements.get('templates-byte-count').className, /text-danger/);
+    assert.match(elements.get('templates-status').textContent, /2 bytes over the 128 KiB upload limit/);
 
     input.value = '{"templates":[';
     input.dispatch('input');
     assert.match(elements.get('templates-syntax').textContent, /^Invalid JSON:/);
     assert.match(elements.get('templates-node-count').textContent, /unavailable/);
+    assert.match(elements.get('templates-byte-count').textContent, /unavailable/);
+    assert.equal(elements.get('templates-node-breakdown').hidden, true);
     elements.get('templates-save').dispatch('click');
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.filter(call => call.options.method === 'POST').length, countBefore);
@@ -113,9 +129,13 @@ async function testCatalogEditor() {
         { id: 'overlay', view: { type: 'overlay', children: [{ type: 'box' }] } }
     ] });
     input.dispatch('input');
-    assert.match(elements.get('templates-syntax').textContent, /^JSON syntax valid/);
-    assert.match(elements.get('templates-node-count').textContent,
-        /7 \/ 256 total; per-view: list base: 5 \/ 64; overlay base: 2 \/ 64/);
+    assert.equal(elements.get('templates-syntax').textContent, 'JSON: Valid. Schema: 2.');
+    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 7 / 256');
+    const viewRows = () => elements.get('templates-node-details').options.map(row =>
+        row.options.map(cell => cell.textContent));
+    assert.deepEqual(viewRows(), [['list', 'base', '5 / 64'], ['overlay', 'base', '2 / 64']]);
+    assert.equal(elements.get('templates-node-breakdown').hidden, false);
+    assert.doesNotMatch(elements.get('templates-byte-count').className, /text-danger/);
     const makeView = count => {
         const view = { type: 'column', children: [] };
         let remaining = count - 1;
@@ -138,21 +158,33 @@ async function testCatalogEditor() {
         { id: 'views', view: makeView(64), variants: [{ min_width: 1, view: makeView(64) }] }
     ] });
     input.dispatch('input');
-    assert.match(elements.get('templates-node-count').textContent,
-        /128 \/ 256 total; per-view: views base: 64 \/ 64; views variant 1: 64 \/ 64/);
+    assert.equal(elements.get('templates-node-count').textContent, 'Authored nodes: 128 / 256');
+    assert.deepEqual(viewRows(), [['views', 'base', '64 / 64'], ['views', 'variant 1', '64 / 64']]);
     input.value = JSON.stringify({ schema: 2, templates: [
         { id: 'over', view: makeView(65), variants: [{ min_width: 1, view: makeView(65) }] }
     ] });
     input.dispatch('input');
     assert.match(elements.get('templates-node-count').textContent,
-        /130 \/ 256 total; per-view: over base: 65 \/ 64; over variant 1: 65 \/ 64/);
-    assert.match(elements.get('templates-node-count').textContent, /Draft feedback only/);
+        /130 \/ 256\. A view exceeds the 64-node limit/);
+    assert.deepEqual(viewRows(), [['over', 'base', '65 / 64'], ['over', 'variant 1', '65 / 64']]);
+    assert.match(elements.get('templates-node-count').className, /text-danger/);
+    input.value = JSON.stringify({ schema: 2, templates: Array.from({ length: 5 }, (_, index) =>
+        ({ id: 'template_' + index, view: makeView(64) })) });
+    input.dispatch('input');
+    assert.match(elements.get('templates-node-count').textContent, /320 \/ 256\. Catalog node limit exceeded/);
     input.value = JSON.stringify({ schema: 1, templates: [] });
     input.dispatch('input');
-    assert.match(elements.get('templates-syntax').textContent, /schema must be 2/);
+    assert.match(elements.get('templates-syntax').textContent, /Schema 2 is required/);
+    assert.match(elements.get('templates-syntax').className, /text-danger/);
+    assert.doesNotMatch(elements.get('templates-node-count').className, /text-danger/);
+    input.value = 'null';
+    input.dispatch('input');
+    assert.match(elements.get('templates-syntax').textContent, /Schema 2 is required/);
     input.value = JSON.stringify({ templates: [{ id: 'bad', view: { type: 'row', children: {} } }] });
     input.dispatch('input');
     assert.match(elements.get('templates-node-count').textContent, /unavailable/);
+    assert.equal(elements.get('templates-node-breakdown').hidden, true);
+    assert.deepEqual(viewRows(), [], 'invalid views must clear stale details');
 
     input.value = JSON.stringify(catalog);
     postResult = response(400, {

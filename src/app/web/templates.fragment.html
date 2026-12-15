@@ -7,16 +7,31 @@
     <div class="card-body">
       <label for="templates-json">Catalog JSON</label>
       <textarea id="templates-json" class="form-control" rows="20" spellcheck="false"
-                aria-describedby="templates-byte-count templates-syntax templates-node-count templates-status"></textarea>
-      <div class="form-text">Schema 2 is required. Older catalogs are rejected without migration.</div>
-      <div id="templates-byte-count" class="form-text">0 / 32768 bytes</div>
-      <div id="templates-syntax" class="form-text" aria-live="polite"></div>
-      <div id="templates-node-count" class="form-text"></div>
-      <div id="templates-status" class="form-text mt-2" role="status" aria-live="polite"></div>
+                aria-describedby="templates-syntax templates-byte-count templates-node-count templates-validation-note templates-status"></textarea>
+      <div class="mt-2" role="group" aria-labelledby="templates-checks-heading">
+        <h3 id="templates-checks-heading" class="h6">Draft checks</h3>
+        <div id="templates-syntax" class="form-text" aria-live="polite"></div>
+        <div id="templates-byte-count" class="form-text"></div>
+        <div id="templates-node-count" class="form-text"></div>
+        <details id="templates-node-breakdown" class="mt-2" hidden>
+          <summary>Nodes per view</summary>
+          <p class="form-text">Authored nodes are layout elements, including containers and repeat item
+            definitions, not the expanded items. Each base view and responsive variant has its own 64-node limit.</p>
+          <div class="table-responsive">
+            <table class="table table-sm">
+              <thead><tr><th scope="col">Template</th><th scope="col">View</th><th scope="col">Nodes</th></tr></thead>
+              <tbody id="templates-node-details"></tbody>
+            </table>
+          </div>
+        </details>
+        <div id="templates-validation-note" class="form-text">The device performs full catalog validation when you save.
+          Upload size excludes JSON formatting whitespace.</div>
+      </div>
       <div class="d-flex gap-2 mt-3">
         <button type="button" id="templates-save" class="btn btn-primary">Save Catalog</button>
         <button type="button" id="templates-download" class="btn btn-outline-secondary">Download Saved Catalog</button>
       </div>
+      <div id="templates-status" class="form-text mt-2" role="status" aria-live="polite"></div>
     </div>
   </section>
 </section>

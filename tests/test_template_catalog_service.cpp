@@ -499,6 +499,27 @@ TEST_F(TemplateCatalogService, TemplateCatalogTransportPostChunksAndExactRespons
         "\"message\":\"Catalog saved; backup cleanup is pending\"}}");
     EXPECT_EQ(active_text(), second);
     warning.disconnect();
+
+    LittleFS.fail_remove_path.clear();
+    const std::string maximum = first + std::string(TEMPLATE_CATALOG_MAX_BYTES - strlen(first), ' ');
+    AsyncWebServerRequest boundary;
+    const size_t boundary_split = maximum.size() / 2;
+    post_chunk(boundary, maximum.data(), boundary_split, 0, maximum.size());
+    ASSERT_FALSE(boundary.isSent());
+    post_chunk(boundary, maximum.data() + boundary_split, maximum.size() - boundary_split,
+        boundary_split, maximum.size());
+    ASSERT_EQ(boundary.response_code, 200);
+    EXPECT_EQ(active_text(), maximum);
+    EXPECT_EQ(disk(primary), maximum);
+    boundary.disconnect();
+
+    template_catalog_service_reset_for_test();
+    template_catalog_service_init();
+    AsyncWebServerRequest reloaded;
+    handleGetTemplateCatalog(&reloaded);
+    ASSERT_EQ(reloaded.response_code, 200);
+    EXPECT_EQ(response_text(reloaded), maximum);
+    reloaded.disconnect();
 }
 
 TEST_F(TemplateCatalogService, TemplateCatalogTransportRejectsInvalidAndIncompleteChunksOnce) {

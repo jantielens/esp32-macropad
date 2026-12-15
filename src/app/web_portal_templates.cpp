@@ -244,7 +244,7 @@ void handlePostTemplateCatalogBody(AsyncWebServerRequest* request, uint8_t* data
             return;
         }
         if (total > TEMPLATE_CATALOG_MAX_BYTES) {
-            send_error(request, 413, "Template catalog exceeds 32 KiB", "input_limit");
+            send_error(request, 413, "Template catalog exceeds 128 KiB", "input_limit");
             return;
         }
         const auto begin = begin_upload(&upload);

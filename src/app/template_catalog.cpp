@@ -262,7 +262,7 @@ bool fail(TemplateCatalogError* error, const char* code, const char* message) {
 bool template_catalog_validate_json(const char* data, size_t length, TemplateCatalogError* error) {
     if (error) *error = {};
     if (length > TEMPLATE_CATALOG_MAX_BYTES)
-        return fail(error, "input_limit", "Catalog exceeds 32768 bytes");
+        return fail(error, "input_limit", "Catalog exceeds 128 KiB");
     if (!data || !length) return fail(error, "invalid_json", "Catalog is empty");
     if (!valid_utf8(data, length)) return fail(error, "invalid_utf8", "Invalid UTF-8 or NUL");
     JsonSyntax syntax(data, length);

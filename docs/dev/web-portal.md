@@ -1612,7 +1612,11 @@ rebooting.
 | `GET`  | `/api/templates`  | Return the saved catalog, or the empty envelope before first save |
 | `POST` | `/api/templates`  | Validate and replace the complete catalog without rebooting     |
 
-The catalog body is limited to 32 KiB. Invalid JSON or schema returns `400`,
+The catalog body is limited to 128 KiB (131,072 bytes), including whitespace.
+The portal displays readable JSON but measures and posts compact UTF-8 JSON.
+Its draft checks summarize syntax/schema, upload bytes, and total authored
+nodes, with an expandable per-view breakdown; only firmware performs full
+catalog validation. Invalid JSON or schema returns `400`,
 oversized input returns `413`, conflicting save or storage activity returns
 `409`, unavailable memory/resources returns `503`, and unreadable/storage
 failures return `500`. Successful saves return a generation; backup cleanup

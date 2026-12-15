@@ -1,7 +1,7 @@
 ---
 title: Template widget
 description: Reuse saved layouts and live values in a button with the Template widget.
-ms.date: 2026-12-04
+ms.date: 2026-12-15
 ms.topic: how-to
 ---
 
@@ -16,9 +16,10 @@ template.
    want to edit the current catalog. This downloads the complete saved JSON.
 2. Edit the JSON and select **Save Catalog**. The save replaces the complete
    catalog on this device. An empty `templates` array clears it.
-3. Check the JSON syntax and authored-node counts shown below the editor.
-   These are draft feedback, not device validation. The device validates the
-   complete catalog when you save it.
+3. Use **Draft checks** below the editor to check JSON syntax, schema, compact
+   upload size, and the total authored-node count. Expand **Nodes per view**
+   for each base view and responsive variant's count. These are draft feedback,
+   not device validation. The device validates the complete catalog when you save it.
 4. In **Pads > Pad Editor**, select a button and choose **Template** under
    **Content**.
 5. Choose a catalog entry by its display name and ID. A button stores
@@ -445,9 +446,14 @@ as their normal counterparts. On firmware without touch, they render but do
 not add physical-button navigation targets. The enclosing pad button's
 existing controls remain available.
 
-The device limits a catalog to 32 KiB, 16 templates, 64 authored nodes in each
+The device limits a catalog to 128 KiB (131,072 bytes), 16 templates, 64 authored nodes in each
 view (the base view and every responsive variant are counted independently),
 and 256 authored nodes across the whole catalog, including all variants.
+The portal keeps the editor readable but uploads compact JSON, so indentation
+and formatting whitespace do not count toward the displayed upload size.
+Whitespace inside string values is preserved. Direct API uploads count the
+complete request body, including formatting whitespace. Firmware with the
+older 32 KiB limit cannot load a catalog exceeding that limit after a downgrade.
 Portal node counts are draft feedback only; firmware validation is authoritative.
 A template can have at most 16 children per container, four non-nested repeats,
 and authored depth 8. JSON parser

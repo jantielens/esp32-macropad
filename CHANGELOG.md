@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   groups; layouts without child buttons retain whole-widget actions. Edit the
   shared catalog in the portal, with authored-node limits checked per view and
   across the catalog. See the [Template widget guide](docs/user/widgets/template.md).
+* Increase the Template catalog limit to 128 KiB. Group portal draft checks
+  into a compact summary with expandable per-view node counts, and upload
+  compact JSON so editor formatting cannot make a saved catalog exceed its limit.
 * Support bounded Template font sizes relative to the button's content width or
   height, maximum widths for fill children, and main-axis alignment with
   `justify`, including centered wrapping rows and `space-between` spacing.

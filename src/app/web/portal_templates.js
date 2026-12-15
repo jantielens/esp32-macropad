@@ -1,5 +1,5 @@
 (() => {
-    const maxBytes = 32768;
+    const maxBytes = 131072;
 
     function status(message, kind) {
         const element = document.getElementById('templates-status');
@@ -16,21 +16,37 @@
     }
 
     function inspectDraft(input) {
-        const count = new TextEncoder().encode(input.value).length;
-        document.getElementById('templates-byte-count').textContent = count + ' / ' + maxBytes + ' bytes';
+        const bytes = document.getElementById('templates-byte-count');
         const syntax = document.getElementById('templates-syntax');
         const counts = document.getElementById('templates-node-count');
+        const details = document.getElementById('templates-node-details');
+        const breakdown = document.getElementById('templates-node-breakdown');
+        details.replaceChildren();
+        breakdown.hidden = true;
+        bytes.className = 'form-text';
+        counts.className = 'form-text';
         const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
         let catalog;
         try {
             catalog = JSON.parse(input.value);
-            syntax.textContent = isObject(catalog) && catalog.schema !== 2
-                ? 'JSON syntax valid, but schema must be 2. Schema 1 is not migrated; firmware validates the catalog when saved.'
-                : 'JSON syntax valid. Firmware validates the catalog when saved.';
         } catch (error) {
             syntax.textContent = 'Invalid JSON: ' + String(error.message).slice(0, 200);
-            counts.textContent = 'Authored node counts unavailable.';
-            return { count, valid: false };
+            syntax.className = 'form-text text-danger';
+            bytes.textContent = 'Upload size: unavailable until JSON is valid.';
+            counts.textContent = 'Authored nodes: unavailable.';
+            return { valid: false };
+        }
+        const schemaValid = isObject(catalog) && catalog.schema === 2;
+        syntax.textContent = schemaValid ? 'JSON: Valid. Schema: 2.'
+            : 'JSON: Valid. Schema 2 is required; older catalogs are not migrated.';
+        syntax.className = 'form-text' + (schemaValid ? '' : ' text-danger');
+        const body = JSON.stringify(catalog);
+        const count = new TextEncoder().encode(body).length;
+        bytes.textContent = 'Upload size: ' + count.toLocaleString('en-US') + ' / ' +
+            maxBytes.toLocaleString('en-US') + ' bytes';
+        if (count > maxBytes) {
+            bytes.textContent += '. ' + (count - maxBytes).toLocaleString('en-US') + ' bytes over the limit.';
+            bytes.className += ' text-danger';
         }
         const nodeCount = root => {
             const pending = [root];
@@ -48,7 +64,7 @@
             return total;
         };
         if (!isObject(catalog) || !Array.isArray(catalog.templates)) {
-            counts.textContent = 'Authored node counts unavailable.';
+            counts.textContent = 'Authored nodes: unavailable.';
         } else {
             const views = [];
             for (const template of catalog.templates) {
@@ -77,17 +93,31 @@
             }
             const countsByView = views.map(view => view ? nodeCount(view.root) : null);
             if (countsByView.some(total => total === null)) {
-                counts.textContent = 'Authored node counts unavailable.';
+                counts.textContent = 'Authored nodes: unavailable.';
             } else {
-                const details = countsByView.map((total, index) =>
-                    views[index].id + ' ' + views[index].kind + ': ' + total + ' / 64');
-                counts.textContent = 'Authored nodes across all views: ' +
-                    countsByView.reduce((sum, total) => sum + total, 0) +
-                    ' / 256 total; per-view: ' + details.join('; ') +
-                    '. Draft feedback only; firmware validates the catalog when saved.';
+                const total = countsByView.reduce((sum, count) => sum + count, 0);
+                counts.textContent = 'Authored nodes: ' + total + ' / 256';
+                if (total > 256) counts.textContent += '. Catalog node limit exceeded';
+                if (countsByView.some(count => count > 64)) {
+                    counts.textContent += '. A view exceeds the 64-node limit.';
+                }
+                if (total > 256 || countsByView.some(count => count > 64)) {
+                    counts.className += ' text-danger';
+                }
+                countsByView.forEach((count, index) => {
+                    const row = document.createElement('tr');
+                    for (const text of [views[index].id, views[index].kind, count + ' / 64']) {
+                        const cell = document.createElement('td');
+                        cell.textContent = text;
+                        row.appendChild(cell);
+                    }
+                    if (count > 64) row.className = 'text-danger';
+                    details.appendChild(row);
+                });
+                breakdown.hidden = views.length === 0;
             }
         }
-        return { count, valid: true, catalog };
+        return { count, body, valid: true, catalog };
     }
 
     async function readSavedText() {
@@ -124,21 +154,21 @@
 
         document.getElementById('templates-save').addEventListener('click', async () => {
             const draft = inspectDraft(input);
-            if (draft.count > maxBytes) {
-                status('Catalog exceeds the 32768-byte limit.', 'danger');
-                return;
-            }
             if (!draft.valid) {
                 status('Correct the JSON syntax before saving.', 'danger');
                 return;
             }
-            const body = input.value;
+            if (draft.count > maxBytes) {
+                status('Catalog is ' + (draft.count - maxBytes).toLocaleString('en-US') +
+                    ' bytes over the 128 KiB upload limit.', 'danger');
+                return;
+            }
             status('Saving catalog…', '');
             try {
                 const response = await fetch('/api/templates', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body
+                    body: draft.body
                 });
                 let result = {};
                 try { result = await response.json(); } catch (_) {}

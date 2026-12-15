@@ -1025,8 +1025,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"success": False, "message": "Template catalog unavailable",
                                   "code": "catalog_unavailable"}, 404)
                 return
-            if len(body) > 32768:
-                self._serve_json({"success": False, "message": "Template catalog exceeds 32 KiB",
+            if len(body) > 131072:
+                self._serve_json({"success": False, "message": "Template catalog exceeds 128 KiB",
                                   "code": "input_limit"}, 413)
                 return
             if self.server.scenario == "save-error":
@@ -1040,7 +1040,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                                   "code": "invalid_json"}, 400)
                 return
             if (not isinstance(catalog, dict) or type(catalog.get("schema")) is not int or
-                    catalog["schema"] != 1 or not isinstance(catalog.get("templates"), list)):
+                    catalog["schema"] != 2 or not isinstance(catalog.get("templates"), list)):
                 self._serve_json({"success": False, "message": "Invalid template catalog envelope",
                                   "code": "invalid_schema"}, 400)
                 return
