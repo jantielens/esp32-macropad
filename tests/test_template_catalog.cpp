@@ -186,11 +186,11 @@ TEST(TemplateCatalog, PreparedExamplesOwnTheirDataAfterParserDestruction) {
     const TemplateDefinition* definition = template_catalog_at(catalog, 1);
     ASSERT_NE(definition, nullptr);
     EXPECT_STREQ(definition->id, "health_overview");
-    EXPECT_STREQ(definition->name, "Device health");
+    EXPECT_STREQ(definition->name, "Health metrics list");
     const TemplateNode* root = template_catalog_node(catalog, definition->root);
     ASSERT_NE(root, nullptr);
     EXPECT_EQ(root->type, TemplateNodeType::Column);
-    EXPECT_EQ(root->child_count, 3);
+    EXPECT_EQ(root->child_count, 2);
     size_t length = 0;
     EXPECT_NE(strstr(template_catalog_text(catalog, &length), "health_overview"), nullptr);
     EXPECT_EQ(length, input.size());
@@ -262,6 +262,36 @@ TEST(TemplateCatalog, StringAndNumericBoundaries) {
                 << range.property << " " << value;
         }
     }
+}
+
+TEST(TemplateCatalog, ScrollbarStyleValidation) {
+    const auto viewport = [](const std::string& style) {
+        return catalog(definition("x", R"({"type":"column","children":[{"type":"column","height":40,"scroll":"vertical","style":)" +
+            style + R"(,"children":[{"type":"label","text":"x"}]}]})"));
+    };
+    for (const char* style : {
+             R"({"scrollbar_width":1,"scrollbar_opacity":0,"scrollbar_color":"#123456"})",
+             R"({"scrollbar_width":16,"scrollbar_opacity":100,"scrollbar_color":"[var:thumb]"})"}) {
+        EXPECT_TRUE(prepared(viewport(style))) << style;
+    }
+    for (const char* style : {
+             R"({"scrollbar_width":0})", R"({"scrollbar_width":17})",
+             R"({"scrollbar_width":1.5})", R"({"scrollbar_opacity":101})",
+             R"({"scrollbar_opacity":-1})", R"({"scrollbar_color":"transparent"})",
+             R"({"scrollbar_color":"#xyzxyz"})"}) {
+        EXPECT_FALSE(prepared(viewport(style))) << style;
+    }
+    EXPECT_FALSE(prepared(catalog(definition("x",
+        R"({"type":"column","style":{"scrollbar_width":3},"children":[{"type":"label","text":"x"}]})"))));
+    const std::string input = viewport(R"({"scrollbar_color":"[pad:thumb]"})");
+    TemplateCatalogError error;
+    TemplateCatalog* result = template_catalog_prepare(input.data(), input.size(), &error);
+    ASSERT_NE(result, nullptr) << error.message;
+    const auto* entry = template_catalog_find(result, "x");
+    ASSERT_NE(entry, nullptr);
+    EXPECT_FALSE(template_catalog_validate_consumer_bindings(result, entry, nullptr, 0, &error));
+    EXPECT_STREQ(error.path, "$.templates[0].view.children[0].style.scrollbar_color");
+    template_catalog_destroy(result);
 }
 
 TEST(TemplateCatalog, BindingAndLayoutExamples) {

@@ -3,15 +3,12 @@
   "templates": [
     {
       "id": "scalar_dashboard",
-      "name": "Scalar dashboard",
+      "name": "Basic bindings",
       "view": {
         "type": "column",
         "style": {
           "padding": 6,
-          "gap": 6,
-          "border_width": 1,
-          "border_color": "#808080",
-          "radius": 4
+          "gap": 6
         },
         "children": [
           {
@@ -34,15 +31,12 @@
     },
     {
       "id": "health_overview",
-      "name": "Device health",
+      "name": "Health metrics list",
       "view": {
         "type": "column",
         "style": {
           "padding": 6,
-          "gap": 6,
-          "border_width": 1,
-          "border_color": "#808080",
-          "radius": 4
+          "gap": 6
         },
         "children": [
           {
@@ -55,21 +49,14 @@
               {
                 "type": "label",
                 "min_width": 88,
-                "text": "Device health"
+                "text": "Health metrics"
               },
               {
                 "type": "label",
                 "min_width": 72,
-                "text": "[var:status|Ready]"
+                "text": "[var:status|No status set]"
               }
             ]
-          },
-          {
-            "type": "box",
-            "height": 1,
-            "style": {
-              "background": "#808080"
-            }
           },
           {
             "type": "column",
@@ -112,7 +99,7 @@
     },
     {
       "id": "saved_pads",
-      "name": "Saved pads",
+      "name": "Saved pads list",
       "view": {
         "type": "column",
         "style": {

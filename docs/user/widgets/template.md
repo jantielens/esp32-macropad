@@ -65,18 +65,36 @@ a standalone schema-2 catalog, so saving it replaces the device's current
 catalog. Its event boxes are authored statically; it does not exercise nested
 collection data because the built-in sources do not provide calendar events.
 
-The [gallery, timer, and health catalog](../../samples/pad-gallery-timer.json)
+The [launcher, timer, and health catalog](../../samples/pad-launcher-timer-health.json)
 shows responsive layouts, pad navigation, timer actions, and live health values.
-It is also a complete catalog and replaces the saved catalog on upload.
+It is also a complete catalog and replaces the saved catalog on upload. Its
+compact layouts are designed for content areas from 180 by 140 pixels; actual
+fit also depends on the device font and displayed values.
+
+For **Pad launcher**, add a **Navigate to screen** Tap action to the enclosing
+button. Set its **Screen** to **Dynamic** and enter `[event:value]`. Each card
+passes the selected pad ID to that action. Scroll to reach additional pads.
+
+For **Timer**, add **Toggle count-up timer** for timer 1 to the enclosing
+button's Tap actions, and **Reset timer** for timer 1 to its Long-press actions.
+The Template's Start/Pause/Resume and Reset controls respond to a normal tap;
+Reset routes that tap to the Long-press action group. The moving blue segment
+indicates activity, not elapsed or remaining progress.
+
+The launcher, timer, and health samples inherit the enclosing button's
+background and text colors. Their blue accents demonstrate explicit colors;
+edit those colors to match your theme. The weather dashboard and calendar use
+explicit palettes to demonstrate color styling.
 
 For live external data, use the
 [weather dashboard catalog](../../samples/weather-dashboard.json). Configure an
 External Data source named `weather` with the current, hourly, and daily fields
 shown in this
 [Open-Meteo forecast URL](https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=UTC&timeformat=unixtime&forecast_days=3),
-then save the catalog and select **Weather studio** in your Template
+then save the catalog and select **Weather dashboard** in your Template
 button. Back up or merge your existing catalog first: saving this standalone
 sample replaces it.
+Its forecast scrollbar uses an explicit accent color, width, and opacity.
 
 The dashboard uses the button's available content dimensions, not the panel
 size. It shows compact conditions from 180 by 140 pixels, adds a summary at
@@ -105,7 +123,7 @@ range remain visible as numbers while their bars stop at the scale's edge.
 
 The full view includes interactive forecast summaries alongside their bars.
 Tap an hourly summary to run the enclosing button's tap action group with an
-event value such as `Forecast 13:00: 6.7 C, 33% rain`. Long-tapping an hourly
+event value such as `Forecast 13:00: 6.7 C, 33% rain chance`. Long-tapping an hourly
 summary runs neither group. Tap or long-tap the **CURRENT CONDITIONS** control
 to run the hold action group with a value such as
 `Current: 6.6 C, humidity 88%`. A normal tap deliberately selects the hold
@@ -319,6 +337,9 @@ The `style` object supports:
 | `border_width` | Integer 0-8                                             | Render nodes         |
 | `radius`       | Integer 0-64                                            | Render nodes         |
 | `text_color`   | `#RRGGBB` or a scalar binding                           | Labels and containers |
+| `scrollbar_color` | `#RRGGBB` or a scalar binding                        | Scroll viewport      |
+| `scrollbar_width` | Integer 1-16 pixels                                   | Scroll viewport      |
+| `scrollbar_opacity` | Integer 0-100 percent                               | Scroll viewport      |
 | `text_align`   | `"left"`, `"center"`, or `"right"`                      | Labels and text-form buttons |
 | `font`         | Uploaded font ID or `"@builtin"`                         | Labels, buttons, and containers |
 | `font_size`    | Whole pixels from 1 to 65535, or a bounded relative size | Labels, buttons, and containers |
@@ -326,8 +347,8 @@ The `style` object supports:
 | `pressed_text_color` | `#RRGGBB` or a scalar binding                    | Buttons              |
 
 Buttons also accept `text_color`. Bindings are supported in
-label and button `text`, button `value`, overlay child geometry, and
-`style.background`, `style.border_color`, and `style.text_color`. Use the normal binding syntax,
+label and button `text`, button `value`, overlay child geometry, and the color
+properties in `style`. Use the normal binding syntax,
 including an optional fallback such as `[var:status|Ready]`. A repeat source
 is either a registered collection binding such as `[health:metrics]` or
 `[pad:pads]`, or an external JSON collection definition as described above;
@@ -677,6 +698,31 @@ viewport scrolls with the content. The existing limit of one
 definite-height vertical viewport remains; horizontal and nested scrolling,
 Flex/Grid, and intrinsic auto-width are not supported. An authored repeat
 item counts once in the editor, not once per displayed item.
+When content overflows, the viewport reserves space for a narrow scrollbar in
+its inherited text color. Set `scrollbar_color`, `scrollbar_width`, or
+`scrollbar_opacity` in the viewport's `style` to change it. The defaults are
+the inherited text color, 3 pixels, and 70 percent opacity. Zero opacity hides
+the scrollbar without reserving space. Content can reflow as the scrollbar
+appears or disappears. If a fixed-width child cannot fit beside the scrollbar,
+the device shows **Layout does not fit**; use a fill width or allow room for
+the scrollbar. On firmware without touch, overflowing content also shows
+**Layout does not fit**.
+
+For example, set the style on the scrollable column:
+
+```json
+{
+  "type": "column",
+  "height": 120,
+  "scroll": "vertical",
+  "style": {
+    "scrollbar_color": "#74DCCB",
+    "scrollbar_width": 4,
+    "scrollbar_opacity": 80
+  },
+  "children": [{"type": "label", "text": "Scrollable content"}]
+}
+```
 
 ## Understand missing and error states
 

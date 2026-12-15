@@ -3,7 +3,7 @@
   "templates": [
     {
       "id": "berlin_weather",
-      "name": "Weather studio",
+      "name": "Weather dashboard",
       "view": {
         "type": "column",
         "style": {"padding": 8, "gap": 4, "background": "#0B1220", "text_color": "#E8F0FA", "font_size": 12, "justify": "center"},
@@ -11,7 +11,7 @@
           {"type": "label", "text": "WEATHER", "style": {"text_color": "#74DCCB"}},
           {"type": "label", "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.2, "min": 24, "max": 96}}},
           {"type": "label", "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]", "overflow": "ellipsis"},
-          {"type": "label", "text": "[ext:weather;.@state|waiting]", "style": {"font_size": 10, "text_color": "#93A6BD"}}
+          {"type": "label", "text": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"Last fetch OK\":[ext:weather;.@state|waiting]==\"stale\"?\"Cached data\":[ext:weather;.@state|waiting]==\"error\"?\"Fetch failed\":\"Waiting for data\"]", "style": {"font_size": 10, "text_color": "#93A6BD"}}
         ]
       },
       "variants": [
@@ -26,7 +26,7 @@
                 "type": "row",
                 "style": {"align": "center", "gap": 8},
                 "children": [
-                  {"type": "label", "weight": 2, "text": "WEATHER STUDIO", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.03, "min": 14, "max": 24}, "text_color": "#74DCCB"}},
+                  {"type": "label", "weight": 2, "text": "WEATHER DASHBOARD", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.03, "min": 14, "max": 24}, "text_color": "#74DCCB"}},
                   {"type": "label", "text": "OPEN-METEO", "style": {"font_size": 12, "text_align": "right", "text_color": "#93A6BD"}}
                 ]
               },
@@ -40,7 +40,7 @@
                     "tap": "hold",
                     "long_tap": "hold",
                     "value": "Current: [ext:weather;current.temperature_2m;%.1f|--] C, humidity [ext:weather;current.relative_humidity_2m;%.0f|--]%",
-                    "style": {"padding": 12, "background": "#14263A", "pressed_background": "#245080", "pressed_text_color": "#FFFFFF", "radius": 16},
+                    "style": {"padding": 12, "background": "#14263A", "border_width": 1, "border_color": "#74DCCB", "pressed_background": "#245080", "pressed_text_color": "#FFFFFF", "radius": 16},
                     "children": [
                       {
                         "type": "column",
@@ -79,12 +79,12 @@
                 "style": {"padding": 12, "gap": 8, "background": "#132032", "radius": 16},
                 "children": [
                   {"type": "label", "text": "NEXT HOURS", "style": {"font_size": {"relative_to": "width", "scale": 0.025, "min": 14, "max": 24}, "text_color": "#74DCCB"}},
-                  {"type": "label", "text": "Temperature bars: -20 to 40 C", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
+                  {"type": "label", "text": "Tap / scroll | bars: -20 to 40 C", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
                   {
                     "type": "column",
                     "height": "fill",
                     "scroll": "vertical",
-                    "style": {"gap": 6},
+                    "style": {"gap": 6, "scrollbar_color": "#74DCCB", "scrollbar_width": 4, "scrollbar_opacity": 80},
                     "children": [
                       {
                         "type": "repeat",
@@ -111,10 +111,10 @@
                               "type": "button",
                               "min_height": 40,
                               "weight": 3,
-                              "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]  [expr:[item:hour.temperature];%.1f] C  [expr:[item:hour.rain];%.0f]% rain",
+                              "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]  [expr:[item:hour.temperature];%.1f] C  [expr:[item:hour.rain];%.0f]% rain chance",
                               "tap": "tap",
                               "long_tap": "none",
-                              "value": "Forecast [expr:datetime([item:hour.time],\"%H:%M\")]: [expr:[item:hour.temperature];%.1f] C, [expr:[item:hour.rain];%.0f]% rain",
+                              "value": "Forecast [expr:datetime([item:hour.time],\"%H:%M\")]: [expr:[item:hour.temperature];%.1f] C, [expr:[item:hour.rain];%.0f]% rain chance",
                               "style": {"padding": 8, "font_size": {"relative_to": "width", "scale": 0.02, "min": 12, "max": 18}, "background": "#14263A", "pressed_background": "#245080", "pressed_text_color": "#FFFFFF", "radius": 6}
                             },
                             {
@@ -151,7 +151,7 @@
                   ]}
                 ]
               },
-              {"type": "label", "text": "Open-Meteo / [ext:weather;.@state|waiting] / observed [expr:datetime([ext:weather;current.time],\"%Y-%m-%d %H:%M\")|--] / cache [ext:weather;.@age;%.0f|--] s", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
+              {"type": "label", "text": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"OK\":[ext:weather;.@state|waiting]] / obs [expr:datetime([ext:weather;current.time],\"%m-%d %H:%M\")|--] / cache [ext:weather;.@age;%.0f|--] s", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
             ]
           }
         },
@@ -200,7 +200,7 @@
               },
               {"type": "column", "style": {"gap": 4}, "children": [
                 {"type": "label", "text": "[expr:datetime([ext:weather;daily.time.0],\"%Y-%m-%d\",\"UTC\")|--] UTC", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "#93A6BD"}},
-                {"type": "label", "text": "Open-Meteo / [ext:weather;.@state|waiting]", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
+                {"type": "label", "text": "Open-Meteo / [expr:[ext:weather;.@state|waiting]==\"healthy\"?\"Fetch OK\":[ext:weather;.@state|waiting]]", "overflow": "ellipsis", "style": {"font_size": 12, "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"}}
               ]}
             ]
           }

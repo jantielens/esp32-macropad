@@ -963,13 +963,16 @@ private:
     }
 
     bool style(JsonVariantConst value, TemplateNode& result, const ListSourceDescriptor* source,
-               const char* item_scope) {
+               const char* item_scope, bool scroll_viewport) {
         if (!value.is<JsonObjectConst>()) return reject("invalid_type", "Style must be an object");
         JsonObjectConst object = value.as<JsonObjectConst>();
         if (!keys(object, "padding", "gap", "align", "justify", "background", "border_color",
                   "border_width", "radius", "text_color", "text_align", "font_size", "font",
                   result.type == TemplateNodeType::Button ? "pressed_background" : nullptr,
-                  result.type == TemplateNodeType::Button ? "pressed_text_color" : nullptr)) return false;
+                  result.type == TemplateNodeType::Button ? "pressed_text_color" : nullptr,
+                  scroll_viewport ? "scrollbar_color" : nullptr,
+                  scroll_viewport ? "scrollbar_width" : nullptr,
+                  scroll_viewport ? "scrollbar_opacity" : nullptr)) return false;
         const bool container = result.type == TemplateNodeType::Row || result.type == TemplateNodeType::Column;
         const char* disallowed = nullptr;
         if (!container && object.containsKey("gap")) disallowed = "gap";
@@ -986,8 +989,15 @@ private:
             return reject("invalid_property", "Style property is not supported on this node");
         }
         uint16_t padding = 0, gap = 0, border = 0, radius = 0, font = 0;
+        uint16_t scrollbar_width = 3, scrollbar_opacity = 70;
         if (!number(object, "padding", 32, padding) || !number(object, "gap", 32, gap) ||
-            !number(object, "border_width", 8, border) || !number(object, "radius", 64, radius)) return false;
+            !number(object, "border_width", 8, border) || !number(object, "radius", 64, radius) ||
+            !number(object, "scrollbar_width", 16, scrollbar_width) ||
+            !number(object, "scrollbar_opacity", 100, scrollbar_opacity)) return false;
+        if (!scrollbar_width) {
+            Path path(*this, ".scrollbar_width");
+            return reject("invalid_property", "Scrollbar width must be positive");
+        }
         if (object["font_size"].is<JsonObjectConst>()) {
             Path path(*this, ".font_size");
             JsonObjectConst relative = object["font_size"].as<JsonObjectConst>();
@@ -1028,10 +1038,13 @@ private:
         result.style.gap = static_cast<uint8_t>(gap);
         result.style.border_width = static_cast<uint8_t>(border);
         result.style.radius = static_cast<uint8_t>(radius);
+        result.style.scrollbar_width = static_cast<uint8_t>(scrollbar_width);
+        result.style.scrollbar_opacity = static_cast<uint8_t>(scrollbar_opacity);
         result.style.font_size = font;
         if (!color(object, "background", true, source, item_scope, result.style.background) ||
             !color(object, "border_color", false, source, item_scope, result.style.border_color) ||
             !color(object, "text_color", false, source, item_scope, result.style.text_color) ||
+            !color(object, "scrollbar_color", false, source, item_scope, result.style.scrollbar_color) ||
             !color(object, "pressed_background", true, source, item_scope, result.style.pressed_background) ||
             !color(object, "pressed_text_color", false, source, item_scope, result.style.pressed_text_color)) return false;
         for (const char* name : {"align", "justify", "text_align"}) {
@@ -1365,7 +1378,8 @@ private:
             return reject("invalid_layout", "Overlay requires a definite height");
         if (object.containsKey("style")) {
             Path path(*this, ".style");
-            if (!style(object["style"], result, source, item_scope)) return false;
+            if (!style(object["style"], result, source, item_scope,
+                       result.type == TemplateNodeType::Column && object.containsKey("scroll"))) return false;
         }
         if (result.type == TemplateNodeType::Button) {
             if (object.containsKey("children") &&
@@ -1535,6 +1549,7 @@ void visit_node_properties(const TemplateNode& node, char* path, size_t capacity
     visit(".style.background", node.style.background);
     visit(".style.border_color", node.style.border_color);
     visit(".style.text_color", node.style.text_color);
+    visit(".style.scrollbar_color", node.style.scrollbar_color);
     visit(".style.pressed_background", node.style.pressed_background);
     visit(".style.pressed_text_color", node.style.pressed_text_color);
 }

@@ -8,7 +8,9 @@
         "type": "column",
         "style": {
           "padding": 6,
-          "gap": 3
+          "gap": 3,
+          "background": "#FFFFFF",
+          "text_color": "#242424"
         },
         "children": [
           {

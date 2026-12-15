@@ -1576,7 +1576,7 @@ target_include_directories(${template_target} BEFORE PRIVATE
 target_compile_definitions(${template_target} PRIVATE TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1
     HAS_EXTERNAL_DATA=1
     TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
-    TEMPLATE_SHOWCASE="${PROJECT_SOURCE_DIR}/docs/samples/pad-gallery-timer.json"
+    TEMPLATE_SHOWCASE="${PROJECT_SOURCE_DIR}/docs/samples/pad-launcher-timer-health.json"
     TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json"
     TEMPLATE_WEATHER_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/weather-dashboard.json")
 target_compile_options(${template_target} PRIVATE -Wno-deprecated-declarations -Wno-unused-parameter

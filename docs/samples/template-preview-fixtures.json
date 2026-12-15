@@ -13,12 +13,12 @@
       },
       {
         "id": "tuesday",
-        "title": "Tuesday!!",
+        "title": "Tuesday",
         "events": [
-          {"id": "three", "title": "Build A"},
-          {"id": "three1", "title": "Build B"},
-          {"id": "three2", "title": "Build C"},
-          {"id": "three3", "title": "Build D"}
+          {"id": "three", "title": "Design review"},
+          {"id": "three1", "title": "Prototype"},
+          {"id": "three2", "title": "Testing"},
+          {"id": "three3", "title": "Retrospective"}
         ]
       }
     ]

@@ -38,6 +38,11 @@ constexpr size_t renderer_max_objects = 512;
 constexpr size_t renderer_max_storage = 256 * 1024;
 constexpr size_t renderer_max_items = LIST_SOURCE_MAX_AGGREGATE_ITEMS;
 constexpr uint32_t refresh_interval_ms = 100;
+constexpr int32_t scrollbar_margin = 5;
+
+lv_opa_t scrollbar_opacity(uint8_t percent) {
+    return percent ? std::max<int>(LV_OPA_MIN + 1, percent * 255 / 100) : LV_OPA_TRANSP;
+}
 
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
 static portMUX_TYPE metrics_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -100,7 +105,7 @@ struct Node {
     ItemFrame* item_scopes = nullptr;
     size_t expanded_item_count = 0;
     char text[BINDING_TEMPLATE_MAX_LEN] = {};
-    uint32_t colors[5] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+    uint32_t colors[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
     float geometry[4] = {};
     uint8_t geometry_percent = 0;
     bool geometry_valid = true;
@@ -539,6 +544,13 @@ Node* build(State* state, uint16_t index, lv_obj_t* parent, const char* inherite
         state->viewport = node;
         lv_obj_set_scroll_dir(node->object, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(node->object, LV_SCROLLBAR_MODE_AUTO);
+        lv_obj_set_style_width(node->object, spec.style.scrollbar_width, LV_PART_SCROLLBAR);
+        lv_obj_set_style_radius(node->object, LV_RADIUS_CIRCLE, LV_PART_SCROLLBAR);
+        lv_obj_set_style_bg_opa(node->object, scrollbar_opacity(spec.style.scrollbar_opacity), LV_PART_SCROLLBAR);
+        lv_obj_set_style_border_opa(node->object, LV_OPA_TRANSP, LV_PART_SCROLLBAR);
+        lv_obj_set_style_pad_right(node->object, 1, LV_PART_SCROLLBAR);
+        lv_obj_set_style_pad_top(node->object, 2, LV_PART_SCROLLBAR);
+        lv_obj_set_style_pad_bottom(node->object, 2, LV_PART_SCROLLBAR);
         for (lv_event_code_t code : {LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL})
             lv_obj_add_event_cb(node->object, [](lv_event_t* event) {
                 cancel(static_cast<State*>(lv_event_get_user_data(event)));
@@ -910,8 +922,9 @@ bool refresh_node(State* state, Node* node) {
              binding_template_value_kind(spec.value) != state->press_value_kind))) cancel(state);
     }
     const char* sources[] = {spec.style.background, spec.style.border_color, spec.style.text_color,
-                             spec.style.pressed_background, spec.style.pressed_text_color};
-    for (unsigned i = 0; i < 5 && !state->failure; ++i) {
+                             spec.style.pressed_background, spec.style.pressed_text_color,
+                             spec.style.scrollbar_color};
+    for (unsigned i = 0; i < 6 && !state->failure; ++i) {
         if (!sources[i]) continue;
         if (!resolve(state, node, sources[i], text, sizeof(text))) break;
         uint32_t color = 0;
@@ -932,7 +945,8 @@ bool refresh_node(State* state, Node* node) {
         else if (i == 3) {
             lv_obj_set_style_bg_color(node->object, lv_color_hex(color), LV_STATE_PRESSED);
             lv_obj_set_style_bg_opa(node->object, transparent ? LV_OPA_TRANSP : LV_OPA_COVER, LV_STATE_PRESSED);
-        } else lv_obj_set_style_text_color(node->object, lv_color_hex(color), LV_STATE_PRESSED);
+        } else if (i == 4) lv_obj_set_style_text_color(node->object, lv_color_hex(color), LV_STATE_PRESSED);
+        else lv_obj_set_style_bg_color(node->object, lv_color_hex(color), LV_PART_SCROLLBAR);
     }
     return !state->failure;
 }
@@ -1139,7 +1153,8 @@ int32_t cross_position(TemplateAlign align, int32_t space) {
     return align == TemplateAlign::Center ? space / 2 : align == TemplateAlign::End ? space : 0;
 }
 
-bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) {
+bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure,
+            bool scrollbar_gutter = false) {
     const auto* spec = node->spec;
     const auto fail = [&]() {
         if (failure) *failure = node;
@@ -1150,7 +1165,9 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
     const int32_t inset = node->message ? 0 : spec->style.padding + spec->style.border_width;
     if (width < min_width(node) || width <= 0 || width > LV_COORD_MAX) return fail();
     node->width = width;
-    const int32_t inner = width - 2 * inset;
+    const int32_t clearance = node->message ? 0 : spec->style.scrollbar_width + scrollbar_margin;
+    const int32_t gutter = scrollbar_gutter ? std::max<int32_t>(0, clearance - inset) : 0;
+    const int32_t inner = width - 2 * inset - gutter;
     if (inner <= 0) return fail();
     const auto size = height_spec(node);
     int32_t height = supplied_height >= 0 ? supplied_height :
@@ -1343,6 +1360,12 @@ bool layout(Node* node, int32_t width, int32_t supplied_height, Node** failure) 
     if (height < min_height(node) || height < 0 || height > LV_COORD_MAX) return fail();
     if (!node->message && spec->scroll) {
         if (height - 2 * inset < lv_font_get_line_height(node->font)) return fail();
+#if HAS_TOUCH
+        // Measure at full width first so fitting content never reserves a gutter.
+        if (!scrollbar_gutter && spec->style.scrollbar_opacity &&
+            inset < clearance && content > height - 2 * inset)
+            return layout(node, width, supplied_height, failure, true);
+#endif
     } else if (content + 2 * inset > height &&
                !(label && !node->message &&
                  spec->style.text_overflow != TemplateTextOverflow::Wrap))
@@ -1584,6 +1607,12 @@ void tick(lv_obj_t*, const WidgetConfig* config, WidgetState* runtime) {
         }
         diagnostic(state, state->failure, state->failure_detail);
         return;
+    }
+    if (state->viewport && !state->viewport->spec->style.scrollbar_color) {
+        lv_obj_t* viewport = state->viewport->object;
+        const lv_color_t color = lv_obj_get_style_text_color(viewport, LV_PART_MAIN);
+        if (!lv_color_eq(color, lv_obj_get_style_bg_color(viewport, LV_PART_SCROLLBAR)))
+            lv_obj_set_style_bg_color(viewport, color, LV_PART_SCROLLBAR);
     }
     if (state->width != width || state->height != height) state->layout_dirty = true;
     if (state->layout_dirty) cancel(state);

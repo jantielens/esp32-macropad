@@ -1065,8 +1065,8 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 auto* first_card = lv_obj_get_parent(lv_obj_get_parent(first));
                 auto* second_card = lv_obj_get_parent(lv_obj_get_parent(second));
                 EXPECT_GE(lv_obj_get_width(first_card), 144);
-                EXPECT_LE(lv_obj_get_width(first_card), 280);
-                if (dimensions.x <= 320)
+                EXPECT_LE(lv_obj_get_width(first_card), 180);
+                if (dimensions.x <= 240)
                     EXPECT_GT(top(second_card), top(first_card));
                 else {
                     EXPECT_EQ(top(second_card), top(first_card));
@@ -1080,7 +1080,7 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 }
             } else if (!strcmp(id, "metro_timer")) {
                 auto* value = consumer.find("2:05");
-                auto* toggle = consumer.find("TOGGLE");
+                auto* toggle = consumer.find("PAUSE");
                 auto* reset = consumer.find("RESET");
                 ASSERT_NE(value, nullptr);
                 ASSERT_NE(toggle, nullptr);
@@ -1089,7 +1089,7 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 auto* reset_button = lv_obj_get_parent(reset);
                 EXPECT_NEAR(lv_obj_get_width(toggle_button), lv_obj_get_width(reset_button), 1);
                 if (dimensions.x < 800) {
-                    EXPECT_NEAR(top(toggle_button) + lv_obj_get_height(toggle_button), dimensions.y - 13, 2);
+                    EXPECT_NEAR(top(toggle_button) + lv_obj_get_height(toggle_button), dimensions.y - 7, 2);
                 } else {
                     EXPECT_GT(top(reset_button), top(toggle_button));
                     lv_area_t value_bounds, controls_bounds;
@@ -1108,6 +1108,10 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
                 consumer.poll();
                 EXPECT_EQ(consumer.find("2:07"), value);
                 expect_text_fits(value);
+                showcase_values["1_state"] = "paused";
+                consumer.poll();
+                EXPECT_NE(consumer.find("RESUME"), nullptr);
+                showcase_values["1_state"] = "running";
                 showcase_values["1"] = "-3661";
                 showcase_values["1_expired"] = "ON";
                 consumer.poll();
@@ -1191,6 +1195,66 @@ TEST_F(TemplateWidget, ResponsiveShowcasesRedistributeSpaceAndScaleTypography) {
     }
 }
 
+#if HAS_TOUCH
+TEST_F(TemplateWidget, ShowcaseCompactLayoutsAndTimerState) {
+    std::ifstream input(TEMPLATE_SHOWCASE, std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    Fixture fixture(320, 240);
+    fixture.pad->hide();
+    source_count = 5;
+    ++source_revision;
+    showcase_values["1"] = "125";
+    showcase_values["1_state"] = "running";
+    showcase_values["1_expired"] = "OFF";
+    showcase_values["cpu"] = "37";
+    showcase_values["heap_internal_used"] = "196608";
+    showcase_values["heap_internal_total"] = "393216";
+    showcase_values["psram_used"] = "8388608";
+    showcase_values["psram_total"] = "33554432";
+    save_catalog(text);
+
+    for (const auto dimensions : {lv_point_t{180, 140}, {320, 240}}) {
+        for (const char* id : {"pad_gallery", "metro_timer", "device_health"}) {
+            SCOPED_TRACE(std::string(id) + " " + std::to_string(dimensions.x) + "x" + std::to_string(dimensions.y));
+            Consumer consumer(dimensions.x, dimensions.y, id);
+            consumer.poll();
+            auto* error = consumer.find("Layout does not fit");
+            ASSERT_TRUE(!error || lv_obj_is_hidden(error));
+            const char* heading = !strcmp(id, "pad_gallery") ? "PADS" :
+                                  !strcmp(id, "metro_timer") ? "TIMER 01" : "DEVICE HEALTH";
+            auto* title = consumer.find(heading);
+            ASSERT_NE(title, nullptr);
+            for (uint32_t color : {0x123456u, 0xf0e0d0u}) {
+                lv_obj_set_style_text_color(consumer.tile.obj, lv_color_hex(color), 0);
+                EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(title, LV_PART_MAIN)),
+                          0xff000000u | color);
+            }
+            if (!strcmp(id, "metro_timer")) {
+                ASSERT_NE(consumer.find("PAUSE"), nullptr);
+                showcase_values["1_state"] = "paused";
+                consumer.poll();
+                EXPECT_NE(consumer.find("RESUME"), nullptr);
+                showcase_values["1_state"] = "stopped";
+                consumer.poll();
+                EXPECT_NE(consumer.find("START"), nullptr);
+                showcase_values["1_state"] = "running";
+            } else if (!strcmp(id, "device_health")) {
+                EXPECT_NE(consumer.find("37%"), nullptr);
+                EXPECT_NE(consumer.find("50%"), nullptr);
+                EXPECT_NE(consumer.find("25%"), nullptr);
+                showcase_values["psram_total"] = "0";
+                consumer.poll();
+                EXPECT_NE(consumer.find("N/A"), nullptr);
+                showcase_values["psram_total"] = "33554432";
+            } else {
+                EXPECT_NE(consumer.find("Pad 00"), nullptr);
+            }
+        }
+    }
+}
+#endif
+
 TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     ASSERT_TRUE(time_service_set_timezone("Europe/Brussels"));
     constexpr int64_t first_hour = 1796252400;
@@ -1254,7 +1318,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
             EXPECT_NE(consumer.find("2026-12-04 UTC"), nullptr);
             EXPECT_NE(consumer.find("Rain"), nullptr);
             EXPECT_NE(consumer.find("Snow"), nullptr);
-            EXPECT_NE(consumer.find("13:00  6.7 C  33% rain"), nullptr)
+            EXPECT_NE(consumer.find("13:00  6.7 C  33% rain chance"), nullptr)
                 << repeat_metrics.last_error << " at " << repeat_metrics.node_path;
             auto* humidity = consumer.find("88%");
             ASSERT_NE(humidity, nullptr);
@@ -1264,7 +1328,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
             auto* conditions_card = lv_obj_get_parent(lv_obj_get_parent(conditions));
             EXPECT_NEAR(top(humidity_card) + lv_obj_get_height(humidity_card) / 2.0,
                         top(conditions_card) + lv_obj_get_height(conditions_card) / 2.0, 1);
-            EXPECT_NE(consumer.find("Temperature bars: -20 to 40 C"), nullptr);
+            EXPECT_NE(consumer.find("Tap / scroll | bars: -20 to 40 C"), nullptr);
             auto* track = lv_obj_get_child(lv_obj_get_parent(humidity), 2);
             auto* fill = lv_obj_get_child(lv_obj_get_child(track, 0), 0);
             ASSERT_NE(fill, nullptr);
@@ -1278,7 +1342,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     auto* temperature = consumer.find("6.6 C");
     ASSERT_NE(temperature, nullptr);
-    auto* forecast = consumer.find("13:00  6.7 C  33% rain");
+    auto* forecast = consumer.find("13:00  6.7 C  33% rain chance");
     ASSERT_NE(forecast, nullptr);
     auto* forecast_track = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(forecast)), 1);
     ASSERT_NE(forecast_track, nullptr);
@@ -1287,8 +1351,8 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     auto* forecast_fill = lv_obj_get_child(lv_obj_get_child(forecast_track, 0), 0);
     ASSERT_NE(forecast_fill, nullptr);
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track) * 26.7 / 60, 1);
-    auto* fourteen = consumer.find("14:00  8.0 C  34% rain");
-    auto* fifteen = consumer.find("15:00  9.0 C  35% rain");
+    auto* fourteen = consumer.find("14:00  8.0 C  34% rain chance");
+    auto* fifteen = consumer.find("15:00  9.0 C  35% rain chance");
     ASSERT_NE(fourteen, nullptr);
     ASSERT_NE(fifteen, nullptr);
     const int64_t time14 = weather_data["hourly"]["time"][14];
@@ -1305,8 +1369,8 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     weather_data["hourly"]["precipitation_probability"][15] = rain14;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("14:00  8.0 C  34% rain"), fourteen);
-    EXPECT_EQ(consumer.find("15:00  9.0 C  35% rain"), fifteen);
+    EXPECT_EQ(consumer.find("14:00  8.0 C  34% rain chance"), fourteen);
+    EXPECT_EQ(consumer.find("15:00  9.0 C  35% rain chance"), fifteen);
     weather_data["current"]["temperature_2m"] = -7.5;
     weather_data["current"]["weather_code"] = 95;
     weather_data["hourly"]["temperature_2m"][13] = 30;
@@ -1315,17 +1379,17 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     EXPECT_EQ(consumer.find("-7.5 C"), temperature);
     EXPECT_NE(consumer.find("Storm"), nullptr);
-    EXPECT_EQ(consumer.find("13:00  30.0 C  33% rain"), forecast);
+    EXPECT_EQ(consumer.find("13:00  30.0 C  33% rain chance"), forecast);
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track) * 50.0 / 60, 1);
     weather_data["hourly"]["temperature_2m"][13] = -25;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("13:00  -25.0 C  33% rain"), forecast);
+    EXPECT_EQ(consumer.find("13:00  -25.0 C  33% rain chance"), forecast);
     EXPECT_TRUE(lv_obj_is_hidden(forecast_fill));
     weather_data["hourly"]["temperature_2m"][13] = 45;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain"), forecast);
+    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain chance"), forecast);
     EXPECT_FALSE(lv_obj_is_hidden(forecast_fill));
     EXPECT_NEAR(lv_obj_get_width(forecast_fill), lv_obj_get_width(forecast_track), 1);
     weather_configured = false;
@@ -1335,13 +1399,13 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     weather_configured = true;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("13:00  45.0 C  33% rain"), nullptr);
+    EXPECT_NE(consumer.find("13:00  45.0 C  33% rain chance"), nullptr);
     weather_data["current"]["time"] = first_hour + 23 * 3600 + 45 * 60;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("00:00  6.0 C  44% rain"), nullptr);
-    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain"), nullptr);
-    auto* status = consumer.find("Open-Meteo / stale / observed 2026-12-03 23:45 / cache 42 s");
+    EXPECT_NE(consumer.find("00:00  6.0 C  44% rain chance"), nullptr);
+    EXPECT_EQ(consumer.find("13:00  45.0 C  33% rain chance"), nullptr);
+    auto* status = consumer.find("stale / obs 12-03 23:45 / cache 42 s");
     ASSERT_NE(status, nullptr);
     EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_text_color(status, LV_PART_MAIN)), 0xfff5bb74u);
 
@@ -1351,7 +1415,7 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     EXPECT_NE(consumer.find("-- C"), nullptr);
     EXPECT_NE(consumer.find("No conditions"), nullptr);
-    EXPECT_NE(consumer.find("Temperature bars: -20 to 40 C"), nullptr);
+    EXPECT_NE(consumer.find("Tap / scroll | bars: -20 to 40 C"), nullptr);
     auto* binding_error = consumer.find("Binding error");
     EXPECT_TRUE(!binding_error || lv_obj_is_hidden(binding_error));
     weather_data["current"]["temperature_2m"] = 22.5;
@@ -1367,7 +1431,18 @@ TEST_F(TemplateWidget, WeatherDashboardAdaptsAndRecoversFromMissingData) {
     consumer.poll();
     EXPECT_EQ(consumer.find("22.5 C"), temperature);
     EXPECT_NE(consumer.find("Clear"), nullptr);
-    EXPECT_NE(consumer.find("13:00  -25.0 C  0% rain"), nullptr);
+    EXPECT_NE(consumer.find("13:00  -25.0 C  0% rain chance"), nullptr);
+    {
+        Consumer compact(180, 140, "berlin_weather");
+        for (const auto& state : {std::pair<const char*, const char*>{"healthy", "Last fetch OK"},
+                                  {"stale", "Cached data"}, {"error", "Fetch failed"},
+                                  {"waiting", "Waiting for data"}}) {
+            weather_state = state.first;
+            ++weather_revision;
+            compact.poll();
+            EXPECT_NE(compact.find(state.second), nullptr);
+        }
+    }
     weather_data.clear();
     ++weather_revision;
 }
@@ -1395,19 +1470,19 @@ TEST_F(TemplateWidget, WeatherDashboardKeepsDistinctInstantsAcrossDst) {
     ++weather_revision;
     Consumer consumer(600, 1024, "berlin_weather");
     consumer.poll();
-    auto* first = consumer.find("02:00  10.0 C  0% rain");
-    auto* second = consumer.find("02:00  11.0 C  1% rain");
+    auto* first = consumer.find("02:00  10.0 C  0% rain chance");
+    auto* second = consumer.find("02:00  11.0 C  1% rain chance");
     ASSERT_NE(first, nullptr);
     ASSERT_NE(second, nullptr);
     EXPECT_LT(top(first), top(second));
-    EXPECT_NE(consumer.find("03:00  12.0 C  2% rain"), nullptr);
+    EXPECT_NE(consumer.find("03:00  12.0 C  2% rain chance"), nullptr);
 
     weather_data["hourly"]["time"][0] = fold + 3600;
     weather_data["hourly"]["time"][1] = fold;
     ++weather_revision;
     consumer.poll();
-    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain"), second);
-    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain"), first);
+    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain chance"), second);
+    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain chance"), first);
     EXPECT_LT(top(second), top(first));
 
     constexpr int64_t gap = 1774742400;
@@ -1416,10 +1491,10 @@ TEST_F(TemplateWidget, WeatherDashboardKeepsDistinctInstantsAcrossDst) {
         weather_data["hourly"]["time"][i] = gap + i * 3600;
     ++weather_revision;
     consumer.poll();
-    EXPECT_NE(consumer.find("01:00  10.0 C  0% rain"), nullptr);
-    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain"), nullptr);
-    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain"), nullptr);
-    EXPECT_NE(consumer.find("03:00  11.0 C  1% rain"), nullptr);
+    EXPECT_NE(consumer.find("01:00  10.0 C  0% rain chance"), nullptr);
+    EXPECT_EQ(consumer.find("02:00  10.0 C  0% rain chance"), nullptr);
+    EXPECT_EQ(consumer.find("02:00  11.0 C  1% rain chance"), nullptr);
+    EXPECT_NE(consumer.find("03:00  11.0 C  1% rain chance"), nullptr);
 }
 
 TEST_F(TemplateWidget, ExternalParallelCollectionsUseBoundedCoherentWindows) {
@@ -2119,6 +2194,140 @@ TEST_F(TemplateWidget, ButtonAllocationFailuresAndObjectBudgetReleaseEverything)
 }
 
 #if HAS_TOUCH
+TEST_F(TemplateWidget, ScrollbarTracksOverflowPositionAndTextColor) {
+    save_button_view(R"({"type":"column","height":120,"scroll":"vertical","children":[
+        {"type":"repeat","source":"[health:metrics]","as":"metric",
+         "item":{"type":"label","text":"[item:metric.title]"}}]})");
+    Fixture fixture(210, 160);
+    auto* first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    auto* viewport = lv_obj_get_parent(first);
+    lv_area_t horizontal, before, after;
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &before);
+    ASSERT_EQ(lv_area_get_width(&before), 3);
+    EXPECT_EQ(lv_area_get_width(&horizontal), 0);
+    lv_area_t first_area;
+    lv_obj_get_coords(first, &first_area);
+    EXPECT_LT(first_area.x2, before.x1);
+
+    lv_obj_scroll_to_y(viewport, 100, LV_ANIM_OFF);
+    lv_obj_update_layout(viewport);
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &after);
+    EXPECT_GT(after.y1, before.y1);
+
+    auto* container = lv_obj_get_parent(viewport);
+    for (uint32_t color : {0x123456u, 0xf0e0d0u}) {
+        lv_obj_set_style_text_color(container, lv_color_hex(color), 0);
+        fixture.settle();
+        EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(viewport, LV_PART_SCROLLBAR)),
+                  0xff000000u | color);
+    }
+
+    source_count = 1;
+    ++source_revision;
+    fixture.settle();
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &after);
+    EXPECT_EQ(lv_area_get_width(&after), 0);
+    EXPECT_FALSE(lv_obj_has_flag(viewport, LV_OBJ_FLAG_SCROLLABLE));
+    first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(lv_obj_get_width(first), lv_obj_get_content_width(viewport));
+
+    source_count = 20;
+    ++source_revision;
+    fixture.settle();
+    first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    lv_obj_get_coords(first, &first_area);
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &after);
+    EXPECT_LT(first_area.x2, after.x1);
+}
+
+TEST_F(TemplateWidget, ScrollbarStyleControlsColorWidthOpacityAndGutter) {
+    runtime_variable_set("thumb", "#123456");
+    save_button_view(R"({"type":"column","height":120,"scroll":"vertical",
+        "style":{"scrollbar_color":"[var:thumb]","scrollbar_width":12,"scrollbar_opacity":50},
+        "children":[{"type":"repeat","source":"[health:metrics]","as":"metric",
+        "item":{"type":"label","text":"[item:metric.title]"}}]})");
+    Fixture fixture(210, 160);
+    auto* first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    auto* viewport = lv_obj_get_parent(first);
+    lv_area_t horizontal, thumb, item;
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &thumb);
+    lv_obj_get_coords(first, &item);
+    EXPECT_EQ(lv_area_get_width(&thumb), 12);
+    EXPECT_LT(item.x2, thumb.x1);
+    EXPECT_EQ(lv_obj_get_style_bg_opa(viewport, LV_PART_SCROLLBAR), 127);
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(viewport, LV_PART_SCROLLBAR)) & 0xffffff,
+              0x123456u);
+    lv_obj_set_style_text_color(lv_obj_get_parent(viewport), lv_color_hex(0xffffff), 0);
+    runtime_variable_set("thumb", "#abcdef");
+    fixture.settle();
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(viewport, LV_PART_SCROLLBAR)) & 0xffffff,
+              0xabcdefu);
+    runtime_variable_set("thumb", "invalid");
+    fixture.settle();
+    auto* error = fixture.find("Binding error");
+    ASSERT_NE(error, nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(error));
+    runtime_variable_set("thumb", "#456789");
+    fixture.settle();
+    EXPECT_TRUE(lv_obj_is_hidden(error));
+    EXPECT_EQ(lv_color_to_u32(lv_obj_get_style_bg_color(viewport, LV_PART_SCROLLBAR)) & 0xffffff,
+              0x456789u);
+
+    save_button_view(R"({"type":"column","height":120,"scroll":"vertical",
+        "style":{"scrollbar_width":16,"scrollbar_opacity":0},
+        "children":[{"type":"repeat","source":"[health:metrics]","as":"metric",
+        "item":{"type":"label","text":"[item:metric.title]"}}]})");
+    fixture.settle();
+    first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    viewport = lv_obj_get_parent(first);
+    EXPECT_TRUE(lv_obj_has_flag(viewport, LV_OBJ_FLAG_SCROLLABLE));
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &thumb);
+    EXPECT_EQ(lv_area_get_width(&thumb), 0);
+    EXPECT_EQ(lv_obj_get_width(first), lv_obj_get_content_width(viewport));
+
+    save_button_view(R"({"type":"column","height":120,"scroll":"vertical",
+        "style":{"scrollbar_width":1,"scrollbar_opacity":1},
+        "children":[{"type":"repeat","source":"[health:metrics]","as":"metric",
+        "item":{"type":"label","text":"[item:metric.title]"}}]})");
+    fixture.settle();
+    first = fixture.find("Metric 01");
+    ASSERT_NE(first, nullptr);
+    viewport = lv_obj_get_parent(first);
+    lv_obj_get_scrollbar_area(viewport, &horizontal, &thumb);
+    EXPECT_EQ(lv_area_get_width(&thumb), 1);
+    EXPECT_GT(lv_obj_get_style_bg_opa(viewport, LV_PART_SCROLLBAR), LV_OPA_MIN);
+}
+
+TEST_F(TemplateWidget, ScrollbarGutterReportsAndRecoversFromInsufficientWidth) {
+    Fixture fixture(210, 160);
+    fixture.pad->hide();
+    save_catalog(R"({"schema":2,"templates":[{"id":"narrow","name":"Narrow",
+      "view":{"type":"column","children":[{"type":"column","height":40,"scroll":"vertical",
+        "children":[{"type":"repeat","source":"[health:metrics]","as":"metric",
+          "item":{"type":"label","width":100,"text":"[item:metric.title]"}}]}]}}]})");
+    source_count = 1;
+    ++source_revision;
+    Consumer consumer(100, 80, "narrow");
+    consumer.poll();
+    ASSERT_NE(consumer.find("Metric 01"), nullptr);
+    source_count = 20;
+    ++source_revision;
+    consumer.poll();
+    auto* error = consumer.find("Layout does not fit");
+    ASSERT_NE(error, nullptr);
+    EXPECT_FALSE(lv_obj_is_hidden(error));
+    source_count = 1;
+    ++source_revision;
+    consumer.poll();
+    EXPECT_TRUE(lv_obj_is_hidden(error));
+    EXPECT_NE(consumer.find("Metric 01"), nullptr);
+}
+
 TEST_F(TemplateWidget, WeekCalendarStressCatalogRenders) {
     Fixture fixture(480, 320);
     fixture.pad->hide();
@@ -2167,11 +2376,14 @@ TEST_F(TemplateWidget, GeometryAndLastRowReachability) {
         ASSERT_NE(fixture.find("Metric 20"), nullptr);
         auto* body = fixture.body();
         ASSERT_NE(body, nullptr);
-        auto* header = lv_obj_get_parent(fixture.find("Device health"));
+        auto* header_label = fixture.find("Health metrics");
+        ASSERT_NE(header_label, nullptr);
+        auto* header = lv_obj_get_parent(header_label);
         const int header_y = top(header);
         auto* row = lv_obj_get_parent(fixture.find("Metric 01"));
         auto* value = lv_obj_get_child(row, 1);
-        EXPECT_EQ(top(value) > top(fixture.find("Metric 01")), dimensions.x < 166);
+        EXPECT_EQ(top(value) > top(fixture.find("Metric 01")),
+                  lv_obj_get_content_width(row) < 80 + 64 + 8);
         lv_obj_scroll_to_y(body, 9999, LV_ANIM_OFF);
         EXPECT_EQ(top(header), header_y);
         auto* last = lv_obj_get_parent(fixture.find("Metric 20"));
@@ -2183,14 +2395,17 @@ TEST_F(TemplateWidget, HeaderReflowRetainsObjectsAndScroll) {
     Fixture fixture(175, 210);
     auto* body = fixture.body();
     ASSERT_NE(body, nullptr);
-    auto* header = lv_obj_get_parent(fixture.find("Device health"));
+    auto* header_label = fixture.find("Health metrics");
+    ASSERT_NE(header_label, nullptr);
+    auto* header = lv_obj_get_parent(header_label);
     auto* first = fixture.find("Metric 01");
-    EXPECT_EQ(lv_obj_get_height(header), 38);
-    EXPECT_EQ(lv_obj_get_height(body), 145);
+    const int initial_header_height = lv_obj_get_height(header);
+    const int initial_body_height = lv_obj_get_height(body);
     runtime_variable_set("status", "Updating: checking device health and connectivity");
     fixture.settle();
-    EXPECT_EQ(lv_obj_get_height(header), 70);
-    EXPECT_EQ(lv_obj_get_height(body), 113);
+    EXPECT_GT(lv_obj_get_height(header), initial_header_height);
+    EXPECT_EQ(initial_body_height - lv_obj_get_height(body),
+              lv_obj_get_height(header) - initial_header_height);
     lv_obj_scroll_to_y(body, 50, LV_ANIM_OFF);
     for (int i = 0; i < 40; ++i) {
         runtime_variable_set("status", i % 2 ? "Ready" : "Updating: checking device health and connectivity");
@@ -2229,7 +2444,7 @@ TEST_F(TemplateWidget, ShowcaseButtonsPreservePadValuesAndTimerRoutes) {
             R"([{"op":"variable.set","args":{"name":"taps","value":{"$template":"[expr:[var:taps|0]+1;%.0f]"}}}])",
             R"([{"op":"variable.set","args":{"name":"holds","value":{"$template":"[expr:[var:holds|0]+1;%.0f]"}}}])");
         reset_counters();
-        fixture.gesture("TOGGLE");
+        fixture.gesture("PAUSE");
         EXPECT_EQ(counter("taps"), 1);
         EXPECT_EQ(counter("holds"), 0);
         fixture.gesture("RESET");
@@ -2267,13 +2482,13 @@ TEST_F(TemplateWidget, WeatherButtonsRouteNotificationMessagesAndCancelScrolledP
         {"op":"variable.set","args":{"name":"weather_hold","value":{"$template":"[event:value]"}}},
         {"op":"variable.set","args":{"name":"holds","value":{"$template":"[expr:[var:holds|0]+1;%.0f]"}}}
     ])");
-    fixture.gesture("12:00  6.7 C  33% rain");
+    fixture.gesture("12:00  6.7 C  33% rain chance");
     char message[192];
     ASSERT_EQ(runtime_variable_get("weather_tap", message, sizeof(message)), RUNTIME_VARIABLE_FOUND);
-    EXPECT_STREQ(message, "Forecast 12:00: 6.7 C, 33% rain");
+    EXPECT_STREQ(message, "Forecast 12:00: 6.7 C, 33% rain chance");
     EXPECT_EQ(counter("taps"), 1);
     EXPECT_EQ(counter("holds"), 0);
-    fixture.gesture("12:00  6.7 C  33% rain", true);
+    fixture.gesture("12:00  6.7 C  33% rain chance", true);
     EXPECT_EQ(counter("taps"), 1);
     EXPECT_EQ(counter("holds"), 0);
     for (bool hold : {false, true}) {
@@ -2284,10 +2499,10 @@ TEST_F(TemplateWidget, WeatherButtonsRouteNotificationMessagesAndCancelScrolledP
         EXPECT_EQ(counter("holds"), hold ? 2 : 1);
     }
     fixture.gesture("HUMIDITY");
-    fixture.gesture("WEATHER STUDIO", true);
+    fixture.gesture("WEATHER DASHBOARD", true);
     EXPECT_EQ(counter("taps"), 1);
     EXPECT_EQ(counter("holds"), 2);
-    auto* forecast = fixture.find("12:00  6.7 C  33% rain");
+    auto* forecast = fixture.find("12:00  6.7 C  33% rain chance");
     ASSERT_NE(forecast, nullptr);
     auto* surface = lv_obj_get_parent(forecast);
     auto* viewport = lv_obj_get_parent(lv_obj_get_parent(surface));
@@ -2870,7 +3085,7 @@ TEST_F(TemplateWidget, NativeInputUsesRealGuardedActions) {
     ASSERT_NE(fixture.body(), nullptr);
     for (bool inside : {true, false}) {
         auto* body = fixture.body();
-        const int y = inside ? top(body) + 60 : top(fixture.find("Device health")) + 8;
+        const int y = inside ? top(body) + 60 : top(fixture.find("Health metrics")) + 8;
         reset_counters();
         lv_tick_inc(400);
         fixture.sample(65, y, true);
@@ -2930,7 +3145,7 @@ TEST_F(TemplateWidget, NativeInputUsesRealGuardedActions) {
     fixture.sample(65, inside, false);
     EXPECT_EQ(counter("taps"), 1);
     reset_counters();
-    const int outside = top(fixture.find("Device health")) + 8;
+    const int outside = top(fixture.find("Health metrics")) + 8;
     lv_tick_inc(400);
     fixture.sample(65, outside, true);
     fixture.sample(65, outside + 30, true);
@@ -2956,7 +3171,7 @@ TEST_F(TemplateWidget, NonOverflowAndOutsideGesturesRemainAvailable) {
     auto* body = fixture.body();
     ASSERT_NE(body, nullptr);
     EXPECT_FALSE(lv_obj_has_flag(body, LV_OBJ_FLAG_SCROLLABLE));
-    for (int y : {top(body) + 20, top(fixture.find("Device health")) + 8}) {
+    for (int y : {top(body) + 20, top(fixture.find("Health metrics")) + 8}) {
         reset_counters();
         lv_tick_inc(400);
         fixture.sample(65, y, true);
@@ -3107,12 +3322,12 @@ TEST_F(TemplateWidget, MissingDeletedAndSourceDiagnostics) {
     ++source_revision;
     fixture.settle();
     EXPECT_NE(fixture.find("No metrics available"), nullptr);
-    EXPECT_NE(fixture.find("Device health"), nullptr);
+    EXPECT_NE(fixture.find("Health metrics"), nullptr);
     source_error = true;
     ++source_revision;
     fixture.settle();
     EXPECT_NE(fixture.find("Source error"), nullptr);
-    EXPECT_NE(fixture.find("Device health"), nullptr);
+    EXPECT_NE(fixture.find("Health metrics"), nullptr);
     TemplateWidgetMetrics metrics;
     ASSERT_TRUE(template_widget_metrics_snapshot(&metrics));
     EXPECT_GT(metrics.source_errors, 0u);
@@ -3286,8 +3501,8 @@ TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
     auto* overlay = lv_obj_get_parent(clip);
     auto* viewport = lv_obj_get_parent(overlay);
     auto* blue = lv_obj_get_child(clip, 1);
-    EXPECT_EQ(lv_obj_get_width(clip), 96);
-    EXPECT_EQ(lv_obj_get_width(blue), 48);
+    EXPECT_EQ(lv_obj_get_width(clip), 88);
+    EXPECT_EQ(lv_obj_get_width(blue), 44);
     EXPECT_EQ(lv_obj_get_x(blue), -10);
 
     std::vector<uint8_t> pixels(210 * 240 * 3);
@@ -3339,7 +3554,7 @@ TEST_F(TemplateWidget, OverlayClipsLayersScrollsAndRecoversGeometry) {
     runtime_variable_set("x", "15");
     consumer.poll();
     EXPECT_FALSE(lv_obj_is_hidden(blue));
-    EXPECT_EQ(lv_obj_get_width(blue), 72);
+    EXPECT_EQ(lv_obj_get_width(blue), 66);
     EXPECT_EQ(lv_obj_get_x(blue), 15);
     const int before = top(overlay);
     lv_obj_scroll_to_y(viewport, 30, LV_ANIM_OFF);
@@ -3450,9 +3665,9 @@ TEST_F(TemplateWidget, ReplacementScrollIdentityAndTemplateRenameReset) {
     extra["type"] = "box";
     extra["height"] = 1;
     JsonDocument copy;
-    copy.set(children[2]);
-    children[2].set(extra);
-    children[3].set(copy.as<JsonObjectConst>());
+    copy.set(children[1]);
+    children[1].set(extra);
+    children[2].set(copy.as<JsonObjectConst>());
     std::string replacement;
     serializeJson(document, replacement);
     save_catalog(replacement);
@@ -3460,8 +3675,8 @@ TEST_F(TemplateWidget, ReplacementScrollIdentityAndTemplateRenameReset) {
     ASSERT_NE(fixture.body(), nullptr);
     EXPECT_EQ(lv_obj_get_scroll_y(fixture.body()), 0);
     lv_obj_scroll_to_y(fixture.body(), 50, LV_ANIM_OFF);
-    document["templates"][1]["view"]["children"][3]["children"][0]["source"] = "[pad:pads]";
-    document["templates"][1]["view"]["children"][3]["children"][0]["item"]["children"][1]["text"] = "124 KiB";
+    document["templates"][1]["view"]["children"][2]["children"][0]["source"] = "[pad:pads]";
+    document["templates"][1]["view"]["children"][2]["children"][0]["item"]["children"][1]["text"] = "124 KiB";
     replacement.clear();
     serializeJson(document, replacement);
     save_catalog(replacement);

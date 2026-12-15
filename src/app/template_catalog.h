@@ -45,6 +45,8 @@ struct TemplateStyle {
     uint8_t gap = 0;
     uint8_t border_width = 0;
     uint8_t radius = 0;
+    uint8_t scrollbar_width = 3;
+    uint8_t scrollbar_opacity = 70;
     uint16_t font_size = 0;
     uint16_t font_min = 0;
     uint16_t font_max = 0;
@@ -57,6 +59,7 @@ struct TemplateStyle {
     const char* background = nullptr;
     const char* border_color = nullptr;
     const char* text_color = nullptr;
+    const char* scrollbar_color = nullptr;
     const char* font = nullptr;
     const char* pressed_background = nullptr;
     const char* pressed_text_color = nullptr;
