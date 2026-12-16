@@ -1668,10 +1668,10 @@ installed extension and passes its per-button configuration text to the
 native instance.
 
 Supported P4 and S3 boards use an `_ext` partition scheme, which reserves a
-256 KiB raw `extensions` partition. Inkplate 6FLICK Interactive uses
-`huge_app_ext` with a 40 KiB partition carved out of its filesystem. Back up
-stored data and flash the first firmware using the new scheme over serial before
-attempting portal uploads.
+256 KiB raw `extensions` partition. Inkplate 6FLICK Interactive retains its
+`huge_app_ext` 40 KiB partition for layout compatibility, but its firmware
+disables native Extensions and does not expose portal uploads. Back up stored
+data and flash the first firmware using the new scheme over serial.
 
 ### Music Library
 

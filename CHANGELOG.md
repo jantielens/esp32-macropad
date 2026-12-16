@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Return from source selection with
   **Back to button draft** without losing the button design.
 * Add independent Gauge target visibility for binding-controlled guidance.
+* Disable MQTT and native Extension support on Inkplate 6FLICK Interactive to
+  reduce its firmware footprint; other board profiles retain these features.
 
 ### Fixed
 

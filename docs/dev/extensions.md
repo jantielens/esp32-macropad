@@ -37,8 +37,9 @@ slow-changing widgets on its e-paper panel. See the
 [board reference](../../src/boards/waveshare-7.8-interactive/README.md)
 for the required full-USB-flash migration from its earlier layout.
 
-Inkplate 6FLICK Interactive has one 32 KiB usable slot in a 40 KiB raw
-partition. It does not support the other two slots.
+Inkplate 6FLICK Interactive retains a 40 KiB raw partition from its existing
+layout, but its firmware disables native Extension support and does not expose
+an installable slot.
 
 Upload any signed `.ext` package built for the device. Package build tools
 produce names such as `<extension-id>@<package-semver>-p4.ext`,
@@ -115,10 +116,11 @@ every Extension. Release builds publish all three targets to the GitHub Pages
 catalog without filtering by package size. `tools/build-extension.sh` builds a
 single package for the chosen target. Set `EXTENSION_SIGNING_KEY` to the
 project's signing key to create an uploadable `.ext` package; without it the
-command produces only an ELF. The
-Inkplate build requires the `huge_app_ext` partition scheme, installed with
-`./tools/install-custom-partitions.sh`. Back up stored data and flash the first
-firmware with this scheme over serial, since it reduces filesystem space.
+command produces only an ELF. The Inkplate firmware build still uses the
+`huge_app_ext` partition scheme, installed with
+`./tools/install-custom-partitions.sh`, but does not support Extension uploads.
+Back up stored data and flash the first firmware with this scheme over serial,
+since it reduces filesystem space.
 
 Each build creates a development ELF and its matching upload file, such as
 `hello-world@1.0.0-p4.ext`, `hello-world@1.0.0-s3.ext`, or
