@@ -71,7 +71,11 @@ static BindingResolverStatus ha_resolve(const char* params, char* out, size_t si
         return BINDING_RESOLVER_UNAVAILABLE;
     char value[BINDING_TEMPLATE_MAX_LEN];
     const char* key = !path[0] || strcmp(path, ".") == 0 ? "state" : path;
-    if (!binding_value_extract_json(ha_snapshot, key, value, sizeof(value)))
+    const BindingValueExtractResult result =
+        binding_value_extract_json_result(ha_snapshot, key, value, sizeof(value));
+    if (result == BINDING_VALUE_EXTRACT_OVERFLOW && binding_template_display_resolution_active())
+        return BINDING_RESOLVER_OVERFLOW;
+    if (result != BINDING_VALUE_EXTRACT_OK)
         return BINDING_RESOLVER_UNAVAILABLE;
     binding_value_format(value, format, out, size);
     return BINDING_RESOLVER_RESOLVED;

@@ -15,6 +15,8 @@ struct ItemValidation {
     const ListSourceDescriptor* source;
     const PadBinding* bindings;
     uint8_t binding_count;
+    const char* item_scope;
+    const ItemBindingScopeSpec* item_scopes;
     const char* error;
     const char* pending[PAD_MAX_BINDINGS] = {};
     uint8_t pending_count = 0;
@@ -31,7 +33,49 @@ void validate_token(const char* scheme, size_t scheme_len, const char* params, v
     auto& validation = *static_cast<ItemValidation*>(context);
     if (validation.error) return;
     if (scheme_len == 4 && !strncmp(scheme, "item", 4)) {
-        if (!validation.source) validation.error = "item binding is unavailable in this context";
+        const size_t length = strcspn(params, ";");
+        const char* dot = static_cast<const char*>(memchr(params, '.', length));
+        if (!validation.source) {
+            validation.error = "item binding is unavailable in this context";
+        } else if (validation.item_scopes && dot) {
+            const size_t scope_length = dot ? static_cast<size_t>(dot - params) : 0;
+            const ItemBindingScopeSpec* scope = validation.item_scopes;
+            while (scope && (strlen(scope->name) != scope_length ||
+                             strncmp(params, scope->name, scope_length)))
+                scope = scope->previous;
+            const size_t field_length = length - scope_length - 1;
+            char field[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+            if (field_length > LIST_SOURCE_MAX_FIELD_BYTES) {
+                validation.error = "item binding has an invalid field path";
+                return;
+            }
+            memcpy(field, dot + 1, field_length);
+            field[field_length] = '\0';
+            if (!scope || !item_binding_field_valid(dot + 1, field_length) ||
+                !list_source_field(scope->source, field))
+                validation.error = "item binding must use its named scope";
+        } else if (validation.item_scope) {
+            const size_t scope_length = dot ? static_cast<size_t>(dot - params) : 0;
+            const size_t field_length = dot ? length - scope_length - 1 : 0;
+            char field[LIST_SOURCE_MAX_FIELD_BYTES + 1];
+            if (field_length > LIST_SOURCE_MAX_FIELD_BYTES) {
+                validation.error = "item binding has an invalid field path";
+                return;
+            }
+            if (field_length) {
+                memcpy(field, dot + 1, field_length);
+                field[field_length] = '\0';
+            }
+            if (!dot || strlen(validation.item_scope) != scope_length ||
+                strncmp(params, validation.item_scope, scope_length) ||
+                !item_binding_field_valid(dot + 1, field_length) ||
+                !list_source_field(validation.source, field))
+                validation.error = "item binding must use its named scope";
+        } else if (dot || !item_binding_field_valid(params, length)) {
+            validation.error = "item binding has an invalid field path";
+        } else if (!list_source_field(validation.source, params)) {
+            validation.error = "item binding references an unknown field";
+        }
     } else if (scheme_len == 4 && !strncmp(scheme, "list", 4)) {
         validation.error = "legacy list binding is not supported";
     } else if (scheme_len == 3 && !strncmp(scheme, "pad", 3)) {
@@ -52,19 +96,45 @@ void validate_token(const char* scheme, size_t scheme_len, const char* params, v
 }
 
 BindingResolverStatus item_binding_resolve(const char* params, char* out, size_t out_len) {
-    if (!params || !out || !out_len || !item_binding_field_valid(params, strlen(params)))
+    if (!params || !out || !out_len)
         return BINDING_RESOLVER_UNKNOWN;
-    if (!thread_execution_context.item_scope) return BINDING_RESOLVER_UNAVAILABLE;
-    JsonObjectConst item = thread_execution_context.item_scope->item();
-    if (item.isNull() || item[params].isNull()) return BINDING_RESOLVER_UNAVAILABLE;
-    return binding_value_scalar_json(item[params], out, out_len)
+    const size_t length = strcspn(params, ";");
+    if (!item_binding_field_valid(params, length)) return BINDING_RESOLVER_UNKNOWN;
+    const char* dot = static_cast<const char*>(memchr(params, '.', length));
+    const char* field = dot ? dot + 1 : params;
+    ItemBindingScope* scope = thread_execution_context.item_scope;
+    if (dot) {
+        const size_t scope_length = static_cast<size_t>(dot - params);
+        while (scope && (!scope->name() || strlen(scope->name()) != scope_length ||
+                         strncmp(scope->name(), params, scope_length)))
+            scope = scope->previous();
+    } else if (scope && scope->name()) {
+        return BINDING_RESOLVER_UNAVAILABLE;
+    }
+    if (!scope) return BINDING_RESOLVER_UNAVAILABLE;
+    JsonObjectConst item = scope->item();
+    if (item.isNull() || item[field].isNull()) return BINDING_RESOLVER_UNAVAILABLE;
+    return binding_value_scalar_json(item[field], out, out_len)
         ? BINDING_RESOLVER_RESOLVED : BINDING_RESOLVER_UNAVAILABLE;
 }
 
 BindingResolvedValueKind item_binding_value_kind(const char* params) {
-    if (!params || !item_binding_field_valid(params, strlen(params)) ||
-        !thread_execution_context.item_scope) return BINDING_VALUE_KIND_UNKNOWN;
-    JsonVariantConst value = thread_execution_context.item_scope->item()[params];
+    if (!params) return BINDING_VALUE_KIND_UNKNOWN;
+    const size_t length = strcspn(params, ";");
+    if (!item_binding_field_valid(params, length)) return BINDING_VALUE_KIND_UNKNOWN;
+    const char* dot = static_cast<const char*>(memchr(params, '.', length));
+    const char* field = dot ? dot + 1 : params;
+    ItemBindingScope* scope = thread_execution_context.item_scope;
+    if (dot) {
+        const size_t scope_length = static_cast<size_t>(dot - params);
+        while (scope && (!scope->name() || strlen(scope->name()) != scope_length ||
+                         strncmp(scope->name(), params, scope_length)))
+            scope = scope->previous();
+    } else if (scope && scope->name()) {
+        return BINDING_VALUE_KIND_UNKNOWN;
+    }
+    if (!scope) return BINDING_VALUE_KIND_UNKNOWN;
+    JsonVariantConst value = scope->item()[field];
     if (value.is<const char*>()) return BINDING_VALUE_KIND_TEXT;
     if (!value.isNull() && !value.is<bool>() &&
         (value.is<int64_t>() || value.is<uint64_t>() || value.is<double>()))
@@ -73,9 +143,11 @@ BindingResolvedValueKind item_binding_value_kind(const char* params) {
 }
 
 const char* item_binding_validate(const char* templ, const ListSourceDescriptor* source,
-                                  const PadBinding* bindings, uint8_t binding_count) {
+                                  const PadBinding* bindings, uint8_t binding_count,
+                                  const char* item_scope,
+                                  const ItemBindingScopeSpec* item_scopes) {
     if (!templ) return "binding template is required";
-    ItemValidation validation = {source, bindings, binding_count, nullptr};
+    ItemValidation validation = {source, bindings, binding_count, item_scope, item_scopes, nullptr};
     validate_template(templ, validation);
     // Visit each reachable definition once without recursing across aliases.
     for (uint8_t i = 0; i < validation.pending_count && !validation.error; ++i)
@@ -99,9 +171,17 @@ const char* item_binding_validate_actions(JsonArrayConst actions, const ListSour
     return nullptr;
 }
 
-ItemBindingScope::ItemBindingScope(ListSourceSnapshot* snapshot, size_t index)
-    : snapshot_(snapshot), index_(index), previous_(thread_execution_context.item_scope) {
+ItemBindingScope::ItemBindingScope(ListSourceSnapshot* snapshot, size_t index, const char* name)
+    : snapshot_(snapshot), item_(snapshot ? snapshot->items()[index].as<JsonObjectConst>() : JsonObjectConst()),
+      name_(name),
+      previous_(thread_execution_context.item_scope) {
     if (snapshot_) snapshot_->retain();
+    thread_execution_context.item_scope = this;
+}
+
+ItemBindingScope::ItemBindingScope(JsonObjectConst item, const char* name)
+    : snapshot_(nullptr), item_(item), name_(name),
+      previous_(thread_execution_context.item_scope) {
     thread_execution_context.item_scope = this;
 }
 
@@ -111,8 +191,7 @@ ItemBindingScope::~ItemBindingScope() {
 }
 
 JsonObjectConst ItemBindingScope::item() const {
-    if (!snapshot_) return JsonObjectConst();
-    return snapshot_->items()[index_].as<JsonObjectConst>();
+    return item_;
 }
 
 void ItemBindingScope::end_current() {

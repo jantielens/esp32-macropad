@@ -61,15 +61,16 @@ void component_registry_reset();
 // Save-body helper — shared boilerplate for save_config_body handlers.
 // Handles chunk assembly, payload size check, and success/error response.
 typedef bool (*ComponentSaveRawFn)(const uint8_t* data, size_t len);
+typedef void* (*ComponentBodyAllocFn)(size_t size);
+typedef void (*ComponentBodyFreeFn)(void* ptr);
 void component_handle_save_body(AsyncWebServerRequest* request,
     uint8_t* data, size_t len, size_t index, size_t total,
     ComponentSaveRawFn save_fn, size_t max_size = 4096,
     const char* failure_response = "{\"success\":false,\"error\":\"save failed\"}",
-    int failure_status = 500);
+    int failure_status = 500,
+    ComponentBodyAllocFn alloc_fn = nullptr, ComponentBodyFreeFn free_fn = nullptr);
 
 // Host-test allocation hooks. Passing nullptr restores the defaults.
-typedef void* (*ComponentBodyAllocFn)(size_t size);
-typedef void (*ComponentBodyFreeFn)(void* ptr);
 void component_registry_set_body_allocator_for_test(ComponentBodyAllocFn alloc_fn,
                                                      ComponentBodyFreeFn free_fn);
 

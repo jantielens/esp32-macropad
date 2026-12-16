@@ -1,4 +1,4 @@
-window.init_fonts_fragment = function () {
+window.init_fonts_library = function () {
     var panel = document.getElementById('fonts-panel');
     if (!panel || panel.dataset.initialized) return;
     panel.dataset.initialized = '1';
@@ -65,6 +65,7 @@ window.init_fonts_fragment = function () {
                 row.append(id, size, remove);
                 list.appendChild(row);
             });
+            await padLoadTypographyFonts();
         } catch (error) {
             list.textContent = 'Font list unavailable';
             message(error.message, true);

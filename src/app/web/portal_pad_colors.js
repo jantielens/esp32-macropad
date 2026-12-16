@@ -1,6 +1,18 @@
 // portal_pad_colors.js - Color management for the pad editor
 // Part of the ESP32 Macropad configuration portal.
 
+var namedColors = Object.create(null);
+var namedColorsVersion = 0;
+
+function namedColorReference(value) {
+    return /^\[color:([a-z0-9_-]{1,24})\]$/.exec(String(value || '').trim());
+}
+
+function namedColorPreview(value) {
+    var match = namedColorReference(value);
+    return match ? namedColors[match[1]] || '#FF00FF' : value;
+}
+
 function padColorToHex(val, fallback) {
     if (val === undefined || val === null || val === '') return fallback;
     if (typeof val === 'string') {
@@ -25,6 +37,10 @@ function padColorValue(val) {
         if (/^[0-9a-fA-F]{6}$/.test(val)) return '#' + val;
     }
     return String(val);
+}
+
+function padColorPreview(value, fallback) {
+    return namedColorPreview(padColorToHex(value, fallback));
 }
 
 function padColorsToHex(btn) {
@@ -134,7 +150,6 @@ function padColorSwatchButton(val) {
         if (_cpPopover) {
             _cpPopover.pop.querySelector('#cp-input').value = val;
             _cpPopover.edited = true;
-            _cpPopover.generatorInvalid = false;
             padColorPopoverValidate(true);
         }
     });
@@ -173,15 +188,15 @@ function padColorPopoverCreate() {
                 '<span class="bindable-color cp-summary-preview"><span class="bc-swatch" id="cp-fill-badge"></span></span>' +
             '</summary>' +
             '<div class="cp-pattern-settings">' +
-            '<label class="cp-gen-label" for="cp-fill-pattern">Pattern</label>' +
+            '<label class="cp-label" for="cp-fill-pattern">Pattern</label>' +
             '<select id="cp-fill-pattern">' + PAD_FILL_PATTERNS.map(function(entry) {
                 return '<option value="' + entry[0] + '">' + entry[1] + '</option>';
             }).join('') + '</select>' +
             '</div><div id="cp-fill-geometry" class="cp-pattern-settings" hidden>' +
-                '<label class="cp-gen-label" for="cp-fill-spacing">Spacing (px)</label>' +
-                '<input type="number" class="cp-gen-input" id="cp-fill-spacing" min="2" max="64" step="1" required>' +
-                '<label class="cp-gen-label" for="cp-fill-stroke">Thickness (px)</label>' +
-                '<input type="number" class="cp-gen-input" id="cp-fill-stroke" min="1" max="8" step="1" required>' +
+                '<label class="cp-label" for="cp-fill-spacing">Spacing (px)</label>' +
+                '<input type="number" class="cp-number-input" id="cp-fill-spacing" min="2" max="64" step="1" required>' +
+                '<label class="cp-label" for="cp-fill-stroke">Thickness (px)</label>' +
+                '<input type="number" class="cp-number-input" id="cp-fill-stroke" min="1" max="8" step="1" required>' +
             '</div><div id="cp-pattern-body"></div>' +
         '</details>' +
         '<div id="cp-color-editor">' +
@@ -189,30 +204,21 @@ function padColorPopoverCreate() {
         '<div class="color-popover-grid" id="cp-recent-grid"></div>' +
         '<div class="color-popover-section">Palette</div>' +
         '<div class="color-popover-grid" id="cp-palette-grid"></div>' +
-        '<details class="cp-gen" id="cp-gen">' +
-            '<summary class="color-popover-section" style="cursor:pointer;list-style:none;margin-bottom:0;">' +
-                '<span class="cp-gen-arrow">&#9654;</span> Generate Color by Threshold' +
-            '</summary>' +
-            '<div class="cp-gen-body">' +
-                '<label class="cp-gen-label" for="cp-gen-source">Data Source</label>' +
-                '<input type="text" id="cp-gen-source" class="cp-gen-input" maxlength="191" placeholder="[mqtt:topic;$.path]" spellcheck="false" aria-describedby="cp-gen-source-error">' +
-                '<div class="binding-error-msg" id="cp-gen-source-error" role="alert" style="display:none;">Enter a data source</div>' +
-                '<div class="cp-gen-label">Color Stops</div>' +
-                '<div id="cp-gen-stops"></div>' +
-                '<button type="button" class="btn btn-sm btn-outline-secondary cp-gen-add" id="cp-gen-add">+ Add stop</button>' +
-                '<div class="binding-error-msg" id="cp-gen-error" role="alert" style="display:none;"></div>' +
-            '</div>' +
-        '</details>' +
+        '<div id="cp-named-section">' +
+            '<div class="color-popover-section">Named colors <a href="#named-colors" id="cp-named-manage">Manage</a></div>' +
+            '<div class="color-popover-grid" id="cp-named-grid"></div>' +
+        '</div>' +
         '<div class="color-popover-input-row">' +
-            '<label class="cp-gen-label" for="cp-input"><span id="cp-input-label">Color or expression</span> <span class="fx-hint" id="cp-fx" title="Binding help">fx</span></label>' +
+            '<label class="cp-label" for="cp-input"><span id="cp-input-label">Color or expression</span> <span class="fx-hint" id="cp-fx" title="Binding help">fx</span></label>' +
             '<div class="cp-input-wrap">' +
                 '<span class="cp-preview" id="cp-preview" aria-hidden="true"></span>' +
                 '<input type="text" id="cp-input" maxlength="191" placeholder="#RRGGBB or [expr:\u2026]" spellcheck="false" aria-describedby="cp-error">' +
             '</div>' +
             '<div class="binding-error-msg" id="cp-error" role="alert" style="display:none;"></div>' +
+            '<div class="form-text" id="cp-warning" role="status" hidden></div>' +
         '</div></div>' +
         '<div id="cp-opacity-wrap" hidden>' +
-            '<label class="cp-gen-label" for="cp-opacity">Background opacity</label>' +
+            '<label class="cp-label" for="cp-opacity">Background opacity</label>' +
             '<div class="cp-opacity-row">' +
                 '<input type="range" id="cp-opacity" min="0" max="100" step="1">' +
                 '<output id="cp-opacity-value" for="cp-opacity">100%</output>' +
@@ -223,6 +229,7 @@ function padColorPopoverCreate() {
             '<button type="button" class="btn btn-small btn-primary" id="cp-apply" disabled>Apply</button>' +
         '</div>';
     document.body.appendChild(pop);
+    pop.querySelector('#cp-named-manage').addEventListener('click', padColorPopoverClose);
     pop.querySelector('#cp-base-body').appendChild(pop.querySelector('#cp-color-editor'));
     // Build palette grid (static) + custom picker
     var pg = pop.querySelector('#cp-palette-grid');
@@ -235,7 +242,7 @@ function padColorPopoverCreate() {
     custom.textContent = '+';
     var picker = document.createElement('input');
     picker.type = 'color';
-    picker.className = 'cp-gen-cpick';
+    picker.className = 'cp-native-picker';
     picker.tabIndex = -1;
     picker.setAttribute('aria-hidden', 'true');
     custom.addEventListener('click', function() {
@@ -244,7 +251,6 @@ function padColorPopoverCreate() {
     picker.addEventListener('input', function() {
         pop.querySelector('#cp-input').value = picker.value.toUpperCase();
         _cpPopover.edited = true;
-        _cpPopover.generatorInvalid = false;
         padColorPopoverValidate(true);
     });
     pg.appendChild(custom);
@@ -259,7 +265,6 @@ function padColorPopoverCreate() {
     });
     cpInput.addEventListener('input', function() {
         _cpPopover.edited = true;
-        _cpPopover.generatorInvalid = false;
         padColorPopoverValidate(false);
         if (_cpErrorTimer) clearTimeout(_cpErrorTimer);
         _cpErrorTimer = setTimeout(function() { _cpErrorTimer = null; padColorPopoverValidate(true); }, 400);
@@ -304,26 +309,6 @@ function padColorPopoverCreate() {
         e.stopPropagation();
         padColorPopoverClose();
     }, true);
-    // Generator: toggle arrow on open/close + reposition popover
-    var genDetails = pop.querySelector('#cp-gen');
-    genDetails.addEventListener('toggle', function() {
-        genDetails.querySelector('.cp-gen-arrow').textContent = genDetails.open ? '\u25BC' : '\u25B6';
-        if (genDetails.open) padThresholdSourceValidate();
-        padColorPopoverReposition();
-    });
-    pop.querySelector('#cp-gen-source').addEventListener('input', padThresholdGenerate);
-    pop.querySelector('#cp-gen-add').addEventListener('click', function() {
-        var stops = pop.querySelector('#cp-gen-stops');
-        var n = stops.children.length;
-        // Cycle through the bright palette rows (indices 6-17) for new stops
-        padThresholdGenAddStop(stops, PAD_COLOR_PALETTE[6 + (n % 12)], '');
-        padThresholdGenSyncRemove();
-        padThresholdGenerate();
-        padColorPopoverReposition();
-    });
-    if (typeof bindingAttachValidation === 'function') {
-        bindingAttachValidation(pop.querySelector('#cp-gen-source'));
-    }
     _cpPopover = { pop: pop, bd: bd, target: null, anchor: null, returnFocus: null };
     return _cpPopover;
 }
@@ -374,11 +359,16 @@ function padColorPopoverValidate(showError) {
     pop.querySelectorAll('.color-popover-swatch').forEach(function(swatch) {
         swatch.classList.toggle('active', swatch.dataset.value === res.value);
     });
-    preview.classList.toggle('cp-preview-binding', ok && res.value.charAt(0) !== '#');
+    var visibleColor = namedColorPreview(res.value);
+    var named = namedColorReference(res.value);
+    var warning = pop.querySelector('#cp-warning');
+    warning.hidden = !named || Object.hasOwn(namedColors, named[1]);
+    warning.textContent = warning.hidden ? '' : 'Unknown named color; displays bright magenta.';
+    preview.classList.toggle('cp-preview-binding', ok && visibleColor.charAt(0) !== '#');
     preview.classList.toggle('cp-preview-none', !ok);
-    preview.style.background = (ok && res.value.charAt(0) === '#')
-        ? padOpacitySwatchBackground(res.value, _cpPopover.layer === 'color' ? 100 : opacity) : '';
-    pop.querySelector('#cp-apply').disabled = !ok || !!opacityError || !!_cpPopover.generatorInvalid;
+    preview.style.background = (ok && visibleColor.charAt(0) === '#')
+        ? padOpacitySwatchBackground(visibleColor, _cpPopover.layer === 'color' ? 100 : opacity) : '';
+    pop.querySelector('#cp-apply').disabled = !ok || !!opacityError;
     var input = pop.querySelector('#cp-input');
     var err = pop.querySelector('#cp-error');
     if (res.error && showError) {
@@ -395,12 +385,6 @@ function padColorPopoverValidate(showError) {
 /** Apply a value if valid; otherwise load it into the textbox and show why. */
 function padColorPopoverSubmit(val) {
     if (!_cpPopover) return;
-    if (_cpPopover.generatorInvalid) {
-        var source = _cpPopover.pop.querySelector('#cp-gen-source');
-        if (!source.value.trim()) source.focus();
-        else _cpPopover.pop.querySelector('#cp-gen-stops .cp-gen-tval').focus();
-        return;
-    }
     var input = _cpPopover.pop.querySelector('#cp-input');
     input.value = String(val).trim();
     var res = padColorPopoverValidate(true);
@@ -437,7 +421,6 @@ function padColorPopoverOpen(swatch, input) {
     cp.returnFocus = document.activeElement;
     cp.layer = 'base';
     cp.edited = false;
-    cp.generatorInvalid = false;
     cp.opacityInput = input.dataset.opacityInput ? document.getElementById(input.dataset.opacityInput) : null;
     cp.opacityDefault = input.id === 'pad-def-bg-color' ? 100 : padEffectiveBgOpacity();
     cp.pop.querySelector('#cp-opacity-wrap').hidden = !cp.opacityInput;
@@ -471,7 +454,21 @@ function padColorPopoverOpen(swatch, input) {
         cp.pop.querySelector('#cp-fill-pattern').value = cp.fill.pattern;
     }
     var allowBindings = input.dataset.allowBindings !== 'false';
-    cp.pop.querySelector('#cp-gen').style.display = allowBindings ? '' : 'none';
+    var namedSection = cp.pop.querySelector('#cp-named-section');
+    namedSection.hidden = !allowBindings;
+    var namedGrid = cp.pop.querySelector('#cp-named-grid');
+    namedGrid.replaceChildren();
+    Object.entries(namedColors).forEach(function(entry) {
+        var reference = '[color:' + entry[0] + ']';
+        var button = padColorSwatchButton(reference);
+        button.classList.add('cp-named-color');
+        button.classList.remove('cp-swatch-binding');
+        button.style.setProperty('--named-color', entry[1]);
+        button.textContent = entry[0];
+        button.title = reference + ' = ' + entry[1];
+        button.disabled = input.maxLength > 0 && reference.length > input.maxLength;
+        namedGrid.appendChild(button);
+    });
     var bindingTools = cp.pop.querySelector('.color-popover-input-row .binding-tools');
     var bindingHint = cp.pop.querySelector('#cp-fx');
     if (bindingTools) bindingTools.hidden = !allowBindings;
@@ -479,7 +476,6 @@ function padColorPopoverOpen(swatch, input) {
     cp.pop.querySelector('#cp-input-label').textContent = cp.fill ? (allowBindings ? 'Base Color or expression' : 'Base Color') : allowBindings ? 'Color or expression' : 'Color';
     cp.pop.querySelector('#cp-input').placeholder = allowBindings ? '#RRGGBB or [expr:\u2026]' : '#RRGGBB';
     var current = input.value.trim() || input.dataset.colorFallback || '';
-    padThresholdGenLoad(allowBindings ? current : '');
     // Show off-screen first so we can measure
     cp.pop.style.left = '-9999px';
     cp.pop.style.top = '-9999px';
@@ -507,7 +503,6 @@ function padColorPopoverOpen(swatch, input) {
         cp.pop.querySelector('#cp-fill').open = true;
         padColorPopoverLayer('color');
     }
-    if (typeof bindingClearError === 'function') bindingClearError(cp.pop.querySelector('#cp-gen-source'));
     padColorPopoverValidate(true);
     cp.bd.style.display = 'block';
     cp.pop.style.display = 'block';
@@ -524,7 +519,6 @@ function padColorPopoverLayer(layer) {
     cp.pop.querySelector('#cp-input').value = cp.fill[layer];
     cp.pop.querySelector('#cp-input-label').textContent = (layer === 'base' ? 'Base Color' : 'Pattern Color') +
         (cp.target.dataset.allowBindings === 'false' ? '' : ' or expression');
-    padThresholdGenLoad(cp.fill[layer]);
     padColorPopoverValidate(true);
     padColorPopoverReposition();
 }
@@ -544,157 +538,6 @@ function padColorPopoverReposition() {
     if (top < margin) top = margin;
     cp.pop.style.left = left + 'px';
     cp.pop.style.top = top + 'px';
-}
-
-var CP_GEN_DEFAULT_STOPS = [
-    { color: '#4CAF50', threshold: '' },
-    { color: '#8BC34A', threshold: '25' },
-    { color: '#FF9800', threshold: '50' },
-    { color: '#F44336', threshold: '75' }
-];
-var CP_GEN_NUMBER_RE = /^-?(?:\d+\.?\d*|\.\d+)$/;
-
-/** Add one color-stop row to the generator. */
-function padThresholdGenAddStop(container, color, threshold) {
-    var row = document.createElement('div');
-    row.className = 'cp-gen-stop';
-    var isFirst = container.children.length === 0;
-    row.innerHTML =
-        '<button type="button" class="cp-gen-swatch" aria-label="Stop color"></button>' +
-        '<input type="color" class="cp-gen-cpick" tabindex="-1" aria-hidden="true">' +
-        (isFirst
-            ? '<span class="cp-gen-base-label">Base (below first threshold)</span>'
-            : '<span class="cp-gen-ge">&ge;</span><input type="text" class="cp-gen-tval" aria-label="Threshold" spellcheck="false">' +
-              '<button type="button" class="cp-gen-del" aria-label="Remove stop" title="Remove stop">&times;</button>');
-    var swatch = row.querySelector('.cp-gen-swatch');
-    var cpick = row.querySelector('.cp-gen-cpick');
-    cpick.value = (color || '#888888').toLowerCase();
-    swatch.style.background = cpick.value;
-    cpick.addEventListener('input', function() { swatch.style.background = cpick.value; padThresholdGenerate(); });
-    swatch.addEventListener('click', function() { cpick.click(); });
-    var tval = row.querySelector('.cp-gen-tval');
-    if (tval) {
-        tval.value = threshold || '';
-        tval.addEventListener('input', padThresholdGenerate);
-    }
-    var del = row.querySelector('.cp-gen-del');
-    if (del) del.addEventListener('click', function() {
-        row.remove();
-        padThresholdGenSyncRemove();
-        padThresholdGenerate();
-        padColorPopoverReposition();
-    });
-    container.appendChild(row);
-}
-
-/** Hide remove buttons when only base + one stop remain. */
-function padThresholdGenSyncRemove() {
-    var stops = _cpPopover.pop.querySelector('#cp-gen-stops');
-    var canRemove = stops.children.length > 2;
-    stops.querySelectorAll('.cp-gen-del').forEach(function(b) { b.style.visibility = canRemove ? '' : 'hidden'; });
-}
-
-/** Split a function argument list on top-level commas (ignores brackets, parens, strings). */
-function padSplitTopLevelArgs(s) {
-    var args = [], depth = 0, quote = '', start = 0;
-    for (var i = 0; i < s.length; i++) {
-        var c = s.charAt(i);
-        if (quote) { if (c === quote) quote = ''; continue; }
-        if (c === '"' || c === "'") quote = c;
-        else if (c === '(' || c === '[') depth++;
-        else if (c === ')' || c === ']') depth--;
-        else if (c === ',' && depth === 0) { args.push(s.slice(start, i).trim()); start = i + 1; }
-    }
-    args.push(s.slice(start).trim());
-    return args;
-}
-
-/** Parse `[expr:threshold(src, "#c0", t1, "#c1", ...)]` into { source, stops }, or null. */
-function padThresholdGenParse(val) {
-    var m = /^\[expr:\s*threshold\(([\s\S]*)\)\s*\]$/.exec(String(val == null ? '' : val).trim());
-    if (!m) return null;
-    var args = padSplitTopLevelArgs(m[1]);
-    if (args.length < 4 || args.length % 2 !== 0 || !args[0]) return null;
-    var stops = [];
-    for (var i = 1; i < args.length; i += 2) {
-        var q = /^"([^"]*)"$/.exec(args[i]);
-        var color = q ? padColorNormalizeLiteral(q[1]) : null;
-        if (!color || (i > 1 && !args[i - 1])) return null;
-        stops.push({ color: color, threshold: i > 1 ? args[i - 1] : '' });
-    }
-    return { source: args[0], stops: stops };
-}
-
-/** Load the generator from an existing threshold expression, or reset to defaults. */
-function padThresholdGenLoad(val) {
-    if (!_cpPopover) return;
-    _cpPopover.generatorInvalid = false;
-    var pop = _cpPopover.pop;
-    var parsed = padThresholdGenParse(val);
-    var gen = pop.querySelector('#cp-gen');
-    if (parsed) gen.setAttribute('open', '');
-    else gen.removeAttribute('open');
-    gen.querySelector('.cp-gen-arrow').textContent = parsed ? '\u25BC' : '\u25B6';
-    pop.querySelector('#cp-gen-source').value = parsed ? parsed.source : '';
-    var stops = pop.querySelector('#cp-gen-stops');
-    stops.innerHTML = '';
-    (parsed ? parsed.stops : CP_GEN_DEFAULT_STOPS).forEach(function(s) {
-        padThresholdGenAddStop(stops, s.color, s.threshold);
-    });
-    padThresholdGenSyncRemove();
-    var err = pop.querySelector('#cp-gen-error');
-    err.style.display = 'none';
-    err.textContent = '';
-}
-
-/** Build threshold expression from generator inputs and write to #cp-input. */
-function padThresholdSourceValidate() {
-    var pop = _cpPopover.pop;
-    var hasSource = !!pop.querySelector('#cp-gen-source').value.trim();
-    pop.querySelector('#cp-gen-source-error').style.display = hasSource ? 'none' : '';
-    return hasSource;
-}
-
-function padThresholdGenerate() {
-    if (!_cpPopover) return;
-    _cpPopover.edited = true;
-    var pop = _cpPopover.pop;
-    var src = pop.querySelector('#cp-gen-source').value.trim();
-    var rows = pop.querySelectorAll('#cp-gen-stops .cp-gen-stop');
-    var colors = [];
-    var thresholds = [];
-    for (var i = 0; i < rows.length; i++) {
-        colors.push(rows[i].querySelector('.cp-gen-cpick').value.toUpperCase());
-        if (i > 0) thresholds.push(rows[i].querySelector('.cp-gen-tval').value.trim());
-    }
-    var error = '';
-    var hasSource = padThresholdSourceValidate();
-    if (hasSource && thresholds.some(function(t) { return t === ''; })) error = 'Enter a threshold for each stop';
-    else {
-        // Literal thresholds must ascend; bound thresholds are only known at runtime.
-        var prev = null;
-        for (var j = 0; j < thresholds.length && !error; j++) {
-            if (!CP_GEN_NUMBER_RE.test(thresholds[j])) continue;
-            var n = parseFloat(thresholds[j]);
-            if (prev !== null && n <= prev) error = 'Thresholds must be in ascending order';
-            prev = n;
-        }
-    }
-    var err = pop.querySelector('#cp-gen-error');
-    err.textContent = error;
-    err.style.display = error ? '' : 'none';
-    _cpPopover.generatorInvalid = !hasSource || !!error;
-    if (_cpPopover.generatorInvalid) {
-        padColorPopoverValidate(true);
-        return;
-    }
-    var parts = '[expr:threshold(' + src + ', "' + colors[0] + '"';
-    for (var k = 0; k < thresholds.length; k++) {
-        parts += ', ' + thresholds[k] + ', "' + colors[k + 1] + '"';
-    }
-    parts += ')]';
-    pop.querySelector('#cp-input').value = parts;
-    padColorPopoverValidate(true);
 }
 
 /** Apply a value from the popover to the target input. */
@@ -751,8 +594,14 @@ function padColorPopoverClose() {
 function padRefreshBindableColor(input) {
     const swatch = input.closest('.bindable-color').querySelector('.bc-swatch');
     const v = input.value.trim() || input.dataset.colorFallback || '';
-    if (/^#[0-9a-fA-F]{6}$/.test(v)) {
-        swatch.style.background = v;
+    const visible = namedColorPreview(v);
+    const named = namedColorReference(v);
+    const colorTitle = named ? 'Named color: ' + named[1] +
+        (Object.hasOwn(namedColors, named[1]) ? '' : ' (unknown; displays bright magenta)') :
+        v.startsWith('[') ? 'Dynamic binding: ' + v : input.value.trim() ? 'Custom color: ' + v : 'Inherited color';
+    swatch.title = colorTitle;
+    if (/^#[0-9a-fA-F]{6}$/.test(visible)) {
+        swatch.style.background = visible;
         swatch.classList.remove('bc-binding');
     } else if (v.length > 0) {
         swatch.style.background = '';
@@ -762,11 +611,12 @@ function padRefreshBindableColor(input) {
         swatch.classList.remove('bc-binding');
     }
     padFillSyncSwatch(input, swatch);
+    if (named) swatch.title = colorTitle;
     if (input.dataset.opacityInput) {
         var opacityInput = document.getElementById(input.dataset.opacityInput);
         var opacity = input.id === 'pad-def-bg-color'
             ? Number(opacityInput.value || 100) : padEffectiveBgOpacity(opacityInput.value);
-        var base = padColorNormalizeLiteral(v) || padColorNormalizeLiteral(padGetEffectiveDefault('bg_color')) || '#333333';
+        var base = padColorNormalizeLiteral(visible) || padColorNormalizeLiteral(namedColorPreview(padGetEffectiveDefault('bg_color'))) || '#333333';
         var background = padOpacitySwatchBackground(base, opacity);
         swatch.classList.toggle('bc-opacity', opacity < 100);
         swatch.style.setProperty('--opacity-preview', background);
@@ -782,7 +632,7 @@ function padRefreshBindableColor(input) {
             }
             swatch.style.background = background;
         }
-        swatch.title = 'Background opacity: ' + opacity + '%' + (opacityInput.value === '' ? ' (inherited)' : '');
+        swatch.title += '; Background opacity: ' + opacity + '%' + (opacityInput.value === '' ? ' (inherited)' : '');
         swatch.setAttribute('aria-label', swatch.title);
     }
 }
@@ -880,6 +730,8 @@ function padColorFillControls(input) {
 }
 
 function padFillPaintSwatch(swatch, pattern, baseValue, patternValue, geometry) {
+    baseValue = namedColorPreview(baseValue);
+    patternValue = namedColorPreview(patternValue);
     swatch.classList.toggle('bc-pattern', pattern !== 'none');
     swatch.title = PAD_FILL_PATTERNS.find(function(entry) { return entry[0] === pattern; })[1];
     swatch.style.background = padColorNormalizeLiteral(baseValue) || (baseValue ? '' : '#e5e5ea');

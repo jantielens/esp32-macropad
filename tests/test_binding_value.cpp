@@ -48,6 +48,12 @@ static void test_extract() {
     assert(!binding_value_extract_json("abcd", ".", out, sizeof(out)));
     assert(binding_value_extract_json("{\"v\":\"abc\"}", "v", out, sizeof(out)));
     assert(!binding_value_extract_json("{\"v\":\"abcd\"}", "v", out, sizeof(out)));
+    assert(binding_value_extract_json_result("{\"v\":\"abc\"}", "v", out, sizeof(out)) ==
+           BINDING_VALUE_EXTRACT_OK);
+    assert(binding_value_extract_json_result("{\"v\":\"abcd\"}", "v", out, sizeof(out)) ==
+           BINDING_VALUE_EXTRACT_OVERFLOW);
+    assert(binding_value_extract_json_result("{\"v\":null}", "v", out, sizeof(out)) ==
+           BINDING_VALUE_EXTRACT_UNAVAILABLE);
     assert(!binding_value_extract_json(nullptr, ".", out, sizeof(out)));
     assert(!binding_value_extract_json(payload, ".", out, 0));
 }

@@ -1,4 +1,5 @@
 #include <cstring>
+#include <string>
 #include <gtest/gtest.h>
 
 #include "brew_template_dsl.h"
@@ -41,4 +42,61 @@ TEST(BrewTemplateDsl, ParsesSerializesAndRejectsOverflow) {
     stages = nullptr;
     EXPECT_EQ(brew_dsl_parse(oversized_time, std::strlen(oversized_time), &tmpl, &stages, error, sizeof(error)), BREW_DSL_ERR_TARGET_TIME);
     EXPECT_EQ(tmpl, nullptr); EXPECT_EQ(stages, nullptr);
+}
+
+TEST(BrewTemplateDsl, RoundTripsPlannedIntervalsAndFlowPolicy) {
+    const char* json = R"({
+        "v":1,"name":"visuals","stages":[
+            {"name":"Legacy","type":"manual"},
+            {"name":"Pour","type":"auto_time","target_weight":150,
+             "weight_progress_start":50,"target_flow_rate":4,
+             "flow_guidance":"until_weight_target","target_time_s":45}
+        ]})";
+    BrewTemplate* tmpl = nullptr;
+    BrewStage* stages = nullptr;
+    char error[96];
+    ASSERT_EQ(brew_dsl_parse(json, strlen(json), &tmpl, &stages, error, sizeof(error)), BREW_DSL_OK);
+    EXPECT_EQ(stages[0].flow_guidance, FLOW_GUIDANCE_STAGE);
+    EXPECT_FLOAT_EQ(stages[0].weight_progress_start, 0);
+    char serialized[1024];
+    ASSERT_GT(brew_dsl_serialize(tmpl, serialized, sizeof(serialized)), 0);
+    delete[] stages;
+    delete tmpl;
+    ASSERT_EQ(brew_dsl_parse(serialized, strlen(serialized), &tmpl, &stages, error, sizeof(error)), BREW_DSL_OK);
+    EXPECT_FLOAT_EQ(stages[1].weight_progress_start, 50);
+    EXPECT_FLOAT_EQ(stages[1].target_weight, 150);
+    EXPECT_EQ(stages[1].flow_guidance, FLOW_GUIDANCE_UNTIL_WEIGHT_TARGET);
+    delete[] stages;
+    delete tmpl;
+}
+
+TEST(BrewTemplateDsl, RejectsInvalidIntervalsAndFlowGuidance) {
+    struct Invalid {
+        const char* fields;
+        int error;
+    };
+    for (const Invalid& invalid : {
+        Invalid{R"("weight_progress_start":-1,"target_weight":150)", BREW_DSL_ERR_WEIGHT_PROGRESS},
+        Invalid{R"("weight_progress_start":150,"target_weight":150)", BREW_DSL_ERR_WEIGHT_PROGRESS},
+        Invalid{R"("weight_progress_start":"50","target_weight":150)", BREW_DSL_ERR_WEIGHT_PROGRESS},
+        Invalid{R"("weight_progress_start":50)", BREW_DSL_ERR_WEIGHT_PROGRESS},
+        Invalid{R"("weight_progress_start":1e100,"target_weight":150)", BREW_DSL_ERR_WEIGHT_PROGRESS},
+        Invalid{R"("flow_guidance":"unknown")", BREW_DSL_ERR_FLOW_GUIDANCE},
+        Invalid{R"("flow_guidance":true)", BREW_DSL_ERR_FLOW_GUIDANCE},
+        Invalid{R"("flow_guidance":"until_weight_target","target_weight":50)", BREW_DSL_ERR_FLOW_GUIDANCE},
+        Invalid{R"("flow_guidance":"until_weight_target","target_weight":50,"target_flow_rate":0)", BREW_DSL_ERR_FLOW_GUIDANCE},
+        Invalid{R"("flow_guidance":"until_weight_target","target_weight":"50","target_flow_rate":4)", BREW_DSL_ERR_FLOW_GUIDANCE},
+        Invalid{R"("flow_guidance":"until_weight_target","target_weight":50,"target_flow_rate":1e100)", BREW_DSL_ERR_FLOW_GUIDANCE},
+    }) {
+        const std::string json = std::string(R"({"v":1,"name":"bad","stages":[{"name":"Pour","type":"manual",)") +
+            invalid.fields + "}]}";
+        BrewTemplate* tmpl = nullptr;
+        BrewStage* stages = nullptr;
+        char error[96];
+        EXPECT_EQ(brew_dsl_parse(json.c_str(), json.size(), &tmpl, &stages, error, sizeof(error)), invalid.error)
+            << invalid.fields;
+        EXPECT_EQ(tmpl, nullptr);
+        EXPECT_EQ(stages, nullptr);
+        EXPECT_NE(error[0], '\0');
+    }
 }

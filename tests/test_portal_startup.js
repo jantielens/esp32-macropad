@@ -394,6 +394,7 @@ async function main() {
         order.push('grid');
     };
     context.padFetchSoundList = () => order.push('sounds');
+    context.namedColorsLoad = async () => {};
     context.padLoadBlockCatalog = () => order.push('blocks');
     const initialPad = context.padLoadInitialPage(0);
     assert.deepStrictEqual(order, ['defaults', 'pad']);

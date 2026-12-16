@@ -16,6 +16,14 @@ grep -q 'MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT' "$SOURCE"
 grep -q 'esp_ptr_internal(stackStart)' "$SOURCE"
 grep -q 'esp_ptr_internal(stackEnd)' "$SOURCE"
 grep -q 'rtos_create_task_internal_stack_pinned(' "$AUDIO"
+if ! awk '
+    index($0, "--wrap=vApplicationGetIdleTaskMemory") { wrap_line = NR }
+    index($0, "get_chip_type_from_fqbn") && index($0, "\"esp32p4\"") { p4_line = NR }
+    END { exit !(wrap_line && p4_line && wrap_line < p4_line) }
+' build.sh; then
+    echo "FAIL: idle-task stack override must apply to every board build" >&2
+    exit 1
+fi
 
 if grep -q 'xTaskCreatePinnedToCoreWithCaps(' "$AUDIO"; then
     echo "FAIL: audio task must use the shared internal-stack helper" >&2

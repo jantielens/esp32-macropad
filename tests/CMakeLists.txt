@@ -53,6 +53,49 @@ function(add_host_gtest target)
     gtest_discover_tests(${target})
 endfunction()
 
+set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp)
+add_host_gtest(test_template_catalog test_template_catalog.cpp ${TEMPLATE_CATALOG_TEST_SOURCES})
+target_include_directories(test_template_catalog BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+    "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
+target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 HAS_EXTERNAL_DATA=1 TEST_HEAP_CAPS_ALLOCATOR=1
+    TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
+    TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json")
+target_compile_options(test_template_catalog PRIVATE
+    -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h")
+
+add_host_gtest(test_template_catalog_service test_template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/web_portal_templates.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_config.cpp
+    ${TEMPLATE_CATALOG_TEST_SOURCES}
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp)
+target_include_directories(test_template_catalog_service BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+    ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+    ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+    "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
+target_compile_definitions(test_template_catalog_service PRIVATE HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1)
+target_compile_options(test_template_catalog_service PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+
 add_host_gtest(test_calculator ${PROJECT_SOURCE_DIR}/tests/test_calculator.cpp)
 add_host_gtest(test_c6_update_policy ${PROJECT_SOURCE_DIR}/tests/test_c6_update_policy.cpp)
 
@@ -110,6 +153,17 @@ function(add_host_command_test name)
     add_test(NAME ${name} COMMAND ${ARGN})
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endfunction()
+
+foreach(idle_sdk_stack_size IN ITEMS 1084 8192)
+    set(idle_stack_target test_rtos_idle_stack_${idle_sdk_stack_size})
+    add_host_legacy_test(${idle_stack_target}
+        SOURCES test_rtos_idle_stack.cpp ${PROJECT_SOURCE_DIR}/src/app/rtos_idle_stack.cpp
+        DEFINITIONS TEST_HEAP_CAPS_ALLOCATOR=1 configSUPPORT_STATIC_ALLOCATION=1
+            configMINIMAL_STACK_SIZE=${idle_sdk_stack_size}
+        LIBRARIES GTest::gtest_main
+    )
+    target_link_options(${idle_stack_target} PRIVATE -Wl,--wrap=vApplicationGetIdleTaskMemory)
+endforeach()
 
 add_host_legacy_test(test_wifi_lifecycle
     SOURCES test_wifi_lifecycle.cpp ${PROJECT_SOURCE_DIR}/src/app/wifi_manager.cpp
@@ -521,6 +575,7 @@ add_host_gtest(test_gamepad_widgets test_gamepad_widgets.cpp)
 target_sources(test_gamepad_widgets PRIVATE ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
 add_host_legacy_test(test_font_routes
     SOURCES test_font_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp ${PROJECT_SOURCE_DIR}/src/app/web_portal_fonts.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/named_colors.cpp
         ${PROJECT_SOURCE_DIR}/src/app/button_defaults.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
     DEFINITIONS HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0 HAS_FILESYSTEM=1 TEST_HEAP_CAPS_ALLOCATOR
     OPTIONS -Wno-deprecated-declarations
@@ -562,7 +617,7 @@ target_sources(test_slider_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/binding_
     ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
     ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp)
 target_include_directories(test_slider_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_slider_widget PRIVATE HAS_TOUCH=1 HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0)
+target_compile_definitions(test_slider_widget PRIVATE HAS_TOUCH=1 HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0 TEST_HEAP_CAPS_ALLOCATOR=1)
 target_compile_options(test_slider_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -677,7 +732,9 @@ foreach(profile 0 1 2)
         ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
     target_include_directories(${progress_target} PRIVATE ${HOST_ARDUINOJSON_DIR})
-    target_compile_definitions(${progress_target} PRIVATE HAS_MCP=1
+    # Host pointers are twice the size of ESP32 pointers; keep the firmware's 256-byte budget unchanged.
+    target_compile_definitions(${progress_target} PRIVATE HAS_MCP=1 TEST_HEAP_CAPS_ALLOCATOR=1
+        WIDGET_STATE_MAX_BYTES=272
         DISPLAY_DISABLE_ANIMATIONS=$<STREQUAL:${profile},1>
         HAS_LVGL_EPAPER=$<STREQUAL:${profile},2> EPAPER_RENDER_MODE_BW=0)
     target_compile_options(${progress_target} PRIVATE -Wno-deprecated-declarations
@@ -1475,7 +1532,8 @@ list(REMOVE_ITEM LIST_WIDGET_TEST_SOURCES test_list_source.cpp
     ${PROJECT_SOURCE_DIR}/src/app/list_source_voice_notes.cpp
     ${PROJECT_SOURCE_DIR}/src/app/lvgl_heap.cpp)
 add_host_gtest(test_list_widget test_list_widget.cpp ${LIST_WIDGET_TEST_SOURCES}
-    ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/widgets/option_selector_config.cpp)
 target_include_directories(test_list_widget PRIVATE ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR})
 target_compile_definitions(test_list_widget PRIVATE LIST_TEST_BUTTON_DEFAULTS=1)
 target_compile_options(test_list_widget PRIVATE -Wno-deprecated-declarations
@@ -1483,6 +1541,58 @@ target_compile_options(test_list_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
 target_link_libraries(test_list_widget PRIVATE host_lvgl m)
+
+# The input fixture compiles PadScreen's intact production aggregate and executes
+# screen.open/variable.set through the real action dispatcher.
+set(TEMPLATE_WIDGET_TEST_SOURCES test_template_widget.cpp
+    template_widget/production_pad.cpp template_widget/production_actions.cpp template_widget/host_services.cpp
+    template_widget/discovery.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/template_config.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/widgets/widget.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/template_catalog_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/storage.cpp ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/item_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ext_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/external_data_collection.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/var_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/runtime_variables.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp ${PROJECT_SOURCE_DIR}/src/app/event_binding.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/swipe_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/action_list.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_dispatch.cpp ${PROJECT_SOURCE_DIR}/src/app/action_continuation.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_run_context.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp)
+foreach(template_target test_template_widget test_template_widget_notouch test_template_widget_ttf)
+add_host_gtest(${template_target} ${TEMPLATE_WIDGET_TEST_SOURCES})
+target_include_directories(${template_target} BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/template_widget ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+    ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles)
+target_compile_definitions(${template_target} PRIVATE TEMPLATE_CATALOG_HOST_TEST=1 OTA_ACTIVITY_HOST_TEST=1
+    HAS_EXTERNAL_DATA=1
+    TEST_HEAP_CAPS_ALLOCATOR=1 TEMPLATE_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
+    TEMPLATE_SHOWCASE="${PROJECT_SOURCE_DIR}/docs/samples/pad-launcher-timer-health.json"
+    TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json"
+    TEMPLATE_GRAPHICS="${PROJECT_SOURCE_DIR}/docs/samples/template-graphics.json"
+    TEMPLATE_WEATHER_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/weather-dashboard.json")
+target_compile_options(${template_target} PRIVATE -Wno-deprecated-declarations -Wno-unused-parameter
+    -Wno-error=class-memaccess -Wno-error=extra -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable
+    -ffunction-sections -fdata-sections
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/template_widget/host.h")
+target_link_options(${template_target} PRIVATE -Wl,--gc-sections)
+target_link_libraries(${template_target} PRIVATE host_lvgl m pthread)
+endforeach()
+target_compile_definitions(test_template_widget_notouch PRIVATE HAS_TOUCH=0)
+target_compile_definitions(test_template_widget_ttf PRIVATE HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0)
+add_test(NAME test_template_preview COMMAND ${CMAKE_COMMAND} -E env
+    TEMPLATE_PREVIEW_RENDERER=$<TARGET_FILE:test_template_widget>
+    python3 ${PROJECT_SOURCE_DIR}/tests/test_template_preview.py)
+
 add_host_legacy_test(test_list_source_pads
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_pads.cpp
         ${PROJECT_SOURCE_DIR}/src/app/pad_config_list.cpp
@@ -1510,6 +1620,45 @@ add_host_legacy_test(test_list_source_shutter
         ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
     OPTIONS -Wno-deprecated-declarations
     LIBRARIES GTest::gtest_main)
+add_host_legacy_test(test_list_source_recent_brews
+    SOURCES test_list_source_recent_brews.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES GTest::gtest_main m pthread)
+add_host_legacy_test(test_coffee_template_registry
+    SOURCES test_coffee_template_registry.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/list_source_service.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_templates.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_loader.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_dsl.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 HAS_FILESYSTEM=1 USE_SD_STORAGE=0 OTA_ACTIVITY_HOST_TEST
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES GTest::gtest_main pthread)
 add_host_legacy_test(test_net_activity SOURCES test_net_activity.cpp ${PROJECT_SOURCE_DIR}/src/app/net_activity.cpp)
 add_host_legacy_test(test_epaper_frame_battery SOURCES test_epaper_frame_battery.cpp)
 add_host_legacy_test(test_epaper_frame_media_conformance SOURCES test_epaper_frame_media_conformance.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/epaper_frame/epaper_frame_media_validation.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/epaper_frame/epaper_frame_transport_crc32.cpp LIBRARIES z)
@@ -1590,6 +1739,7 @@ function(add_binding_schema_profile name definition)
             ${PROJECT_SOURCE_DIR}/src/app/time_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
             ${PROJECT_SOURCE_DIR}/src/app/mqtt_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/var_binding.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/color_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ext_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/runtime_variables.cpp
             $<TARGET_OBJECTS:binding_schema_json> ${ARGN}
@@ -1615,6 +1765,78 @@ add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=
 add_binding_schema_profile(ha_only "HAS_HA_LIVE=1;HAS_MQTT=0")
 add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
+function(add_coffee_scale_config_test target backend)
+    add_host_legacy_test(${target}
+       SOURCES test_coffee_scale_config_validation.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config_validation.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config.cpp
+           ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_hal.cpp
+       INCLUDES ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+           ${PROJECT_SOURCE_DIR}/tests
+           ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides
+           ${HOST_ARDUINOJSON_DIR} ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles
+       DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 ${backend}=1
+       OPTIONS -Wno-deprecated-declarations
+       PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+           ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+       LIBRARIES pthread)
+endfunction()
+add_coffee_scale_config_test(test_coffee_scale_config_validation HAS_SENSOR_NAU7802)
+add_coffee_scale_config_test(test_coffee_scale_config_hx711 HAS_SENSOR_HX711)
+function(add_coffee_sensor_persistence_test target backend source)
+    add_host_legacy_test(${target}
+        SOURCES test_coffee_sensor_persistence.cpp ${source}
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_hal.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/coffee_scale_config_validation.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/scale_smoothing.cpp
+        INCLUDES ${PROJECT_SOURCE_DIR}/tests/coffee_scale_overrides
+            ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+            ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+        DEFINITIONS IS_COFFEE_SCALE=1 HAS_SCALE=1 ${backend}=1
+            SENSOR_I2C_SDA=1 SENSOR_I2C_SCL=2 SENSOR_I2C_FREQUENCY=100000
+            HX711_DOUT_PIN=1 HX711_SCK_PIN=2
+        OPTIONS -Wno-deprecated-declarations
+        PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+            ${PROJECT_SOURCE_DIR}/tests/coffee_scale_overrides/Arduino.h
+        LIBRARIES pthread)
+endfunction()
+add_coffee_sensor_persistence_test(test_coffee_sensor_nau7802 HAS_SENSOR_NAU7802
+    ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/nau7802_sensor.cpp)
+add_coffee_sensor_persistence_test(test_coffee_sensor_hx711 HAS_SENSOR_HX711
+    ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/sensors/hx711_sensor.cpp)
+add_host_legacy_test(test_coffee_brew_log
+    SOURCES test_coffee_brew_log.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_SCALE=1 HAS_FILESYSTEM=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES pthread
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+        ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
+add_host_legacy_test(test_coffee_brew_runtime
+    SOURCES test_coffee_brew_runtime.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/storage.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/ota_activity.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_manager.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_history.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_templates.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_loader.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_template_dsl.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
+        ${PROJECT_SOURCE_DIR}/tests
+        ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides
+        ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides
+        ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_SCALE=1 HAS_AUDIO=0 HAS_MCP=1 HAS_FILESYSTEM=1 OTA_ACTIVITY_HOST_TEST
+        ARDUINOJSON_ENABLE_ARDUINO_STRING=1
+    OPTIONS -Wno-deprecated-declarations
+    LIBRARIES pthread
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/shutter_session_overrides/Arduino.h
+        ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
 add_binding_schema_profile(darkroom "BINDING_SCHEMA_PROFILE_DARKROOM;HAS_FILESYSTEM=1" ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/print_log.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/meter.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/expose_timer.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/darkroom_timer/test_strip.cpp)
 add_binding_schema_profile(shutter BINDING_SCHEMA_PROFILE_SHUTTER ${PROJECT_SOURCE_DIR}/src/app/device_classes/shutter_tester/shutter_binding.cpp)
 
@@ -1670,7 +1892,7 @@ foreach(script
     test_portal_pad_import.js test_portal_pad_dirty.js test_portal_recipes.js
     test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_pad_preview.js test_portal_startup.js
     test_portal_logs.js test_portal_screensaver.js test_portal_pad_colors.js test_portal_voice_notes.js test_portal_live_microphone.js
-    test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js
+    test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js test_portal_templates.js
     test_portal_extension_upload.js
 )
     get_filename_component(name ${script} NAME_WE)
@@ -1683,7 +1905,8 @@ set_tests_properties(test_portal_asset_gates PROPERTIES COST 66)
 
 file(GLOB action_editor_scripts CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/src/app/web"
     "${PROJECT_SOURCE_DIR}/src/app/web/portal_action_editor*.js")
-foreach(script ${action_editor_scripts} portal_binding_validator.js portal_pad_dialog.js portal_config_actions.js portal_recipes.js)
+foreach(script ${action_editor_scripts} portal_binding_validator.js portal_pad_dialog.js portal_config_actions.js
+        portal_recipes.js portal_templates.js portal_widget_template.js)
     get_filename_component(name ${script} NAME_WE)
     add_host_command_test(check_${name}_syntax node --check ${PROJECT_SOURCE_DIR}/src/app/web/${script})
 endforeach()

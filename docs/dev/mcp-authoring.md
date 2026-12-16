@@ -38,6 +38,12 @@ The component's exists indicator describes physical configuration-file
 existence, not whether normalized content is nonempty.
 Concurrent portal/MCP pad saves remain last-write-wins.
 
+The `named-colors` component is display-gated and shares palette validation and
+live publication with the portal. Reads use bounded PSRAM parsing; writes use
+the existing main-loop component dispatch. Replacing definitions preserves pad
+references, and omitted names resolve to bright magenta. Palette entries remain
+literal RGB colors, separate from opacity and appearance templates.
+
 Pad writes reuse `pad_config_save_raw`'s changed-pad and template-dependent
 cache refresh, without a second all-pad rebuild. `MCPPad` logs separate queue
 delay, save/cache work, and subscription refresh. The four-second write timeout

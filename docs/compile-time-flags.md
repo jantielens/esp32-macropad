@@ -486,7 +486,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |  |
 | inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
 | inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  |  | ✅ |  | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
+| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  |  | ✅ |  | ? |  |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
 | reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
 | reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
 | reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
@@ -902,14 +902,19 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/camera_binding.cpp
   - src/app/camera_motion.cpp
   - src/app/camera_motion.h
+  - src/app/color_binding.cpp
   - src/app/components/camera_component.cpp
+  - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/data_stream.cpp
   - src/app/data_stream.h
   - src/app/device_class_registry.cpp
   - src/app/device_classes/coffee_scale/brew/brew_binding.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
+  - src/app/device_classes/coffee_scale/coffee_scale_device_class.cpp
   - src/app/device_classes/coffee_scale/scale_actions.cpp
   - src/app/device_classes/coffee_scale/scale_binding.cpp
   - src/app/device_classes/darkroom_timer/expose_actions.cpp
@@ -939,11 +944,15 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/event_binding.cpp
   - src/app/event_binding.h
   - src/app/expr_binding.cpp
+  - src/app/external_data.cpp
+  - src/app/external_data.h
+  - src/app/external_data_collection.cpp
   - src/app/freetype_mono_font.cpp
   - src/app/freetype_mono_font.h
   - src/app/fs_indexed_store.cpp
   - src/app/gamepad_hid.cpp
   - src/app/ha_discovery.cpp
+  - src/app/ha_live.cpp
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/health_binding.cpp
@@ -986,6 +995,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mqtt_wake.cpp
   - src/app/mqtt_wake.h
   - src/app/music_binding.cpp
+  - src/app/named_colors.cpp
   - src/app/net_binding.cpp
   - src/app/pad_background.cpp
   - src/app/pad_background.h
@@ -1018,6 +1028,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/swipe_actions.h
   - src/app/swipe_config.cpp
   - src/app/swipe_config.h
+  - src/app/template_catalog.cpp
+  - src/app/template_catalog.h
+  - src/app/template_catalog_service.cpp
+  - src/app/template_catalog_service.h
   - src/app/time_binding.cpp
   - src/app/timer_binding.cpp
   - src/app/timer_command.cpp
@@ -1047,11 +1061,15 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_icons.h
   - src/app/web_portal_pad.cpp
   - src/app/web_portal_pad.h
+  - src/app/web_portal_pages.cpp
+  - src/app/web_portal_pages.h
   - src/app/web_portal_recipes.cpp
   - src/app/web_portal_recipes.h
   - src/app/web_portal_routes.cpp
   - src/app/web_portal_screenshot.cpp
   - src/app/web_portal_screenshot.h
+  - src/app/web_portal_templates.cpp
+  - src/app/web_portal_templates.h
   - src/app/welcome_pad.cpp
   - src/app/welcome_pad.h
   - src/app/widgets.cpp
@@ -1080,6 +1098,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/state_icon_config.h
   - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
+  - src/app/widgets/template_widget_metrics.h
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/text_reader_widget.h
   - src/app/widgets/toggle_widget.cpp
@@ -1141,29 +1163,52 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ext_binding.h
   - src/app/external_data.cpp
   - src/app/external_data.h
+  - src/app/external_data_collection.cpp
   - src/app/external_data_config.cpp
   - src/app/external_data_config.h
   - src/app/mcp_device_identity.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/mcp_tools_pads.cpp
   - src/app/portal_components.cpp
+  - src/app/template_catalog.cpp
   - src/app/web_mcp.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
+  - src/app/widgets/template_widget.cpp
 - **HAS_FACE_WIDGET**
   - src/app/board_config.h
   - src/app/widgets/face_widget.cpp
 - **HAS_FILESYSTEM**
   - src/app/app.ino
   - src/app/board_config.h
+  - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
+  - src/app/ha_live.cpp
+  - src/app/portal_components.cpp
+  - src/app/screens/pad_screen_events.cpp
+  - src/app/screens/pad_tile_builder.cpp
   - src/app/storage.cpp
   - src/app/storage.h
+  - src/app/template_catalog.cpp
+  - src/app/template_catalog.h
+  - src/app/template_catalog_service.cpp
+  - src/app/template_catalog_service.h
+  - src/app/web_portal_device_api.cpp
+  - src/app/web_portal_pages.cpp
+  - src/app/web_portal_pages.h
+  - src/app/web_portal_routes.cpp
+  - src/app/web_portal_templates.cpp
+  - src/app/web_portal_templates.h
   - src/app/web_portal_utils.cpp
   - src/app/welcome_pad.cpp
   - src/app/welcome_pad.h
+  - src/app/widgets.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
+  - src/app/widgets/template_widget_metrics.h
 - **HAS_FREETYPE_FONTS**
   - src/app/board_config.h
   - src/app/display_task.cpp
@@ -1274,8 +1319,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/action_run_context.cpp
   - src/app/action_run_context.h
   - src/app/actions/ha_service_action.cpp
-  - src/app/binding_value.cpp
-  - src/app/binding_value.h
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
@@ -1290,7 +1333,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/darkroom_timer/test_strip.cpp
   - src/app/device_classes/darkroom_timer/test_strip.h
   - src/app/device_classes/shutter_tester/mcp/mcp_tools_shutter.cpp
-  - src/app/external_data.cpp
   - src/app/external_data.h
   - src/app/external_data_config.cpp
   - src/app/ha_service.cpp
@@ -1331,6 +1373,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/sparkline_widget.cpp
   - src/app/widgets/state_icon_widget.cpp
   - src/app/widgets/table_widget.cpp
+  - src/app/widgets/template_config.cpp
+  - src/app/widgets/template_config.h
+  - src/app/widgets/template_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
   - src/app/widgets/toggle_widget.cpp
   - src/app/widgets/widget.cpp
@@ -1457,6 +1502,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/time_service.h
 - **HAS_SCALE**
   - src/app/device_classes/coffee_scale/brew/brew_binding.cpp
+  - src/app/device_classes/coffee_scale/brew/brew_history.cpp
+  - src/app/device_classes/coffee_scale/brew/brew_history.h
   - src/app/device_classes/coffee_scale/brew/brew_log.cpp
   - src/app/device_classes/coffee_scale/brew/brew_log.h
   - src/app/device_classes/coffee_scale/brew/brew_manager.cpp
@@ -1465,8 +1512,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/coffee_scale/brew/brew_template_loader.h
   - src/app/device_classes/coffee_scale/brew/brew_templates.cpp
   - src/app/device_classes/coffee_scale/brew/brew_templates.h
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_defaults.h
+  - src/app/device_classes/coffee_scale/coffee_scale_device_class.cpp
   - src/app/device_classes/coffee_scale/scale_actions.cpp
   - src/app/device_classes/coffee_scale/scale_binding.cpp
   - src/app/device_classes/coffee_scale/scale_hal.cpp
@@ -1584,9 +1634,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/mousepad_widget.cpp
   - src/app/widgets/scrollpad_widget.cpp
   - src/app/widgets/slider_widget.cpp
+  - src/app/widgets/template_widget.cpp
   - src/app/widgets/text_reader_widget.cpp
 - **HAS_TTF_FONTS**
   - src/app/board_config.h
+  - src/app/components/fonts_component.cpp
   - src/app/display_manager.cpp
   - src/app/display_task.cpp
   - src/app/font_store.cpp
@@ -1596,7 +1648,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mcp_tools_pads.cpp
   - src/app/pad_font_cache.cpp
   - src/app/pad_font_cache.h
-  - src/app/portal_components.cpp
   - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
@@ -2030,6 +2081,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/device_class_registry.cpp
   - src/app/device_classes.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_recent_brews.cpp
+  - src/app/device_classes/coffee_scale/brew/list_source_templates.cpp
   - src/app/device_classes/coffee_scale/brew_actions.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_config.cpp
   - src/app/device_classes/coffee_scale/coffee_scale_config.h

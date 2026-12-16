@@ -752,6 +752,11 @@ BindingResolverStatus voice_notes_latest_transcript_resolve(const char* key, cha
     LoadedDataSnapshot* snapshot = acquire_latest_transcript();
     if (!snapshot) return BINDING_RESOLVER_UNAVAILABLE;
     const JsonVariantConst value = snapshot->data()[key];
+    if (binding_template_display_resolution_active() && value.is<const char*>() &&
+        value.as<JsonString>().size() >= size) {
+        snapshot->release();
+        return BINDING_RESOLVER_OVERFLOW;
+    }
     const bool resolved = binding_template_checked_resolution_active()
         ? binding_value_scalar_json(value, out, size)
         : binding_value_scalar_json_preview(value, out, size);

@@ -1081,7 +1081,7 @@ every component in that custom section to the same category ID.
     checkpoints. See [button images](../user/media/images.md#follow-a-changing-url)
     for source, failure, authentication, and refresh semantics.
   - Patterned fills: Button backgrounds, four independent bar-series slots, and the shared bar track support five patterns plus None (`none`, default; unknown names normalize to None), with separate bindable colors and shared static spacing/stroke.
-    Supported color pickers use Base Color and Pattern sections, staging both colors and the pattern until Apply. Base Color opens for unpatterned fills; Pattern opens for existing patterns. Both sections retain the threshold generator. Badges preview the combined fill using representative bound colors and a binding indicator.
+    Supported color pickers use Base Color and Pattern sections, staging both colors and the pattern until Apply. Base Color opens for unpatterned fills; Pattern opens for existing patterns. Both sections offer used pad colors, the literal palette, and named colors in that order, followed by the color/expression input. Literal-only fields hide named colors and binding tools. Badges preview the combined fill using representative bound colors and a binding indicator.
     Appearance starts with always-visible Background/Text, Button Shadow, UI Offset, and bindable Button State. Borders & Geometry opens by default, with border color/width together and button radius/padding next. Patterns follows, initially open only when an applicable pattern is active; active-pattern transitions update it, routine refreshes preserve manual toggles, and loading another button resets its default.
     Spacing and stroke stay inside Patterns, with unused stroke disabled. The Patterns note explains shared spacing, stroke thickness/dot diameter, and the disabled state for None and Checkerboard.
     Bar/gauge track outlines have static width and bindable color in Content beside their track settings, reusing one outline input group when the widget type changes. Bars also have static `widget_bar_track_radius` there (0-64, default 4), clamped to half the smaller track dimension, with square dual baseline joins.
@@ -1096,14 +1096,15 @@ every component in that custom section to the same category ID.
   - **Table Content controls**: Data Binding, Font Style Override, and Scroll share an initially open **Table Binding & Styling** disclosure, using the standard `editor-group` framing without an outer Settings disclosure. The table-schema binding remains an exact single token; the generic client validator does not reject valid tokens surrounded by static text, but the Table renderer does
   - **Camera Preview widget**: Available only on camera-enabled boards. It displays the shared camera feed with Cover, Letterbox, or Center crop scaling.
   - **Numeric rocker tap areas**: The numeric rocker settings include a per-button Tap Area Scale control from 50% to 150%. It scales both fine and coarse zones while the firmware reserves a center action area.
-  - **Pad and Button Defaults**: Separate Button Appearance, Pad Appearance and Layout, Button Labels and Icon, and Button Shadow sections on the Pads page. Pad Appearance and Layout provides device-wide button spacing, `default_pad_bg_color`, Burn-in Pixel Shift Distance (`pixel_shift_distance_px`, 0-8 px), and extra top, right, bottom, and left edge insets inside that distance. A live 2×2 diagram updates with those controls and labels their current pixel values. A value of 0 disables pixel shifting and its layout reserve. A pad without an explicit background inherits the device default. Shadows can be opaque backing plates or LVGL drop shadows, with free-form offsets and blur that may overlap or clip. Shadow color can use either a specific color or a darker tint of each button's background, including dynamic background bindings. Pads and buttons can enable or disable the device shadow setting. Stored as a separate JSON file on LittleFS (`/config/button_defaults.json`) with a dedicated REST API (`GET/POST /api/component/button-defaults/config`)
+  - **Appearance defaults**: Pads has separate **Pad defaults** (background, button spacing, burn-in pixel shift, edge insets, and the live layout diagram) and **Button defaults** (surface, labels/icons, and shadows) fragments. Typography lives under **Display > Fonts and typography**. Each section saves only its owned fields into `/config/button_defaults.json` on the selected storage backend; clearing an owned field restores inheritance without resetting another section. A pad without an explicit background inherits the device default. Pixel shift distance 0 disables shifting and its layout reserve. Shadows can be backing plates or LVGL drop shadows, with fixed or darkened-background color, offsets, and blur.
+  - **Named colors**: Pads has a device-wide palette editor. The shared picker stores `[color:name]` references in existing bindable color fields, not expanded hex snapshots. Definitions are literal colors; absent names resolve to magenta. See the [named colors API](#named-colors-api).
   - **Template Pad**: Dropdown to inherit source Main buttons into empty destination Main positions. Source Overlay buttons are not inherited, and local Overlay buttons do not suppress Main inheritance. Template buttons appear as ghost overlays in the editor. Merge includes bindings (target wins on conflict, no chaining) and rejects combined-capacity overflow.
-  - Board appearance defaults: `GET /api/component/button-defaults/config` returns saved device overrides plus a read-only `firmware_defaults` object containing the board-selected pad, button, layout, shadow, and widget palette defaults. `POST` accepts device overrides only. The portal uses the firmware defaults for controls, widget colors, previews, and appearance resets; unchanged inherited values are omitted from device-default saves. Device exports exclude `firmware_defaults`. E-paper interactive boards use high-contrast defaults and pixel shift distance 0; other boards retain their existing defaults.
+  - Board appearance defaults: `GET /api/component/button-defaults/config` returns saved device overrides plus a read-only `firmware_defaults` object containing the board-selected pad, button, layout, shadow, and widget palette defaults. Each section's `POST` replaces only its owned device overrides. The portal uses the firmware defaults for controls, widget colors, previews, and appearance resets; unchanged inherited values are omitted from device-default saves. Device exports exclude `firmware_defaults`. E-paper interactive boards use high-contrast defaults and pixel shift distance 0; other boards retain their existing defaults.
   - **Building Blocks**: Pre-configured button groups available in the More ▾ menu under "━━ Blocks ━━". Select a block to enter placement mode; green/red ghost outlines show valid/invalid positions. Placement checks occupancy in the selected layer and enforces combined button capacity. Uses extensible registration API (`pad_block_register()`) so feature branches add blocks independently. Catalog served by `GET /api/pad/blocks`.
   - **Button copy/paste**: Copy button settings from one position and paste into another in the selected layer; position-independent.
   - **Pad actions via "More ▾" menu**: Fill Pad operates on the selected layer. Copy/Paste Pad and Export/Import Pad preserve both layers and shared settings. Clear Pad clears the whole draft.
-  - **Device config export**: Exports portable settings, pad defaults, saved pads, and retained icon sources to JSON for reference. Device configuration import is not available.
-- **Recipes** (display boards): Installs a declared scenario into Main without changing Overlay buttons. Adaptive recipes use ordered row or column flow; each button declares a visual shape and size, and the portal selects spans from the target pad's actual rendered button dimensions. The clicked position is the recipe's top-left anchor. Recipe installation enforces the combined Main and Overlay button limit and refreshes layer-qualified icon IDs for both arrays. If an empty current grid cannot host a recipe, the portal offers the smallest supported rows/columns increase. If Main buttons block every placement, it offers a confirmed **Clear Main Buttons** action that retains Overlay and shared pad settings. The user can then select a placement and install the recipe separately. Optional parameter descriptions appear below their inputs. The portal derives an impact summary from the recipe, and unavailable recipes identify their missing device capability. A completed installation exposes **Show Pad** and **Navigate to Pad Editor** actions for the target pad. Recipes use declarative provisioning for pad bindings and existing component configuration, such as timer expiry actions. The **Recipe Catalog** page edits the device-persisted catalog served by `GET/POST /api/recipes/catalog`; a missing catalog is an empty valid envelope. The repository sample is [docs/samples/recipe-catalog.json](../samples/recipe-catalog.json).
+  - **Device config export**: Exports portable settings, appearance defaults, named colors, saved pads, and retained icon sources to JSON for reference. Device configuration import is not available.
+- **Recipes** (display boards): Partial recipes install into Main without changing existing buttons, Overlay, or pad settings. Full recipes replace one or more complete pads using declared grids and explicit destination mappings; they do not use placement or adaptive packing. Partial adaptive recipes use ordered row or column flow and select spans from actual rendered button dimensions. Partial placement offers grid growth or confirmed **Clear Main Buttons** when needed. Both modes enforce combined layer capacity and use existing layer-qualified icon preparation/persistence. Completion exposes **Show Pad** and **Navigate to Pad Editor**, with an installed-pad selector for full recipes. The **Recipe Catalog** page edits the device-persisted catalog served by `GET/POST /api/recipes/catalog`; a missing catalog is an empty valid envelope. See [recipe authoring](../user/pads/recipe-authoring.md) for both formats and [repository samples](../samples/recipe-catalog.json).
 - **Unsaved-changes protection**: Confirm dialog on page/pad switch and `beforeunload` event when edits are pending
 - Pad save controls: A workspace toolbar labels the pad list with Pads and provides pending-edit or saving status, Save Pad, Show on Device, and More. Clean drafts have no status label. The current pad is highlighted in the list, which shares navigation row styles with the shell. The Pad inspector scope opens pad settings. Clicking a selected button again deselects it without discarding its draft. The canvas has no dimensions toolbar or footer. Pad and button action slots share the same accented group styles. Save Pad is also available in the mobile inspector header.
 - Pad numeric inputs: Spinner buttons are hidden consistently within the editor. A delegated, non-passive wheel listener prevents native number stepping and scrolls the nearest available scroll container, including dynamically rendered action and widget fields. Input focus and values remain unchanged; browser zoom gestures retain their native behavior.
@@ -1415,6 +1416,23 @@ not every authentication failure, redirect, or early error response is instrumen
 
 ## REST API Reference
 
+### External data inspection
+
+`GET /api/external-data?source=<name>&path=<path>&offset=<offset>` inspects
+cached external JSON when `HAS_EXTERNAL_DATA` is enabled. Portal authentication
+applies. `source` is required; `path` defaults to the root (`.`) and `offset`
+defaults to zero. Paths follow the external binding rules and offsets are
+integers from 0 to 16384.
+
+The response includes the source state, availability, age when available,
+and the selected value's type. Objects and arrays return up to eight children,
+each with a key, type, value or size, and a `bindable` flag. Bindable paths
+include `path`; long strings and keys may be marked truncated. `next_offset`
+indicates another page. Each request reads the current cached snapshot, which
+can change between pages. An unavailable source returns `available: false`;
+invalid parameters or paths return `400`, an unknown source returns `404`,
+and a busy or unavailable inspector returns `503`.
+
 ### Device Power Control
 
 | Method | Path | Description |
@@ -1565,6 +1583,10 @@ Display builds expose a user-managed recipe catalog at `/config/recipes.json`.
 The file is absent until the user first saves it; the read endpoint then returns
 an empty valid catalog envelope. Catalog writes are limited to 64 KiB, require
 valid JSON, and publish atomically on both LittleFS and SD storage.
+The native parser accepts up to 16 nested containers to accommodate full pads
+with dynamic action arguments. Excessive nesting returns HTTP 400 with a
+specific nesting-limit error; allocation failure returns HTTP 503 rather than
+being reported as invalid JSON.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -1574,6 +1596,45 @@ valid JSON, and publish atomically on both LittleFS and SD storage.
 The portal applies the complete Recipe schema before saving. See the
 [recipe catalog sample](../samples/recipe-catalog.json) for Pomodoro and Home
 Energy definitions, and an Alarm Clock with Schedule and Behavior follow-up links.
+
+### Template Widget Catalog
+
+Display, PSRAM, and filesystem builds expose the Template widget catalog at
+`/config/templates.json`. `GET /api/templates` returns the saved validated
+document; before the first save it returns the empty schema-2 envelope. Schema
+1 catalogs are rejected without migration. An invalid or unreadable catalog
+without a valid recovery copy is an error, not an empty success.
+`POST /api/templates` validates and replaces the complete document without
+rebooting.
+
+| Method | Path              | Description                                                     |
+|--------|-------------------|-----------------------------------------------------------------|
+| `GET`  | `/api/templates`  | Return the saved catalog, or the empty envelope before first save |
+| `POST` | `/api/templates`  | Validate and replace the complete catalog without rebooting     |
+
+The catalog body is limited to 128 KiB (131,072 bytes), including whitespace.
+It can contain 512 authored nodes across all views. Each catalog generation
+reserves PSRAM for this limit, and a save can temporarily retain both the old
+and new generations.
+The portal displays readable JSON but measures and posts compact UTF-8 JSON.
+Its draft checks summarize syntax/schema, upload bytes, and total authored
+nodes, with an expandable per-view breakdown; only firmware performs full
+catalog validation. Invalid JSON or schema returns `400`,
+oversized input returns `413`, conflicting save or storage activity returns
+`409`, unavailable memory/resources returns `503`, and unreadable/storage
+failures return `500`. Successful saves return a generation; backup cleanup
+pending is reported as a successful save with a warning. Pad JSON stores only
+`widget_type: "template"` and `widget_template_id`. Pad export/import preserves
+that ID but does not include the catalog; download and restore the catalog
+separately through **Pads > Widget Templates**. Uploaded font assets also
+remain separate.
+
+On supported builds, `/api/health` includes a `template_renderer` snapshot
+after a Template widget has run. It reports update and layout durations in
+microseconds, current and peak expanded resources, collection-state counts,
+heap free/minimum values, and the last error with its template, node,
+binding/property, and nested item context. Reading the snapshot does not
+access LVGL.
 
 ### Extensions
 
@@ -1607,10 +1668,10 @@ installed extension and passes its per-button configuration text to the
 native instance.
 
 Supported P4 and S3 boards use an `_ext` partition scheme, which reserves a
-256 KiB raw `extensions` partition. Inkplate 6FLICK Interactive uses
-`huge_app_ext` with a 40 KiB partition carved out of its filesystem. Back up
-stored data and flash the first firmware using the new scheme over serial before
-attempting portal uploads.
+256 KiB raw `extensions` partition. Inkplate 6FLICK Interactive retains its
+`huge_app_ext` 40 KiB partition for layout compatibility, but its firmware
+disables native Extensions and does not expose portal uploads. Back up stored
+data and flash the first firmware using the new scheme over serial.
 
 ### Music Library
 
@@ -1829,13 +1890,22 @@ transactions; acquire the display lock first when present. Existing binding
 polling observes changes without a separate generation counter.
 
 The binding and button builders share `bindingSourcePickerHTML`, the picker
-session lifecycle, and selected-value display options. On-device bindings and HA
+session lifecycle, compact attribute-list rendering, and formatting continuity
+through `bindingSourceChangeFormatting`. Automatic defaults follow the source;
+edited precision and fallbacks survive changes, while incompatible units and
+formats reset with a notice. On-device bindings and HA
 search after three characters; MQTT explicitly reads one exact topic and
 offers clickable scalar fields. HA defaults to state and permits attribute or
 custom-path selection. External Data lists configured sources and accepts JSON
 paths or source statistics without evaluating them while typing. The Binding
 editor evaluates completed selections and committed display options, never search
 or path keystrokes; custom paths can be tested with its refresh icon.
+The Button Builder presents visible formatting controls and a desktop
+workspace/inspector layout that stacks on mobile. Its inspector shows selected
+display tokens, byte budgets, and lookup or illustrative samples without adding
+device tests. Inline validation identifies invalid controls. **Back to button
+draft** aborts pending source work and restores the unchanged design; committing
+a selection still uses the existing scenario builders and raw widget bindings.
 
 HA resolution registers temporary entity references with the live HA worker,
 not the metadata lookup client. The worker reconciles additions and removals
@@ -1872,9 +1942,9 @@ without calling `/api/pad/resolve`. Samples carry `sampleIsExample` and are show
 as **Sample value (example)**, never as current readings. Numeric scenarios
 require explicit capability metadata plus a complete, finite, non-truncated
 sample; a declared example can supply that sample but cannot grant capabilities.
-The Button Builder defaults numeric display to `number`, or `integer` for
-integer-only resolvers, when those modes are declared. The Binding editor starts
-new selections as received. An empty `integer_format` means the resolver
+Both editors default numeric display to `number`, or `integer` for
+integer-only resolvers, when those modes are declared; other values start as
+received. An empty `integer_format` means the resolver
 already emits whole numbers and receives no formatting parameter. Raw-only
 numeric values retain their native output; duration syntax is not printf syntax.
 Explicit display choices are preserved. Authoring kinds are `integer`, `number`,
@@ -1899,6 +1969,14 @@ acquisition work before restoring focus.
 The separate Binding Reference dialog (`portal_binding_help.js`, markup in `_binding_help.html`) lists
 guides and the registered schemes by category, searches scheme names, keys,
 descriptions, examples, and format codes, and offers Copy and Insert actions.
+It also loads the shared, cached `/api/info?catalog=1` response and lists each
+`list_sources` entry under Collections. Collection pages and search results use
+the source descriptors for tokens and item field types, optionality, and
+descriptions, with `[item:field]` actions kept separate from scalar scheme metadata.
+The Binding editor's On-device bindings search also uses these descriptors
+to offer collection-qualified item fields through the existing catalog picker.
+These results generate `[item:field]`, not collection source tokens, and are
+labelled for List rows and item actions only.
 Insert targets the text field next to the `fx` hint or `?` button that opened
 the dialog, inserting at the cursor when that field had focus and appending
 otherwise. Host profile tests require every registered scheme to document all
@@ -2642,6 +2720,33 @@ action editor advertises Alarm Control, Loop Tone, and Loop MP3 in Alarm while
 regular sound playback remains in Audio. Catalog-driven MP3 fields reuse the
 sound library and retain missing saved file names.
 
+### Coffee Scale brew history
+
+`POST /api/scale/tare` and `POST /api/scale/calibrate` return HTTP 202 with
+`accepted: true` and an `operation_id` when admitted. Calibration accepts
+`known_weight_g` in a JSON body. Busy, unavailable, or persistence-pending
+requests return HTTP 409. `GET /api/scale?operation_id=<id>` returns the
+correlated `pending`, `sampling`, `persisting`, `succeeded`, or `failed`
+state and an error string. Unknown or expired IDs return HTTP 404. Success
+includes persistence; a newer update to the measured field can supersede an
+operation. The Scale fragment polls its own ID until a terminal state.
+
+`GET /api/brews` returns summary records with `count` equal to the number
+emitted and `skipped` for unreadable or invalid records. Series remain available
+from `GET /api/brews?id=<id>`. `POST /api/brews/import` returns `imported`,
+`invalid`, and `failed` counts. A partial import returns HTTP 207 with
+`ok: false`; a complete import returns HTTP 200 with `ok: true`. Each record
+reserves its ID before publishing its verified file; a failed commit may leave
+an ID gap but does not publish an incomplete record. Retry only failed records.
+Retention cleanup failure does not undo a successfully saved brew.
+
+Template uploads use guarded atomic replacement and a synchronized registry
+swap. Deletion removes the file before publishing the replacement registry.
+Neither operation resets a running brew; it retains its original snapshot.
+A storage or cleanup failure returns an error and leaves the current registry
+unchanged. If only backup cleanup failed after replacement, the saved change
+can appear after restart; retry the operation after repairing storage.
+
 ### Configuration Management
 
 #### `GET /api/config`
@@ -3172,6 +3277,10 @@ Save new configuration. Device reboots after successful save.
 
 **Notes:**
 - Only fields present in request are updated
+- Coffee Scale `scale_cal_factor` and `scale_offset` are strings shorter than
+  32 bytes. The factor must be finite and nonzero; the offset must be a signed
+  32-bit integer. `scale_smoothing` accepts an integer or single-digit string
+  from 0 to 2. Invalid values return HTTP 400 before configuration is changed.
 - `audio_idle_mute` defaults to true and keeps the amplifier quiet between
   sounds. False keeps it enabled for lower feedback latency, but idle hiss may
   return. `audio_wake_delay_ms` accepts an integer or integer string from 0 to
@@ -4099,11 +4208,47 @@ Returns saved device-level pad and button overrides and the board-selected firmw
 
 #### `POST /api/component/button-defaults/config`
 
-Replace saved device-level pad and button overrides on the selected storage backend.
+Replace only saved button surface, label/icon, and shadow overrides on the selected storage backend.
 
-- **Body:** JSON object with any subset of the override fields listed above. Do not include read-only metadata; send `{}` to clear all device overrides. Invalid typography values are rejected before writing.
-- **Response:** `{"ok": true}` on success; JSON error on failure.
-- Appearance changes rebuild pad caches immediately. Typography changes require reboot and retain the current active font owner until then. The portal exposes both typography controls in Button Defaults, including a preserved unavailable-font selection.
+- **Body:** JSON object with the endpoint's owned override fields. Omitted owned fields are cleared; `{}` clears only button defaults. Fields owned by other sections are preserved.
+- **Response:** `{"success":true}` on success; JSON error on failure.
+- `GET/POST /api/component/pad-defaults/config` owns `default_pad_bg_color`, `button_spacing_px`, `pixel_shift_distance_px`, and `pad_inset_{top,right,bottom,left}_px`.
+- `GET/POST /api/component/fonts/config` owns `default_font` and `base_text_size`.
+- All three GET routes return the combined saved overrides, `firmware_defaults`, and `typography_status`.
+- Appearance changes rebuild pad caches immediately. Typography changes require reboot and retain the current active font owner until then. **Display > Fonts and typography** preserves unavailable-font selections.
+
+### Named colors API
+
+`GET/POST /api/component/named-colors/config` requires `HAS_DISPLAY` and uses the
+normal portal authentication. GET returns a name-to-color JSON object; POST
+replaces it, and `{}` clears the palette:
+
+```json
+{"media-bg":"#263238","warning":"#EF4444"}
+```
+
+Names contain 1-24 lowercase ASCII letters, digits, `_`, or `-`. Up to 32 entries
+are accepted, each with a literal `#RRGGBB` value; aliases and dynamic definitions
+are not supported. POST accepts at most 4096 bytes and returns
+`{"success":true}` or an explicit error. Definitions persist atomically at
+`/config/named_colors.json` through `StorageMutationGuard`.
+
+The `[color:name]` binding resolves against a bounded PSRAM table (33 bytes per
+entry, at most 1056 bytes). Lookup copies one value under a short spinlock;
+publication swaps the table under the same lock and frees the old table outside
+it. No filesystem access, allocation, or background task is added to rendering.
+Request bodies, bounded JSON pools, and runtime entries use strict PSRAM
+allocations with no internal-heap fallback. Small request/control objects still
+use the portal's normal allocation path. Resource failures leave the previous
+palette intact.
+
+Saved pad caches keep references. Existing button/pad color polling and widget
+ticks pick up edits during their normal refresh, including on other cached pads
+when shown. Missing names resolve to `#FF00FF`; deletion needs no consumer scan.
+Portal pickers show a warning for missing names, keep local literals/bindings and
+reset behavior, and disable references longer than the destination field allows.
+Literal-only widget fields are unchanged. Device exports include `named_colors`;
+pad exports/imports preserve only their reference strings.
 
 ---
 
@@ -4316,16 +4461,19 @@ Delete a specific icon file from `/icons/`.
 
 ### Font File API
 
-The `fonts` component belongs to category `pads`. Its fragment, JavaScript
-chunk, and API routes are gated by `HAS_TTF_FONTS`; detected runtime PSRAM also
-controls availability. The component is aggregated in `portal_components.cpp`,
-the fragment is served through the generated asset registry, and
-`portal_fonts.js` initializes it through the existing shell. Configured portal
+The `fonts` component belongs to category `display`. Its **Fonts and typography**
+fragment and scoped typography config API require `HAS_DISPLAY`; font library
+controls, `portal_fonts.js`, and file API routes require `HAS_TTF_FONTS`.
+Detected runtime PSRAM also controls font-file availability. The component is
+aggregated in `portal_components.cpp`, and the fragment is served through the
+generated asset registry. Configured portal
 authentication and OPTIONS registration apply to all routes.
 
-The fragment heading is **TTF Fonts**. Format and pad-style notes precede a
-Music Library-style catalog and responsive upload row, with the required font
-ID field and byte-transfer progress retained.
+The fragment combines device typography selection and its own Save changes
+button with a separate font library card. Format and pad-style notes accompany
+the catalog and responsive upload row, with the required font ID field and
+byte-transfer progress retained. Uploading refreshes the selection list without
+selecting the uploaded font.
 
 | Method | Route | Response |
 |--------|-------|----------|
@@ -4450,10 +4598,27 @@ the Pads page section above.
 
 Recipes may declare a `provision` object for configuration that accompanies their
 buttons. `${parameter}` templates expand recursively throughout this object.
-The reserved `${target_pad}` value resolves to the selected pad's screen ID,
+For partial recipes, the reserved `${target_pad}` value resolves to the selected pad's screen ID,
 such as `pad_6`; it cannot be declared as a user parameter. Optional `requires`
 values are `display`, `mqtt`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
 uses `/api/info`'s `has_alarm`, derived from `ALARM_ENABLED`.
+Optional `device_classes` restricts either recipe mode to a nonempty allowlist
+of `/api/info`'s existing `device_class_slug` values; the shared installer contains
+no device-class-specific branches.
+
+An omitted `mode` or `mode: "partial"` retains the existing `layout.buttons`
+contract. `mode: "full"` instead requires a nonempty `pads` array of
+`{"id":"details","config":{...}}` entries and prohibits `layout` and
+`provision.pad`. Configs are complete native grid-pad payloads, including Main
+and Overlay, not destination patches. Local IDs use lowercase letters, digits,
+and underscores, beginning with a letter. `${pad_details}` resolves to that
+entry's selected screen ID throughout the recipe. Full recipes reserve all
+`pad_*` parameter IDs and require distinct destinations. Normal pad action
+validation and icon preparation/persistence remain authoritative; there is no
+new pad-saving endpoint or firmware ABI.
+Destination selectors initially map declaration order to Pad 1 onward, leaving
+entries beyond the device's pad limit unselected. Users can change the mapping;
+the complete replacement confirmation is still required.
 
 An optional recipe-level `fonts` array declares downloadable static TrueType
 fonts. Each entry needs a unique lowercase `name` (1-31 letters, digits,
@@ -4480,7 +4645,12 @@ downloads omit credentials. The device's existing font validation remains in
 effect. Font names are assumed to identify stable content: recipes do not
 compare hashes or replace installed fonts. A font failure stops installation
 before pad or component changes; fonts uploaded before a later failure remain
-available for retry. Use trusted sources and observe each font's license.
+available for retry. In full mode fonts precede shared components and pad saves.
+Use trusted sources and observe each font's license.
+After a successful partial or full installation, a font upload or a change to
+the `fonts` component's `default_font` or `base_text_size` raises the existing
+pending-reboot banner. Reusing an installed font with unchanged typography does
+not raise it. Only the user's reboot action restarts the device.
 
 An optional nonempty `confirmation` string prompts before installation. Optional
 `post_install` metadata contains a nonempty `message` and a `links` array of
@@ -4512,17 +4682,30 @@ only after the entire installation succeeds.
 ```
 
 The portal reads each component's existing configuration, then recursively merges
-the declared object. Arrays are replaced by the recipe value. Pad provisioning is
+the declared object. Arrays are replaced by the recipe value. Partial pad provisioning is
 intentionally limited to named bindings: a missing name is added, an identical
 name/value pair is accepted, and an existing name with a different value rejects
 the installation. This prevents a recipe from silently changing data sources used
 by existing buttons.
 
-Icons and the pad are saved before any component configuration is written. Each
+`provision.components["named-colors"]` uses the existing palette endpoint. The
+merged palette preserves unrelated entries and must fit the normal 32-entry
+limit. Conflicting definitions are listed before confirmation; accepted recipe
+values replace the shared definitions without automatic renaming.
+
+For partial recipes, icons and the pad are saved before any component configuration is written. Each
 component is then read, merged, and saved in sequence. Installation is not atomic
 across the pad and components: a later failure can leave the pad and earlier
 components installed. The portal reports incomplete setup and refreshes the pad
 instead of displaying successful-installation instructions.
+
+Full recipes preflight destination mappings, grids, layer occupancy, combined
+button limits, operation envelopes, and component availability. They confirm
+complete-pad replacement, install fonts, write merged shared components, and
+prepare/save pads sequentially in declaration order. Failures report the step
+and retain completed changes. Reapplication with the same destinations replaces
+pads rather than appending. No transaction, rollback, journal, or recipe-wide OTA
+lock is added; existing per-write storage/OTA protections remain in effect.
 
 The Alarm Clock sample replaces Alarm 1's `on_ring` and `on_stop` arrays after
 confirmation and sets `enabled` to `false`. It preserves the time, weekdays,

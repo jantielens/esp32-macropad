@@ -1170,6 +1170,71 @@ TEST_F(SparklineWidget, GaugeDestroyCancelsNeedleAnimationBeforeStateReuse) {
     lv_anim_delete(gauge, gauge_needle_anim_cb);
 }
 
+TEST_F(SparklineWidget, GaugeTargetVisibilityDoesNotHideReadingsAndRecovers) {
+    lv_obj_t* region = button_content_region(tile, {0, 0, 240, 180}, 0, 0);
+    WidgetConfig config{};
+    WidgetState state{};
+    ScreenButtonConfig button{};
+    PadRect rect{0, 0, 240, 180};
+    UIScaleInfo scale = pad_get_scale_info();
+    JsonDocument document;
+    document["widget_gauge_marker_value"] = "50";
+    document["widget_gauge_marker_zone_deg"] = 20;
+    document["widget_gauge_marker_visible"] = "[test:guidance]";
+    gauge_parse(document.as<JsonObject>(), config.data);
+    gauge_create(region, &config, &button, &rect, &scale, &state);
+    gauge_update(region, &config, &state, "30");
+    auto* gauge = reinterpret_cast<GaugeState*>(state.data);
+    bindings["[test:guidance]"] = "1";
+    gauge_tick(region, &config, &state);
+    ASSERT_NE(gauge->marker_ticks[0], nullptr);
+    ASSERT_NE(gauge->marker_zones[0], nullptr);
+    EXPECT_FALSE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    for (const char* hidden_value : {"0", "nan", "---"}) {
+        bindings["[test:guidance]"] = hidden_value;
+        gauge_tick(region, &config, &state);
+        EXPECT_TRUE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+        EXPECT_TRUE(lv_obj_has_flag(gauge->marker_zones[0], LV_OBJ_FLAG_HIDDEN));
+        EXPECT_FALSE(lv_obj_has_flag(gauge->arc_bg, LV_OBJ_FLAG_HIDDEN));
+    }
+    bindings["[test:guidance]"] = "1";
+    gauge_tick(region, &config, &state);
+    EXPECT_FALSE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    EXPECT_FALSE(lv_obj_has_flag(gauge->marker_zones[0], LV_OBJ_FLAG_HIDDEN));
+    auto* settings = reinterpret_cast<GaugeConfig*>(config.data);
+    strlcpy(settings->marker_value, "[test:target]", sizeof(settings->marker_value));
+    bindings["[test:guidance]"] = "0";
+    bindings["[test:target]"] = "75";
+    gauge_tick(region, &config, &state);
+    EXPECT_TRUE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    bindings["[test:guidance]"] = "1";
+    bindings.erase("[test:target]");
+    gauge_tick(region, &config, &state);
+    EXPECT_TRUE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    bindings["[test:target]"] = "25";
+    gauge_tick(region, &config, &state);
+    EXPECT_FALSE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    document.remove("widget_gauge_marker_visible");
+    gauge_parse(document.as<JsonObject>(), config.data);
+    bindings["[test:guidance]"] = "0";
+    gauge_tick(region, &config, &state);
+    EXPECT_FALSE(lv_obj_has_flag(gauge->marker_ticks[0], LV_OBJ_FLAG_HIDDEN));
+    gauge_destroy(&state);
+    lv_obj_delete(region);
+}
+
+TEST_F(SparklineWidget, GaugeRejectsTruncatedAndInvalidTargetVisibility) {
+    JsonDocument document;
+    for (const char* value : {"", "nan", "1oops", "[expr:1234567890123456789012345678901234567890]"}) {
+        document["widget_gauge_marker_visible"] = value;
+        EXPECT_NE(gauge_validate(document.as<JsonObject>()), nullptr);
+    }
+    for (const char* value : {"0", "-1", "[brew:stage_flow_guidance_active]"}) {
+        document["widget_gauge_marker_visible"] = value;
+        EXPECT_EQ(gauge_validate(document.as<JsonObject>()), nullptr);
+    }
+}
+
 TEST_F(SparklineWidget, GaugeResizeReusesTicksAndKeepsCaptionInsideRegion) {
     lv_obj_t* region = button_content_region(tile, {0, 0, 240, 180}, 0, 0);
     WidgetConfig config{};

@@ -112,8 +112,8 @@ flash when migrating from the corresponding non-extension partition table.
 
 The Inkplate 6FLICK Interactive `huge_app_ext` scheme has a 3.5625 MiB app
 partition, 280 KiB LittleFS volume (SPIFFS subtype), and 40 KiB `extensions`
-partition for
-one 32 KiB ELF. Re-run `./tools/install-custom-partitions.sh` on an existing
+partition retained for layout compatibility but unused by its firmware.
+Re-run `./tools/install-custom-partitions.sh` on an existing
 development machine to update the board's maximum app size. Back up stored
 files before flashing the new partition table over serial. The smaller LittleFS
 volume does not preserve files from the old layout; restore them after flashing.

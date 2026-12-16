@@ -9,7 +9,8 @@ while pad and button settings let you customize individual parts of the layout.
 
 ## Choose the level to change
 
-Set shared appearance under **Pads > Pad and Button Defaults**.
+Set shared background and layout under **Pads > Pad defaults**, and shared
+button surfaces, labels, icons, and shadows under **Pads > Button defaults**.
 A button's explicit field overrides device defaults, which override firmware
 defaults. Pad backgrounds have their own pad override and device default.
 Use the reset link beside an overridden field to inherit again.
@@ -20,7 +21,9 @@ device typography. Appearance changes apply to inheriting pads live; device
 font/base-size changes require reboot. Manage files in [Fonts](../media/fonts.md).
 Template pads fill buttons/bindings, not a second appearance cascade.
 
-Select **Save Pad and Button Defaults** to persist shared changes. Changes that
+Select **Save changes** in the section you edited. Saving one section does not
+change the others. Manage device typography under **Display > Fonts and typography**.
+Changes that
 affect icon sizing can regenerate images and save multiple pads. The progress
 dialog shows the current pad and preparation, upload, and save stages; wait for
 it to finish before editing or navigating. If regeneration fails after defaults
@@ -54,7 +57,7 @@ After a pad is saved, its retained source can regenerate icons offline when you
 resize or copy buttons. Material Symbols follow the button's text color by
 default; Noto emoji and local images keep their original colors. Set **Material
 icon color** to a color or binding to change a Material icon independently.
-You can set a device-wide default under **Pads > Pad and Button Defaults** or
+You can set a device-wide default under **Pads > Button defaults** or
 override it on a button. Use `auto` to follow the button text color.
 Generated icons center
 their visible artwork without resizing it; the retained source is unchanged.
@@ -82,7 +85,7 @@ can constrain the padding too.
 It follows every icon position and UI offset, does not intercept touch, and
 disappears when the icon or button is hidden or removed.
 
-Set shared padding and a background under **Pads > Pad and Button Defaults**,
+Set shared padding and a background under **Pads > Button defaults**,
 or override them on a button. Setting padding to 0 overrides a shared default.
 Existing saved defaults and button overrides remain in effect.
 Removing an icon leaves no circle; its badge settings remain available when
@@ -179,6 +182,52 @@ UI offset is `x;y` pixels, for example `20;-10`.
 Button shadow can inherit/enable/disable; type and sizing are device-wide.
 Grid spacing, edge insets, and burn-in movement are device-wide layout settings.
 Do not use pad-local named bindings in a shared device background default.
+
+## Reuse named colors
+
+Named colors are device-wide references, not presets that copy a hex value.
+Use them when several pads, buttons, or widgets should share the same color.
+
+1. Open **Pads > Named colors** and select **Add color**.
+2. Enter a name such as `media-bg` and choose a literal color.
+3. Select **Save named colors**.
+4. Open a supported color picker, select the name under **Named colors**, and
+   choose **Apply**. Save the pad or defaults section you edited.
+
+Changing the definition updates references on the next normal display binding
+refresh, without a reboot. Other pads use the new color when shown. The current
+portal session reloads definitions when you open the editor or defaults, and
+updates swatches when you save the palette. Other browser tabs need a reload.
+
+Names use 1-24 lowercase letters, digits, `_`, or `-`; up to 32 colors can be
+saved. Names are fixed after saving. Definitions accept `#RRGGBB` literals only.
+For raw configuration or a nested expression, reference a color with
+`[color:media-bg]`. For example:
+
+```text
+[expr:[health:cpu] > 80 ? [color:warning] : [color:media-bg]]
+```
+
+Button and pad background colors support references, as do widget color fields
+that already accept bindings, such as gauge arcs and sparkline lines. Literal-only
+fields, including slider/toggle colors and rocker indicators, remain literal-only.
+Short fields disable names whose references do not fit; waveform colors allow
+names up to three characters. Existing field buffers are not enlarged.
+
+Choose a literal or dynamic binding to replace a reference, or reset an override
+to inherit again. Deleting a definition does not rewrite consumers: missing names
+display bright magenta (`#FF00FF`), and the picker shows a warning. Pad import
+keeps references without importing definitions; recreate the names on the target
+device. Device configuration export includes the palette.
+
+An AI assistant connected through MCP can read and replace the palette using
+`get_component_config` and `set_component_config` with component `named-colors`.
+Read the current palette before changing it: writes replace all definitions,
+so keep any names that should remain available. The assistant can then use
+`[color:media-bg]` in supported pad, button, and widget color fields.
+
+Palette storage and parsing use PSRAM without an internal-memory fallback.
+If PSRAM or persistent storage is unavailable, saving reports an error.
 
 ## Set a pad background image
 

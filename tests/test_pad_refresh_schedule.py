@@ -24,11 +24,15 @@ builder_source = (root / "src/app/screens/pad_tile_builder.cpp").read_text()
 fade_start = builder_source.index("static bool button_overlay_uses_fade(")
 fade_end = builder_source.index("\nstatic bool button_shadow_enabled(", fade_start)
 fade_helper = builder_source[fade_start:fade_end]
+clear_start = builder_source.index("void PadScreen::clearTiles()")
+clear_end = builder_source.index("\nvoid PadScreen::buildTiles()", clear_start)
+clear_tiles = builder_source[clear_start:clear_end]
 
 harness = r'''
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <sys/time.h>
 #define HAS_MQTT 1
 #define HAS_DISPLAY 1
@@ -47,10 +51,18 @@ enum BtnState { BTN_STATE_ENABLED, BTN_STATE_DISABLED, BTN_STATE_HIDDEN };
 constexpr unsigned LV_OBJ_FLAG_HIDDEN = 1;
 constexpr unsigned LV_STATE_DISABLED = 2;
 constexpr unsigned LV_STATE_USER_1 = 4;
-struct lv_obj_t { unsigned flags = 0; unsigned states = 0; };
+struct lv_obj_t {
+    unsigned flags = 0;
+    unsigned states = 0;
+    bool deleted = false;
+    lv_obj_t* child = nullptr;
+};
 static bool lv_obj_has_flag(lv_obj_t* obj, unsigned flag) { return obj->flags & flag; }
 static bool lv_obj_has_state(lv_obj_t* obj, unsigned state) { return obj->states & state; }
-static void lv_obj_clear_flag(lv_obj_t* obj, unsigned flag) { obj->flags &= ~flag; }
+static void lv_obj_clear_flag(lv_obj_t* obj, unsigned flag) {
+    assert(!obj->deleted);
+    obj->flags &= ~flag;
+}
 static void lv_obj_add_flag(lv_obj_t* obj, unsigned flag) { obj->flags |= flag; }
 static void lv_obj_clear_state(lv_obj_t* obj, unsigned state) { obj->states &= ~state; }
 static void lv_obj_add_state(lv_obj_t* obj, unsigned state) { obj->states |= state; }
@@ -60,8 +72,12 @@ struct WidgetType {
     void (*onShow)(WidgetState*);
     void (*onHide)(WidgetState*);
     const char* name = "";
+    void (*destroyUI)(WidgetState*) = nullptr;
+    void (*releaseConfig)(void*) = nullptr;
 };
 struct lv_timer_t { bool deleted = false; };
+constexpr int IMAGE_SLOT_INVALID = -1;
+constexpr int LOCAL_IMAGE_SLOT_INVALID = -1;
 struct ButtonTile {
     lv_obj_t* obj;
     const WidgetType* widget_type;
@@ -69,8 +85,30 @@ struct ButtonTile {
     lv_obj_t* tap_overlay = nullptr;
     lv_timer_t* tap_flash_timer = nullptr;
     lv_obj_t* shadow = nullptr;
-    struct { const char* type = ""; } widget_cfg = {};
+    struct { const char* type = ""; void* data = nullptr; } widget_cfg = {};
+    bool icon_is_mono = false;
+    unsigned labelColorOverride = 0;
+    lv_obj_t* bg_image = nullptr;
+    lv_obj_t* local_bg_image = nullptr;
+    int image_slot = IMAGE_SLOT_INVALID;
+    int local_image_slot = LOCAL_IMAGE_SLOT_INVALID;
+    int local_image_pending_slot = LOCAL_IMAGE_SLOT_INVALID;
+    char* image_url_template = nullptr;
+    char local_image_template[8] = {};
+    char local_image_path[8] = {};
+    struct { const void* data; } local_img_dsc = {}, img_dsc = {};
 };
+static void lv_obj_delete(lv_obj_t* object) {
+    assert(!object->deleted);
+    if (object->child) lv_obj_delete(object->child);
+    object->deleted = true;
+}
+static void lv_image_set_src(lv_obj_t*, const void*) {}
+static unsigned image_cancels = 0, local_image_cancels = 0;
+static void image_fetch_cancel(int slot) { assert(slot >= 0); ++image_cancels; }
+static void local_image_loader_cancel(int slot) { assert(slot >= 0); ++local_image_cancels; }
+static void pad_config_release(const void*) {}
+static void icon_store_collect_retired(uint8_t) {}
 enum lv_event_code_t { LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST };
 struct lv_event_t { void* user_data; void* param; };
 static void* lv_event_get_user_data(lv_event_t* event) { return event->user_data; }
@@ -123,7 +161,19 @@ struct PadScreen {
     bool tilesBuilt = false;
     uint32_t cachedGeneration = 0;
     uint8_t tileCount = 0;
-    ButtonTile tiles[4]{};
+    ButtonTile tile_storage[4]{};
+    ButtonTile* tiles = tile_storage;
+    lv_obj_t* configError = nullptr;
+    lv_obj_t* navigationFocus = nullptr;
+    void* padActions = nullptr;
+    const void* actionConfig = nullptr;
+    uint8_t padActionCount = 0, mainButtonCount = 0, pageIndex = 0;
+    uint16_t bindingCount = 0, colorBindingCount = 0;
+    uint16_t numberBindingCount = 0, btnStateBindingCount = 0;
+    struct { void clear() {} } fontCache;
+    void destroyOverlayInputShield() {}
+    void clearPadActionOverlay() {}
+    void clearTiles();
     uint64_t lastPassiveBindingSlot = UINT64_MAX;
     uint64_t lastTimeBindingMinute = UINT64_MAX;
     bool clockWasSynced = false;
@@ -160,8 +210,39 @@ harness += poll
 harness += apply_state
 harness += fade_helper
 harness += press_feedback
+harness += clear_tiles
 harness += r'''
 int main() {
+    // Rebuilding an overlay-backed slot as a native button must not reuse
+    // its deleted overlay or carry its old label/icon overrides forward.
+    PadScreen editing;
+    lv_obj_t old_overlay, old_button;
+    old_button.child = &old_overlay;
+    editing.tileCount = 1;
+    editing.tiles[0].obj = &old_button;
+    editing.tiles[0].tap_overlay = &old_overlay;
+    editing.tiles[0].icon_is_mono = true;
+    editing.tiles[0].labelColorOverride = 7;
+    editing.tiles[0].image_slot = 2;
+    editing.tiles[0].local_image_slot = 3;
+    editing.tiles[0].local_image_pending_slot = 4;
+    editing.clearTiles();
+    assert(old_button.deleted && old_overlay.deleted);
+    assert(image_cancels == 1 && local_image_cancels == 2);
+    assert(editing.tiles[0].image_slot == IMAGE_SLOT_INVALID);
+    assert(editing.tiles[0].local_image_slot == LOCAL_IMAGE_SLOT_INVALID);
+    assert(editing.tiles[0].local_image_pending_slot == LOCAL_IMAGE_SLOT_INVALID);
+    assert(!editing.tiles[0].icon_is_mono && !editing.tiles[0].labelColorOverride);
+    lv_obj_t native_button;
+    editing.tiles[0].obj = &native_button;
+    editing.tileCount = 1;
+    lv_event_code_t rebuilt_feedback = LV_EVENT_PRESSED;
+    lv_event_t rebuilt_event{&editing.tiles[0], &rebuilt_feedback};
+    PadScreen::onWidgetPressFeedback(&rebuilt_event);
+    assert(flashes == 0);
+    editing.clearTiles();
+    assert(image_cancels == 1 && local_image_cancels == 2);
+
     lv_obj_t button;
     lv_obj_t overlay;
     overlay.flags = LV_OBJ_FLAG_HIDDEN;
@@ -318,4 +399,4 @@ with tempfile.TemporaryDirectory() as directory:
                         f"-DDISPLAY_BINDING_REFRESH_INTERVAL_MS={interval}",
                         str(test_source), "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
-print("PASS: pad refresh scheduling, widget re-enable lifecycle, and held-button overlay feedback")
+print("PASS: pad refresh scheduling, button teardown/reuse, widget re-enable lifecycle, and held-button overlay feedback")

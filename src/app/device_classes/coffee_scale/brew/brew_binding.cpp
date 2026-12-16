@@ -4,13 +4,14 @@
 #if HAS_DISPLAY && HAS_SCALE
 
 #include "binding_template.h"
+#include "binding_value.h"
+#include "../coffee_binding_format.h"
+#include "../scale_hal.h"
 #include "brew_manager.h"
-#include "brew_templates.h"
 #include "log_manager.h"
 
 #include <string.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <stdarg.h>
 
 #define TAG "BrewBind"
@@ -18,11 +19,7 @@
 // ============================================================================
 // Bounded JSON accumulation helper
 // ============================================================================
-// Appends a formatted fragment at buf[pos], advancing pos by the number of
-// bytes actually written (never past len). snprintf returns the would-be
-// length, so adding it unclamped lets pos run past the buffer end and makes
-// the subsequent (len - pos) underflow into a huge size_t — an OOB write.
-// This clamps every accumulation site instead.
+// A position equal to len marks an output that did not fit.
 static inline void append_snprintf(char* buf, size_t len, size_t& pos,
                                    const char* fmt, ...) {
     if (pos >= len) return;
@@ -30,11 +27,23 @@ static inline void append_snprintf(char* buf, size_t len, size_t& pos,
     va_start(ap, fmt);
     int n = vsnprintf(buf + pos, len - pos, fmt, ap);
     va_end(ap);
-    if (n <= 0) return;
+    if (n < 0) { pos = len; return; }
     size_t avail = len - pos;
     pos += ((size_t)n < avail) ? (size_t)n : avail;
 }
 
+static void append_json_string(char* buf, size_t len, size_t& pos, const char* text) {
+    append_snprintf(buf, len, pos, "\"");
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p && pos < len; ++p) {
+        if (*p == '"' || *p == '\\')
+            append_snprintf(buf, len, pos, "\\%c", *p);
+        else if (*p < 0x20)
+            append_snprintf(buf, len, pos, "\\u%04x", static_cast<unsigned>(*p));
+        else
+            append_snprintf(buf, len, pos, "%c", *p);
+    }
+    append_snprintf(buf, len, pos, "\"");
+}
 
 // ============================================================================
 // Parse params: "key" or "key;format"
@@ -65,13 +74,16 @@ static void parse_brew_params(const char* params,
 
 static bool format_float(const char* fmt, const char* default_fmt,
                          float value, char* out, size_t out_len) {
-    snprintf(out, out_len, fmt[0] ? fmt : default_fmt, value);
+    if (fmt[0]) coffee_binding_format_float(value, fmt, out, out_len);
+    else snprintf(out, out_len, default_fmt, value);
     return true;
 }
 
 static bool format_uint(const char* fmt, const char* default_fmt,
                         unsigned value, char* out, size_t out_len) {
-    snprintf(out, out_len, fmt[0] ? fmt : default_fmt, value);
+    char raw[32];
+    snprintf(raw, sizeof(raw), default_fmt, value);
+    binding_value_format(raw, fmt, out, out_len);
     return true;
 }
 
@@ -81,112 +93,128 @@ static bool format_uint(const char* fmt, const char* default_fmt,
 
 static bool lookup_value(const char* key, const char* fmt,
                          char* out, size_t out_len) {
-    if (strcmp(key, "weight") == 0)
-        return format_float(fmt, "%.1f", brew_get_weight(), out, out_len);
-    if (strcmp(key, "flow_rate") == 0)
-        return format_float(fmt, "%.1f", brew_get_flow_rate(), out, out_len);
+    BrewStatusSnapshot state;
+    brew_status_snapshot(state);
     if (strcmp(key, "timer_ms") == 0)
-        return format_uint(fmt, "%u", (unsigned)brew_get_timer_ms(), out, out_len);
+        return format_uint(fmt, "%u", (unsigned)state.timer_ms, out, out_len);
     if (strcmp(key, "stage") == 0) {
-        strlcpy(out, brew_get_stage_name(), out_len);
+        binding_value_format(state.stage_name, fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "active") == 0) {
-        strlcpy(out, brew_is_active() ? "1" : "0", out_len);
+        binding_value_format(state.phase == BREW_ACTIVE ? "1" : "0", fmt, out, out_len);
+        return true;
+    }
+    if (strcmp(key, "save_status") == 0) {
+        binding_value_format(brew_save_status(), fmt, out, out_len);
+        return true;
+    }
+    if (strcmp(key, "error") == 0) {
+        binding_value_format(state.error, fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "template") == 0) {
-        const char* name = brew_get_template_name();
-        strlcpy(out, name[0] ? name : "Idle", out_len);
+        const char* name = state.template_name;
+        binding_value_format(name[0] ? name : "Idle", fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "dose") == 0)
-        return format_float(fmt, "%.1f", brew_get_dose_weight(), out, out_len);
+        return format_float(fmt, "%.1f", state.dose_weight, out, out_len);
     if (strcmp(key, "water") == 0)
-        return format_float(fmt, "%.1f", brew_get_water_weight(), out, out_len);
+        return format_float(fmt, "%.1f", state.water_weight, out, out_len);
     if (strcmp(key, "ratio") == 0) {
-        float dose = brew_get_dose_weight();
-        if (dose <= 0.0f) {
-            strlcpy(out, "---", out_len);
-            return true;
-        }
-        return format_float(fmt, "%.1f", brew_get_water_weight() / dose, out, out_len);
+        float dose = state.dose_weight;
+        if (dose <= 0.0f) return false;
+        return format_float(fmt, "%.1f", state.water_weight / dose, out, out_len);
     }
     if (strcmp(key, "instruction") == 0) {
-        const char* instr = brew_get_instruction();
+        const char* instr = state.instruction;
         if (!instr[0]) return false;  // empty → binding returns fallback via pipe
         // Instruction text may contain inner bindings like [brew:stage_weight_target],
         // so resolve them before returning.
         return binding_template_resolve_status(instr, out, out_len) == BINDING_RESOLVER_RESOLVED;
     }
     if (strcmp(key, "next_label") == 0) {
-        strlcpy(out, brew_get_next_label(), out_len);
+        binding_value_format(state.next_label, fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "advance_state") == 0) {
-        strlcpy(out, brew_get_advance_state(), out_len);
+        binding_value_format(state.automatic ? "automatic" : "action", fmt, out, out_len);
         return true;
     }
     if (strcmp(key, "stage_status") == 0) {
-        brew_format_stage_status(out, out_len);
+        strlcpy(out, state.stage_status, out_len);
         return out[0] != '\0';
     }
     // ---- stage_weight_* ----
     if (strcmp(key, "stage_weight_target") == 0)
-        return format_float(fmt, "%.0f", brew_get_stage_weight_target(), out, out_len);
-    if (strcmp(key, "stage_weight_current") == 0)
-        return format_float(fmt, "%.1f", brew_get_weight(), out, out_len);
+        return format_float(fmt, "%.0f", state.stage_weight_target, out, out_len);
     if (strcmp(key, "stage_weight_remaining") == 0)
-        return format_float(fmt, "%.0f", brew_get_stage_weight_remaining(), out, out_len);
+        return format_float(fmt, "%.0f", state.stage_weight_remaining, out, out_len);
+    if (strcmp(key, "stage_weight_start") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_start, out, out_len);
+    if (strcmp(key, "stage_weight_added") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_added, out, out_len);
+    if (strcmp(key, "stage_weight_amount") == 0)
+        return format_float(fmt, "%.1f", state.stage_weight_amount, out, out_len);
+    if (strcmp(key, "stage_flow_guidance_active") == 0) {
+        binding_value_format(state.stage_flow_guidance_active ? "1" : "0", fmt, out, out_len);
+        return true;
+    }
+    if (strcmp(key, "stage_transition") == 0) {
+        if (state.phase != BREW_ACTIVE) return false;
+        const char* transition = state.stage_transition == STAGE_AUTO_TIME ? "time" :
+                                 state.stage_transition == STAGE_AUTO_WEIGHT ? "weight" : "manual";
+        binding_value_format(transition, fmt, out, out_len);
+        return true;
+    }
     if (strcmp(key, "stage_weight_pct") == 0) {
-        float target = brew_get_stage_weight_target();
-        float pct = (target > 0.0f) ? (brew_get_weight() / target * 100.0f) : 0.0f;
+        float target = state.stage_weight_target;
+        float pct = (target > 0.0f) ? (scale_get_weight() / target * 100.0f) : 0.0f;
         return format_float(fmt, "%.0f", pct, out, out_len);
     }
     // ---- stage_time_* ----
     if (strcmp(key, "stage_time_target") == 0)
-        return format_uint(fmt, "%u", (unsigned)(brew_get_stage_time_target_ms() / 1000), out, out_len);
+        return format_uint(fmt, "%u", (unsigned)(state.stage_time_target_ms / 1000), out, out_len);
     if (strcmp(key, "stage_time_current") == 0)
-        return format_uint(fmt, "%u", (unsigned)(brew_get_stage_time_current_ms() / 1000), out, out_len);
+        return format_uint(fmt, "%u", (unsigned)(state.stage_time_current_ms / 1000), out, out_len);
     if (strcmp(key, "stage_time_remaining") == 0)
-        return format_uint(fmt, "%u", (unsigned)(brew_get_stage_time_remaining_ms() / 1000), out, out_len);
+        return format_uint(fmt, "%u", (unsigned)(state.stage_time_remaining_ms / 1000), out, out_len);
     if (strcmp(key, "stage_time_pct") == 0) {
-        uint32_t target_ms = brew_get_stage_time_target_ms();
-        float pct = (target_ms > 0) ? ((float)brew_get_stage_time_current_ms() / (float)target_ms * 100.0f) : 0.0f;
+        uint32_t target_ms = state.stage_time_target_ms;
+        float pct = (target_ms > 0) ? ((float)state.stage_time_current_ms / (float)target_ms * 100.0f) : 0.0f;
         return format_float(fmt, "%.0f", pct, out, out_len);
     }
     // ---- stage_flow_* ----
     if (strcmp(key, "stage_flow_target") == 0)
-        return format_float(fmt, "%.1f", brew_get_stage_flow_target(), out, out_len);
-    if (strcmp(key, "stage_flow_current") == 0)
-        return format_float(fmt, "%.1f", brew_get_flow_rate(), out, out_len);
+        return format_float(fmt, "%.1f", state.stage_flow_target, out, out_len);
     if (strcmp(key, "stage_flow_pct") == 0) {
-        float target = brew_get_stage_flow_target();
-        float pct = (target > 0.0f) ? (brew_get_flow_rate() / target * 100.0f) : 0.0f;
+        float target = state.stage_flow_target;
+        float pct = (target > 0.0f) ? (scale_get_flow_rate() / target * 100.0f) : 0.0f;
         return format_float(fmt, "%.0f", pct, out, out_len);
     }
     if (strcmp(key, "display_name") == 0) {
-        const char* dn = brew_get_display_name();
+        const char* dn = state.display_name;
         if (!dn[0]) return false;
-        strlcpy(out, dn, out_len);
+        binding_value_format(dn, fmt, out, out_len);
         return true;
     }
     // ---- stages_json — JSON array for indicators widget ----
     if (strcmp(key, "stages_json") == 0) {
-        uint8_t count = brew_get_stage_count();
+        uint8_t count = state.stage_count;
         if (count == 0) return false;  // no template → fallback via pipe
-        BrewPhase phase = brew_get_phase();
-        uint8_t cur = brew_get_stage_index();
+        BrewPhase phase = state.phase;
+        uint8_t cur = state.stage_index;
         // Build wrapped JSON for table widget with per-cell text colors and no header.
         // Active stage prefixed with "> ", others plain. Colors: green done, amber active, dim pending.
-        static const char k_prefix[] = "{\"show_header\":false,\"columns\":[{\"key\":\"s\",\"header\":\" \"}],\"rows\":[";
         size_t pos = 0;
-        size_t plen = sizeof(k_prefix) - 1;
-        if (plen < out_len) { memcpy(out, k_prefix, plen); pos = plen; }
-        for (uint8_t i = 0; i < count && pos < out_len - 1; i++) {
-            const BrewStage* s = brew_get_stage(i);
-            if (!s) continue;
-            if (i > 0 && pos < out_len - 1) out[pos++] = ',';
+        append_snprintf(out, out_len, pos, "{\"show_header\":false,\"columns\":[{\"key\":\"s\",\"header\":\" \"}],\"rows\":[");
+        bool first = true;
+        for (uint8_t i = 0; i < count && pos < out_len; i++) {
+            char stage_name[24];
+            if (!brew_stage_name_snapshot(state.generation, i, stage_name, sizeof(stage_name))) return false;
+            if (!first) append_snprintf(out, out_len, pos, ",");
+            first = false;
             const char* color;
             bool is_active = false;
             if (phase == BREW_DONE) {
@@ -203,30 +231,25 @@ static bool lookup_value(const char* key, const char* fmt,
             } else {
                 color = "#555555";
             }
-            if (is_active) {
-                append_snprintf(out, out_len, pos,
-                    "{\"s\":{\"text\":\"> %s\",\"color\":\"%s\"}}",
-                    s->name, color);
-            } else {
-                append_snprintf(out, out_len, pos,
-                    "{\"s\":{\"text\":\"%s\",\"color\":\"%s\"}}",
-                    s->name, color);
-            }
+            append_snprintf(out, out_len, pos, "{\"s\":{\"text\":");
+            char text[sizeof(stage_name) + 2];
+            snprintf(text, sizeof(text), "%s%s", is_active ? "> " : "", stage_name);
+            append_json_string(out, out_len, pos, text);
+            append_snprintf(out, out_len, pos, ",\"color\":\"%s\"}}", color);
         }
-        if (pos < out_len - 1) { out[pos++] = ']'; out[pos++] = '}'; }
-        if (pos < out_len) out[pos] = '\0';
-        else if (out_len > 0) out[out_len - 1] = '\0';
-        return true;
+        append_snprintf(out, out_len, pos, "]}");
+        return pos < out_len;
     }
     // ---- summary_json — JSON array for table widget ----
     if (strcmp(key, "summary_json") == 0) {
-        BrewPhase phase = brew_get_phase();
-        float dose  = brew_get_dose_weight();
-        float water = brew_get_water_weight();
+        BrewPhase phase = state.phase;
+        float dose  = state.dose_weight;
+        float water = state.water_weight;
         char timer_buf[16];
-        brew_format_timer(timer_buf, sizeof(timer_buf));
+        snprintf(timer_buf, sizeof(timer_buf), "%u:%02u",
+                 (unsigned)(state.timer_ms / 60000), (unsigned)((state.timer_ms / 1000) % 60));
         size_t pos = 0;
-        if (pos < out_len) out[pos++] = '[';
+        append_snprintf(out, out_len, pos, "[");
         // Dose
         {
             char val[16];
@@ -261,49 +284,19 @@ static bool lookup_value(const char* key, const char* fmt,
                 ",{\"label\":\"Time\",\"value\":\"%s\",\"unit\":\"\"}", val);
         }
         // Named captures
-        uint8_t cap_count = brew_get_capture_count();
+        uint8_t cap_count = state.capture_count;
         for (uint8_t i = 0; i < cap_count; i++) {
-            const BrewCapture* c = brew_get_capture(i);
-            if (!c) continue;
+            const BrewCapture* c = &state.captures[i];
             char val[16];
             snprintf(val, sizeof(val), "%.1f", c->value);
-            append_snprintf(out, out_len, pos,
-                ",{\"label\":\"%s\",\"value\":\"%s\",\"unit\":\"%s\"}",
-                c->label, val, c->unit);
+            append_snprintf(out, out_len, pos, ",{\"label\":");
+            append_json_string(out, out_len, pos, c->label);
+            append_snprintf(out, out_len, pos, ",\"value\":\"%s\",\"unit\":", val);
+            append_json_string(out, out_len, pos, c->unit);
+            append_snprintf(out, out_len, pos, "}");
         }
-        if (pos < out_len) out[pos++] = ']';
-        if (pos < out_len) out[pos] = '\0';
-        else if (out_len > 0) out[out_len - 1] = '\0';
-        return true;
-    }
-    // ---- template registry (indexed) ----
-    if (strcmp(key, "template_count") == 0)
-        return format_uint(fmt, "%u", brew_template_count(), out, out_len);
-    if (strncmp(key, "tpl_", 4) == 0) {
-        // Parse "tpl_N_field" — N is any unsigned index, capped by registry count
-        const char* p = key + 4;
-        char* end = nullptr;
-        unsigned long idx = strtoul(p, &end, 10);
-        if (end == p || *end != '_' || idx >= brew_template_count())
-            return false;
-        const char* field = end + 1;
-        const BrewTemplate* t = brew_template_get((uint8_t)idx);
-        if (!t) return false;
-        if (strcmp(field, "name") == 0) {
-            strlcpy(out, t->name, out_len);
-            return true;
-        }
-        if (strcmp(field, "display_name") == 0) {
-            strlcpy(out, t->display_name[0] ? t->display_name : t->name, out_len);
-            return true;
-        }
-        if (strcmp(field, "description") == 0) {
-            strlcpy(out, t->description, out_len);
-            return true;
-        }
-        if (strcmp(field, "stages") == 0)
-            return format_uint(fmt, "%u", t->stage_count, out, out_len);
-        return false;  // unknown tpl_ field
+        append_snprintf(out, out_len, pos, "]");
+        return pos < out_len;
     }
     return false;
 }
@@ -329,48 +322,22 @@ static BindingResolverStatus brew_binding_resolve(const char* params, char* out,
     return BINDING_RESOLVER_RESOLVED;
 }
 
-// ============================================================================
-// No-op topic collector — brew data is local, no subscriptions needed
-// ============================================================================
-
-static void brew_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
-
 static const char* const kBrewBindingKeys[] = {
-    "weight", "flow_rate", "timer_ms", "stage", "active", "template", "dose", "water", "ratio",
+    "timer_ms", "stage", "active", "save_status", "error", "template", "dose", "water", "ratio",
     "instruction", "next_label", "advance_state", "stage_status", "stage_weight_target",
-    "stage_weight_current", "stage_weight_remaining", "stage_weight_pct", "stage_time_target",
+    "stage_weight_remaining", "stage_weight_pct", "stage_time_target",
     "stage_time_current", "stage_time_remaining", "stage_time_pct", "stage_flow_target",
-    "stage_flow_current", "stage_flow_pct", "display_name", "stages_json", "summary_json",
-    "template_count",
-};
-
-static const char* const kBrewTemplateBindingFields[] = {
-    "name", "display_name", "description", "stages",
+    "stage_flow_pct", "display_name", "stages_json", "summary_json",
+    "stage_weight_start", "stage_weight_added", "stage_weight_amount",
+    "stage_flow_guidance_active", "stage_transition",
 };
 
 static uint8_t brew_binding_key_count() {
-    return sizeof(kBrewBindingKeys) / sizeof(kBrewBindingKeys[0]) +
-           brew_template_count() * (sizeof(kBrewTemplateBindingFields) /
-                                    sizeof(kBrewTemplateBindingFields[0]));
+    return sizeof(kBrewBindingKeys) / sizeof(kBrewBindingKeys[0]);
 }
 
 static const char* brew_binding_key_at(uint8_t index) {
-    const uint8_t static_key_count = sizeof(kBrewBindingKeys) / sizeof(kBrewBindingKeys[0]);
-    if (index < static_key_count) return kBrewBindingKeys[index];
-
-    index -= static_key_count;
-    const uint8_t field_count = sizeof(kBrewTemplateBindingFields) /
-                                sizeof(kBrewTemplateBindingFields[0]);
-    const uint8_t template_index = index / field_count;
-    if (template_index >= brew_template_count()) return nullptr;
-
-    static char key[32];
-    snprintf(key, sizeof(key), "tpl_%u_%s", (unsigned)template_index,
-             kBrewTemplateBindingFields[index % field_count]);
-    return key;
+    return index < brew_binding_key_count() ? kBrewBindingKeys[index] : nullptr;
 }
 
 static const BindingParamDoc kBrewParams[] = {
@@ -379,44 +346,45 @@ static const BindingParamDoc kBrewParams[] = {
 };
 
 static const BindingKeyDoc kBrewKeyDocs[] = {
-    {"weight", "Current weight, grams", "Live"},
-    {"flow_rate", "Flow rate, g/s", "Live"},
     {"timer_ms", "Elapsed brew time in milliseconds", "Live"},
     {"active", "1 while a brew runs, else 0", "Live"},
+    {"save_status", "Report save status: none, pending, or failed", "Summary"},
+    {"error", "Last brew error, or empty when no error is reported", "Live"},
     {"stage", "Current stage name", "Stage"},
-    {"stage_status", "Stage progress summary text", "Stage"},
-    {"instruction", "Instruction text for the current stage", "Stage"},
-    {"next_label", "Label for the next action", "Stage"},
-    {"advance_state", "State of the advance button", "Stage"},
+    {"stage_status", "Active-stage progress; unavailable when there is no progress to report", "Stage"},
+    {"instruction", "Template guidance; unavailable when empty, Brew complete. by default when done", "Stage"},
+    {"next_label", "Advance button label; Stop when a tap stops an automatic stage", "Stage"},
+    {"advance_state", "action when the advance button acts; automatic when a tap has no effect", "Stage"},
     {"stage_weight_target", "Stage weight target, grams", "Stage"},
-    {"stage_weight_current", "Weight poured in this stage, grams", "Stage"},
     {"stage_weight_remaining", "Grams left in this stage", "Stage"},
     {"stage_weight_pct", "Stage weight progress %", "Stage"},
+    {"stage_weight_start", "Planned cumulative weight interval start, grams; 0 without an active stage", "Stage"},
+    {"stage_weight_added", "Nonnegative grams above the planned interval start; 0 without a weight target", "Stage"},
+    {"stage_weight_amount", "Target minus planned interval start, grams; 0 without a weight target", "Stage"},
+    {"stage_flow_guidance_active", "1 while the current stage recommends its flow target, else 0", "Stage"},
+    {"stage_transition", "manual, weight, or time; unavailable without an active stage", "Stage"},
     {"stage_time_target", "Stage time target, seconds", "Stage"},
     {"stage_time_current", "Time spent in this stage, seconds", "Stage"},
     {"stage_time_remaining", "Seconds left in this stage", "Stage"},
     {"stage_time_pct", "Stage time progress %", "Stage"},
     {"stage_flow_target", "Stage flow target, g/s", "Stage"},
-    {"stage_flow_current", "Current flow in this stage, g/s", "Stage"},
     {"stage_flow_pct", "Flow relative to target %", "Stage"},
     {"dose", "Dose weight, grams", "Summary"},
     {"water", "Water weight, grams", "Summary"},
-    {"ratio", "Water-to-dose ratio", "Summary"},
+    {"ratio", "Water-to-dose ratio; unavailable without a dose", "Summary"},
     {"stages_json", "Stage table for the Table widget", "Summary"},
     {"summary_json", "Brew summary for the Table widget", "Summary"},
     {"template", "Active template name, or Idle", "Templates"},
     {"display_name", "Screen title of the active template", "Templates"},
-    {"template_count", "Number of saved brew templates", "Templates"},
-    {"tpl_#_name", "Name of template N (from 0)", "Templates"},
-    {"tpl_#_display_name", "Display name of template N", "Templates"},
-    {"tpl_#_description", "Description of template N", "Templates"},
-    {"tpl_#_stages", "Stage count of template N", "Templates"},
 };
 
 static const BindingExampleDoc kBrewExamples[] = {
-    {"[brew:weight;%.1f g]", "Current weight with a unit."},
+    {"[brew:stage_weight_remaining;%.0f]", "Grams remaining to the stage target."},
     {"[expr:duration([brew:timer_ms],\"ms\")]", "Brew time as minutes and seconds."},
     {"[brew:stages_json]", "Exact single token for a Table widget."},
+    {"[brew:error]", "Brew error text; empty when no error is reported."},
+    {"[brew:instruction|]", "Template guidance; leave the label blank when no instruction is available."},
+    {"[brew:stage_status|]", "Stage progress; leave the label blank when there is nothing to report."},
 };
 
 static const BindingSchemeDoc kBrewDoc = {
@@ -425,38 +393,36 @@ static const BindingSchemeDoc kBrewDoc = {
     nullptr, false, BINDING_DOC_NONE, nullptr, nullptr,
 };
 static const BindingAuthoringKey kBrewAuthoringKeys[] = {
-    binding_authoring_number("weight", "g", "250.5"),
-    binding_authoring_number("flow_rate", "g/s", "4.2"),
     binding_authoring_integer("timer_ms", "ms", "135000"),
     binding_authoring_text("stage", "Pour"),
     binding_authoring_integer("active", "", "1"),
-    binding_authoring_text("template", "Pour over"),
+    binding_authoring_text("save_status", "none"),
+    binding_authoring_text("error", "Tare request rejected"),
+    binding_authoring_text("template", "v60"),
     binding_authoring_number("dose", "g", "18.0"),
     binding_authoring_number("water", "g", "250.5"),
     binding_authoring_number("ratio", "", "13.9"),
     binding_authoring_text("instruction", "Pour to 300 g"),
     binding_authoring_text("next_label", "Next stage"),
-    binding_authoring_text("advance_state", "ready"),
-    binding_authoring_text("stage_status", "250 / 300 g"),
+    binding_authoring_text("advance_state", "action"),
+    binding_authoring_text("stage_status", "50 g to pour"),
     binding_authoring_number("stage_weight_target", "g", "300"),
-    binding_authoring_number("stage_weight_current", "g", "250.5"),
     binding_authoring_number("stage_weight_remaining", "g", "50"),
     binding_authoring_number("stage_weight_pct", "%", "84"),
+    binding_authoring_number("stage_weight_start", "g", "50"),
+    binding_authoring_number("stage_weight_added", "g", "20"),
+    binding_authoring_number("stage_weight_amount", "g", "100"),
+    binding_authoring_integer("stage_flow_guidance_active", "", "1"),
+    binding_authoring_text("stage_transition", "time"),
     binding_authoring_integer("stage_time_target", "s", "60", "%u"),
     binding_authoring_integer("stage_time_current", "s", "45", "%u"),
     binding_authoring_integer("stage_time_remaining", "s", "15", "%u"),
     binding_authoring_number("stage_time_pct", "%", "75"),
     binding_authoring_number("stage_flow_target", "g/s", "5.0"),
-    binding_authoring_number("stage_flow_current", "g/s", "4.2"),
     binding_authoring_number("stage_flow_pct", "%", "84"),
     binding_authoring_text("display_name", "Morning pour over"),
     binding_authoring_text("stages_json", "{\"show_header\":false,\"columns\":[{\"key\":\"s\"}],\"rows\":[{\"s\":\"Pour\"}]}"),
     binding_authoring_text("summary_json", "[{\"label\":\"Dose\",\"value\":\"18.0\",\"unit\":\"g\"}]"),
-    binding_authoring_integer("template_count", "", "3", "%u"),
-    binding_authoring_text("tpl_#_name", "pour-over"),
-    binding_authoring_text("tpl_#_display_name", "Pour over"),
-    binding_authoring_text("tpl_#_description", "A balanced filter coffee"),
-    binding_authoring_integer("tpl_#_stages", "", "4", "%u"),
 };
 static const BindingAuthoringSpec kBrewAuthoring = {BINDING_DOC_LIST(kBrewAuthoringKeys)};
 
@@ -465,7 +431,7 @@ static const BindingAuthoringSpec kBrewAuthoring = {BINDING_DOC_LIST(kBrewAuthor
 // ============================================================================
 
 void brew_binding_init() {
-    if (!binding_template_register("brew", brew_binding_resolve, brew_binding_collect,
+    if (!binding_template_register("brew", brew_binding_resolve, nullptr,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     brew_binding_key_count, brew_binding_key_at, &kBrewDoc,
                                     &kBrewAuthoring})) {

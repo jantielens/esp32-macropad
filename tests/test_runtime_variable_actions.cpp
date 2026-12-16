@@ -2738,20 +2738,27 @@ void meter_dispatch(const char* command, const char* value) {
 static float scale_weight = 0;
 static unsigned scale_tares = 0, scale_calibrations = 0;
 static char brew_command[24] = {}, brew_template[24] = {};
-void scale_request_tare() { capture_specialized_effect(); ++scale_tares; }
-void scale_request_tare_no_persist() { strlcpy(brew_command, "tare", sizeof(brew_command)); }
-void scale_request_calibrate() { ++scale_calibrations; }
+bool scale_request_tare(uint32_t* id) { capture_specialized_effect(); ++scale_tares; if (id) *id = 1; return true; }
+bool scale_request_tare_no_persist(uint32_t*) { strlcpy(brew_command, "tare", sizeof(brew_command)); return true; }
+bool scale_request_calibrate(uint32_t* id) { ++scale_calibrations; if (id) *id = 2; return true; }
 float scale_get_cal_weight() { return scale_weight; }
-void scale_adjust_cal_weight(float value) { capture_specialized_effect(); scale_weight += value; }
-void scale_set_cal_weight(float value) { capture_specialized_effect(); scale_weight = value; }
-void brew_advance(const char*) { strlcpy(brew_command, "advance", sizeof(brew_command)); }
-void brew_start(const char*) { strlcpy(brew_command, "start", sizeof(brew_command)); }
-void brew_next() { capture_specialized_effect(); strlcpy(brew_command, "next", sizeof(brew_command)); }
-void brew_stop() { strlcpy(brew_command, "stop", sizeof(brew_command)); }
-void brew_reset() { strlcpy(brew_command, "reset", sizeof(brew_command)); }
-void brew_hint_template(const char* name) {
+bool scale_queue_cal_weight(float value, bool adjust) {
+    capture_specialized_effect();
+    if (adjust) scale_weight += value;
+    else scale_weight = value;
+    return true;
+}
+bool brew_advance(const char*) { strlcpy(brew_command, "advance", sizeof(brew_command)); return true; }
+bool brew_start(const char*) { strlcpy(brew_command, "start", sizeof(brew_command)); return true; }
+bool brew_next() { capture_specialized_effect(); strlcpy(brew_command, "next", sizeof(brew_command)); return true; }
+bool brew_stop() { strlcpy(brew_command, "stop", sizeof(brew_command)); return true; }
+bool brew_reset() { strlcpy(brew_command, "reset", sizeof(brew_command)); return true; }
+bool brew_retry_save() { return true; }
+bool brew_discard_save() { return true; }
+bool brew_hint_template(const char* name) {
     capture_specialized_effect();
     strlcpy(brew_template, name, sizeof(brew_template));
+    return true;
 }
 const BrewTemplate* brew_template_find(const char* name) {
     static BrewTemplate known = {};
@@ -2759,6 +2766,16 @@ const BrewTemplate* brew_template_find(const char* name) {
     strlcpy(known.name, "v60", sizeof(known.name));
     strlcpy(fallback.name, "free_pour", sizeof(fallback.name));
     return !std::strcmp(name, known.name) ? &known : &fallback;
+}
+const BrewTemplate* brew_template_find_exact(const char* name) {
+    const BrewTemplate* found = brew_template_find(name);
+    return found && !std::strcmp(found->name, name) ? found : nullptr;
+}
+bool brew_template_summary_find(const char* name, BrewTemplateSummary& summary) {
+    const BrewTemplate* found = brew_template_find_exact(name);
+    if (!found) return false;
+    strlcpy(summary.name, found->name, sizeof(summary.name));
+    return true;
 }
 #endif
 #if TEST_SHUTTER_OPERATIONS || TEST_RELAY_HOST
@@ -3413,7 +3430,7 @@ static bool coffee_mcp_bridge() {
                                    MCP_RPC_ERR_INTERNAL, true, "failed to dispatch")) return false;
 
     fail_psram = true;
-    const bool allocation_rejected = check_specialized_control("scale_control", "tare", nullptr,
+    const bool allocation_rejected = check_specialized_control("scale_control", "cal_weight_set", "120",
         MCP_RPC_ERR_INTERNAL);
     fail_psram = false;
     if (!allocation_rejected) return false;
@@ -3868,7 +3885,7 @@ static bool item_action_validation() {
     actions[2]["args"]["value"]["$template"] = "[pad:chosen]";
     if (item_binding_validate_actions(actions, &source, &alias, 1)) return false;
     actions[0]["args"]["value"]["$template"] = "[item:unknown]";
-    if (item_binding_validate_actions(actions, &source, &alias, 1)) return false;
+    if (!item_binding_validate_actions(actions, &source, &alias, 1)) return false;
     actions[0]["args"]["value"]["$template"] = "[item:id]";
     if (!item_binding_validate_actions(actions, nullptr, &alias, 1)) return false;
     actions[0]["type"] = "set_var";

@@ -5,37 +5,24 @@
 #include "log_manager.h"
 #include "sensors/sensor_manager.h"
 #include "../coffee_scale_config.h"
-#include "config_manager.h"
+#include "../scale_hal.h"
 #include <HX711.h>
+#include <atomic>
 
 #define TAG "HX711"
 
 #include "scale_smoothing.h"
-
-extern DeviceConfig device_config;
 
 // ============================================================================
 // State
 // ============================================================================
 static HX711 s_scale;
 static bool  s_initialized = false;
-static bool  s_available   = false;
+static std::atomic<bool> s_available{false};
 static ScaleSmoothingState s_smooth_state = {};
-
-// Calibration reference weight (runtime, not persisted)
-static float s_cal_weight = 500.0f;
-
-// Deferred NVS persist flag (set from any task, consumed in loop_cb on main task).
-static volatile bool s_persist_requested = false;
-
-// Deferred operation flags (set from LVGL task, consumed on main task)
-static volatile bool s_tare_requested      = false;
-static volatile bool s_tare_persist        = true;
-static volatile bool s_calibrate_requested = false;
-
-// Status tracking
-enum ScaleStatus : uint8_t { SCALE_IDLE = 0, SCALE_TARING, SCALE_CALIBRATING };
-static volatile ScaleStatus s_status = SCALE_IDLE;
+static std::atomic<float> s_weight{0}, s_weight_ema{0}, s_flow_rate{0};
+static std::atomic<float> s_factor{1};
+static std::atomic<long> s_offset{0};
 
 // Periodic weight log rate (Hz) for diagnostics. Default 0 (silent); set to a
 // positive value at build time to stream live weight/flow over the serial log.
@@ -57,6 +44,9 @@ static bool poll_once() {
 
     float raw = s_scale.get_units(1);  // single sample, calibrated
     scale_smoothing_process(s_smooth_state, raw, millis());
+    s_weight.store(s_smooth_state.weight_display);
+    s_weight_ema.store(s_smooth_state.weight_ema);
+    s_flow_rate.store(s_smooth_state.flow_rate);
     return true;
 }
 
@@ -64,97 +54,44 @@ static bool poll_once() {
 // Public API
 // ============================================================================
 
-float hx711_get_weight()        { return s_smooth_state.weight_display; }
-float hx711_get_weight_ema()    { return s_smooth_state.weight_ema; }
-float hx711_get_flow_rate()     { return s_smooth_state.flow_rate; }
+float hx711_get_weight()        { return s_weight.load(); }
+float hx711_get_weight_ema()    { return s_weight_ema.load(); }
+float hx711_get_flow_rate()     { return s_flow_rate.load(); }
 bool  hx711_is_available()      { return s_available; }
-
-void hx711_tare() {
-    if (!s_available) return;
-    LOGI(TAG, "Tare (20 samples)...");
-    s_scale.tare(20);
+bool hx711_read_raw(int32_t& raw) {
+    if (!s_available || !s_scale.is_ready()) return false;
+    raw = static_cast<int32_t>(s_scale.read());
+    return true;
+}
+void hx711_reset_smoothing() {
     scale_smoothing_reset(s_smooth_state);
-    LOGI(TAG, "Tare done, offset=%ld", s_scale.get_offset());
+    s_weight.store(s_smooth_state.weight_display);
+    s_weight_ema.store(s_smooth_state.weight_ema);
+    s_flow_rate.store(s_smooth_state.flow_rate);
 }
 
 void hx711_set_calibration(float factor) {
     if (!s_available) return;
     s_scale.set_scale(factor);
+    s_factor.store(factor);
     LOGI(TAG, "Calibration factor set: %.4f", factor);
 }
 
 void hx711_set_offset(long offset) {
     if (!s_available) return;
     s_scale.set_offset(offset);
+    s_offset.store(offset);
     LOGI(TAG, "Offset set: %ld", offset);
 }
 
 float hx711_get_calibration_factor() {
     if (!s_available) return 1.0f;
-    return s_scale.get_scale();
+    return s_factor.load();
 }
 
 long hx711_get_offset() {
     if (!s_available) return 0;
-    return s_scale.get_offset();
-}
-
-float hx711_get_value(int times) {
-    if (!s_available) return 0.0f;
-    return (float)s_scale.get_value(times);
-}
-
-float hx711_get_cal_weight() { return s_cal_weight; }
-
-void hx711_adjust_cal_weight(float delta) {
-    s_cal_weight += delta;
-    if (s_cal_weight < 1.0f) s_cal_weight = 1.0f;
-    LOGI(TAG, "Cal weight adjusted by %.1f -> %.1f g", delta, s_cal_weight);
-}
-
-void hx711_set_cal_weight(float value) {
-    s_cal_weight = (value < 1.0f) ? 1.0f : value;
-    LOGI(TAG, "Cal weight set to %.1f g", s_cal_weight);
-}
-
-float hx711_calibrate_with_cal_weight() {
-    if (!s_available) return 0.0f;
-    float raw_delta = hx711_get_value(20);
-    if (raw_delta == 0.0f) {
-        LOGW(TAG, "Calibrate failed: raw delta is zero");
-        return 0.0f;
-    }
-    float factor = raw_delta / s_cal_weight;
-    LOGI(TAG, "Calibrate: raw_delta=%.1f / cal_weight=%.1f -> factor=%.4f", raw_delta, s_cal_weight, factor);
-    hx711_set_calibration(factor);
-    return factor;
-}
-
-void hx711_request_persist()              { s_persist_requested = true; }
-
-void hx711_request_tare() {
-    s_tare_requested = true;
-    s_tare_persist   = true;
-    s_status = SCALE_TARING;
-}
-
-void hx711_request_tare_no_persist() {
-    s_tare_requested = true;
-    s_tare_persist   = false;
-    s_status = SCALE_TARING;
-}
-
-void hx711_request_calibrate() {
-    s_calibrate_requested = true;
-    s_status = SCALE_CALIBRATING;
-}
-
-const char* hx711_get_status() {
-    switch (s_status) {
-        case SCALE_TARING:      return "taring";
-        case SCALE_CALIBRATING: return "calibrating";
-        default:                return "idle";
-    }
+    return s_offset.load();
 }
 
 void hx711_apply_preset(uint8_t idx) { scale_smoothing_apply(idx); }
@@ -184,63 +121,27 @@ static void hx711_init_cb() {
     // Mirrors the legacy feature/coffee-scale init pattern: persisted
     // calibration survives reboots; first-boot (no NVS) yields cal=1.0/ofs=0
     // and config_load already requested a tare in that case.
-    float cal = strtof(coffee_scale_config.scale_cal_factor, nullptr);
-    long  ofs = strtol(coffee_scale_config.scale_offset, nullptr, 10);
+    CoffeeScaleConfig config;
+    coffee_scale_config_snapshot(config);
+    float cal = strtof(config.scale_cal_factor, nullptr);
+    long  ofs = strtol(config.scale_offset, nullptr, 10);
     if (cal == 0.0f) cal = 1.0f;
     s_scale.set_scale(cal);
     s_scale.set_offset(ofs);
+    s_factor.store(cal);
+    s_offset.store(ofs);
 
     s_available = true;
     LOGI(TAG, "HX711 ready (DOUT=%d SCK=%d cal=%.4f ofs=%ld)",
          HX711_DOUT_PIN, HX711_SCK_PIN, cal, ofs);
 
     // Apply persisted smoothing preset.
-    scale_smoothing_apply(coffee_scale_config.scale_smoothing);
+    scale_smoothing_apply(config.scale_smoothing);
 }
 
 static bool hx711_loop_cb() {
     bool changed = false;
-    // Deferred tare — runs on main task (internal RAM stack, no LVGL blocking)
-    if (s_tare_requested && s_available) {
-        s_tare_requested = false;
-        bool persist = s_tare_persist;
-        s_tare_persist = true;  // reset default
-        hx711_tare();
-        if (persist) s_persist_requested = true;
-        s_status = SCALE_IDLE;
-        changed = true;
-    }
-
-    // Deferred calibrate — runs on main task
-    if (s_calibrate_requested && s_available) {
-        s_calibrate_requested = false;
-        float factor = hx711_calibrate_with_cal_weight();
-        if (factor != 0.0f) {
-            s_persist_requested = true;
-            LOGI(TAG, "Deferred calibrate done: factor=%.4f", factor);
-        } else {
-            LOGW(TAG, "Deferred calibrate failed (zero raw delta)");
-        }
-        s_status = SCALE_IDLE;
-        changed = true;
-    }
-
-    // Persist calibration + offset to NVS when a tare or calibrate completed.
-    // Mirrors the legacy feature/coffee-scale persistence path: writes the
-    // current factor/offset into the coffee_scale_config singleton, then
-    // triggers a full config save which dispatches to coffee_scale_config_save.
-    if (s_persist_requested && s_available) {
-        s_persist_requested = false;
-        snprintf(coffee_scale_config.scale_cal_factor, COFFEE_SCALE_CAL_MAX_LEN,
-                 "%.4f", s_scale.get_scale());
-        snprintf(coffee_scale_config.scale_offset, COFFEE_SCALE_CAL_MAX_LEN,
-                 "%ld", s_scale.get_offset());
-        config_manager_save(&device_config);
-        LOGI(TAG, "Calibration persisted to NVS (factor=%.4f offset=%ld)",
-             s_scale.get_scale(), s_scale.get_offset());
-    }
-
-    changed = poll_once() || changed;
+    if (!scale_operation_sampling()) changed = poll_once() || changed;
 
 #if SCALE_DEBUG_LOG_HZ > 0
     if (s_available) {
@@ -257,8 +158,8 @@ static bool hx711_loop_cb() {
 
 static void hx711_sample(JsonObject &doc) {
     if (!s_available) return;
-    sensor_manager_set_number(doc, "weight_g", s_smooth_state.weight_display, true);
-    sensor_manager_set_number(doc, "flow_rate", s_smooth_state.flow_rate, true);
+    sensor_manager_set_number(doc, "weight_g", hx711_get_weight(), true);
+    sensor_manager_set_number(doc, "flow_rate", hx711_get_flow_rate(), true);
 }
 
 void register_hx711_sensor(SensorRegistry &registry) {

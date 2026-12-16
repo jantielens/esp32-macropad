@@ -8,6 +8,9 @@
 #include "../fill_style_runtime.h"
 #include "../widgets/option_selector_widget.h"
 #include "../widgets/text_reader_widget.h"
+#if HAS_PSRAM && HAS_FILESYSTEM
+#include "../widgets/template_config.h"
+#endif
 #if HAS_TOUCH
 #include "../touch_manager.h"
 #include "../widgets/slider_widget.h"
@@ -166,9 +169,14 @@ void PadScreen::clearTiles() {
             tiles[i].local_image_pending_slot = LOCAL_IMAGE_SLOT_INVALID;
         }
 #endif
-#if HAS_IMAGE_FETCH || HAS_IMAGE_LIBRARY
-        // Pixel data is owned by the image loader's LVGL buffer.
-        memset(&tiles[i].img_dsc, 0, sizeof(tiles[i].img_dsc));
+        // Slots are reused across rebuilds, including changes in feedback mode.
+        memset(static_cast<void*>(&tiles[i]), 0, sizeof(tiles[i]));
+#if HAS_IMAGE_FETCH
+        tiles[i].image_slot = IMAGE_SLOT_INVALID;
+#endif
+#if HAS_IMAGE_LIBRARY
+        tiles[i].local_image_slot = LOCAL_IMAGE_SLOT_INVALID;
+        tiles[i].local_image_pending_slot = LOCAL_IMAGE_SLOT_INVALID;
 #endif
     }
     tileCount = 0;
@@ -494,6 +502,10 @@ void PadScreen::buildTiles() {
                     }
                     if (strcmp(wt->name, "text_reader") == 0)
                         text_reader_attach(&tile.widget_state, PadScreen::onPress, &tile);
+#if HAS_FILESYSTEM
+                    if (strcmp(wt->name, "template") == 0)
+                        template_widget_impl::attach_input(&tile.widget_state, PadScreen::onPress, &tile);
+#endif
 #endif
                     if (strcmp(wt->name, "option_selector") == 0)
                         option_selector_attach(&tile.widget_state, tile.actions, tile.action_count,

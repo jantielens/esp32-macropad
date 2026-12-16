@@ -4,6 +4,7 @@
 
 #include "json_key_validation.h"
 #include "log_manager.h"
+#include "recipe_catalog_json.h"
 #include "storage.h"
 #include "web_portal_auth.h"
 #include "web_portal_json.h"
@@ -94,9 +95,17 @@ void handlePostRecipeCatalog(AsyncWebServerRequest* request, uint8_t* data,
         return;
     }
     JsonDocument document;
-    if (deserializeJson(document, upload->buffer, upload->total)) {
+    const DeserializationError error = recipe_catalog_deserialize(document, upload->buffer, upload->total);
+    if (error) {
+        LOGW("Recipes", "Catalog JSON parse failed: %s", error.c_str());
         catalog_upload_reset(request);
-        web_portal_send_json_error(request, 400, "Recipe catalog is not valid JSON");
+        if (error == DeserializationError::NoMemory) {
+            web_portal_send_json_error(request, 503, "Recipe catalog is out of memory");
+        } else if (error == DeserializationError::TooDeep) {
+            web_portal_send_json_error(request, 400, "Recipe catalog exceeds the JSON nesting limit of 16");
+        } else {
+            web_portal_send_json_error(request, 400, "Recipe catalog is not valid JSON");
+        }
         return;
     }
     if (!document.is<JsonObject>() || !document["schema"].is<int>() ||

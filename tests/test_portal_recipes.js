@@ -30,6 +30,51 @@ assert.deepStrictEqual(padOptions.map(option => option.textContent), ['Pad 1: Ki
 assert.deepStrictEqual(padOptions.map(option => option.value), ['0', '1', '2', '3']);
 context.recipeLoadPad = originalLoadPad;
 const catalog = context.recipeLoadCatalogJson(fixture);
+const coffeeCatalog = context.recipeLoadCatalogJson(
+    fs.readFileSync('docs/samples/coffee-scale-recipe-catalog.json', 'utf8'));
+const coffeeWorkflow = context.recipeExpand(coffeeCatalog.recipes[0], {
+    pad_home: 'pad_10', pad_chooser: 'pad_4', pad_guide: 'pad_6', pad_summary: 'pad_8', pad_settings: 'pad_12',
+});
+context.recipeValidateFullPads(coffeeWorkflow, { cols: 10, rows: 10 }, 64);
+const coffeeHome = coffeeWorkflow.pads.find(entry => entry.id === 'home').config;
+const coffeeSettings = coffeeWorkflow.pads.find(entry => entry.id === 'settings').config;
+const coffeeChooser = coffeeWorkflow.pads.find(entry => entry.id === 'chooser').config;
+const coffeeGuide = coffeeWorkflow.pads.find(entry => entry.id === 'guide').config;
+const coffeeSummary = coffeeWorkflow.pads.find(entry => entry.id === 'summary').config;
+const templateList = coffeeChooser.buttons.find(button => button.widget_type === 'list');
+assert.strictEqual(templateList.widget_data_binding, '[brew:templates]');
+assert.strictEqual(templateList.actions[0].args.template.$template, '[item:id]');
+assert.strictEqual(templateList.actions[1].args.target, 'pad_6');
+assert.strictEqual(coffeeChooser.buttons.find(button => button.label_center === 'Home').actions[0].args.target, 'pad_10');
+assert.strictEqual(coffeeHome.buttons.find(button => button.label_center === 'Guided brews').actions[0].args.target, 'pad_4');
+assert.strictEqual(coffeeHome.buttons.find(button => button.label_center === 'Settings').actions[0].args.target, 'pad_12');
+assert.strictEqual(coffeeSettings.buttons.find(button => button.label_center === 'Home').actions[0].args.target, 'pad_10');
+assert.strictEqual(coffeeSettings.buttons.find(button => button.widget_type === 'numericrocker')
+    .widget_numericrocker_action.args.grams.$template, '[event:step]');
+const calibrate = coffeeSettings.buttons.find(button => (button.actions || []).some(action => action.op === 'scale.calibrate'));
+assert.deepStrictEqual(Array.from(calibrate.actions, action => action.op), ['dialog.confirm', 'scale.calibrate']);
+assert.strictEqual(coffeeChooser.overlay_buttons[0].actions[0].args.target, 'pad_6');
+assert.strictEqual(coffeeGuide.buttons.find(button => button.label_center === 'Templates').actions[0].args.target, 'pad_4');
+assert.strictEqual(coffeeGuide.overlay_buttons[0].actions[0].args.target, 'pad_8');
+assert.strictEqual(coffeeSummary.buttons.find(button => button.label_center === 'New brew').actions[0].args.target, 'pad_4');
+assert.strictEqual(coffeeSummary.overlay_buttons[0].actions[0].op, 'brew.save.retry');
+const primary = coffeeGuide.buttons.find(button => button.actions && button.actions[0].op === 'brew.advance');
+assert.strictEqual(primary.col, coffeeGuide.overlay_buttons[0].col);
+assert.strictEqual(primary.row, coffeeGuide.overlay_buttons[0].row);
+assert.strictEqual(primary.btn_state, '[pad:primary_state]');
+assert.strictEqual(coffeeGuide.overlay_buttons[0].btn_state, '[expr:[pad:brew_finished]?"enabled":"hidden"]');
+const coffeePalette = coffeeWorkflow.provision.components['named-colors'];
+context.recipeValidatePalette(coffeePalette);
+function checkRecipeColors(value) {
+    if (typeof value === 'string') {
+        for (const match of value.matchAll(/\[color:([^\]]+)\]/g)) {
+            assert(Object.prototype.hasOwnProperty.call(coffeePalette, match[1]), 'Missing recipe color ' + match[1]);
+        }
+    } else if (value && typeof value === 'object') {
+        Object.values(value).forEach(checkRecipeColors);
+    }
+}
+coffeeWorkflow.pads.forEach(checkRecipeColors);
 const recipeOperations = [];
 function collectOperations(value) {
     if (!value || typeof value !== 'object') return;
@@ -44,6 +89,16 @@ catalog.recipes.forEach(recipe => {
 assert(recipeOperations.length > 0);
 const actionBinary = process.env.ACTION_CATALOG_BINARY || path.resolve('build/host-tests/tests/test_action_parse');
 execFileSync(actionBinary, ['--validate-operations', JSON.stringify(recipeOperations)]);
+for (const recipeCatalog of [catalog, coffeeCatalog]) {
+    execFileSync(actionBinary, ['--validate-recipe-catalog', JSON.stringify(recipeCatalog)]);
+}
+for (const [invalidJson, error] of [
+    ['{"schema":1,"recipes":[}', 'InvalidInput'],
+    ['{"schema":1,"catalog_version":"deep","recipes":[],"extra":' + '['.repeat(16) + '0' + ']'.repeat(16) + '}', 'TooDeep'],
+]) {
+    assert.throws(() => execFileSync(actionBinary, ['--validate-recipe-catalog', invalidJson], { stdio: 'pipe' }),
+        failure => failure.stderr.toString().includes(error));
+}
 assert.strictEqual(catalog.recipes.length, 3);
 assert.strictEqual(catalog.recipes[0].id, 'pomodoro');
 context.deviceInfoCache = { has_display: true, has_audio: false };
@@ -227,6 +282,7 @@ async function testInstallation() {
         const writes = [];
         const messages = [];
         const downloads = [];
+        let rebootOffers = 0;
         let iconsUploaded = false;
         let uploadedIcons = null;
         const usesFont = outcome.startsWith('font-');
@@ -239,6 +295,7 @@ async function testInstallation() {
                 has_ttf_fonts: outcome !== 'font-unsupported', max_pad_buttons: outcome === 'capacity-exceeded' ? 1 : 64 },
             confirm: () => outcome !== 'cancel',
             showMessage: (message) => messages.push(message),
+            setPendingReboot: () => { rebootOffers++; },
             padCheckImportedActionFormat: pad => {
                 if (outcome === 'invalid-recipe-action' && pad.buttons && pad.buttons.length)
                     throw new Error('Unsupported recipe action');
@@ -313,6 +370,7 @@ async function testInstallation() {
         install.state.placement = { col: 0, row: 0 };
         install.state.buttonSizes = { button_w: 100, button_h: 100, gap: 0 };
         await Promise.all([install.recipeInstall(), install.recipeInstall()]);
+        assert.strictEqual(rebootOffers, outcome === 'font-success' ? 1 : 0, outcome);
         assert.strictEqual(install.state.installing, false);
         const configWrites = writes.filter(write => !write.url.startsWith('/api/fonts/'));
         if (outcome === 'capacity-exceeded') {
@@ -386,3 +444,256 @@ async function testInstallation() {
     console.log('recipe installation: PASS (font download/upload, reuse, capability gating, failures, and existing flows)');
 }
 testInstallation().catch(error => { console.error(error); process.exitCode = 1; });
+
+const fullRecipe = {
+    id: 'linked-pads', name: 'Linked pads', description: 'A complete two-pad workflow.', mode: 'full',
+    device_classes: ['example-device'],
+    pads: [
+        { id: 'overview', config: {
+            action_format_version: 1, name: 'Overview', layout: 'grid', cols: 2, rows: 2,
+            row_heights_px: [40, 0], bg_color: '[color:accent]', button_shadow: 'disabled',
+            bindings: { caption: 'Example' },
+            buttons: [{ col: 0, row: 0, label_center: '[pad:caption]',
+                actions: [{ op: 'screen.open', args: { target: '${pad_details}' } }] }],
+            overlay_buttons: [{ col: 0, row: 0, label_center: 'Overlay' }],
+        } },
+        { id: 'details', config: {
+            action_format_version: 1, name: 'Details', layout: 'grid', cols: 1, rows: 1,
+            buttons: [{ col: 0, row: 0,
+                actions: [{ op: 'screen.open', args: { target: '${pad_overview}' } }] }],
+        } },
+    ],
+    provision: { components: { 'named-colors': { accent: '#123456' } } },
+};
+
+function validateFull(recipe) {
+    return context.recipeValidateCatalog({ schema: 1, catalog_version: 'full', recipes: [recipe] });
+}
+assert.doesNotThrow(() => validateFull(fullRecipe));
+assert.doesNotThrow(() => validateFull({ ...fullRecipe, device_classes: ['SCALE', 'MACROPAD'] }));
+for (const mutate of [
+    recipe => { recipe.layout = { buttons: [] }; },
+    recipe => { recipe.mode = 'other'; },
+    recipe => { recipe.pads[1].id = 'overview'; },
+    recipe => { recipe.pads[0].config.buttons.push({ col: 0, row: 0 }); },
+    recipe => { recipe.pads[0].config.buttons[0].col_span = 3; },
+    recipe => { recipe.pads[0].config.buttons[0].row_span = 0; },
+    recipe => { recipe.pads[0].config.cols = 1.5; },
+    recipe => { recipe.provision.pad = { bindings: {} }; },
+    recipe => { recipe.parameters = [{ id: 'pad_details', label: 'Details', type: 'string', default: 'pad_0' }]; },
+]) {
+    const invalid = JSON.parse(JSON.stringify(fullRecipe));
+    mutate(invalid);
+    assert.throws(() => validateFull(invalid));
+}
+context.deviceInfoCache = { device_class_slug: 'example-device', max_pads: 8, max_grid_cols: 4, max_grid_rows: 8 };
+context.padCheckImportedActionFormat = () => {};
+assert.strictEqual(context.recipeSupports(fullRecipe), true);
+context.deviceInfoCache.device_class_slug = 'different-device';
+assert.strictEqual(context.recipeSupports(fullRecipe), false);
+context.deviceInfoCache.device_class_slug = 'example-device';
+assert.throws(() => context.recipeResolveFullRecipe(fullRecipe, { overview: 5, details: 5 }, {}), /distinct/);
+assert.throws(() => context.recipeResolveFullRecipe(fullRecipe, { overview: 5, details: 8 }, {}), /distinct/);
+assert.throws(() => context.recipeResolveFullRecipe(fullRecipe, { overview: 5 }, {}), /distinct/);
+const relocated = context.recipeResolveFullRecipe(fullRecipe, { overview: 5, details: 7 }, {});
+assert.strictEqual(relocated.pads[0].config.buttons[0].actions[0].args.target, 'pad_7');
+assert.strictEqual(relocated.pads[1].config.buttons[0].actions[0].args.target, 'pad_5');
+const unknownLink = JSON.parse(JSON.stringify(fullRecipe));
+unknownLink.pads[0].config.buttons[0].actions[0].args.target = '${pad_unknown}';
+assert.throws(() => context.recipeResolveFullRecipe(unknownLink, { overview: 5, details: 7 }, {}), /Unknown parameter/);
+context.deviceInfoCache.max_grid_rows = 1;
+assert.throws(() => context.recipeResolveFullRecipe(fullRecipe, { overview: 5, details: 7 }, {}), /fixed grid/);
+context.deviceInfoCache.max_grid_rows = 8;
+context.deviceInfoCache.max_pad_buttons = 1;
+assert.throws(() => context.recipeResolveFullRecipe(fullRecipe, { overview: 5, details: 7 }, {}), /combined/);
+
+async function testFullInstallation() {
+    for (const outcome of ['success', 'cancel', 'pad-failure', 'component-failure', 'palette-capacity', 'invalid-action']) {
+        const elements = new Map();
+        const getElement = id => {
+            if (!elements.has(id)) elements.set(id, {
+                hidden: true, value: '', children: [], classList: { add() {} },
+                appendChild(child) { this.children.push(child); },
+            });
+            return elements.get(id);
+        };
+        const writes = [];
+        const messages = [];
+        const prompts = [];
+        const savedPads = new Map([[5, { old_setting: true, buttons: [{ col: 1, row: 1 }] }]]);
+        let palette = { accent: '#FFFFFF', unrelated: '#ABCDEF' };
+        if (outcome === 'palette-capacity') {
+            palette = Object.fromEntries(Array.from({ length: 32 }, (_, i) => ['color_' + i, '#FFFFFF']));
+        }
+        let fail = true;
+        const install = {
+            console, Blob, Set, URL, MAX_ACTIONS: 3,
+            deviceInfoCache: { device_class_slug: 'example-device', max_pads: 8, max_grid_cols: 4, max_grid_rows: 8 },
+            confirm: message => { prompts.push(message); return outcome !== 'cancel'; },
+            showMessage: message => messages.push(message),
+            document: { getElementById: getElement, createElement: () => ({ classList: { add() {} } }) },
+            padCaptureIconLayout: () => ({}),
+            padCheckImportedActionFormat: () => {
+                if (outcome === 'invalid-action') throw new Error('Unsupported operation');
+            },
+            padPreparePageSave: async context => context,
+            padQueuePreparedPersistence: async prepared => {
+                writes.push('pad_' + prepared.page);
+                if (outcome === 'pad-failure' && fail && prepared.page === 7) throw new Error('Disconnected');
+                savedPads.set(prepared.page, JSON.parse(prepared.body));
+            },
+            fetch: async (url, options) => {
+                assert.strictEqual(url, '/api/component/named-colors/config');
+                if (!options) return { ok: true, json: async () => ({ ...palette }) };
+                writes.push('palette');
+                if (outcome === 'component-failure') return { ok: false, status: 503 };
+                palette = JSON.parse(options.body);
+                return { ok: true };
+            },
+        };
+        install.window = install;
+        vm.createContext(install);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_recipes.js', 'utf8') + '\nthis.state = recipeState;', install);
+        install.state.selected = JSON.parse(JSON.stringify(fullRecipe));
+        getElement('recipe-destination-overview').value = '5';
+        getElement('recipe-destination-details').value = '7';
+        await Promise.all([install.recipeInstall(), install.recipeInstall()]);
+        assert.strictEqual(install.state.installing, false);
+        assert.strictEqual(getElement('recipe-inputs').disabled, false);
+        if (['cancel', 'palette-capacity', 'invalid-action'].includes(outcome)) {
+            assert.strictEqual(writes.length, 0);
+            assert.strictEqual(install.state.installationComplete, false);
+            if (outcome === 'palette-capacity') assert(messages.some(message => message.includes('at most 32')));
+            continue;
+        }
+        assert(prompts[0].includes('Pad 6') && prompts[0].includes('Pad 8'));
+        assert(prompts[0].includes('accent: #FFFFFF -> #123456'));
+        if (outcome === 'component-failure') {
+            assert.deepStrictEqual(writes, ['palette']);
+            assert(messages.some(message => message.includes('Configuring named-colors')));
+            assert.strictEqual(install.state.installationComplete, false);
+            continue;
+        }
+        assert.strictEqual(savedPads.get(5).old_setting, undefined);
+        assert.deepStrictEqual(savedPads.get(5), JSON.parse(JSON.stringify(relocated.pads[0].config)));
+        assert.strictEqual(palette.unrelated, '#ABCDEF');
+        assert.strictEqual(palette.accent, '#123456');
+        if (outcome === 'pad-failure') {
+            assert.strictEqual(install.state.installationComplete, false);
+            assert(messages.some(message => message.includes('Saving Pad 8') && message.includes('Completed changes remain')));
+            fail = false;
+            await install.recipeInstall();
+        }
+        assert.strictEqual(install.state.installationComplete, true);
+        assert.strictEqual(savedPads.get(5).buttons.length, 1);
+        assert.strictEqual(savedPads.get(5).overlay_buttons.length, 1);
+        assert.strictEqual(savedPads.get(7).buttons[0].actions[0].args.target, 'pad_5');
+        assert.strictEqual(install.state.installedPadPage, 5);
+        const select = getElement('recipe-installed-pad-select');
+        assert.deepStrictEqual(select.children.slice(-2).map(option => option.value), ['5', '7']);
+        select.value = '7';
+        select.onchange();
+        assert.strictEqual(install.state.installedPadPage, 7);
+    }
+    console.log('full recipe installation: PASS (replacement, relocation, layers, palette, failure, and reapplication)');
+}
+testFullInstallation().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function testCoffeeInstallation() {
+    const destinations = { home: 10, chooser: 4, guide: 6, summary: 8, settings: 12 };
+    for (const [fontInstalled, typographyMatches] of [[false, true], [true, false], [true, true]]) {
+        const elements = new Map();
+        const element = () => ({
+            hidden: true, value: '', children: [], classList: { add() {} },
+            appendChild(child) { this.children.push(child); },
+            append(...children) { this.children.push(...children); },
+            prepend(child) { this.children.unshift(child); },
+        });
+        const getElement = id => {
+            if (!elements.has(id)) elements.set(id, element());
+            return elements.get(id);
+        };
+        const events = [];
+        const savedPads = new Map();
+        const components = {
+            fonts: { default_font: typographyMatches ? 'atkinsonhyperlegiblenext' : '@builtin',
+                base_text_size: typographyMatches ? 26 : 18, fg_color: '#123456' },
+            'pad-defaults': { button_spacing_px: 12, pad_inset_top_px: 20, fg_color: '#123456' },
+            'named-colors': { unrelated: '#ABCDEF' },
+        };
+        const install = {
+            console, Blob, Set, URL, MAX_ACTIONS: 3,
+            deviceInfoCache: { device_class_slug: 'SCALE', has_display: true, has_ttf_fonts: true,
+                max_pads: 16, max_grid_cols: 4, max_grid_rows: 8, max_pad_buttons: 64 },
+            confirm: () => true,
+            showMessage: message => events.push(message),
+            setPendingReboot: () => events.push('reboot-offer'),
+            document: { getElementById: getElement, createElement: element },
+            padCaptureIconLayout: () => ({}),
+            padCheckImportedActionFormat: () => {},
+            padPreparePageSave: async prepared => prepared,
+            padQueuePreparedPersistence: async prepared => {
+                events.push('pad:' + prepared.page);
+                savedPads.set(prepared.page, JSON.parse(prepared.body));
+            },
+            fetch: async (url, options) => {
+                if (url === '/api/fonts/list') return {
+                    ok: true, json: async () => fontInstalled ? [{ name: 'atkinsonhyperlegiblenext' }] : [],
+                };
+                if (url === coffeeWorkflow.fonts[0].url) {
+                    assert.strictEqual(options.credentials, 'omit');
+                    events.push('download');
+                    return { ok: true, blob: async () => new Blob(['font fixture']) };
+                }
+                if (url === '/api/fonts/upload?name=atkinsonhyperlegiblenext') {
+                    assert.strictEqual(options.method, 'POST');
+                    events.push('upload');
+                    return { ok: true };
+                }
+                const match = /^\/api\/component\/(fonts|pad-defaults|named-colors)\/config$/.exec(url);
+                assert(match, 'Unexpected recipe request: ' + url);
+                const id = match[1];
+                if (!options) return { ok: true, json: async () => ({ ...components[id] }) };
+                assert.strictEqual(options.method, 'POST');
+                events.push('component:' + id);
+                components[id] = JSON.parse(options.body);
+                return { ok: true };
+            },
+        };
+        install.window = install;
+        vm.createContext(install);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_recipes.js', 'utf8') + '\nthis.state = recipeState;', install);
+        install.state.selected = JSON.parse(JSON.stringify(coffeeCatalog.recipes[0]));
+        install.recipeRenderFullDestinations(install.state.selected);
+        const selects = getElement('recipe-full-destinations').children.map(group => group.children[1]);
+        assert.deepStrictEqual(selects.map(select => select.value), ['0', '1', '2', '3', '4']);
+        install.deviceInfoCache.max_pads = 4;
+        install.recipeRenderFullDestinations(install.state.selected);
+        assert.strictEqual(getElement('recipe-full-destinations').children.slice(-1)[0].children[1].value, '');
+        install.deviceInfoCache.max_pads = 16;
+        for (const [id, page] of Object.entries(destinations)) getElement('recipe-destination-' + id).value = String(page);
+        await install.recipeInstall();
+        assert(install.state.installationComplete, events.join('\n'));
+        assert.strictEqual(events.filter(event => event === 'reboot-offer').length,
+            !fontInstalled || !typographyMatches ? 1 : 0);
+        assert.strictEqual(savedPads.size, 5);
+        for (const entry of coffeeWorkflow.pads) {
+            assert.deepStrictEqual(savedPads.get(destinations[entry.id]), JSON.parse(JSON.stringify(entry.config)));
+        }
+        assert.deepStrictEqual(events.filter(event => /^(download|upload|component:|pad:)/.test(event)), [
+            ...(fontInstalled ? [] : ['download', 'upload']),
+            'component:fonts', 'component:pad-defaults', 'component:named-colors',
+            'pad:10', 'pad:4', 'pad:6', 'pad:8', 'pad:12',
+        ]);
+        assert.strictEqual(components.fonts.default_font, coffeeWorkflow.fonts[0].name);
+        assert.strictEqual(components.fonts.base_text_size, 26);
+        assert.strictEqual(components.fonts.fg_color, '#123456');
+        assert.strictEqual(components['pad-defaults'].button_spacing_px, 6);
+        assert.strictEqual(components['pad-defaults'].pad_inset_top_px, 0);
+        assert.strictEqual(components['named-colors'].unrelated, '#ABCDEF');
+        assert.strictEqual(components['named-colors']['coffee-hero'], '#7E633A');
+        assert.strictEqual(install.state.installedPadPage, destinations.home);
+    }
+    console.log('coffee recipe installation: PASS (five relocated pads, shared settings, font download/reuse)');
+}
+testCoffeeInstallation().catch(error => { console.error(error); process.exitCode = 1; });

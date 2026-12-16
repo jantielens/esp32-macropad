@@ -324,6 +324,8 @@ build_board() {
     fi
     echo ""
 
+    EXTRA_FLAGS+=(--build-property "compiler.c.elf.extra_flags=-Wl,--wrap=vApplicationGetIdleTaskMemory")
+
     # Print active compile-time flags for this board (for build logs)
     python3 "$SCRIPT_DIR/tools/compile_flags_report.py" build --board "$board_name"
     echo ""

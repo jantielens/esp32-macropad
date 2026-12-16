@@ -42,6 +42,7 @@
 #include "ha_live.h"
 #if HAS_EXTERNAL_DATA
 #include "external_data.h"
+#include "pad_config.h"
 #include <memory>
 #include <new>
 #endif
@@ -172,6 +173,52 @@ void web_portal_config_loop() {
 				LOGW("Portal", "Config upload timed out (loop cleanup)");
 		}
 }
+
+#if HAS_EXTERNAL_DATA
+void handleGetExternalData(AsyncWebServerRequest *request) {
+		if (!portal_auth_gate(request)) return;
+		if (!request->hasParam("source")) {
+				request->send(400, "application/json", "{\"error\":\"Source is required\"}");
+				return;
+		}
+		const String source = request->getParam("source")->value();
+		const String path = request->hasParam("path") ? request->getParam("path")->value() : ".";
+		const String offset_text = request->hasParam("offset") ? request->getParam("offset")->value() : "0";
+		char* end = nullptr;
+		errno = 0;
+		const unsigned long offset = strtoul(offset_text.c_str(), &end, 10);
+		if (!external_data_valid_name(source.c_str(), source.length()) ||
+				strlen(path.c_str()) != path.length() || path.length() >= CONFIG_JSON_PATH_MAX_LEN ||
+				!offset_text.length() || strspn(offset_text.c_str(), "0123456789") != offset_text.length() ||
+				errno || !end || *end || offset > 16384) {
+				request->send(400, "application/json", "{\"error\":\"Invalid source, path or offset\"}");
+				return;
+		}
+		auto doc = make_psram_json_doc(8192);
+		if (!doc || !doc->capacity()) {
+				web_portal_send_json_error(request, 503, "Out of memory");
+				return;
+		}
+		switch (external_data_inspect(source.c_str(), path.c_str(), offset, doc->to<JsonObject>())) {
+				case EXTERNAL_DATA_INSPECT_OK:
+						web_portal_send_json_chunked(request, doc);
+						return;
+				case EXTERNAL_DATA_INSPECT_BUSY:
+						web_portal_send_json_error(request, 503, "External data busy; retry");
+						return;
+				case EXTERNAL_DATA_INSPECT_UNAVAILABLE:
+						web_portal_send_json_error(request, 503, "External data unavailable");
+						return;
+				case EXTERNAL_DATA_INSPECT_NOT_FOUND:
+						web_portal_send_json_error(request, 404, "Source not found");
+						return;
+				case EXTERNAL_DATA_INSPECT_BAD_PATH:
+						web_portal_send_json_error(request, 400, "Path missing, null or invalid");
+						return;
+		}
+		web_portal_send_json_error(request, 500, "External data inspection failed");
+}
+#endif
 
 void handleGetConfig(AsyncWebServerRequest *request) {
 		WebPortalTiming timing;

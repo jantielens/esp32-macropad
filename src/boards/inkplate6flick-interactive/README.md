@@ -34,21 +34,22 @@ from interaction-priority targets; keep update rates modest.
 
 ## Storage and firmware limits
 
-Wi-Fi/MQTT and one ESP32 native Extension are supported. MCP, BLE keyboard
-output, audio, remote image fetching, the image library, and Home Assistant
-history are disabled. The built-in touchscreen does not imply those features.
+Wi-Fi, touch, and interactive pads are supported. MQTT and native Extensions
+are disabled to keep the firmware image within its fixed app partition. MCP,
+BLE keyboard output, audio, remote image fetching, the image library, and Home
+Assistant history are also disabled.
 
 > [!IMPORTANT]
 > This layout has a single 3.5625 MiB application partition, a 280 KiB internal
-> filesystem, and one Extension slot with 32 KiB usable ELF capacity.
+> filesystem, and a 40 KiB Extension partition that this firmware does not use.
 > It does **not** support OTA firmware updates.
 
-Use a full USB flash for installation and every firmware update. The package
-must match the classic ESP32 Extension ABI, not ESP32-S3 or ESP32-P4.
-Keep stored files small enough for the limited filesystem.
+Use a full USB flash for installation and every firmware update. Keep stored
+files small enough for the limited filesystem.
 
-Before switching from Frame firmware or an older layout, back up settings,
-files, and Extension packages. The partitions move and the filesystem shrinks;
+The firmware retains the existing partition layout, including its unused
+Extension partition. Before switching from Frame firmware or an older layout,
+back up settings and files. The partitions move and the filesystem shrinks;
 the old volume is not preserved. Flash the full partition layout and restore
 the backup afterward.
 

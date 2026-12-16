@@ -18,6 +18,7 @@
 #include "voice_notes_processing.h"
 #include "action_continuation.h"
 #include "main_loop_bridge.h"
+#include "recipe_catalog_json.h"
 #include <string>
 
 #if HAS_VOICE_NOTES
@@ -687,6 +688,17 @@ TEST(voice_note_typing_option) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 3 && !strcmp(argv[1], "--validate-recipe-catalog")) {
+        JsonDocument input;
+        const auto error = recipe_catalog_deserialize(input,
+            reinterpret_cast<const uint8_t*>(argv[2]), strlen(argv[2]));
+        if (error) {
+            std::fprintf(stderr, "Recipe catalog JSON: %s\n", error.c_str());
+            return 1;
+        }
+        return input.is<JsonObject>() && input["schema"] == 1 &&
+            input["catalog_version"].is<const char*>() && input["recipes"].is<JsonArray>() ? 0 : 1;
+    }
     if (argc == 3 && !strcmp(argv[1], "--validate-operations")) {
         JsonDocument input;
         if (deserializeJson(input, argv[2]) || !input.is<JsonArray>()) return 1;

@@ -1,4 +1,4 @@
-// Pad and Button Defaults component — migrated from web_portal_button_defaults.cpp
+// Shared defaults response and section-owned saves.
 
 #include "component_registry.h"
 #include "board_config.h"
@@ -76,14 +76,17 @@ static void button_defaults_get_config(AsyncWebServerRequest *request) {
 }
 
 static void button_defaults_save_config(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-    component_handle_save_body(request, data, len, index, total, button_defaults_save_raw);
+    component_handle_save_body(request, data, len, index, total,
+        [](const uint8_t* json, size_t size) {
+            return button_defaults_save_section(json, size, DefaultsSection::Button);
+        });
 }
 
 static ComponentDef button_defaults_component = {
     .id = "button-defaults",
     .category = "pads",
-    .display_name = "Pad and Button Defaults",
-    .nav_order = 20,
+    .display_name = "Button defaults",
+    .nav_order = 30,
     .get_config = button_defaults_get_config,
     .save_config = nullptr,
     .save_config_body = button_defaults_save_config,

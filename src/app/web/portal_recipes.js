@@ -49,6 +49,46 @@ function recipeIsFlowLayout(layout) {
     return layout.flow !== undefined;
 }
 
+function recipeIsFull(recipe) {
+    return recipe.mode === 'full';
+}
+
+function recipeValidateFullPads(recipe, limits, maxButtons) {
+    const ids = new Set();
+    if (!Array.isArray(recipe.pads) || !recipe.pads.length) recipeError('Full recipes need a non-empty pads array.');
+    recipe.pads.forEach(function (entry) {
+        if (!recipeIsObject(entry) || !/^[a-z][a-z0-9_]*$/.test(entry.id || '') || ids.has(entry.id)) {
+            recipeError('Full recipe pads need unique lowercase IDs using letters, digits, or underscores.');
+        }
+        ids.add(entry.id);
+        const pad = entry.config;
+        if (!recipeIsObject(pad) || pad.layout !== 'grid' ||
+            !Number.isInteger(pad.cols) || pad.cols < 1 || pad.cols > limits.cols ||
+            !Number.isInteger(pad.rows) || pad.rows < 1 || pad.rows > limits.rows ||
+            !Array.isArray(pad.buttons) ||
+            (pad.overlay_buttons !== undefined && !Array.isArray(pad.overlay_buttons))) {
+            recipeError('Full recipe pad "' + entry.id + '" needs a supported fixed grid and button arrays.');
+        }
+        if (pad.buttons.length + (pad.overlay_buttons || []).length > maxButtons) {
+            recipeError('Pad "' + entry.id + '" exceeds the combined Main and Overlay button limit of ' + maxButtons + '.');
+        }
+        for (const layer of [pad.buttons, pad.overlay_buttons || []]) {
+            const occupied = new Set();
+            for (const button of layer) {
+                if (!recipeIsObject(button)) recipeError('Full recipe buttons must be objects.');
+                const colSpan = button.col_span === undefined ? 1 : button.col_span;
+                const rowSpan = button.row_span === undefined ? 1 : button.row_span;
+                if (!Number.isInteger(button.col) || !Number.isInteger(button.row) ||
+                    !Number.isInteger(colSpan) || colSpan < 1 || !Number.isInteger(rowSpan) || rowSpan < 1 ||
+                    !recipeRectangleFits(pad, occupied, button.col, button.row, colSpan, rowSpan)) {
+                    recipeError('Pad "' + entry.id + '" has overlapping or out-of-grid buttons within a layer.');
+                }
+                recipeMarkRectangle(occupied, Object.assign({}, button, { col_span: colSpan, row_span: rowSpan }));
+            }
+        }
+    });
+}
+
 function recipeValidateCatalog(catalog) {
     if (!recipeIsObject(catalog) || catalog.schema !== RECIPE_CATALOG_SCHEMA ||
         typeof catalog.catalog_version !== 'string' || !Array.isArray(catalog.recipes)) {
@@ -58,13 +98,26 @@ function recipeValidateCatalog(catalog) {
     catalog.recipes.forEach(function (recipe) {
         if (!recipeIsObject(recipe) || !/^[a-z0-9][a-z0-9-]*$/.test(recipe.id || '') ||
             typeof recipe.name !== 'string' || !recipe.name ||
-            typeof recipe.description !== 'string' || !recipe.description ||
-            !recipeIsObject(recipe.layout) || !Array.isArray(recipe.layout.buttons) ||
-            recipe.layout.buttons.length === 0) {
-            recipeError('Every recipe needs id, name, description, and layout.buttons.');
+            typeof recipe.description !== 'string' || !recipe.description) {
+            recipeError('Every recipe needs id, name, and description.');
+        }
+        if (recipe.mode !== undefined && !['partial', 'full'].includes(recipe.mode)) {
+            recipeError('Recipe mode must be partial or full.');
+        }
+        if (recipeIsFull(recipe)) {
+            if (recipe.layout !== undefined) recipeError('Full recipes use pads, not layout.buttons.');
+            recipeValidateFullPads(recipe, { cols: 10, rows: 10 }, 64);
+        } else if (recipe.pads !== undefined || !recipeIsObject(recipe.layout) ||
+            !Array.isArray(recipe.layout.buttons) || !recipe.layout.buttons.length) {
+            recipeError('Partial recipes need layout.buttons, not pads.');
         }
         if (seen.has(recipe.id)) recipeError('Recipe ids must be unique.');
         seen.add(recipe.id);
+        if (recipe.device_classes !== undefined &&
+            (!Array.isArray(recipe.device_classes) || !recipe.device_classes.length ||
+                recipe.device_classes.some(function (slug) { return typeof slug !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(slug); }))) {
+            recipeError('Recipe device_classes must be a non-empty array of device-class slugs.');
+        }
         if (recipe.requires !== undefined &&
             (!Array.isArray(recipe.requires) || recipe.requires.some(function (item) { return !['display', 'mqtt', 'audio', 'alarm', 'sound_player', 'ttf_fonts'].includes(item); }))) {
             recipeError('Recipe requirements must be display, mqtt, audio, alarm, sound_player, or ttf_fonts.');
@@ -104,13 +157,14 @@ function recipeValidateCatalog(catalog) {
                 typeof parameter.label !== 'string' || !parameter.label ||
                 !['string', 'number'].includes(parameter.type) ||
                 parameter.default === undefined || parameterIds.has(parameter.id) || parameter.id === 'target_pad' ||
+                (recipeIsFull(recipe) && parameter.id.startsWith('pad_')) ||
                 (parameter.description !== undefined &&
                     (typeof parameter.description !== 'string' || !parameter.description))) {
-                recipeError('Each parameter needs a unique id, label, type, and default; target_pad is reserved.');
+                recipeError('Each parameter needs a unique id, label, type, and default; target_pad and full-recipe pad_* IDs are reserved.');
             }
             parameterIds.add(parameter.id);
         });
-        if (recipeIsFlowLayout(recipe.layout)) {
+        if (!recipeIsFull(recipe) && recipeIsFlowLayout(recipe.layout)) {
             if (!['row', 'column'].includes(recipe.layout.flow)) {
                 recipeError('Recipe flow must be row or column.');
             }
@@ -122,7 +176,7 @@ function recipeValidateCatalog(catalog) {
                     recipeError('Flow recipe buttons need size and shape, without fixed positions or spans.');
                 }
             });
-        } else {
+        } else if (!recipeIsFull(recipe)) {
             const cells = new Set();
             recipe.layout.buttons.forEach(function (button) {
                 if (!recipeIsObject(button) || !Number.isInteger(button.col_offset) ||
@@ -152,6 +206,7 @@ function recipeValidateCatalog(catalog) {
                 recipeError('Recipe provision must contain pad and components objects.');
             }
             if (recipe.provision.pad !== undefined) {
+                if (recipeIsFull(recipe)) recipeError('Full recipes put pad settings in pads[].config, not provision.pad.');
                 const padProvision = recipe.provision.pad;
                 if (Object.keys(padProvision).some(function (key) { return key !== 'bindings'; }) ||
                     (padProvision.bindings !== undefined && !recipeIsObject(padProvision.bindings))) {
@@ -200,15 +255,25 @@ function recipeMissingRequirements(recipe) {
     const info = deviceInfoCache || {};
     const requirements = new Set(recipe.requires || []);
     if (recipe.fonts && recipe.fonts.length) requirements.add('ttf_fonts');
-    return Array.from(requirements).filter(function (requirement) {
+    const missing = Array.from(requirements).filter(function (requirement) {
         return requirement !== 'display' && info['has_' + requirement] !== true;
     });
+    if (recipe.device_classes && !recipe.device_classes.includes(info.device_class_slug)) {
+        missing.push('device class ' + recipe.device_classes.join(' or '));
+    }
+    return missing;
 }
 
 function recipeImpactSummary(recipe) {
-    const buttonCount = recipe.layout.buttons.length;
-    const parts = ['Adds ' + buttonCount + ' button' + (buttonCount === 1 ? '' : 's')];
-    if (recipeIsFlowLayout(recipe.layout)) {
+    const full = recipeIsFull(recipe);
+    const buttonCount = full ? recipe.pads.reduce(function (total, entry) {
+        return total + entry.config.buttons.length + (entry.config.overlay_buttons || []).length;
+    }, 0) : recipe.layout.buttons.length;
+    const parts = [full ? 'Replaces ' + recipe.pads.length + ' complete pad' + (recipe.pads.length === 1 ? '' : 's') :
+        'Adds ' + buttonCount + ' button' + (buttonCount === 1 ? '' : 's')];
+    if (full) {
+        parts.push(buttonCount + ' buttons across Main and Overlay');
+    } else if (recipeIsFlowLayout(recipe.layout)) {
         parts.push('adaptive ' + recipe.layout.flow + ' layout');
     } else {
         const bounds = recipeBounds(recipe.layout.buttons);
@@ -261,12 +326,16 @@ function recipeRenderCatalog() {
 }
 
 function recipeSelect(recipe) {
+    if (recipeState.installing) return;
     recipeState.selected = recipe;
     recipeState.pad = null;
     recipeState.placement = null;
     recipeState.installedPadPage = null;
     recipeState.installationComplete = false;
+    ++recipeState.padLoadId;
+    document.getElementById('recipe-progress').hidden = true;
     document.getElementById('recipe-post-install-actions').hidden = true;
+    document.getElementById('recipe-installed-pad-group').hidden = true;
     recipeRenderCatalog();
     document.getElementById('recipe-detail').hidden = false;
     document.getElementById('recipe-detail-name').textContent = recipe.name;
@@ -294,12 +363,14 @@ function recipeSelect(recipe) {
         }
         parameters.appendChild(group);
     });
-    recipePopulatePads();
+    const full = recipeIsFull(recipe);
+    document.getElementById('recipe-partial-controls').hidden = full;
+    document.getElementById('recipe-full-controls').hidden = !full;
+    if (full) recipeRenderFullDestinations(recipe);
+    else recipePopulatePads();
 }
 
-function recipePopulatePads() {
-    const select = document.getElementById('recipe-pad-select');
-    if (!select) return;
+function recipePadOptions(select) {
     select.innerHTML = '';
     const maxPads = (deviceInfoCache && deviceInfoCache.max_pads) || 8;
     const screens = (deviceInfoCache && deviceInfoCache.available_screens) || [];
@@ -312,8 +383,42 @@ function recipePopulatePads() {
         option.textContent = name && name !== label ? label + ': ' + name : label;
         select.appendChild(option);
     }
+}
+
+function recipePopulatePads() {
+    const select = document.getElementById('recipe-pad-select');
+    if (!select) return;
+    recipePadOptions(select);
     select.onchange = recipeLoadPad;
     recipeLoadPad();
+}
+
+function recipeRenderFullDestinations(recipe) {
+    const container = document.getElementById('recipe-full-destinations');
+    container.innerHTML = '';
+    recipe.pads.forEach(function (entry, index) {
+        const group = document.createElement('div');
+        group.className = 'form-group mb-3';
+        const label = document.createElement('label');
+        label.htmlFor = 'recipe-destination-' + entry.id;
+        label.textContent = (entry.config.name || entry.id) + ' (' + entry.config.cols + ' x ' + entry.config.rows + ')';
+        const select = document.createElement('select');
+        select.id = label.htmlFor;
+        select.className = 'form-select';
+        const prompt = document.createElement('option');
+        prompt.value = '';
+        prompt.textContent = 'Choose destination pad';
+        recipePadOptions(select);
+        select.prepend(prompt);
+        select.value = index < ((deviceInfoCache && deviceInfoCache.max_pads) || 8) ? String(index) : '';
+        select.onchange = function () {
+            recipeState.installationComplete = false;
+            document.getElementById('recipe-post-install-actions').hidden = true;
+        };
+        group.append(label, select);
+        container.appendChild(group);
+    });
+    document.getElementById('recipe-install-btn').disabled = false;
 }
 
 async function recipeLoadPad() {
@@ -732,6 +837,156 @@ function recipeValidateComponentActions(components) {
     }
 }
 
+function recipeResolveFullRecipe(recipe, destinations, parameters) {
+    const values = Object.assign({}, parameters);
+    const used = new Set();
+    const maxPads = (deviceInfoCache && deviceInfoCache.max_pads) || 8;
+    recipe.pads.forEach(function (entry) {
+        const page = destinations[entry.id];
+        if (!Number.isInteger(page) || page < 0 || page >= maxPads || used.has(page)) {
+            recipeError('Choose a distinct destination pad for "' + entry.id + '".');
+        }
+        used.add(page);
+        values['pad_' + entry.id] = 'pad_' + page;
+    });
+    const expanded = recipeExpand(recipe, values);
+    recipeValidateFullPads(expanded, recipeGridLimits(), (deviceInfoCache && deviceInfoCache.max_pad_buttons) || 64);
+    expanded.pads.forEach(function (entry) { padCheckImportedActionFormat(entry.config); });
+    recipeValidateComponentActions(recipeProvision(expanded).components);
+    return expanded;
+}
+
+function recipeValidatePalette(palette) {
+    if (!recipeIsObject(palette) || Object.keys(palette).length > 32 ||
+        Object.entries(palette).some(function ([name, color]) {
+            return !/^[a-z0-9_-]{1,24}$/.test(name) || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color);
+        })) {
+        recipeError('Named colors require at most 32 names (1-24 lowercase letters, digits, _ or -) with #RRGGBB values.');
+    }
+}
+
+async function recipeReadComponents(components) {
+    const configs = {};
+    const conflicts = [];
+    let typographyChanged = false;
+    for (const id of Object.keys(components || {})) {
+        const response = await fetch('/api/component/' + encodeURIComponent(id) + '/config');
+        if (!response.ok) recipeError('Failed to read ' + id + ': HTTP ' + response.status);
+        const current = await response.json();
+        if (id === 'named-colors') {
+            recipeValidatePalette(components[id]);
+            Object.keys(components[id]).forEach(function (name) {
+                if (Object.prototype.hasOwnProperty.call(current, name) &&
+                    current[name].toUpperCase() !== components[id][name].toUpperCase()) {
+                    conflicts.push(name + ': ' + current[name] + ' -> ' + components[id][name]);
+                }
+            });
+        }
+        configs[id] = recipeDeepMerge(current, components[id]);
+        if (id === 'fonts') typographyChanged = recipeTypographyChanged(current, configs[id]);
+        if (id === 'named-colors') recipeValidatePalette(configs[id]);
+    }
+    return { configs: configs, conflicts: conflicts, typographyChanged: typographyChanged };
+}
+
+function recipeTypographyChanged(current, configured) {
+    return ['default_font', 'base_text_size'].some(function (key) {
+        return current[key] !== configured[key];
+    });
+}
+
+function recipePaletteWarning(conflicts) {
+    return conflicts.length ? 'Replace these shared named colors? Other pads using them will also change.\n' + conflicts.join('\n') : '';
+}
+
+async function recipeWriteComponent(id, config) {
+    const response = await fetch('/api/component/' + encodeURIComponent(id) + '/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
+    });
+    if (!response.ok) recipeError('Failed to configure ' + id + ': HTTP ' + response.status);
+}
+
+async function recipeInstallFull() {
+    recipeState.installing = true;
+    recipeState.installationComplete = false;
+    recipeState.installedPadPage = null;
+    document.getElementById('recipe-post-install-actions').hidden = true;
+    document.getElementById('recipe-progress').hidden = true;
+    document.getElementById('recipe-inputs').disabled = true;
+    let step = 'Checking recipe';
+    try {
+        const selected = recipeState.selected;
+        if (!recipeSupports(selected)) recipeError('Device does not support this recipe.');
+        const destinations = {};
+        selected.pads.forEach(function (entry) {
+            const value = document.getElementById('recipe-destination-' + entry.id).value;
+            destinations[entry.id] = value === '' ? null : Number(value);
+        });
+        const recipe = recipeResolveFullRecipe(selected, destinations, recipeParameters());
+        const provision = recipeProvision(recipe);
+        const components = await recipeReadComponents(provision.components);
+        const summary = recipe.pads.map(function (entry) {
+            return (entry.config.name || entry.id) + ' -> Pad ' + (destinations[entry.id] + 1);
+        }).join('\n');
+        if (!confirm([
+            'Replace these complete pads, including Main, Overlay, and all pad settings?\n' + summary,
+            recipe.confirmation || '',
+            recipePaletteWarning(components.conflicts),
+        ].filter(Boolean).join('\n\n'))) return;
+        const ids = Object.keys(components.configs);
+        const progress = recipeSetProgress(
+            (recipe.fonts && recipe.fonts.length ? ['Installing fonts...'] : [])
+                .concat(ids.map(function (id) { return 'Configuring ' + id + '...'; }))
+                .concat(recipe.pads.map(function (entry) { return 'Saving Pad ' + (destinations[entry.id] + 1) + '...'; }))
+        );
+        let progressIndex = 0;
+        let rebootSuggested = components.typographyChanged;
+        if (recipe.fonts && recipe.fonts.length) {
+            step = 'Installing fonts';
+            rebootSuggested = (await recipeInstallFonts(recipe.fonts)) || rebootSuggested;
+            progress[progressIndex++].classList.add('complete');
+        }
+        for (const id of ids) {
+            step = 'Configuring ' + id;
+            await recipeWriteComponent(id, components.configs[id]);
+            progress[progressIndex++].classList.add('complete');
+        }
+        for (const entry of recipe.pads) {
+            step = 'Saving Pad ' + (destinations[entry.id] + 1);
+            const prepared = await padPreparePageSave({
+                page: destinations[entry.id],
+                body: JSON.stringify(entry.config),
+                iconLayout: padCaptureIconLayout(),
+                blankOnSave: Boolean(deviceInfoCache && deviceInfoCache.display_blank_on_save),
+            });
+            await padQueuePreparedPersistence(prepared);
+            progress[progressIndex++].classList.add('complete');
+        }
+        const select = document.getElementById('recipe-installed-pad-select');
+        select.innerHTML = '';
+        recipe.pads.forEach(function (entry) {
+            const option = document.createElement('option');
+            option.value = String(destinations[entry.id]);
+            option.textContent = 'Pad ' + (destinations[entry.id] + 1) + ': ' + (entry.config.name || entry.id);
+            select.appendChild(option);
+        });
+        select.onchange = function () { recipeState.installedPadPage = Number(select.value); };
+        recipeState.installedPadPage = destinations[recipe.pads[0].id];
+        recipeState.installationComplete = true;
+        recipeRenderFollowup(recipe);
+        document.getElementById('recipe-installed-pad-group').hidden = false;
+        document.getElementById('recipe-post-install-actions').hidden = false;
+        showMessage(recipe.name + ' installed', 'success');
+        if (rebootSuggested) setPendingReboot();
+    } catch (error) {
+        showMessage('Recipe install failed at ' + step + ': ' + error.message +
+            ' Completed changes remain. Fix the problem and apply again using the same destinations.', 'error');
+    } finally {
+        recipeState.installing = false;
+        document.getElementById('recipe-inputs').disabled = false;
+    }
+}
+
 function recipeSetProgress(steps) {
     const section = document.getElementById('recipe-progress');
     const list = document.getElementById('recipe-progress-list');
@@ -786,7 +1041,8 @@ function recipeOpenInstalledPadEditor() {
 }
 
 async function recipeInstallFonts(fonts) {
-    if (!fonts || !fonts.length) return;
+    if (!fonts || !fonts.length) return false;
+    let uploaded = false;
     const response = await fetch('/api/fonts/list');
     if (!response.ok) recipeError('Failed to list fonts: HTTP ' + response.status);
     const installed = await response.json();
@@ -805,14 +1061,20 @@ async function recipeInstallFonts(fonts) {
             recipeError('Failed to upload font ' + font.name + ': ' + (error.message || error.error || 'HTTP ' + upload.status));
         }
         names.add(font.name);
+        uploaded = true;
     }
+    return uploaded;
 }
 
 async function recipeInstall() {
-    if (recipeState.installing || !recipeState.selected || !recipeState.pad || !recipeState.placement) return;
+    if (recipeState.installing || !recipeState.selected) return;
+    if (recipeIsFull(recipeState.selected)) return recipeInstallFull();
+    if (!recipeState.pad || !recipeState.placement) return;
     if (recipeState.selected.confirmation && !confirm(recipeState.selected.confirmation)) return;
     recipeState.installing = true;
+    document.getElementById('recipe-inputs').disabled = true;
     let padSaved = false;
+    let rebootSuggested = false;
     try {
         recipeState.installedPadPage = null;
         recipeState.installationComplete = false;
@@ -843,10 +1105,8 @@ async function recipeInstall() {
         if (totalButtons > maxButtons)
             recipeError('This recipe would exceed the combined Main and Overlay button limit of ' + maxButtons + '.');
         const componentIds = Object.keys(provision.components || {});
-        for (const id of componentIds) {
-            const response = await fetch('/api/component/' + encodeURIComponent(id) + '/config');
-            if (!response.ok) throw new Error('Failed to read ' + id + ': HTTP ' + response.status);
-        }
+        const components = await recipeReadComponents(provision.components);
+        if (components.conflicts.length && !confirm(recipePaletteWarning(components.conflicts))) return;
         const progress = recipeSetProgress([
             'Adding ' + buttons.length + ' buttons...', 'Generating button icons...'
         ].concat(recipe.fonts && recipe.fonts.length ? ['Installing fonts...'] : []).concat([
@@ -871,7 +1131,7 @@ async function recipeInstall() {
         const preparedPad = await padPreparePageSave(persistenceContext);
         progress[progressIndex++].classList.add('complete');
         if (recipe.fonts && recipe.fonts.length) {
-            await recipeInstallFonts(recipe.fonts);
+            rebootSuggested = await recipeInstallFonts(recipe.fonts);
             progress[progressIndex++].classList.add('complete');
         }
         await padQueuePreparedPersistence(preparedPad);
@@ -880,11 +1140,10 @@ async function recipeInstall() {
         for (const id of componentIds) {
             const currentResponse = await fetch('/api/component/' + encodeURIComponent(id) + '/config');
             if (!currentResponse.ok) throw new Error('Failed to read ' + id + ': HTTP ' + currentResponse.status);
-            const componentConfig = recipeDeepMerge(await currentResponse.json(), provision.components[id]);
-            const response = await fetch('/api/component/' + encodeURIComponent(id) + '/config', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(componentConfig),
-            });
-            if (!response.ok) throw new Error('Failed to configure ' + id + ': HTTP ' + response.status);
+            const currentConfig = await currentResponse.json();
+            const componentConfig = recipeDeepMerge(currentConfig, provision.components[id]);
+            await recipeWriteComponent(id, componentConfig);
+            if (id === 'fonts' && recipeTypographyChanged(currentConfig, componentConfig)) rebootSuggested = true;
             progress[progressIndex++].classList.add('complete');
         }
         await recipeLoadPad();
@@ -894,6 +1153,7 @@ async function recipeInstall() {
         recipeState.installationComplete = true;
         recipeRenderFollowup(recipe);
         document.getElementById('recipe-post-install-actions').hidden = false;
+        if (rebootSuggested) setPendingReboot();
     } catch (error) {
         const list = document.getElementById('recipe-progress-list');
         if (list) {
@@ -909,6 +1169,7 @@ async function recipeInstall() {
         }
     } finally {
         recipeState.installing = false;
+        document.getElementById('recipe-inputs').disabled = false;
     }
 }
 

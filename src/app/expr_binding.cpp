@@ -97,7 +97,7 @@ static char* split_format(char* buf) {
 // with embedded quotes and backslashes escaped.
 // Returns true on success, false if any binding is unresolved (out = "---").
 
-static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
+static bool resolve_and_quote(const char* expr, char* out, size_t out_len, bool* overflow) {
     size_t wp = 0;
     const char* p = expr;
     bool in_quotes = false;
@@ -107,7 +107,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
         if (*p == '\\' && in_quotes && *(p + 1)) {
             // Escape sequence inside user-written string — copy both chars
             if (wp + 2 > out_len - 1) {
-                if (checked) return false;
+                if (checked) { *overflow = true; return false; }
                 break;
             }
             out[wp++] = *p++;
@@ -130,7 +130,10 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             // Extract and resolve the token
             size_t tok_len = (size_t)(p - tok_start);
             char token[BINDING_TEMPLATE_MAX_LEN];
-            if (checked && (depth != 0 || tok_len >= sizeof(token))) return false;
+            if (checked && (depth != 0 || tok_len >= sizeof(token))) {
+                *overflow = tok_len >= sizeof(token);
+                return false;
+            }
             if (tok_len >= sizeof(token)) tok_len = sizeof(token) - 1;
             memcpy(token, tok_start, tok_len);
             token[tok_len] = '\0';
@@ -155,7 +158,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             if (is_numeric) {
                 size_t rlen = strlen(resolved);
                 if (wp + rlen >= out_len) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 memcpy(out + wp, resolved, rlen);
@@ -163,7 +166,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
             } else {
                 // Wrap in quotes, escaping embedded " and backslash
                 if (wp >= out_len - 1) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 out[wp++] = '"';
@@ -171,16 +174,16 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
                 for (; *r && wp < out_len - 2; r++) {
                     if (*r == '"' || *r == '\\') {
                         if (wp + 2 >= out_len - 1) {
-                            if (checked) return false;
+                            if (checked) { *overflow = true; return false; }
                             break;
                         }
                         out[wp++] = '\\';
                     }
                     out[wp++] = *r;
                 }
-                if (checked && *r) return false;
+                if (checked && *r) { *overflow = true; return false; }
                 if (wp >= out_len - 1) {
-                    if (checked) return false;
+                    if (checked) { *overflow = true; return false; }
                     break;
                 }
                 out[wp++] = '"';
@@ -190,6 +193,7 @@ static bool resolve_and_quote(const char* expr, char* out, size_t out_len) {
         }
     }
     out[wp] = '\0';
+    if (checked && *p) *overflow = true;
     return !checked || !*p;
 }
 
@@ -217,9 +221,11 @@ static BindingResolverStatus expr_binding_resolve(const char* params, char* out,
 
     // Step 1: Resolve inner bindings, auto-quoting non-numeric text values
     char resolved[BINDING_TEMPLATE_MAX_LEN];
-    if (!resolve_and_quote(buf, resolved, sizeof(resolved))) {
+    bool overflow = false;
+    if (!resolve_and_quote(buf, resolved, sizeof(resolved), &overflow)) {
         snprintf(out, out_len, "---");
-        return BINDING_RESOLVER_UNAVAILABLE;
+        return overflow && binding_template_display_resolution_active()
+            ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
     }
 
     // Step 2: Evaluate the expression
@@ -283,6 +289,7 @@ static const BindingExampleDoc kExprExamples[] = {
     {"[expr:abs([health:wifi_rssi])]", "Show the magnitude of a signed value."},
     {"[expr:clamp([health:cpu],0,100)]", "Keep a value within a range."},
     {"[expr:datetime(1700000000)]", "Format Unix seconds in the device timezone."},
+    {"[expr:datetime(\"2026-12-03T13:00\",\"%H:%M\")]", "Format the clock time in an ISO timestamp without an offset."},
     {"[expr:duration(65000,\"ms\")]", "Format milliseconds as minutes and seconds."},
     {"[expr:floor(4920000/60000);%.0f] minute(s)", "Show total minutes with a manual suffix."},
     {"[expr:threshold([health:cpu],\"#16a34a\",50,\"#f59e0b\",80,\"#dc2626\")]", "Map a number to color zones."},
@@ -308,8 +315,8 @@ static const BindingReferenceDoc kExprReference[] = {
     {"Functions", "floor(x)", nullptr, "Round down to the next integer", "[expr:floor([health:cpu])]"},
     {"Functions", "ceil(x)", nullptr, "Round up to the next integer", "[expr:ceil([health:cpu])]"},
     {"Functions", "threshold(v, c0, t1, c1, ...)", nullptr, "c0 below t1, c1 below t2, ..., else the last value; thresholds ascend", "[expr:threshold([health:cpu],\"#16a34a\",50,\"#dc2626\")]"},
-    {"Date & duration", "datetime(epoch, format, timezone)", "Device-local time",
-     "Integer Unix seconds; format and timezone are optional. Defaults to device timezone and %Y-%m-%d %H:%M.",
+    {"Date & duration", "datetime(value, format, timezone)", "Device-local time",
+     "Integer Unix seconds or ISO timestamp; offset-free ISO values retain their wall time and cannot specify a timezone. Offset timestamps convert to the device or specified timezone.",
      "[expr:datetime(1700000000)]"},
     {"Date & duration", "duration(value, unit, format)", "1:05",
      "Unit is s or ms; format defaults to mm:ss. Also supports hh:mm:ss, mm:ss.d, ss, and ss.d. Negative values are supported; precision is truncated.",

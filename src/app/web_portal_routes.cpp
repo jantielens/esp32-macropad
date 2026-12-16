@@ -10,6 +10,9 @@
 #include "web_portal_pad.h"
 #include "web_portal_pages.h"
 #include "web_portal_recipes.h"
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+#include "web_portal_templates.h"
+#endif
 #include "web_portal_logs.h"
 #if HAS_BOOT_LOGO
 #include "web_portal_boot_logo.h"
@@ -63,6 +66,9 @@ void web_portal_routes_register_all(AsyncWebServer* server) {
 
 static const char* const core_preflight_paths[] = {
 	"/api/config",
+#if HAS_EXTERNAL_DATA
+	"/api/external-data",
+#endif
 	"/api/info",
 	"/api/bindings",
 #if HAS_HA_LIVE
@@ -88,6 +94,9 @@ static const char* const core_preflight_paths[] = {
 	"/api/pad/blocks",
 #if HAS_DISPLAY
 	"/api/pad/resolve",
+#endif
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+	"/api/templates",
 #endif
 	"/api/pad",
 	"/api/screenshot",
@@ -185,6 +194,9 @@ void web_portal_register_routes(AsyncWebServer* server) {
 		#if HAS_AUDIO_INPUT
 		server->on("/portal-microphone.js", HTTP_GET, handlePortalMicrophoneJS);
 		#endif
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+		server->on("/portal_templates.js", HTTP_GET, handlePortalTemplatesJS);
+#endif
 			 #if HAS_REMOTE_LOG
 		server->on("/portal-logs.js", HTTP_GET, handlePortalLogsJS);
 		#endif
@@ -222,6 +234,9 @@ void web_portal_register_routes(AsyncWebServer* server) {
 
 		server->on("/api/config", HTTP_DELETE, handleDeleteConfig);
 
+#if HAS_EXTERNAL_DATA
+		server->on("/api/external-data", HTTP_GET, handleGetExternalData);
+#endif
 		server->on("/api/info", HTTP_GET, handleGetVersion);
 		server->on("/api/bindings", HTTP_GET, handleGetBindings);
 #if HAS_HA_LIVE
@@ -277,6 +292,12 @@ void web_portal_register_routes(AsyncWebServer* server) {
 				NULL,
 				handlePostPadResolve
 		);
+#endif
+
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+		server->on("/api/templates", HTTP_GET, handleGetTemplateCatalog);
+		server->on("/api/templates", HTTP_POST, handlePostTemplateCatalogComplete,
+		           nullptr, handlePostTemplateCatalogBody);
 #endif
 
 		// Pad config API

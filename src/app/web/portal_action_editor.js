@@ -7,6 +7,7 @@
 // pad-level, boot, hardware button, MQTT trigger, timer expiry, Shutter
 // Tester session actions). Must match MAX_BUTTON_ACTIONS in pad_config.h.
 const MAX_ACTIONS = 3;
+const actionEditorBindingProviders = new Map();
 
 // 1-based slot-id generator for hosts whose ids follow "<base><1..MAX_ACTIONS>"
 // (boot actions, hardware buttons, MQTT triggers, timer expiry, Shutter
@@ -129,7 +130,8 @@ function actionEditorOperationHTML(prefix) {
                         : argument.type === 'boolean' ? 'true or false'
                         : argument.type === 'enum' ? (argument.choices || []).map(escAttr).join(', ')
                         : argument.type === 'string' ? 'text' : argument.type === 'number' ? 'number' : 'whole number';
-                    html += '<small>Expected: ' + expected + '. Example: <code>' + escAttr(argument.example) + '</code></small></div>';
+                    html += '<small>Expected: ' + expected + '. <span id="' + id + '-example">Example: <code>' + escAttr(argument.example) + '</code></span></small>';
+                    html += '<small id="' + id + '-binding-suggestions" class="d-block"></small></div>';
                 }
                 html += '</div>';
             });
@@ -302,6 +304,37 @@ function actionEditorOperationRefresh(prefix, id) {
         if (fixed) fixed.style.display = toggle && toggle.checked ? 'none' : '';
         if (group) group.style.display = toggle && toggle.checked ? '' : 'none';
         if (label) label.htmlFor = base + (toggle && toggle.checked ? '-template' : '-fixed');
+        if (argument.dynamic) {
+            var provider = actionEditorBindingProviders.get(prefix);
+            var suggestions = provider ? provider(argument) : [];
+            var example = document.getElementById(base + '-example');
+            var input = document.getElementById(base + '-template');
+            var hints = document.getElementById(base + '-binding-suggestions');
+            if (example) example.hidden = suggestions.length > 0;
+            if (input) input.placeholder = suggestions.length ? suggestions[0].token : argument.example;
+            if (hints) {
+                hints.replaceChildren();
+                if (suggestions.length) hints.appendChild(document.createTextNode('Widget event data: '));
+                suggestions.forEach(function(suggestion, index) {
+                    if (index) hints.appendChild(document.createTextNode(', '));
+                    var link = document.createElement('a');
+                    link.href = '#' + base + '-template';
+                    link.className = 'binding-mono';
+                    link.textContent = suggestion.token;
+                    link.title = suggestion.description;
+                    link.setAttribute('aria-label', 'Insert ' + suggestion.token + ': ' + suggestion.description);
+                    link.addEventListener('click', function(event) {
+                        event.preventDefault();
+                        input.focus();
+                        input.setRangeText(suggestion.token, input.selectionStart, input.selectionEnd, 'end');
+                        input.setAttribute('data-dynamic-initialized', '1');
+                        input.removeAttribute('data-dynamic-waiting');
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    });
+                    hints.appendChild(link);
+                });
+            }
+        }
         if (argument.control === 'timing')
             actionEditorOperationTimingChanged(prefix, operation.id, argument.name);
     });
@@ -434,6 +467,8 @@ function actionEditorEnsureUnsupportedOption(select, type) {
 // opts:   { showBleHint: bool, showKeyHelp: bool }
 function actionEditorHTML(prefix, label, opts) {
     opts = opts || {};
+    if (opts.bindingSuggestions) actionEditorBindingProviders.set(prefix, opts.bindingSuggestions);
+    else actionEditorBindingProviders.delete(prefix);
     var h = '';
     h += '<div class="form-group">';
     h += '<div class="d-flex justify-content-between align-items-center gap-2 mb-1">';

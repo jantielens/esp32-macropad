@@ -11,8 +11,8 @@
 #include "event_binding.h"
 #if HAS_DISPLAY && HAS_PSRAM
 #include "item_binding.h"
-ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t)
-    : snapshot_(nullptr), index_(0), previous_(nullptr) {}
+ItemBindingScope::ItemBindingScope(ListSourceSnapshot*, size_t, const char*)
+    : snapshot_(nullptr), item_(), name_(nullptr), previous_(nullptr) {}
 ItemBindingScope::~ItemBindingScope() {}
 #endif
 ActionRunScope::ActionRunScope(const ActionRunContext*) : previous_(nullptr) {}

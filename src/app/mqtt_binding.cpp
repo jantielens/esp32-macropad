@@ -37,7 +37,9 @@ static BindingResolverStatus mqtt_binding_resolve(const char* params, char* out,
     if (!binding_value_extract_json(s_payload, jp, extracted, sizeof(extracted))) {
         strlcpy(extracted, truncated ? "ERR:too big" : s_payload, sizeof(extracted));
     }
-    if (truncated || strlen(extracted) == sizeof(extracted) - 1) return BINDING_RESOLVER_UNAVAILABLE;
+    if (truncated || strlen(extracted) == sizeof(extracted) - 1)
+        return binding_template_display_resolution_active()
+            ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
 
     if (fmt[0]) {
         binding_value_format(extracted, fmt, out, out_len);

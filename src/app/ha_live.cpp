@@ -12,6 +12,9 @@
 #include "ota_activity.h"
 #include "rtos_task_utils.h"
 #include "bounded_psram_json_allocator.h"
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+#include "template_catalog_service.h"
+#endif
 
 #include <WebSocketsClient.h>
 #include <WiFi.h>
@@ -499,20 +502,33 @@ static void worker(void* argument) {
 void ha_live_tick() {
     if (!g_ready.load(std::memory_order_acquire)) return;
     static uint32_t generation = UINT32_MAX, config_revision = 0, checked_ms = 0;
+    #if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+    static uint32_t catalog_generation = 0;
+    #endif
     if (uint32_t(millis() - checked_ms) < 1000 || ota_activity_is_active()) return;
     checked_ms = millis();
+    #if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+    const uint32_t current_catalog_generation = template_catalog_service_generation();
+    #endif
     uint32_t revision;
     {
         HaLock lock;
         revision = g_revision;
     }
-    if (generation != pad_config_get_generation() || config_revision != revision) {
+    if (generation != pad_config_get_generation() || config_revision != revision
+        #if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+        || catalog_generation != current_catalog_generation
+        #endif
+    ) {
         if (g_runtime) {
             HaLock lock;
             for (auto& entry : g_runtime->entries) entry.saved = false;
         }
         binding_sources_visit(collect_source, nullptr);
         generation = pad_config_get_generation();
+        #if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+        catalog_generation = current_catalog_generation;
+        #endif
     }
     if (!g_runtime) return;
     {

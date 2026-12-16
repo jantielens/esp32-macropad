@@ -40,6 +40,9 @@
 #endif
 #if HAS_DISPLAY
 #include "device_dialog.h"
+#define MCP_NAMED_COLORS_COMPONENT_ENUM ",\"named-colors\""
+#else
+#define MCP_NAMED_COLORS_COMPONENT_ENUM ""
 #endif
 #include "time_service.h"
 #include "alarm_manager.h"
@@ -100,6 +103,8 @@
 #include "swipe_config.h"       // swipe_config_save_raw
 #include "boot_actions.h"       // boot_actions_save_raw
 #include "button_defaults.h"    // button_defaults_save_raw
+#include "named_colors.h"
+#include "bounded_psram_json_allocator.h"
 #endif
 
 #if HAS_BUTTON
@@ -392,6 +397,7 @@ static const CompDef s_comps[] = {
     { "swipe",           "/config/swipe_actions.json",  swipe_config_save_raw,    4096 },
     { "boot",            "/config/boot_actions.json",   boot_actions_save_raw,    4096 },
     { "button-defaults", "/config/button_defaults.json", button_defaults_save_raw, 4096 },
+    { "named-colors",    "/config/named_colors.json",    named_colors_save_raw,    4096 },
 #endif
 #if HAS_BUTTON
     { "hw-buttons",      "/config/hw_buttons.json",     hw_button_config_save_raw, 4096 },
@@ -434,6 +440,15 @@ static bool tool_get_component_config(const JsonObject& args, JsonObject& result
 #endif
 
 #if HAS_DISPLAY
+    if (strcmp(entry->name, "named-colors") == 0) {
+        BoundedPsramJsonAllocator allocator(NAMED_COLOR_JSON_BUDGET);
+        JsonDocument document(&allocator);
+        if (!named_colors_load(document) || named_colors_validate(document.as<JsonObjectConst>()))
+            return cfg_fail(result, err, CFG_ERR_INTERNAL, "Named colors unavailable or invalid; saved colors are protected");
+        result["exists"] = Storage.exists(entry->path);
+        result["config"] = document.as<JsonObjectConst>();
+        return true;
+    }
     if (strcmp(entry->name, "timers") == 0) {
         bool exists = timer_config_exists();
         result["exists"] = exists;
@@ -545,6 +560,7 @@ static const char* validate_component(const char* name, JsonObjectConst cfg) {
     if (strcmp(name, "alarms") == 0) return nullptr;
 #endif
 #if HAS_DISPLAY
+    if (strcmp(name, "named-colors") == 0) return named_colors_validate(cfg);
     if (strcmp(name, "timers") == 0) {
         return nullptr;  // timer_config_save_raw owns strict validation
     }
@@ -655,7 +671,13 @@ static bool tool_set_component_config(const JsonObject& args, JsonObject& result
     if (need > entry->max_bytes) {
         return cfg_fail(result, err, CFG_ERR_PARAMS, "config too large for this component");
     }
-    uint8_t* buf = (uint8_t*)mcp_psram_alloc(need);
+    uint8_t* buf;
+#if HAS_DISPLAY
+    if (entry->save == named_colors_save_raw)
+        buf = static_cast<uint8_t*>(heap_caps_malloc(need, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    else
+#endif
+        buf = static_cast<uint8_t*>(mcp_psram_alloc(need));
     if (!buf) return cfg_fail(result, err, CFG_ERR_INTERNAL, "out of memory");
     size_t len = serializeJson(cfg, buf, need);
 
@@ -1233,10 +1255,11 @@ static const McpTool s_tool_get_component_config = {
     "Read the saved JSON for one auxiliary feature so you can inspect what a user configured before "
     "suggesting or making changes: 'timers' (per-slot expiry actions), 'swipe' (edge-swipe "
     "gestures), 'boot' (actions run once at startup), 'button-defaults' (device-wide button appearance), "
+    "'named-colors' (device-wide color definitions referenced as [color:name]), "
     "'hw-buttons' (physical button bindings), 'mqtt-triggers' (inbound MQTT -> action rules). Returns "
     "'exists=false' with firmware defaults when the feature has never been saved. Only components compiled "
     "into this board are accepted. Pair with set_component_config to write changes back.",
-    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM "]}},\"required\":[\"component\"]}",
+    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]}},\"required\":[\"component\"]}",
     tool_get_component_config, true, false, false
 };
 REGISTER_MCP_TOOL(s_tool_get_component_config);
@@ -1252,9 +1275,13 @@ static const McpTool s_tool_set_component_config = {
     "trigger topics non-wildcard) and rejected with a reason if malformed. Expected shapes: timers = object "
     "keyed \"1\"..\"3\" of {expire_actions:[]}; swipe = {swipe_left|right|up|down: "
     "action}; boot = {actions:[]}; button-defaults = appearance fields; hw-buttons = {buttons:[{tap_actions:[], "
-    "hold_actions:[]}]}; mqtt-triggers = {triggers:[{topic, value, actions:[]}]}. Only components compiled into "
+    "hold_actions:[]}]}; mqtt-triggers = {triggers:[{topic, value, actions:[]}]}; "
+    "named-colors = up to 32 entries such as {\"media-bg\":\"#263238\"}, with names of 1-24 lowercase letters, "
+    "digits, underscores or hyphens and literal #RRGGBB values. Store [color:media-bg] in supported pad, button "
+    "or widget color fields to reference a definition. Replacement removes omitted names; missing references "
+    "display bright magenta. Palette changes apply live without rewriting pads. Only components compiled into "
     "this board are accepted; changes persist to flash and reload live.",
-    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM "]},\"config\":{\"type\":\"object\",\"description\":\"full replacement config for the component (see get_component_config for the current shape)\"}},\"required\":[\"component\",\"config\"]}",
+    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]},\"config\":{\"type\":\"object\",\"description\":\"full replacement config for the component (see get_component_config for the current shape)\"}},\"required\":[\"component\",\"config\"]}",
     tool_set_component_config, false, false, true
 };
 REGISTER_MCP_TOOL(s_tool_set_component_config);

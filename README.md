@@ -150,7 +150,8 @@ Offline widget type icons identify both local and inherited buttons in the pad
 editor. Unlabeled widgets show a larger symbol and their name when space allows;
 the grid remains a configuration overview rather than a live data preview.
 
-Supported display builds offer **Pads > Fonts** for uploaded static TrueType
+Display builds offer **Display > Fonts and typography** for shared text defaults
+and, on supported hardware, uploaded static TrueType
 fonts. Use them for device typography or individual labels. Upload only trusted
 files and check the [font guide](docs/user/media/fonts.md) for supported formats,
 memory risks, and replacement behavior.
@@ -388,6 +389,8 @@ asset minifier, alongside the Arduino and Python tooling. Run `npm ci --prefix t
 before building offline. See the [build guide](docs/dev/build-and-release-process.md).
 `build.sh` selects C++17 for the Inkplate platform, whose default C++11 mode
 cannot compile the shared action descriptors. Other platforms retain their defaults.
+It also links the shared idle-task allocator so every core gets at least a
+4 KiB internal-RAM idle stack; see the [build guide](docs/dev/build-and-release-process.md#build-configuration).
 The compile-time `BLE_BACKEND` selector supports the pinned NimBLE-Arduino
 [broadcast profile](docs/dev/build-and-release-process.md#ble-backend-and-broadcast-profile),
 initially selected only by Sticky; other boards retain their core BLE backend.
@@ -398,6 +401,9 @@ For a feature-size attribution report from an existing build, use the
 For the standalone P4 board-family C6 updater, see the
 [C6 updater instructions](docs/dev/scripts.md#toolsbuild-c6-updatersh).
 For portal-only UI work, use the [device-free portal development server](docs/dev/web-portal.md#local-device-free-development) to work against production assets without flashing a board. Its default P4 profile includes memory-backed pad editor fixtures and failure scenarios.
+For Template widget layouts, use the
+[local preview workflow](docs/user/widgets/template.md#preview-a-template-locally)
+to render a catalog entry without a device.
 Widget firmware and portal packaging share one explicit manifest; see the
 [widget manifest generator](docs/dev/scripts.md#toolswidget_manifestpy) and
 [editor extension contract](docs/dev/web-portal.md).
@@ -417,6 +423,10 @@ The [device power API](docs/dev/web-portal.md#device-power-control) includes:
 | `GET`, `POST`, `DELETE` | `/api/component/voice-notes/...` | Manage recordings, transcripts, and summaries when Voice Notes is enabled; see the [portal API](docs/dev/web-portal.md#voice-notes-api). |
 | `GET` | `/api/images?file=/images/name.png` | Authenticated local JPEG/PNG preview for [pad backgrounds](docs/user/pads/appearance.md#set-a-pad-background-image); see the [image API](docs/dev/web-portal.md#image-library). |
 | `GET` | `/api/bindings` | Discover binding schemes, named composition support, runtime safety bounds and UTF-8 input byte limits; see the [binding metadata API](docs/dev/web-portal.md#get-apibindings). |
+| `GET` | `/api/external-data` | Inspect cached external JSON values and binding paths; see [external data inspection](docs/dev/web-portal.md#external-data-inspection). |
+| `GET`, `POST` | `/api/templates` | Read or replace the complete Template widget catalog without rebooting; pad exports retain template IDs but not the catalog. See the [Template widget guide](docs/user/widgets/template.md). |
+| `GET`, `POST` | `/api/component/named-colors/config` | Read or replace device-wide named literal colors; references use `[color:name]`. See [named colors](docs/user/pads/appearance.md#reuse-named-colors). |
+| `GET`, `POST` | `/api/component/{pad-defaults,button-defaults,fonts}/config` | Read appearance defaults or replace only the selected section's overrides; see the [defaults API](docs/dev/web-portal.md#pad-and-button-defaults-api). |
 
 ### Running Tests
 

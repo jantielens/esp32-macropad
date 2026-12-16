@@ -21,6 +21,7 @@
 #endif
 
 extern unsigned long binding_test_now_ms;
+extern char binding_test_color[8];
 extern WifiNetworkSnapshot binding_test_network;
 
 #if IS_VOICE_ASSISTANT
@@ -34,6 +35,7 @@ extern WifiNetworkSnapshot binding_test_network;
 #endif
 #if IS_COFFEE_SCALE
 #include "device_classes/coffee_scale/brew/brew_binding.h"
+#include "device_classes/coffee_scale/brew/brew_manager.h"
 #include "device_classes/coffee_scale/scale_binding.h"
 #endif
 #if IS_SHUTTER_TESTER
@@ -546,6 +548,12 @@ static void expect_every_scheme_composes() {
         const uint8_t key_count = spec.free_form ? 0 : spec.key_count();
         const uint8_t count = key_count ? key_count : 1;
         for (uint8_t key = 0; key < count; ++key) {
+#if IS_COFFEE_SCALE
+            // These table values require an exact token and a widget-sized buffer.
+            if (!std::strcmp(name, "brew") && key_count &&
+                (!std::strcmp(spec.key_at(key), "stages_json") ||
+                 !std::strcmp(spec.key_at(key), "summary_json"))) continue;
+#endif
             PadBinding bindings[] = {{"scheme_source", ""}, {"scheme_alias", "[pad:scheme_source]"}};
             if (!key_count) {
                 std::snprintf(bindings[0].value, sizeof(bindings[0].value), "%s", spec.doc->examples[0].code);
@@ -691,6 +699,11 @@ static void expect_composed_pad_bindings() {
         binding_test_brew_instruction = "[pad:instruction]";
         binding_template_resolve("[pad:instruction|cycle]", value, sizeof(value));
         expect(!std::strcmp(value, "cycle"), "mixed brew and pad cycles propagate unavailability");
+        binding_test_brew_instruction = "";
+        binding_template_resolve("[brew:instruction|]", value, sizeof(value));
+        expect(!value[0], "absent brew guidance supports an explicitly blank label");
+        binding_template_resolve("[brew:instruction|Custom guidance]", value, sizeof(value));
+        expect(!std::strcmp(value, "Custom guidance"), "absent brew guidance supports a custom fallback");
     }
     binding_test_brew_instruction = previous;
 #endif
@@ -721,6 +734,127 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+#if IS_COFFEE_SCALE
+    {
+        extern BrewStage binding_test_brew_stage;
+        extern BrewCapture binding_test_brew_capture;
+        extern bool binding_test_brew_capture_enabled;
+        extern bool binding_test_brew_table_json(const char*, bool, const char*);
+        char value[128];
+        binding_template_resolve("[scale:flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "scale default precision is preserved");
+        binding_template_resolve("[scale:flow_rate;%d]", value, sizeof(value));
+        expect(!std::strcmp(value, "2"), "scale float supports integer formatting");
+        binding_template_resolve("[scale:status;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, "idle"), "scale text supports string formatting");
+        extern float binding_test_scale_flow;
+        binding_test_scale_flow = 2.5625f;
+        binding_template_resolve("[scale:flow_rate;%.4f]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5625"), "scale custom precision uses the unrounded reading");
+        binding_template_resolve("[brew:stage_flow_pct;%.1f]", value, sizeof(value));
+        expect(!std::strcmp(value, "102.5"), "brew progress uses the live scale reading");
+        binding_template_resolve("[scale:positive_flow_rate;%.4f]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5625"), "positive flow retains source precision");
+        binding_test_scale_flow = -3.0f;
+        binding_template_resolve("[scale:positive_flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "0.0"), "pouring flow clamps negative samples");
+        binding_template_resolve("[scale:flow_rate]", value, sizeof(value));
+        expect(!std::strcmp(value, "-3.0"), "raw signed flow remains available");
+        extern bool binding_test_scale_available;
+        binding_test_scale_available = false;
+        expect(binding_template_resolve_registered("scale", 5, "positive_flow_rate", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE, "missing scale does not look like zero flow");
+        binding_test_scale_available = true;
+        binding_test_scale_flow = NAN;
+        expect(binding_template_resolve_registered("scale", 5, "positive_flow_rate", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE, "invalid flow remains unavailable");
+        binding_test_scale_flow = 2.5f;
+        binding_template_resolve("[scale:flow_rate;%n]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "scale rejects unsafe formatting");
+        binding_template_resolve("[brew:stage_weight_target;%d]", value, sizeof(value));
+        expect(!std::strcmp(value, "36"), "brew float supports integer formatting");
+        binding_template_resolve("[brew:timer_ms;%.1f]", value, sizeof(value));
+        expect(!std::strcmp(value, "12000.0"), "brew timer supports float formatting in milliseconds");
+        binding_template_resolve("[brew:stage_time_current;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, "12"), "brew stage time retains seconds");
+        binding_template_resolve("[brew:stage;%.3s]", value, sizeof(value));
+        expect(!std::strcmp(value, "Pou"), "brew text supports string formatting");
+        binding_template_resolve("[brew:stage_flow_target;%n]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.5"), "brew rejects unsafe formatting");
+        binding_template_resolve("[brew:stage_weight_start]", value, sizeof(value));
+        expect(!std::strcmp(value, "10.0"), "planned interval start is exposed");
+        binding_template_resolve("[brew:stage_weight_added]", value, sizeof(value));
+        expect(!std::strcmp(value, "8.0"), "stage-relative added weight is exposed");
+        binding_template_resolve("[brew:stage_weight_amount]", value, sizeof(value));
+        expect(!std::strcmp(value, "26.0"), "stage-relative target amount is exposed");
+        binding_template_resolve("[brew:stage_flow_guidance_active]", value, sizeof(value));
+        expect(!std::strcmp(value, "1"), "flow target guidance is separate from target availability");
+        for (const auto& transition : {std::make_pair(STAGE_MANUAL, "manual"),
+                                      std::make_pair(STAGE_AUTO_WEIGHT, "weight"),
+                                      std::make_pair(STAGE_AUTO_TIME, "time")}) {
+            binding_test_brew_stage.type = transition.first;
+            binding_template_resolve("[brew:stage_transition]", value, sizeof(value));
+            expect(!std::strcmp(value, transition.second), "stage transition describes actual advance behavior");
+        }
+        binding_test_brew_stage.type = STAGE_MANUAL;
+
+        extern float binding_test_brew_dose;
+        binding_template_resolve("[brew:ratio;%.1f|No dose]", value, sizeof(value));
+        expect(!std::strcmp(value, "2.0"), "brew ratio resolves when dose is known");
+        binding_test_brew_dose = 0;
+        expect(binding_template_resolve_registered("brew", 4, "ratio", value, sizeof(value)) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "brew ratio is unavailable without a dose");
+        binding_template_resolve("[brew:ratio|No dose]", value, sizeof(value));
+        expect(!std::strcmp(value, "No dose"), "unknown brew dose uses the ratio fallback");
+        binding_test_brew_dose = 18.0f;
+
+        extern const char* binding_test_brew_error;
+        binding_template_resolve("[brew:error|No error]", value, sizeof(value));
+        expect(!value[0], "brew error is empty when no error is reported");
+        binding_test_brew_error = "Tare request rejected";
+        binding_template_resolve("[brew:error;%s]", value, sizeof(value));
+        expect(!std::strcmp(value, binding_test_brew_error), "brew error exposes the current failure");
+        binding_test_brew_error = "";
+
+        for (const char* key : {"tpl_0_name", "template_count", "weight", "flow_rate",
+                                "stage_weight_current", "stage_flow_current"}) {
+            expect(binding_template_resolve_registered("brew", 4, key, value, sizeof(value)) ==
+                       BINDING_RESOLVER_UNAVAILABLE,
+                   "brew does not resolve removed template indices or sensor aliases");
+        }
+
+        char table[1024];
+        strlcpy(binding_test_brew_stage.name, "Q\"\\\n\xc3\xa9", sizeof(binding_test_brew_stage.name));
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, sizeof(table)) ==
+                   BINDING_RESOLVER_RESOLVED &&
+                   binding_test_brew_table_json(table, false, "> Q\"\\\n\xc3\xa9"),
+               "stage table escapes user text and remains parseable");
+        size_t required = std::strlen(table) + 1;
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, required) ==
+                   BINDING_RESOLVER_RESOLVED,
+               "stage table fits exactly");
+        expect(binding_template_resolve_registered("brew", 4, "stages_json", table, required - 1) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "stage table rejects truncated output");
+        strlcpy(binding_test_brew_stage.name, "Pour", sizeof(binding_test_brew_stage.name));
+
+        strlcpy(binding_test_brew_capture.label, "A\"\\\n\xc3\xa9", sizeof(binding_test_brew_capture.label));
+        strlcpy(binding_test_brew_capture.unit, "\"g", sizeof(binding_test_brew_capture.unit));
+        binding_test_brew_capture.value = 12.0f;
+        binding_test_brew_capture_enabled = true;
+        expect(binding_template_resolve_registered("brew", 4, "summary_json", table, sizeof(table)) ==
+                   BINDING_RESOLVER_RESOLVED &&
+                   binding_test_brew_table_json(table, true, "A\"\\\n\xc3\xa9"),
+               "summary table escapes captures and remains parseable");
+        required = std::strlen(table) + 1;
+        expect(binding_template_resolve_registered("brew", 4, "summary_json", table, required - 1) ==
+                   BINDING_RESOLVER_UNAVAILABLE,
+               "summary table rejects truncated output");
+        binding_test_brew_capture_enabled = false;
+    }
+#endif
+
     {
         char value[128];
         expect(time_service_set_timezone("UTC"), "set device timezone");
@@ -736,6 +870,26 @@ int main(int argc, char** argv) {
         expect(!std::strcmp(value, "invalid"), "fractional epoch uses fallback");
         binding_template_resolve("[expr:datetime(0,\"%H:%M\",\"Not/AZone\")|invalid]", value, sizeof(value));
         expect(!std::strcmp(value, "invalid"), "invalid timezone uses fallback");
+        binding_template_resolve("[expr:datetime(\"2026-12-03T13:45\",\"%H:%M\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "13:45"), "offset-free ISO time retains wall time");
+        binding_template_resolve("[expr:datetime(\"2024-02-29T23:30:00-02:00\",\"%F %R\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "2024-03-01 01:30"), "ISO offset crosses day boundary");
+        binding_template_resolve("[expr:datetime(\"2024-07-01T12:00Z\",\"%H:%M\",\"Europe/Amsterdam\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "14:00"), "ISO instant applies daylight saving");
+        binding_template_resolve("[expr:datetime(\"2024-10-27T02:30:00+02:00\",\"%H:%M\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "00:30"), "first repeated local hour keeps its offset");
+        binding_template_resolve("[expr:datetime(\"2024-10-27T02:30:00+01:00\",\"%H:%M\",\"UTC\")]", value, sizeof(value));
+        expect(!std::strcmp(value, "01:30"), "second repeated local hour keeps its offset");
+        for (const char* input : {
+                 "[expr:datetime(\"2023-02-29T12:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T24:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00+24:00\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00\",\"%H:%M\",\"UTC\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00\",\"%z\")|invalid]",
+                 "[expr:datetime(\"2026-12-03T12:00:00.1Z\")|invalid]"}) {
+            binding_template_resolve(input, value, sizeof(value));
+            expect(!std::strcmp(value, "invalid"), "invalid or ambiguous ISO time uses fallback");
+        }
 #if HAS_PSRAM
         binding_template_resolve("[expr:datetime([item:created_at])|missing]", value, sizeof(value));
         expect(!std::strcmp(value, "missing"), "unavailable nested timestamp uses fallback");
@@ -808,6 +962,19 @@ int main(int argc, char** argv) {
     }
 #endif
 #if HAS_DISPLAY || HAS_BUTTON
+    {
+        char value[192] = {};
+        binding_template_resolve("[color:media-bg]", value, sizeof(value));
+        expect(std::strcmp(value, "#263238") == 0, "named color resolves without expanding saved references");
+        std::strcpy(binding_test_color, "#123456");
+        binding_template_resolve("[color:media-bg]", value, sizeof(value));
+        expect(std::strcmp(value, "#123456") == 0, "named color references see palette updates");
+        binding_template_resolve("[color:missing]", value, sizeof(value));
+        expect(std::strcmp(value, "#FF00FF") == 0, "missing named colors are magenta");
+        binding_template_resolve("[expr:1 ? [color:media-bg] : \"#FFFFFF\"]", value, sizeof(value));
+        expect(std::strcmp(value, "#123456") == 0, "named colors compose inside expressions");
+        std::strcpy(binding_test_color, "#263238");
+    }
     expect(scheme_is_registered("var"),
            "runtime variables are registered independently of network bindings");
 #else

@@ -41,7 +41,8 @@ void mqtt_sub_store_collect_topic(void* user_data, const char* topic);
 
 // Scan all pad page configs and subscribe to every unique MQTT topic found
 // in label bindings. Call after MQTT connects and after config saves.
-void mqtt_sub_store_subscribe_all();
+// Returns false if the scan could not be completed.
+bool mqtt_sub_store_subscribe_all();
 
 // Re-subscribe all tracked topics (call on MQTT reconnect).
 void mqtt_sub_store_resubscribe();

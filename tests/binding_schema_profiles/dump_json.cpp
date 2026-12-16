@@ -1,9 +1,18 @@
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <ArduinoJson.h>
 
 #include "binding_schema.h"
+
+bool binding_test_brew_table_json(const char* json, bool summary, const char* expected) {
+    JsonDocument doc;
+    if (deserializeJson(doc, json)) return false;
+    const char* actual = summary ? doc[4]["label"].as<const char*>() :
+                                   doc["rows"][0]["s"]["text"].as<const char*>();
+    return actual && std::strcmp(actual, expected) == 0;
+}
 
 // Prints the same payload as GET /api/bindings?docs=1.
 void binding_schema_dump_json() {

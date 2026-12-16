@@ -32,7 +32,9 @@ PRELUDE = r'''
 #include "binding_value.h"
 #include "mqtt_sub_store.h"
 #include "psram_json_allocator.h"
+#include "bounded_psram_json_allocator.h"
 #include "json_key_validation.h"
+#include "button_defaults.h"
 #include "LittleFS.h"
 #define Storage LittleFS
 #include "storage.h"
@@ -62,6 +64,7 @@ bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) 
 }
 bool binding_template_register(const char*, binding_resolver_fn, binding_topic_collector_fn,
                               const BindingSchemeSpec&) { return true; }
+bool binding_template_display_resolution_active() { return false; }
 template <typename Value> Value constrain(Value value, Value low, Value high) {
     return std::max(low, std::min(value, high));
 }

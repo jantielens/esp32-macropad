@@ -61,6 +61,9 @@
 #include "components/swipe_actions_component.cpp"
 #include "components/boot_actions_component.cpp"
 #include "components/button_defaults_component.cpp"
+#include "components/named_colors_component.cpp"
+#include "components/pad_defaults_component.cpp"
+#include "components/fonts_component.cpp"
 #include "components/dialog_appearance_component.cpp"
 #include "components/timers_component.cpp"
 #if HAS_LVGL_EPAPER
@@ -70,6 +73,10 @@
 #include "components/image_library_component.cpp"
 #endif
 #endif // HAS_DISPLAY
+
+#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
+#include "components/templates_component.cpp"
+#endif
 
 // --- MQTT-gated components ---
 #if HAS_MQTT
@@ -122,10 +129,6 @@
 
 #if HAS_VOICE_NOTES
 #include "components/voice_notes_component.cpp"
-#endif
-
-#if HAS_TTF_FONTS
-#include "components/fonts_component.cpp"
 #endif
 
 // --- Shutter Tester components ---

@@ -13,7 +13,42 @@
     <p class="small mt-3 mb-0" id="external-data-message" role="status" aria-live="polite"></p>
   </div>
 </div>
+<style>
+  .external-data-children {
+    border-left: 1px solid var(--portal-border);
+    margin-left: .55rem;
+    padding-left: 1rem;
+  }
+  .external-data-node { position: relative; margin: .25rem 0; min-width: 0; }
+  .external-data-node::before {
+    content: "";
+    position: absolute;
+    top: .8rem;
+    left: -1rem;
+    width: .75rem;
+    border-top: 1px solid var(--portal-border);
+  }
+  .external-data-leaf { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
+  .external-data-node summary, .external-data-leaf > span, .external-data-leaf code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .external-data-copy { display: inline-flex; align-items: center; }
+  @media (max-width: 576px) {
+    .external-data-children { margin-left: .25rem; padding-left: .65rem; }
+    .external-data-node::before { left: -.65rem; width: .45rem; }
+  }
+</style>
 <div class="card mb-3">
   <div class="card-header"><h5 class="mb-0">Source Status</h5></div>
   <div class="card-body"><div id="external-data-status" role="status" aria-live="polite">Loading...</div></div>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Browse data</h5></div>
+  <div class="card-body">
+    <p>Expand a source to browse its cached data and copy bindings.</p>
+    <div id="external-data-browser">Loading...</div>
+    <p class="small mt-2 mb-0" id="external-data-browser-message" role="status" aria-live="polite"></p>
+  </div>
 </div>

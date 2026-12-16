@@ -158,8 +158,19 @@ or POSIX rule. Whole-second timestamps display zeros for `%ms`, `%cs`, and
 invalid timezone, or failed formatting makes the expression unavailable.
 Formatting a known timestamp does not require the current clock to be synced.
 
+`datetime()` also accepts ISO strings in the form `YYYY-MM-DDTHH:MM`, with
+optional `:SS` and optional `Z` or `+HH:MM` / `-HH:MM` offset. Fractional
+seconds are not supported. An offset identifies an instant, which is formatted
+in the device timezone or the specified timezone. Without an offset, the input
+is a wall time: it is formatted unchanged and an explicit timezone is rejected.
+Offset-free values support `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%F`, `%T`,
+`%R`, `%a`, `%A`, `%b`, `%B`, `%j`, `%w`, `%u`, and `%%`. Other codes are
+unavailable rather than assuming a timezone. Invalid dates, unsupported forms,
+and formatting failures use the expression fallback.
+
 ```text
 [expr:datetime([item:created_at])|Time unavailable]
+[expr:datetime([item:hour.time],"%H:%M")|--:--]
 [expr:datetime([voice_note:loaded.created_at],"%d %b %Y %H:%M")]
 [expr:datetime([alarm:1_next_at],"%H:%M","Europe/Amsterdam")|No alarm]
 ```
@@ -201,8 +212,8 @@ color; at/above the last, use the last color.
 ```
 
 This is green below 28, orange from 28 to below 35, and red from 35.
-The color picker's Generate Color by Threshold helper builds the same language.
-It can be used in supported button, label, and widget color fields.
+Enter the expression in the color picker's **Color or expression** input for
+supported button, label, and widget color fields.
 
 ## Handle unavailable and invalid inputs
 

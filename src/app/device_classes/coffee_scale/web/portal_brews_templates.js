@@ -87,7 +87,8 @@ async function brewTmplDelete(name, displayName) {
         }
         const result = await resp.json();
         const msg = result.status === 'reset_to_default' ? 'Deleted override — reset to built-in' : 'Template deleted';
-        if (typeof showMessage === 'function') showMessage(msg, 'success');
+        if (typeof showMessage === 'function')
+            showMessage(msg, 'success');
         brewTmplLoad();
     } catch (err) {
         console.error('brewTmplDelete error:', err);
@@ -197,7 +198,9 @@ function brewTmplRenderStages(stages) {
         // Build pills
         let pillsHtml = '';
         if (s.target_weight) pillsHtml += '<span class="brew-tmpl-pill">' + s.target_weight + 'g target</span>';
+        if (s.weight_progress_start) pillsHtml += '<span class="brew-tmpl-pill">' + s.weight_progress_start + 'g interval start</span>';
         if (s.target_flow_rate) pillsHtml += '<span class="brew-tmpl-pill">' + s.target_flow_rate + ' g/s flow</span>';
+        if (s.flow_guidance === 'until_weight_target') pillsHtml += '<span class="brew-tmpl-pill">Flow guidance until weight target</span>';
         if (s.target_time_s) pillsHtml += '<span class="brew-tmpl-pill">' + s.target_time_s + 's target</span>';
         if (s.auto_threshold) pillsHtml += '<span class="brew-tmpl-pill">trigger &gt;' + s.auto_threshold + 'g</span>';
         if (s.capture) pillsHtml += '<span class="brew-tmpl-pill">' + (s.capture.label || s.capture.key) + ' (' + (s.capture.unit || 'g') + ')</span>';
@@ -281,7 +284,8 @@ async function brewTmplUpload(file) {
             const data = await resp.json().catch(() => null);
             throw new Error(data && data.error ? data.error : 'Upload failed');
         }
-        if (typeof showMessage === 'function') showMessage('Template uploaded', 'success');
+        if (typeof showMessage === 'function')
+            showMessage('Template uploaded', 'success');
         brewTmplLoad();
     } catch (err) {
         console.error('brewTmplUpload error:', err);

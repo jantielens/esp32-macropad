@@ -162,7 +162,7 @@ static bool tool_get_capabilities(const JsonObject& args, JsonObject& result, St
         "bg_pattern", "bg_pattern_color", "pattern_spacing", "pattern_stroke_width",
         "icon", "icon_scale_pct", "icon_position", "icon_color", "icon_badge_padding", "icon_badge_color",
         "widget_position", "group_size_pct", "rocker_group_layout", "overlay_backdrop",
-        "btn_state", "widget_type", "widget_data_binding", "actions", "lp_actions"
+        "btn_state", "widget_type", "widget_template_id", "widget_data_binding", "actions", "lp_actions"
     };
     for (const char* f : fields) bf.add(f);
     mcp_pad_image_metadata_emit(btn, HAS_IMAGE_FETCH, HAS_IMAGE_LIBRARY, HAS_NATIVE_EXTENSIONS);

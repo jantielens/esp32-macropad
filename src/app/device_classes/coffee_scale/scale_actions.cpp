@@ -27,27 +27,23 @@ static const ActionArgumentDef scale_set_arguments[] = {
      true, "[var:calibration_weight]", "number"},
 };
 static ActionResult scale_tare_operation(const ActionResolvedArgument*, const char*, uint32_t) {
-    scale_request_tare();
-    return ACTION_COMPLETE;
+    return scale_request_tare() ? ACTION_COMPLETE : ACTION_FAILED;
 }
 static ActionResult scale_calibrate_operation(const ActionResolvedArgument*, const char*, uint32_t) {
-    scale_request_calibrate();
-    return ACTION_COMPLETE;
+    return scale_request_calibrate() ? ACTION_COMPLETE : ACTION_FAILED;
 }
 static ActionResult scale_adjust_operation(const ActionResolvedArgument* args, const char* label, uint32_t) {
     if (args[0].number == 0) {
         LOGW(TAG, "%s scale: zero calibration adjustment", label);
         return ACTION_FAILED;
     }
-    scale_adjust_cal_weight(args[0].number);
-    return ACTION_COMPLETE;
+    return scale_queue_cal_weight(args[0].number, true) ? ACTION_COMPLETE : ACTION_FAILED;
 }
 static ActionResult scale_set_operation(const ActionResolvedArgument* args, const char*, uint32_t) {
-    scale_set_cal_weight(args[0].number);
-    return ACTION_COMPLETE;
+    return scale_queue_cal_weight(args[0].number, false) ? ACTION_COMPLETE : ACTION_FAILED;
 }
 static const ActionOperationDef scale_operations[] = {
-    {"scale.tare", "Tare scale", nullptr, 0, scale_tare_operation},
+    {"scale.tare", "Tare scale and save offset", nullptr, 0, scale_tare_operation},
     {"scale.calibrate", "Calibrate scale", nullptr, 0, scale_calibrate_operation},
     {"scale.calibration.adjust_weight", "Adjust calibration weight", scale_adjust_arguments, 1, scale_adjust_operation},
     {"scale.calibration.set_weight", "Set calibration weight", scale_set_arguments, 1, scale_set_operation},

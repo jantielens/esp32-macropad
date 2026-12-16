@@ -6,9 +6,11 @@
     };
     const field = (name, key, kind, value, binding) =>
         ({ id: prefix + name, key, kind, default: value, binding });
+    let preserveExactCount = false;
     const fields = [
         field('max', 'widget_progress_max', 'text', '100', { isWidgetBinding: true }),
-        field('units', 'widget_progress_units', 'text', '25', { isWidgetBinding: true }),
+        field('units', 'widget_progress_units', 'text', 'auto', { isWidgetBinding: true }),
+        field('auto-fit', 'widget_progress_auto_fit', 'checkbox', true),
         field('min', 'widget_progress_min', 'text', '0', { isWidgetBinding: true }),
         field('invert', 'widget_progress_invert', 'checkbox', false),
         field('layout', 'widget_progress_layout', 'text', 'grid'),
@@ -32,8 +34,23 @@
         field('duration', 'widget_anim_ms', 'number', 300),
         field('stagger', 'widget_progress_stagger_ms', 'number', 0)
     ];
+    for (let reference = 1; reference <= 3; reference++) {
+        fields.push(
+            field('ref-' + reference + '-value', 'widget_progress_ref_' + reference + '_value', 'text', '', { isWidgetBinding: true }),
+            field('ref-' + reference + '-color', 'widget_progress_ref_' + reference + '_color', 'color',
+                () => PAD_FIRMWARE_DEFAULTS.widget_reference_color, {}),
+            field('ref-' + reference + '-pattern', 'widget_progress_ref_' + reference + '_pattern', 'number', 0)
+        );
+    }
     const seriesFields = [];
     const seriesName = (name, source) => name + (source === 1 ? '' : '-' + source);
+    const iconKey = source => 'widget_progress_icon' + (source === 1 ? '' : '_' + source);
+    const readIcon = source => JSON.parse(input(seriesName('icon', source)).value || 'null');
+    function setIcon(source, icon) {
+        input(seriesName('icon', source)).value = icon ? JSON.stringify(icon) : '';
+        input(seriesName('icon-name', source)).textContent = icon ? icon.catalog_id : 'Use shared Circle/Block shape';
+        input(seriesName('icon-remove', source)).disabled = !icon;
+    }
     for (let source = 1; source <= 4; source++) {
         const suffix = source === 1 ? '' : '_' + source;
         const value = field(seriesName('current', source), 'widget_data_binding' + suffix, 'text', '', { isWidgetBinding: true });
@@ -70,7 +87,7 @@
             el.dataset.colorFallback = defaultValue === 'auto' ? fallback : defaultValue;
             padRefreshBindableColor(el);
             const swatch = el.closest('.bindable-color').querySelector('.bc-swatch');
-            swatch.title = el.value.trim() ? '' : (name.startsWith('active-color')
+            swatch.title = el.value.trim() ? '' : (name.startsWith('active-color') || name.startsWith('ref-')
                 ? 'Automatic: button foreground'
                 : 'Automatic: muted foreground or panel ink');
             if (name.startsWith('active-color')) {
@@ -90,10 +107,18 @@
             const isDefault = f.kind === 'color'
                 ? !value || String(value).toLowerCase() === String(fallback).toLowerCase()
                 : String(value) === String(fallback);
-            reset.style.display = isDefault ? 'none' : 'inline';
+            reset.style.display = isDefault || el.disabled ? 'none' : 'inline';
         });
     }
     function sync() {
+        const automatic = input('units').value.trim().toLowerCase() === 'auto';
+        input('auto-fit').disabled = automatic;
+        if (automatic) input('auto-fit').checked = true;
+        input('units-help').textContent = automatic
+            ? 'Auto chooses density from the available pixels and always fits a complete grid.'
+            : input('auto-fit').checked
+            ? 'Approximate units: fits a nearby complete grid. Use Auto columns for the best fit.'
+            : 'Exact visual units, independent of the range: 1–1024, if space and memory permit.';
         const grid = input('layout').value === 'grid';
         const block = input('shape').value === 'block';
         input('columns-wrap').hidden = !grid;
@@ -104,6 +129,31 @@
         input('inactive-options').hidden = input('inactive-style').value === 'hidden';
         input('inactive-outline-width-wrap').hidden = !['auto', 'outline'].includes(input('inactive-style').value);
         input('reshuffle-wrap').hidden = input('order').value !== 'random';
+        const range = ['min', 'max'].map(name => {
+            const value = input(name).value.trim();
+            return value && Number.isFinite(Number(value)) ? Number(value) : null;
+        });
+        const ordinary = (range[0] !== null && range[0] >= 0) || (range[1] !== null && range[1] <= 0);
+        const diverging = ordinary ? false : range.includes(null) ? null : true;
+        const references = [1, 2, 3].some(reference => input('ref-' + reference + '-value').value.trim());
+        input('scale-help').hidden = diverging === false;
+        input('scale-help').textContent = diverging === null
+            ? 'The resolved range determines the behavior: minimum below 0 and maximum above 0 stack each sign independently around zero. Crossing-zero ranges require Rows or Columns order and no inversion.'
+            : 'Positive and negative values stack independently around zero. Use Rows or Columns order and turn inversion off.';
+        input('order-help').hidden = diverging === false && !references;
+        input('min-help').textContent = diverging
+            ? 'Negative capacity. Must be below zero; zero position follows the range.'
+            : 'The value at which no units are active, before inversion.';
+        input('max-help').textContent = diverging
+            ? 'Positive capacity. Must be above zero; each sign clips independently.'
+            : 'The value at which all units are active, before inversion.';
+        input('sources-help').textContent = diverging
+            ? 'Positive and negative values stack independently away from zero, in series order. They are never netted together.'
+            : diverging === null
+            ? 'A resolved range crossing zero allows signed contributions. Otherwise, additional sources require minimum 0 and nonnegative values. Stacking requires inversion off.'
+            : 'Additional sources stack in series order. Values must be nonnegative, minimum must be 0, and inversion must be off. Size and Fill share units at fractional boundaries; Whole rounds combined coverage to the nearest full unit (50% rounds up) and uses its largest contributor.';
+        for (const option of input('order').options || [])
+            option.disabled = (diverging || references) && !['rows', 'columns'].includes(option.value);
         syncResets();
     }
     function setValues(values) {
@@ -124,7 +174,15 @@
             syncColors();
         };
     });
-    fields[fields.length - 1].preview = sync;
+    for (const name of ['min', 'max'])
+        fields.find(f => f.id === prefix + name).preview = sync;
+    fields[fields.length - 1].preview = () => {
+        if (preserveExactCount) {
+            input('auto-fit').checked = false;
+            preserveExactCount = false;
+        }
+        sync();
+    };
     function numberOrBinding(name, allowBlank) {
         const value = input(name).value.trim();
         if (!value && allowBlank) return null;
@@ -143,19 +201,46 @@
         button[key] = Number(value);
     }
     function build(button) {
+        delete button.widget_progress_diverging;
         button.widget_progress_match_spacing = input('gaps-linked').checked;
         const stacked = [2, 3, 4].some(source => input(seriesName('current', source)).value.trim());
-        for (let source = 1; source <= 4; source++) {
-            const name = seriesName('current', source);
-            const value = numberOrBinding(name, true);
-            if (stacked && value !== null && value < 0) fail(name, 'Stacked Progress requires nonnegative series');
-        }
         const min = numberOrBinding('min', false);
         const max = numberOrBinding('max', false);
-        const units = numberOrBinding('units', false);
+        const automatic = input('units').value.trim().toLowerCase() === 'auto';
+        const units = automatic ? null : numberOrBinding('units', false);
+        button.widget_progress_auto_fit = automatic || input('auto-fit').checked;
+        if (automatic) button.widget_progress_units = 'auto';
         if (min !== null && max !== null && max <= min) fail('max', 'Maximum must exceed minimum');
-        if (stacked && min !== null && min !== 0) fail('min', 'Stacked Progress requires minimum zero');
-        if (stacked && input('invert').checked) fail('invert', 'Stacked Progress cannot be inverted');
+        const diverging = min !== null && max !== null && min < 0 && max > 0;
+        const ordinary = (min !== null && min >= 0) || (max !== null && max <= 0);
+        for (let source = 1; source <= 4; source++) {
+            const icon = readIcon(source);
+            if (icon) {
+                if (icon.kind !== 'mono' || !/^material-symbols:[a-z0-9][a-z0-9-]*$/.test(icon.catalog_id || ''))
+                    fail(seriesName('icon-choose', source), 'Choose a Material icon');
+                button[iconKey(source)] = icon;
+            } else delete button[iconKey(source)];
+            const name = seriesName('current', source);
+            const value = numberOrBinding(name, true);
+            if (ordinary && stacked && value !== null && value < 0) fail(name, 'Stacked Progress requires nonnegative series');
+        }
+        if (diverging) {
+            if (input('invert').checked) fail('invert', 'Diverging Progress cannot be inverted');
+        } else {
+            if (ordinary && stacked && min !== null && min !== 0) fail('min', 'Stacked Progress requires minimum zero');
+            if (stacked && input('invert').checked) fail('invert', 'Stacked Progress cannot be inverted');
+        }
+        let references = false;
+        for (let reference = 1; reference <= 3; reference++) {
+            const name = 'ref-' + reference;
+            numberOrBinding(name + '-value', true);
+            references ||= !!input(name + '-value').value.trim();
+            const pattern = Number(input(name + '-pattern').value);
+            if (!Number.isInteger(pattern) || pattern < 0 || pattern > 2)
+                fail(name + '-pattern', 'Choose Solid, Dotted, or Dashed');
+        }
+        if ((diverging || references) && !['rows', 'columns'].includes(input('order').value))
+            fail('order', 'Diverging Progress and reference boundaries require Rows or Columns order');
         if (units !== null && (!Number.isInteger(units) || units < 1 || units > 1024))
             fail('units', 'Unit count must be a whole number from 1 to 1024');
         for (const [name, key, minValue, maxValue] of [
@@ -164,10 +249,14 @@
             ['gap-x', 'widget_progress_gap_x', 0, 256],
             ['gap-y', 'widget_progress_gap_y', 0, 256]
         ]) autoInteger(button, name, key, minValue, maxValue);
+        if (button.widget_progress_auto_fit && diverging && input('layout').value === 'grid' &&
+            input('order').value === 'columns' && Number.isInteger(button.widget_progress_columns) &&
+            button.widget_progress_columns % 2)
+            fail('columns', 'Auto-fit across zero requires Auto or even columns');
         for (const f of fields.filter(f => f.kind === 'color')) {
             const name = f.id.slice(prefix.length);
             const value = input(name).value.trim();
-            if (new TextEncoder().encode(value).length > 191 ||
+            if (new TextEncoder().encode(value).length > (name.startsWith('ref-') ? 63 : 191) ||
                 (value && value !== 'auto' && !/^#[0-9a-f]{6}$/i.test(value) && !value.includes('[')))
                 fail(name, 'Enter Auto, a #RRGGBB color, or a binding');
         }
@@ -186,15 +275,35 @@
         sections: [{ id: prefix + 'section', tab: 'Content' }],
         fields,
         actions: { tap: true, longPress: true },
+        icons: {
+            draft: () => [1, 2, 3, 4].map(readIcon).filter(Boolean),
+            // Use the widget's available square as a safe upper bound for bound unit counts.
+            renderKey: (pad, button, slot) => padWidgetIconRenderKey(pad, button, slot, 0, 0)
+        },
         load(button) {
+            for (let source = 1; source <= 4; source++) setIcon(source, button[iconKey(source)]);
+            const units = button.widget_progress_units;
+            preserveExactCount = button.widget_progress_auto_fit === undefined &&
+                units !== undefined && String(units).trim().toLowerCase() !== 'auto';
             const x = button.widget_progress_gap_x ?? 'auto';
             const y = button.widget_progress_gap_y ?? 'auto';
-            input('gaps-linked').checked = button.widget_progress_match_spacing !== undefined
-                ? button.widget_progress_match_spacing && String(x) === String(y)
-                : String(x) === String(y);
+            input('gaps-linked').checked = button.widget_progress_match_spacing === true &&
+                String(x) === String(y);
             input('preset').value = '';
         },
         init() {
+            for (let source = 1; source <= 4; source++) {
+                input(seriesName('icon-choose', source)).addEventListener('click', () => padOpenIconPicker({
+                    monoOnly: true,
+                    currentIcon: readIcon(source),
+                    onSelect: icon => setIcon(source, icon)
+                }));
+                input(seriesName('icon-remove', source)).addEventListener('click', () => {
+                    setIcon(source, null);
+                    padWorkspaceEdit();
+                    padPruneDraftIconSources();
+                });
+            }
             fields.filter(f => f.id !== prefix + 'seed').forEach(f => {
                 const el = document.getElementById(f.id);
                 const label = document.querySelector('label[for="' + f.id + '"]') || el.closest('label');
@@ -230,8 +339,12 @@
                 foreground.dataset.progressColorsInit = '1';
                 foreground.addEventListener('input', syncColors);
             }
-            for (const name of ['layout', 'shape', 'inactive-style', 'order', 'gaps-linked'])
+            for (const name of ['layout', 'shape', 'inactive-style', 'order', 'gaps-linked', 'auto-fit'])
                 input(name).addEventListener('change', sync);
+            for (const name of ['min', 'max', 'units'])
+                input(name).addEventListener('input', sync);
+            for (let reference = 1; reference <= 3; reference++)
+                input('ref-' + reference + '-value').addEventListener('input', sync);
             input('gap-x').addEventListener('input', () => {
                 if (input('gaps-linked').checked) input('gap-y').value = input('gap-x').value;
             });
@@ -248,12 +361,18 @@
             input('preset').addEventListener('change', () => {
                 const recipe = recipes[input('preset').value];
                 input('preset').value = '';
-                if (!recipe || !confirm('Apply this sample look? Visual settings, including color bindings, will be replaced. Current value, range, inversion, and unit count will be kept.')) return;
+                if (!recipe || !confirm('Apply this sample look? Unit styles, including series and inactive color bindings, will be replaced. Sources, range, inversion, unit count, and reference boundaries will be kept.')) return;
                 const colors = Object.fromEntries(seriesFields.filter(f => f.kind === 'color').map(f =>
                     [f.id.slice(prefix.length), typeof f.default === 'function' ? f.default() : f.default]));
                 setValues({ ...base, ...colors, ...recipe });
             });
         },
-        build
+        build,
+        refresh() {
+            for (let source = 1; source <= 4; source++) setIcon(source, readIcon(source));
+        },
+        dispose() {
+            for (let source = 1; source <= 4; source++) setIcon(source, null);
+        }
     });
 })();

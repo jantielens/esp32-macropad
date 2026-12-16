@@ -16,6 +16,7 @@ const document = {
             setAttribute(name, value) { this.attributes[name] = value; },
             removeAttribute(name) { delete this.attributes[name]; },
             hasAttribute(name) { return Object.hasOwn(this.attributes, name); },
+            replaceChildren() { this.children = []; },
             setCustomValidity(message) { this.error = message; }
         });
         return elements.get(id);

@@ -80,14 +80,14 @@ function padIconEditorSetDraft(icon) {
 }
 
 function padIconEditorColors() {
-    const background = padColorToHex(padGetBindableColor('pad-edit-bg-color'), padGetEffectiveDefault('bg_color'));
-    const text = padColorToHex(padGetBindableColor('pad-edit-fg-color'), padGetEffectiveDefault('fg_color'));
+    const background = padColorPreview(padGetBindableColor('pad-edit-bg-color'), padGetEffectiveDefault('bg_color'));
+    const text = padColorPreview(padGetBindableColor('pad-edit-fg-color'), padGetEffectiveDefault('fg_color'));
     const foreground = padIconPreviewColor(padGetBindableColor('pad-edit-icon-color'), text);
     return { background: background || '#ffffff', foreground };
 }
 
 function padIconPreviewColor(iconColor, textColor) {
-    const candidate = padColorToHex(iconColor, textColor);
+    const candidate = padColorPreview(iconColor, textColor);
     if (/^#[0-9a-f]{6}$/i.test(candidate || '')) return candidate;
     return /^#[0-9a-f]{6}$/i.test(textColor || '') ? textColor : '#222222';
 }
@@ -181,7 +181,7 @@ const PAD_CELL_PREVIEW_PROPERTIES = [
 ];
 
 function padCellPreviewSignature(button) {
-    return JSON.stringify([PAD_CELL_PREVIEW_PROPERTIES.map(key => button[key]), padWidgetPreview(button)]);
+    return JSON.stringify([namedColorsVersion, PAD_CELL_PREVIEW_PROPERTIES.map(key => button[key]), padWidgetPreview(button)]);
 }
 
 function padPreviewLuminance(color) {
@@ -194,8 +194,8 @@ function padPreviewLuminance(color) {
 
 function padUpdateCellBoundaryGuide(cell) {
     const input = document.getElementById('pad-edit-page-bg-color');
-    const background = input && /^#[0-9a-fA-F]{6}$/.test(input.value.trim())
-        ? input.value.trim() : padGetEffectiveDefault('default_pad_bg_color');
+    const background = padColorPreview(input && input.value.trim(),
+        padGetEffectiveDefault('default_pad_bg_color'));
     const padLuminance = padPreviewLuminance(background);
     const blendsIn = [cell.dataset.previewEdgeColor, cell.dataset.previewFillColor].every(color => {
         const luminance = padPreviewLuminance(color === 'transparent' ? background : color);
@@ -263,10 +263,10 @@ function padRenderCellContent(cell, btn, existingIcon) {
     const description = [btn.label_top, btn.label_center, btn.label_bottom, ...indicators].filter(Boolean).join('\n');
     if (description) cell.setAttribute('aria-description', description);
     else cell.removeAttribute('aria-description');
-    const background = padColorToHex(btn.bg_color, padGetEffectiveDefault('bg_color'));
+    const background = padColorPreview(btn.bg_color, padGetEffectiveDefault('bg_color'));
     const bg = padColorNormalizeLiteral(background) || padGetEffectiveDefault('bg_color');
     const opacity = padButtonBgOpacity(btn);
-    const fg = padColorToHex(btn.fg_color, padGetEffectiveDefault('fg_color'));
+    const fg = padColorPreview(btn.fg_color, padGetEffectiveDefault('fg_color'));
     cell.style.background = padColorWithOpacity(bg, opacity);
     cell.style.color = fg;
     const luminance = padPreviewLuminance(opacity === 0 ? padGetEffectiveDefault('default_pad_bg_color') : bg);

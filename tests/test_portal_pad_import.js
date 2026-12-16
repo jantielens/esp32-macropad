@@ -82,6 +82,7 @@ function loadPortal(context) {
         'src/app/web/portal_widget_gauge.js',
         'src/app/web/portal_widget_option_selector.js',
         'src/app/web/portal_widget_state_icon.js',
+        'src/app/web/portal_widget_progress.js',
         'src/app/web/portal_pad_icons.js',
         'src/app/web/portal_pad_editor.js',
         'src/app/web/portal_pad_io.js',
@@ -308,6 +309,7 @@ async function testDeviceExportDefaults() {
         showMessage(message, type) { messages.push({ message, type }); },
         fetch: async url => {
             if (url === '/api/config') return response(true, { mqtt_enabled: true });
+            if (url === '/api/component/named-colors/config') return response(true, { warning: '#EF4444' });
             if (url.startsWith('/api/pad?')) return { ok: false, status: 404 };
             if (url === '/api/component/button-defaults/config')
                 return fail ? response(false) : response(true, {
@@ -323,6 +325,7 @@ async function testDeviceExportDefaults() {
     vm.runInContext(fs.readFileSync('src/app/web/portal_pad_io.js', 'utf8'), context);
     await context.deviceExportConfig();
     assert.deepStrictEqual(JSON.parse(await download.text()).button_defaults, { icon_badge_padding: 7 });
+    assert.deepStrictEqual(JSON.parse(await download.text()).named_colors, { warning: '#EF4444' });
     download = null;
     fail = true;
     await context.deviceExportConfig();
@@ -686,7 +689,9 @@ async function testClearPad() {
         'padState.buttonDefaults = { content_pad: "4" };',
     ].join('\n'), success.context);
     success.context.padCollectButtonDefaults = () => ({ content_pad: '6' });
-    success.context.padLoadButtonDefaultsFromDevice = async () => {};
+    success.context.padLoadButtonDefaultsFromDevice = async () => {
+        vm.runInContext('padState.buttonDefaults = { content_pad: "6" };', success.context);
+    };
     success.context.padRenderGrid = () => {};
     success.context.showMessage = () => {};
     const importFetch = success.context.fetch;
@@ -891,6 +896,37 @@ async function testClearPad() {
     reuse.context.fetch = stateFetch;
     const stateSources = await reuse.context.padCollectExportIconSources([{ page: 0, payload: statePayload }], [0], 2);
     assert.deepStrictEqual(Object.keys(stateSources), [sourceId(1)]);
+
+    const progressButton = {
+        col: 0, row: 0, widget_type: 'progress', widget_progress_units: '[pad:count]',
+        widget_progress_icon: { ...reusePayload.buttons[0].icon },
+        widget_progress_icon_4: { ...reusePayload.buttons[0].icon }
+    };
+    const progressPayload = { cols: 1, rows: 1, buttons: [progressButton] };
+    const progressPrepared = await reuse.context.padPreparePageSave({ page: 0, payload: progressPayload, iconLayout: {} });
+    assert.deepStrictEqual(Array.from(progressPrepared.variants, variant => variant.key),
+        ['pad_0_main_0_0_opt_1', 'pad_0_main_0_0_opt_4'], 'Sparse progress series keep their asset slots');
+    const progressSize = reuse.renderedSizes.at(-1);
+    const progressArtifacts = Object.fromEntries(progressPrepared.variants.map(variant => [variant.key, {
+        source_id: sourceId(1), kind: 1, width: progressSize, height: progressSize, render_key: variant.renderKey
+    }]));
+    reuse.context.fetch = async (url, options) => url.startsWith('/api/icons/installed?keys=')
+        ? response(true, { artifacts: progressArtifacts }) : stateFetch(url, options);
+    assert.strictEqual((await reuse.context.padPreparePageSave({
+        page: 0, payload: progressPayload, iconLayout: {}
+    })).variants.length, 0, 'Unchanged progress artwork is reused');
+    progressButton.widget_progress_units = 1;
+    progressButton.widget_progress_active_color = '#ff0000';
+    assert.strictEqual((await reuse.context.padPreparePageSave({
+        page: 0, payload: progressPayload, iconLayout: {}
+    })).variants.length, 0, 'Counts and runtime colors do not regenerate progress icons');
+    progressButton.group_size_pct = 50;
+    assert.strictEqual((await reuse.context.padPreparePageSave({
+        page: 0, payload: progressPayload, iconLayout: {}
+    })).variants.length, 2, 'Changed widget space regenerates every configured progress icon');
+    reuse.context.fetch = stateFetch;
+    const progressSources = await reuse.context.padCollectExportIconSources([{ page: 0, payload: progressPayload }], [0], 2);
+    assert.deepStrictEqual(Object.keys(progressSources), [sourceId(1)]);
 
     const optionSizing = async (overrides, expected) => {
         const button = {

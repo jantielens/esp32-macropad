@@ -34,6 +34,14 @@ An action that queues network work is not proof its external effect completed.
 navigation action does not wait for storage. See
 [loaded note details](../media/voice-notes.md#show-a-loaded-voice-note-on-a-pad).
 
+When you choose **Dynamic** for a widget action argument, supported widgets
+show clickable bindings under **Widget event data** beside the field.
+Select a binding to insert its token
+at the cursor (or replace selected text). Nothing is inserted automatically.
+List suggestions follow the selected source's item fields. Hover over a
+suggestion for its meaning and availability; the argument's **Expected** type
+still applies, so a widget value is not necessarily valid for every argument.
+
 ## Set a runtime variable
 
 Choose **Set variable** and enter a **Name** and a **Value**. Fixed values

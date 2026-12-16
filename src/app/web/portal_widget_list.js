@@ -13,6 +13,7 @@
         document.getElementById(prefix + 'fields').textContent = source
             ? 'Item fields: ' + source.fields.map(field => field.name).join(', ')
             : 'Select a source to see its item fields.';
+        padRefreshActionBindingHints();
     }
     function showStyle(slot, visible) {
         const wrap = document.getElementById(prefix + slot + '-style-wrap');
@@ -101,7 +102,10 @@
             color('indicator-track', 'widget_list_indicator_track_color'),
             color('indicator-color', 'widget_list_indicator_color')
         ],
-        actions: { tap: true, longPress: true, labels: () => ['Item tap actions', 'Item long-press actions'] },
+        actions: {
+            tap: true, longPress: true, labels: () => ['Item tap actions', 'Item long-press actions'],
+            bindings: () => padWidgetItemActionBindings(document.getElementById(prefix + 'source').value)
+        },
         build(config) {
             if (config.widget_list_viewport === 'paged' && config.widget_list_show_navigation &&
                 config.widget_list_visible_items > 0 && config.widget_list_visible_items < 3) {

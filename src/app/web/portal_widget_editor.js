@@ -28,13 +28,35 @@ function padWidgetSelectType(select, type) {
 function padWidgetSetGroupColor(groupId, field, resolved) {
     const raw = document.getElementById(field.id).value;
     const fallback = typeof field.default === 'function' ? field.default() : field.default;
-    const color = padColorNormalizeLiteral(raw) || (raw.includes('[') && padColorNormalizeLiteral(resolved)) ||
-        padColorNormalizeLiteral(fallback);
+    const color = padColorNormalizeLiteral(namedColorPreview(raw)) || (raw.includes('[') && padColorNormalizeLiteral(resolved)) ||
+        padColorNormalizeLiteral(namedColorPreview(fallback));
     document.getElementById(groupId).style.setProperty('--pad-source-color', color || 'var(--portal-border-light)');
 }
 
 function padWidgetActionPrefixes() {
     return Array.from(padWidgetEditors.values()).flatMap(editor => editor.actions.prefixes || []);
+}
+
+function padWidgetActionBindings(gesture) {
+    const select = document.getElementById('pad-edit-widget-type');
+    const editor = select && padWidgetEditor(select.value);
+    return editor && editor.supported !== false && editor.actions.bindings
+        ? editor.actions.bindings(gesture) : [];
+}
+
+function padWidgetItemActionBindings(sourceToken) {
+    const source = (deviceInfoCache?.list_sources || []).find(source => source.token === sourceToken);
+    return source ? source.fields.map(field => ({
+        token: '[item:' + field.name + ']',
+        description: field.description || field.name
+    })) : [];
+}
+
+function padRefreshActionBindingHints() {
+    padActionPrefixes('tap').concat(padActionPrefixes('lp'), padWidgetActionPrefixes()).forEach(prefix => {
+        const select = document.getElementById(prefix + '-type');
+        if (select && select.value.startsWith('@')) actionEditorOperationRefresh(prefix, select.value.slice(1));
+    });
 }
 
 function padWidgetEditorsLoad(button) {

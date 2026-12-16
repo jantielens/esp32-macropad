@@ -440,6 +440,11 @@ static void test_save_body_allocation_failure() {
     component_registry_set_body_allocator_for_test(nullptr, nullptr);
     assert(request.response_code == 500);
     assert(request._tempObject == nullptr);
+    AsyncWebServerRequest strict_request;
+    component_handle_save_body(&strict_request, &byte, 1, 0, 1, save_body_ok,
+                               4096, "{}", 500, alloc_fail, free);
+    assert(strict_request.response_code == 500);
+    assert(strict_request._tempObject == nullptr);
     printf(" PASS\n");
 }
 
@@ -459,6 +464,13 @@ static void test_save_body_saver_failure_frees() {
                                4096, "{\"error\":\"invalid\"}", 400);
     assert(validation_request.response_code == 400);
     assert(validation_request._tempObject == nullptr);
+    AsyncWebServerRequest owned_request;
+    s_free_count = 0;
+    component_handle_save_body(&owned_request, &byte, 1, 0, 1, save_body_ok,
+                               4096, "{}", 500, malloc, counted_free);
+    assert(owned_request.response_code == 200);
+    assert(owned_request._tempObject == nullptr);
+    assert(s_free_count == 1);
     printf(" PASS\n");
 }
 

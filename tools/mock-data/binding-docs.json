@@ -1835,6 +1835,10 @@
           "desc": "Format Unix seconds in the device timezone."
         },
         {
+          "code": "[expr:datetime(\"2026-12-03T13:00\",\"%H:%M\")]",
+          "desc": "Format the clock time in an ISO timestamp without an offset."
+        },
+        {
           "code": "[expr:duration(65000,\"ms\")]",
           "desc": "Format milliseconds as minutes and seconds."
         },
@@ -1956,9 +1960,9 @@
           },
           {
             "group": "Date & duration",
-            "syntax": "datetime(epoch, format, timezone)",
+            "syntax": "datetime(value, format, timezone)",
             "sample": "Device-local time",
-            "desc": "Integer Unix seconds; format and timezone are optional. Defaults to device timezone and %Y-%m-%d %H:%M.",
+            "desc": "Integer Unix seconds or ISO timestamp; offset-free ISO values retain their wall time and cannot specify a timezone. Offset timestamps convert to the device or specified timezone.",
             "example": "[expr:datetime(1700000000)]",
             "unit": "",
             "kind": "text"
@@ -2280,6 +2284,59 @@
           "desc": "Fallback while disconnected or unavailable."
         }
       ]
+    },
+    {
+      "name": "color",
+      "min_params": 1,
+      "max_params": 1,
+      "widget_max_params": 1,
+      "format_param": -1,
+      "validation_mode": 0,
+      "free_form": true,
+      "first_param_pattern": "^[a-z0-9_-]{1,24}$",
+      "category": "Appearance",
+      "summary": "Resolve a persistent, device-wide named color to #RRGGBB.",
+      "note": "Manage definitions in Named colors. Missing names resolve to bright magenta (#FF00FF). Definitions are literal colors only; changing a definition updates its references.",
+      "params": [
+        {
+          "name": "name",
+          "desc": "Immutable named color name: 1-24 lowercase letters, digits, _ or -.",
+          "required": true
+        }
+      ],
+      "key_docs": [
+        {
+          "key": "*",
+          "desc": "A device-wide named color."
+        }
+      ],
+      "examples": [
+        {
+          "code": "[color:media-bg]",
+          "desc": "Use a reusable background color."
+        },
+        {
+          "code": "[color:warning]",
+          "desc": "Reuse the warning color in a button or supported widget."
+        }
+      ],
+      "authoring": {
+        "keys": [
+          {
+            "key": "*",
+            "kind": "text",
+            "unit": "",
+            "example_value": "#263238",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          }
+        ]
+      }
     },
     {
       "name": "pad",
@@ -4529,27 +4586,31 @@
       "format_param": -1,
       "validation_mode": 0,
       "free_form": true,
-      "first_param_pattern": "^[A-Za-z0-9_]{1,32}$",
+      "first_param_pattern": "^[A-Za-z0-9_]{1,32}(\\.[A-Za-z0-9_]{1,32})?$",
       "category": "Data",
-      "summary": "Read a field of the current List item.",
-      "note": "Available only while rendering a List row or immediately activating it.",
+      "summary": "Read a field of the current collection item.",
+      "note": "Template bindings use scope.field to address the current item or an explicit ancestor.",
       "params": [
         {
           "name": "field",
-          "desc": "Field defined by the List's collection source.",
+          "desc": "Field defined by the collection source; use scope.field in nested templates.",
           "required": true
         }
       ],
       "key_docs": [
         {
           "key": "*",
-          "desc": "A field of the current List item."
+          "desc": "A field of the current collection item, optionally qualified by its named repeat scope."
         }
       ],
       "examples": [
         {
           "code": "[item:id]",
-          "desc": "The activated or rendered item's stable ID."
+          "desc": "The activated or rendered item's stable ID outside named template scopes."
+        },
+        {
+          "code": "[item:event.title]",
+          "desc": "The title field in the explicitly named event repeat scope."
         }
       ],
       "authoring": {

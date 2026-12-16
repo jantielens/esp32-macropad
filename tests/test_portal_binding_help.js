@@ -14,6 +14,7 @@ const context = {
     setTimeout,
     clearTimeout,
     window: { deviceConfig: {} },
+    getDeviceInfo: async () => appearanceFixture,
     document: {
         readyState: 'loading',
         addEventListener(type, handler, capture) { listeners.push({ type, handler, capture }); }
@@ -490,7 +491,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(expressionGenerate('min(1, 2)', {}).valid, true);
     assert.strictEqual(expressionGenerate('datetime(1700000000, "%Y-%m-%d")', {}).valid, true);
     assert.strictEqual(expressionGenerate('duration(65000, "ms", "mm:ss")', {}).valid, true);
-    assert.strictEqual(context.expressionBuilderSnippet('datetime(epoch, format, timezone)').text,
+    assert.strictEqual(context.expressionBuilderSnippet('datetime(value, format, timezone)').text,
         'datetime(value)');
     assert.strictEqual(context.expressionBuilderSnippet('duration(value, unit, format)').text,
         'duration(value, "ms")');
@@ -647,6 +648,28 @@ delete context.testHelpSchemes;
     }, 'Friendly ' + id);
     const continuity = makePreviewSession('').session;
     const continuityTemperature = candidate('sensor.temperature', '°C');
+    const editedDisplay = {
+        candidate: continuityTemperature,
+        selection: { mode: 'number', decimals: 3, unit: '°C', fallback: 'Offline' },
+        automaticFormatting: false
+    };
+    const battery = haButtonBuilderProvider.selectField(continuityTemperature, 'attributes.battery');
+    const batteryDisplay = context.bindingSourceChangeFormatting(battery, editedDisplay);
+    assert.strictEqual(context.bindingSourceToken(battery, batteryDisplay.selection),
+        '[ha:sensor.temperature;attributes.battery;%.3f|Offline]',
+        'Changing a Button Builder attribute preserves edited precision and fallback without leaking the state unit');
+    assert.match(batteryDisplay.message, /Unit cleared/);
+    const textSource = candidate('light.room', '', 'on');
+    const textDisplay = context.bindingSourceChangeFormatting(textSource, editedDisplay);
+    assert.strictEqual(context.bindingSourceToken(textSource, textDisplay.selection), '[ha:light.room|Offline]');
+    assert.match(textDisplay.message, /Display format reset/);
+    const automaticDisplay = context.bindingSourceChangeFormatting(candidate('sensor.humidity', '%'),
+        { ...editedDisplay, automaticFormatting: true });
+    assert.strictEqual(automaticDisplay.selection.unit, '%');
+    assert.strictEqual(automaticDisplay.selection.decimals, 1);
+    const rawDisplay = context.bindingSourceChangeFormatting(battery, editedDisplay, true);
+    assert.strictEqual(context.bindingSourceToken(battery, rawDisplay.selection, true),
+        '[ha:sensor.temperature;attributes.battery|Offline]', 'Raw widget inputs remain unformatted');
     const fresh = makePreviewSession('').session;
     context.bindingEditorSelectSource(fresh, continuityTemperature);
     assert.strictEqual(fresh.result.fieldValue, '[ha:sensor.temperature;;%.1f °C]');
@@ -1348,7 +1371,7 @@ delete context.testHelpSchemes;
     assert.match(historyBuilder.samplingNote(historySession.draft), /60 seconds \(300 points per line\)/);
     assert.strictEqual(iconHistoryBuilder.samplingNote(historySession.draft), historyBuilder.samplingNote(historySession.draft));
     const builderStatus = { '[data-bb-validation]': {}, '[data-bb-create]': {}, '[data-bb-sampling]': {} };
-    historySession.dialog = { querySelector: selector => builderStatus[selector] };
+    historySession.dialog = { querySelector: selector => builderStatus[selector], querySelectorAll: () => [] };
     context.testHistorySession = historySession;
     vm.runInContext('padButtonBuilderSession = testHistorySession', context);
     context.padButtonBuilderUpdateValidation();
@@ -1364,6 +1387,25 @@ delete context.testHelpSchemes;
     assert.strictEqual(builderStatus['[data-bb-create]'].disabled, false);
     assert.match(builderStatus['[data-bb-sampling]'].textContent, /300 seconds \(60 points per line\)/);
     historySession.draft.options.interval = 60;
+    const intervalInput = {
+        id: 'sample-interval',
+        buttonBuilderField: historyBuilder.fields().find(field => field.name === 'interval'),
+        buttonBuilderOptions: historySession.draft.options,
+        setAttribute(name, value) { this[name] = value; },
+        removeAttribute(name) { delete this[name]; }
+    };
+    const intervalError = {};
+    builderStatus['#sample-interval-error'] = intervalError;
+    historySession.dialog.querySelectorAll = () => [intervalInput];
+    historySession.draft.options.interval = '';
+    context.padButtonBuilderUpdateValidation();
+    assert.match(intervalError.textContent, /sample interval/);
+    assert.strictEqual(intervalInput['aria-invalid'], 'true');
+    assert.strictEqual(builderStatus['[data-bb-validation]'].hidden, true, 'Field errors are not repeated at the bottom');
+    historySession.draft.options.interval = 60;
+    context.padButtonBuilderUpdateValidation();
+    assert.strictEqual(intervalError.textContent, '');
+    assert.strictEqual(intervalInput['aria-invalid'], undefined);
     vm.runInContext('padButtonBuilderSession = null', context);
     historySession.draft.options.scale = 'shared';
     assert.strictEqual(context.padButtonBuilderBuild(historySession).widget_sparkline_unified_scale, true);
@@ -1770,9 +1812,15 @@ delete context.testHelpSchemes;
     sourceSession.draft.sources[0].options.decimals = 2;
     sourceSession.dialog = buttonDialog;
     const sourceNodes = Object.fromEntries(['source', 'design', 'create', 'name', 'id', 'state',
-        'selection', 'choices']
+        'selection', 'choices', 'validation', 'source-heading', 'back']
         .map(name => ['[data-bb-' + name + ']', {}]));
+    for (const node of Object.values(sourceNodes)) {
+        node.setAttribute = () => { node.hidden = true; };
+        node.removeAttribute = () => { node.hidden = false; };
+    }
+    sourceNodes['[data-bb-change]'] = { focus() {} };
     sourceNodes['[data-bb-choices] input:checked'] = { focus() {} };
+    sourceNodes['[data-bb-choices]'].closest = () => ({ hidden: false });
     sourceNodes['#button-builder-title'] = { textContent: 'Customize your button' };
     const originalQuery = buttonDialog.querySelector;
     buttonDialog.querySelector = selector => sourceNodes[selector] || originalQuery(selector);
@@ -1790,13 +1838,14 @@ delete context.testHelpSchemes;
     buttonSearch.value = humidity.entity_id;
     const cancelledSource = context.padButtonBuilderLookup(true);
     const cancelledSourceSignal = sourceSession.controller.signal;
-    context.padButtonBuilderPickSource(1);
+    context.padButtonBuilderReturnToDraft();
     assert.strictEqual(cancelledSourceSignal.aborted, true);
+    assert.strictEqual(sourceSession.sourceIndex, undefined);
     buttonPending[3].resolve(humidity);
     await cancelledSource;
     assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(sourceSession)), beforeSelection);
-    assert.strictEqual(sourceNodes['[data-bb-design]'].hidden, true);
-    assert.strictEqual(sourceNodes['[data-bb-source]'].hidden, false);
+    assert.strictEqual(sourceNodes['[data-bb-design]'].hidden, false);
+    assert.strictEqual(sourceNodes['#button-builder-title'].textContent, 'Customize your button');
     context.padButtonBuilderPickSource(1);
     buttonSearch.value = light.entity_id;
     context.haBindingLookup = async () => light;
@@ -1849,6 +1898,54 @@ delete context.testHelpSchemes;
 
     context.fetch = async () => ({ ok: true, json: async () => fixture });
     await context._bhLoad();
+    assert.match(helpElements['binding-docs-nav'].innerHTML, /<h6>Collections<\/h6>/);
+    for (const source of appearanceFixture.list_sources) {
+        assert.ok(helpElements['binding-docs-nav'].innerHTML.includes('data-bh-view="collection:' + source.token + '"'));
+        const html = context._bhRenderCollection(source);
+        assert.ok(html.includes('data-bh-copy="' + source.token + '"'));
+        for (const field of source.fields) {
+            assert.ok(html.includes('[item:' + field.name + ']'));
+            assert.ok(html.includes(field.type + ' (' + (field.optional ? 'optional' : 'required') + ')'));
+        }
+    }
+    context.testCollectionView = 'collection:[pad:pads]';
+    vm.runInContext('_bindingHelp.view = testCollectionView', context);
+    context._bhRender();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /Stable pad ID/);
+    const boardSource = {
+        token: '[brew:templates]', title: 'Brew templates',
+        fields: [{ name: 'stage_count', type: 'number', optional: false, description: 'Number of stages <available>' }]
+    };
+    const collections = [...appearanceFixture.list_sources, boardSource];
+    for (const query of ['brew:templates', 'Brew templates', 'stage_count', 'Number of stages']) {
+        const groups = context.bindingHelpSearch(fixture.schemes, query, collections);
+        assert.ok(groups.some(group => group.collection?.token === boardSource.token));
+    }
+    assert.ok(!context.bindingHelpSearch(fixture.schemes, 'stage_count', appearanceFixture.list_sources)
+        .some(group => group.collection?.token === boardSource.token), 'Unavailable board sources stay hidden');
+    assert.ok(context._bhRenderCollection(boardSource).includes('&lt;available&gt;'));
+    context.testCollections = collections;
+    vm.runInContext('_bindingHelp.collections = testCollections', context);
+    helpElements['binding-docs-search'].value = 'stage_count';
+    context._bhRender();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /data-bh-view="collection:\[brew:templates\]"/);
+    assert.match(helpElements['binding-docs-body'].innerHTML, /\[item:stage_count\]/);
+    helpElements['binding-docs-search'].value = '';
+    vm.runInContext('_bindingHelp.schemes = null', context);
+    context.getDeviceInfo = async () => null;
+    const originalConsole = context.console;
+    const loadErrors = [];
+    context.console = { ...console, error: (...args) => loadErrors.push(args) };
+    await context._bhLoad();
+    assert.match(helpElements['binding-docs-body'].innerHTML, /Could not load binding reference/);
+    assert.strictEqual(loadErrors.length, 1);
+    context.console = originalConsole;
+    context.getDeviceInfo = async () => ({});
+    await context._bhLoad();
+    assert.ok(!helpElements['binding-docs-nav'].innerHTML.includes('<h6>Collections</h6>'),
+        'Retry works on boards without collections');
+    assert.strictEqual(vm.runInContext('_bindingHelp.error', context), '');
+    context.getDeviceInfo = async () => appearanceFixture;
     vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_catalog.js', 'utf8'), context);
     vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_mqtt.js', 'utf8'), context);
     const catalogProvider = vm.runInContext('catalogBindingProvider', context);
@@ -1859,6 +1956,10 @@ delete context.testHelpSchemes;
     assert(context.bindingHelpKeyMatches('*', 'not_yet_created.counter'));
     assert(context.validateBinding('[var:counter|0]', {}).valid);
     assert(!context.validateBinding('[var:bad/name]', {}).valid);
+    context.deviceInfoCache = { list_sources: [{ token: '[var:bad/name]' }] };
+    assert(context.validateBinding('[var:bad/name]', { collectionSource: true }).valid);
+    assert(!context.validateBinding('[var:bad/name]', {}).valid);
+    assert(!context.validateBinding('[var:bad/name] extra', { collectionSource: true }).valid);
     assert(!context.validateBinding('[var:[health:cpu]]', {}).valid);
     const variableToken = context.catalogBindingToken({
         scheme: 'var', params: ['not_yet_created.counter'], fallback: '0'
@@ -1895,7 +1996,7 @@ delete context.testHelpSchemes;
                 scheme.name + ' format presets');
             continue;
         }
-        if (scheme.name === 'var' || scheme.name === 'item') {
+        if (scheme.name === 'var' || scheme.name === 'item' || scheme.name === 'color') {
             assert.ok(catalogKeys.some(candidate => candidate.reference.scheme === scheme.name &&
                 candidate.reference.params[0] === 'id'), scheme.name + ' exposes a dynamic-name placeholder');
             continue;
@@ -1920,6 +2021,25 @@ delete context.testHelpSchemes;
     assert.ok(inlineCatalog.includes('data-catalog-change'), 'selected binding can return to search');
     assert.ok((await catalogProvider.list('core 0')).some(candidate => candidate.sourceId === 'health:cpu_core_0'));
     const catalogSearchProvider = vm.runInContext('catalogButtonBuilderProvider', context);
+    context.testCollections = collections;
+    vm.runInContext('_bindingHelp.collections = testCollections', context);
+    for (const query of ['Brew templates', 'brew:templates', 'stage_count', 'Number of stages']) {
+        const matches = (await catalogSearchProvider.search(query, undefined, true)).candidates;
+        const match = matches.find(candidate => candidate.reference.scheme === 'item' &&
+            candidate.reference.params[0] === 'stage_count');
+        assert.ok(match, 'Collection fields match ' + query);
+        assert.match(match.displayName, /Brew templates.*stage_count.*List rows and item actions only/);
+        assert.strictEqual(catalogSearchProvider.requiresParameters(match.reference), false);
+        const prepared = catalogSearchProvider.prepare(match.reference);
+        assert.strictEqual(catalogSearchProvider.buildBinding(prepared, { mode: 'raw' }), '[item:stage_count]');
+        assert.strictEqual(prepared.capabilities.numericWidget, false);
+        assert.strictEqual(prepared.capabilities.liveSampling, false);
+    }
+    assert.ok(!(await catalogSearchProvider.search('brew:templates')).candidates.length,
+        'Collection field discovery does not change the button builder');
+    vm.runInContext('_bindingHelp.collections = []', context);
+    assert.ok(!(await catalogSearchProvider.search('stage_count', undefined, true)).candidates.length,
+        'Unavailable collection fields are not offered');
     assert.ok((await catalogSearchProvider.search('expr', undefined, true)).candidates
         .some(candidate => candidate.reference.scheme === 'expr'),
     'Binding Builder must retain expression parameter authoring without a reference handoff');
@@ -2191,6 +2311,10 @@ delete context.testHelpSchemes;
     assert.strictEqual(sampleCpu.sampleIsExample, true);
     assert.strictEqual(sampleCpu.capabilities.numericWidget, true);
     assert.strictEqual(context.bindingSourceSelection(sampleCpu).mode, 'integer');
+    const cpuWithFallback = catalogButtons.prepare(context.catalogBindingReference('[health:cpu|Offline]'));
+    const cpuFormatting = context.bindingSourceChangeFormatting(cpuWithFallback);
+    assert.strictEqual(context.bindingSourceToken(cpuWithFallback, cpuFormatting.selection),
+        '[health:cpu;%ld|Offline] %', 'Initial source selection retains an explicitly supplied fallback');
     const sensor = catalogButtons.prepare(catalogReference('sensor', 'temperature'));
     assert.strictEqual(sensor.valueKind, 'number');
     assert.strictEqual(sensor.sample, '21.37');
@@ -2238,6 +2362,21 @@ delete context.testHelpSchemes;
     assert.strictEqual(duration.capabilities.numericWidget, true);
     assert.deepStrictEqual(Array.from(duration.formatModes), ['raw'],
         'Duration syntax must not be advertised as printf formatting');
+    const durationDisplay = context.bindingSourceChangeFormatting(duration);
+    assert.strictEqual(context.bindingSourceToken(duration, durationDisplay.selection),
+        '[timer:1] s', 'Raw display values retain their source unit defaults');
+    const editedDuration = {
+        candidate: duration,
+        selection: { ...durationDisplay.selection, unit: 'seconds', fallback: 'Offline' },
+        automaticFormatting: false
+    };
+    const retainedDuration = context.bindingSourceChangeFormatting(duration, editedDuration);
+    assert.strictEqual(context.bindingSourceToken(duration, retainedDuration.selection),
+        '[timer:1|Offline] seconds', 'Reselecting a raw value retains edited display units and fallback');
+    const rawDuration = context.bindingSourceChangeFormatting(duration, editedDuration, true);
+    assert.strictEqual(rawDuration.selection.unit, '');
+    assert.strictEqual(context.bindingSourceToken(duration, rawDuration.selection, true),
+        '[timer:1|Offline]', 'Raw widget inputs still omit display units');
     const activityAge = catalogButtons.prepare(catalogReference('net', 'mqtt_rx', 'age'));
     assert.strictEqual(activityAge.sample, '125');
     assert.strictEqual(activityAge.valueKind, 'integer');

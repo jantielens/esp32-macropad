@@ -64,6 +64,8 @@
         fields,
         actions: {
             tap: true, longPress: false,
+            bindings: gesture => gesture === 'tap'
+                ? [{ token: '[event:value]', description: 'Selected absolute slider value; may be fractional.' }] : [],
             labels: () => ['Value set action', 'Long-press action'],
             buildTap() {
                 return actionEditorListBuild(padActionPrefixes('tap'));

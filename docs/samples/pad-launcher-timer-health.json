@@ -1,0 +1,365 @@
+{
+  "schema": 2,
+  "templates": [
+    {
+      "id": "pad_gallery",
+      "name": "Pad launcher",
+      "view": {
+        "type": "column",
+        "style": {"padding": 8, "gap": 8, "font_size": 14},
+        "children": [
+          {"type": "label", "text": "PADS", "style": {"font_size": {"relative_to": "width", "scale": 0.05, "min": 18, "max": 48}}},
+          {
+            "type": "column",
+            "height": "fill",
+            "min_height": 72,
+            "scroll": "vertical",
+            "children": [
+              {
+                "type": "row",
+                "wrap": true,
+                "style": {"gap": 12, "justify": "center"},
+                "children": [
+                  {
+                    "type": "repeat",
+                    "source": "[pad:pads]",
+                    "as": "pad",
+                    "empty_text": "No saved pads",
+                    "item": {
+                      "type": "button",
+                      "width": "fill",
+                      "min_width": 144,
+                      "max_width": 180,
+                      "min_height": 72,
+                      "value": "[item:pad.id]",
+                      "tap": "tap",
+                      "long_tap": "none",
+                      "style": {"padding": 12, "border_width": 1, "border_color": "#0078D4", "pressed_background": "#005A9E", "pressed_text_color": "#FFFFFF"},
+                      "children": [
+                        {
+                          "type": "column",
+                          "style": {"gap": 8},
+                          "children": [
+                            {"type": "label", "text": "[item:pad.title]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.035, "min": 18, "max": 32}}},
+                            {"type": "label", "text": "OPEN  >", "style": {"font_size": 12, "text_color": "#0078D4"}}
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "metro_timer",
+      "name": "Timer",
+      "view": {
+        "type": "column",
+        "style": {"padding": 6, "gap": 3, "font_size": 14},
+        "children": [
+          {"type": "label", "text": "TIMER 01", "style": {"font_size": {"relative_to": "width", "scale": 0.04, "min": 12, "max": 24}}},
+          {
+            "type": "column",
+            "height": "fill",
+            "min_height": 30,
+            "style": {"gap": 6, "justify": "center"},
+            "children": [
+              {"type": "label", "text": "[expr:duration([timer:1],\"s\")]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.14, "min": 24, "max": 220}}},
+              {"type": "label", "text": "[expr:[timer:1_expired]==\"ON\"?\"OVERTIME\":[timer:1_state]]", "style": {"font_size": {"relative_to": "width", "scale": 0.035, "min": 12, "max": 22}}}
+            ]
+          },
+          {
+            "type": "overlay",
+            "height": 6,
+            "style": {"background": "#3A3A3A"},
+            "children": [
+              {"type": "box", "x": "[expr:(floor(abs([timer:1]))%5)*20;%.0f]%", "width": "20%", "height": 6, "visible_if": "[expr:[timer:1_state]==\"running\"?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+            ]
+          },
+          {
+            "type": "row",
+            "style": {"gap": 12},
+            "children": [
+              {"type": "button", "width": "fill", "min_height": 40, "text": "[expr:[timer:1_state]==\"running\"?\"PAUSE\":[timer:1_state]==\"paused\"?\"RESUME\":\"START\"]", "tap": "tap", "long_tap": "none", "style": {"padding": 6, "font_size": {"relative_to": "width", "scale": 0.03, "min": 12, "max": 22}, "background": "#0078D4", "text_color": "#FFFFFF", "pressed_background": "#005A9E", "text_align": "center"}},
+              {"type": "button", "width": "fill", "min_height": 40, "text": "RESET", "tap": "hold", "long_tap": "none", "style": {"padding": 6, "font_size": {"relative_to": "width", "scale": 0.03, "min": 12, "max": 22}, "border_width": 1, "border_color": "#0078D4", "text_align": "center"}}
+            ]
+          }
+        ]
+      },
+      "variants": [
+        {
+          "min_width": 800,
+          "min_height": 240,
+          "view": {
+            "type": "row",
+            "style": {"padding": 12, "gap": 24, "align": "center", "font_size": 14},
+            "children": [
+              {
+                "type": "column",
+                "weight": 3,
+                "style": {"gap": 8},
+                "children": [
+                  {"type": "label", "text": "TIMER 01", "style": {"font_size": {"relative_to": "height", "scale": 0.06, "min": 12, "max": 24}}},
+                  {"type": "label", "text": "[expr:duration([timer:1],\"s\")]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "height", "scale": 0.4, "min": 28, "max": 220}}},
+                  {"type": "label", "text": "[expr:[timer:1_expired]==\"ON\"?\"OVERTIME\":[timer:1_state]]", "style": {"font_size": {"relative_to": "height", "scale": 0.05, "min": 12, "max": 22}}},
+                  {
+                    "type": "overlay",
+                    "height": 6,
+                    "style": {"background": "#3A3A3A"},
+                    "children": [
+                      {"type": "box", "x": "[expr:(floor(abs([timer:1]))%5)*20;%.0f]%", "width": "20%", "height": 6, "visible_if": "[expr:[timer:1_state]==\"running\"?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "column",
+                "max_width": 260,
+                "style": {"gap": 12},
+                "children": [
+                  {"type": "button", "width": "fill", "min_height": 64, "text": "[expr:[timer:1_state]==\"running\"?\"PAUSE\":[timer:1_state]==\"paused\"?\"RESUME\":\"START\"]", "tap": "tap", "long_tap": "none", "style": {"padding": 12, "font_size": {"relative_to": "height", "scale": 0.055, "min": 12, "max": 22}, "background": "#0078D4", "text_color": "#FFFFFF", "pressed_background": "#005A9E", "text_align": "center"}},
+                  {"type": "button", "width": "fill", "min_height": 64, "text": "RESET", "tap": "hold", "long_tap": "none", "style": {"padding": 12, "font_size": {"relative_to": "height", "scale": 0.055, "min": 12, "max": 22}, "border_width": 1, "border_color": "#0078D4", "text_align": "center"}}
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "device_health",
+      "name": "Device health",
+      "view": {
+        "type": "column",
+        "style": {"padding": 8, "gap": 4, "font_size": 12},
+        "children": [
+          {"type": "label", "text": "DEVICE HEALTH", "style": {"font_size": 18}},
+          {"type": "row", "style": {"gap": 8}, "children": [
+            {"type": "label", "text": "CPU"},
+            {"type": "label", "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]", "style": {"text_align": "right"}}
+          ]},
+          {"type": "overlay", "height": 6, "style": {"background": "#3A3A3A"}, "children": [
+            {"type": "box", "width": "[expr:clamp([health:cpu],0,100);%.0f|0]%", "height": 6, "style": {"background": "#0078D4"}}
+          ]},
+          {"type": "row", "style": {"gap": 8}, "children": [
+            {"type": "label", "weight": 3, "text": "Internal RAM"},
+            {"type": "label", "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+            {"type": "label", "text": "N/A", "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}}
+          ]},
+          {"type": "row", "style": {"gap": 8}, "children": [
+            {"type": "label", "weight": 3, "text": "PSRAM"},
+            {"type": "label", "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+            {"type": "label", "text": "N/A", "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}}
+          ]}
+        ]
+      },
+      "variants": [
+        {
+          "min_width": 640,
+          "min_height": 240,
+          "view": {
+            "type": "column",
+            "style": {"padding": 8, "gap": 4, "font_size": 14},
+            "children": [
+              {"type": "label", "text": "DEVICE HEALTH", "style": {"font_size": {"relative_to": "height", "scale": 0.045, "min": 16, "max": 32}}},
+              {
+                "type": "row",
+                "height": "fill",
+                "min_height": 64,
+                "style": {"gap": 12, "align": "center"},
+                "children": [
+                  {"type": "label", "weight": 2, "text": "CPU"},
+                  {"type": "label", "weight": 2, "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "height", "scale": 0.08, "min": 18, "max": 96}, "text_align": "right"}},
+                  {"type": "overlay", "width": 64, "height": 64, "visible_if": "[expr:[health:cpu]>=0?\"true\":\"false\"|false]", "children": [
+                    {"type": "arc", "center": ["50%", "50%"], "radius": "40%", "start": 135, "sweep": 270, "stroke": 6, "color": "#3A3A3A"},
+                    {"type": "arc", "center": ["50%", "50%"], "radius": "40%", "start": 135, "sweep": "[expr:clamp([health:cpu],0,100)*2.7|0]", "stroke": 6, "color": "#0078D4"},
+                    {"type": "line", "points": [["50%", "17%"], ["50%", "24%"]], "angle": 225, "repeat": 6, "step": 54, "stroke": 2, "color": "#A0A0A0"},
+                    {"type": "polygon", "points": [["50%", "22%"], ["54%", "50%"], ["50%", "55%"], ["46%", "50%"]], "angle": "[expr:225+clamp([health:cpu],0,100)*2.7|225]", "color": "#E8E8E8"}
+                  ]}
+                ]
+              },
+              {
+                "type": "row",
+                "height": "fill",
+                "min_height": 28,
+                "style": {"gap": 12, "align": "center"},
+                "children": [
+                  {"type": "column", "weight": 2, "children": [
+                    {"type": "label", "text": "INTERNAL RAM"},
+                    {"type": "label", "text": "[expr:[health:heap_internal_used]/1024;%.0f] / [expr:[health:heap_internal_total]/1024;%.0f] KiB used", "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": 12}}
+                  ]},
+                  {"type": "label", "weight": 2, "text": "N/A", "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+                  {"type": "label", "weight": 2, "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "height", "scale": 0.08, "min": 18, "max": 96}, "text_align": "right"}},
+                  {"type": "overlay", "weight": 3, "height": 8, "style": {"background": "#3A3A3A"}, "children": [
+                    {"type": "box", "width": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f|0]%", "height": 8, "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+                  ]}
+                ]
+              },
+              {
+                "type": "row",
+                "height": "fill",
+                "min_height": 28,
+                "style": {"gap": 12, "align": "center"},
+                "children": [
+                  {"type": "column", "weight": 2, "children": [
+                    {"type": "label", "text": "PSRAM"},
+                    {"type": "label", "text": "[expr:[health:psram_used]/1048576;%.1f] / [expr:[health:psram_total]/1048576;%.1f] MiB used", "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": 12}}
+                  ]},
+                  {"type": "label", "weight": 2, "text": "N/A", "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+                  {"type": "label", "weight": 2, "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "height", "scale": 0.08, "min": 18, "max": 96}, "text_align": "right"}},
+                  {"type": "overlay", "weight": 3, "height": 8, "style": {"background": "#3A3A3A"}, "children": [
+                    {"type": "box", "width": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f|0]%", "height": 8, "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+                  ]}
+                ]
+              },
+              {
+                "type": "column",
+                "height": "fill",
+                "weight": 3,
+                "min_height": 24,
+                "scroll": "vertical",
+                "style": {"gap": 4},
+                "children": [
+                  {"type": "label", "text": "SYSTEM DETAILS"},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Uptime"},
+                    {"type": "label", "text": "[expr:duration([health:uptime],\"s\",\"hh:mm:ss\")|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Wi-Fi"},
+                    {"type": "label", "text": "[health:wifi_state|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "IP address"},
+                    {"type": "label", "text": "[health:wifi_ip|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Signal"},
+                    {"type": "label", "text": "[health:wifi_rssi;%d dBm|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Board"},
+                    {"type": "label", "text": "[health:board|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Chip"},
+                    {"type": "label", "text": "[health:chip|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Firmware"},
+                    {"type": "label", "text": "[health:firmware|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Last reset"},
+                    {"type": "label", "text": "[health:reset_reason|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]}
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "min_width": 200,
+          "min_height": 300,
+          "view": {
+            "type": "column",
+            "style": {"padding": 12, "gap": 8, "font_size": {"relative_to": "width", "scale": 0.025, "min": 12, "max": 16}},
+            "children": [
+              {"type": "label", "text": "DEVICE HEALTH", "style": {"font_size": {"relative_to": "width", "scale": 0.04, "min": 16, "max": 32}}},
+              {
+                "type": "row",
+                "style": {"gap": 8, "align": "center"},
+                "children": [
+                  {"type": "label", "weight": 1, "text": "CPU"},
+                  {"type": "label", "weight": 2, "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.1, "min": 18, "max": 72}, "text_align": "right"}},
+                  {"type": "overlay", "width": 80, "height": 80, "visible_if": "[expr:[health:cpu]>=0?\"true\":\"false\"|false]", "children": [
+                    {"type": "arc", "center": ["50%", "50%"], "radius": "40%", "start": 135, "sweep": 270, "stroke": 6, "color": "#3A3A3A"},
+                    {"type": "arc", "center": ["50%", "50%"], "radius": "40%", "start": 135, "sweep": "[expr:clamp([health:cpu],0,100)*2.7|0]", "stroke": 6, "color": "#0078D4"},
+                    {"type": "line", "points": [["50%", "17%"], ["50%", "24%"]], "angle": 225, "repeat": 6, "step": 54, "stroke": 2, "color": "#A0A0A0"},
+                    {"type": "polygon", "points": [["50%", "22%"], ["54%", "50%"], ["50%", "55%"], ["46%", "50%"]], "angle": "[expr:225+clamp([health:cpu],0,100)*2.7|225]", "color": "#E8E8E8"}
+                  ]}
+                ]
+              },
+              {
+                "type": "column",
+                "style": {"gap": 4},
+                "children": [
+                  {"type": "row", "style": {"align": "center", "gap": 8}, "children": [
+                    {"type": "label", "weight": 3, "text": "INTERNAL RAM"},
+                    {"type": "label", "weight": 2, "text": "N/A", "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+                    {"type": "label", "weight": 2, "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.1, "min": 18, "max": 72}, "text_align": "right"}}
+                  ]},
+                  {"type": "overlay", "height": 6, "style": {"background": "#3A3A3A"}, "children": [
+                    {"type": "box", "width": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f|0]%", "height": 6, "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+                  ]},
+                  {"type": "label", "text": "[expr:[health:heap_internal_used]/1024;%.0f] / [expr:[health:heap_internal_total]/1024;%.0f] KiB used", "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis"}
+                ]
+              },
+              {
+                "type": "column",
+                "style": {"gap": 4},
+                "children": [
+                  {"type": "row", "style": {"align": "center", "gap": 8}, "children": [
+                    {"type": "label", "weight": 3, "text": "PSRAM"},
+                    {"type": "label", "weight": 2, "text": "N/A", "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]", "visibility": "collapsed", "style": {"text_align": "right"}},
+                    {"type": "label", "weight": 2, "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]", "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis", "style": {"font_size": {"relative_to": "width", "scale": 0.1, "min": 18, "max": 72}, "text_align": "right"}}
+                  ]},
+                  {"type": "overlay", "height": 6, "style": {"background": "#3A3A3A"}, "children": [
+                    {"type": "box", "width": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f|0]%", "height": 6, "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "style": {"background": "#0078D4"}}
+                  ]},
+                  {"type": "label", "text": "[expr:[health:psram_used]/1048576;%.1f] / [expr:[health:psram_total]/1048576;%.1f] MiB used", "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]", "visibility": "collapsed", "overflow": "ellipsis"}
+                ]
+              },
+              {
+                "type": "column",
+                "height": "fill",
+                "min_height": 24,
+                "scroll": "vertical",
+                "style": {"gap": 4},
+                "children": [
+                  {"type": "label", "text": "SYSTEM DETAILS"},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Uptime"},
+                    {"type": "label", "weight": 2, "text": "[expr:duration([health:uptime],\"s\",\"hh:mm:ss\")|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Wi-Fi"},
+                    {"type": "label", "weight": 2, "text": "[health:wifi_state|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "IP address"},
+                    {"type": "label", "weight": 2, "text": "[health:wifi_ip|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Signal"},
+                    {"type": "label", "weight": 2, "text": "[health:wifi_rssi;%d dBm|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Board"},
+                    {"type": "label", "weight": 2, "text": "[health:board|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Chip"},
+                    {"type": "label", "weight": 2, "text": "[health:chip|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Firmware"},
+                    {"type": "label", "weight": 2, "text": "[health:firmware|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]},
+                  {"type": "row", "children": [
+                    {"type": "label", "text": "Last reset"},
+                    {"type": "label", "weight": 2, "text": "[health:reset_reason|--]", "overflow": "ellipsis", "style": {"text_align": "right"}}
+                  ]}
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

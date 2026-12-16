@@ -6,30 +6,49 @@
 
 #include "brew_manager.h"
 
+#define BREW_TEMPLATE_REGISTRY_MAX 16
+
+struct BrewTemplateRegistry {
+    const BrewTemplate* entries[BREW_TEMPLATE_REGISTRY_MAX];
+    uint8_t count;
+};
+
+struct BrewTemplateSummary {
+    char name[24];
+    char display_name[48];
+    char description[128];
+    uint8_t stage_count;
+    bool is_dynamic;
+};
+
+enum class BrewTemplateCopyResult : uint8_t {
+    Ok,
+    NotFound,
+    Changed,
+    InsufficientCapacity,
+};
+
 // ============================================================================
 // Brew Template Registry
 // ============================================================================
 // Built-in templates are registered at startup via brew_templates_init().
-// Future config-driven templates (loaded from persistent-storage JSON) can be added at
-// runtime with brew_template_register() — the manager is pointer-agnostic.
-
-// Register a template. Built-ins pass is_dynamic=false (static const storage).
-// Dynamic templates (heap-allocated from JSON) pass is_dynamic=true and will
-// be freed when brew_templates_clear_dynamic() is called.
-// If a template with the same name already exists, it is replaced (the old
-// dynamic entry is freed; a built-in pointer is simply overwritten).
-void brew_template_register(const BrewTemplate* t);
-
-// Look up a template by name. Falls back to "free_pour" when the requested
-// name is not found (guarantees a non-null return after init).
-const BrewTemplate* brew_template_find(const char* name);
+// Staging registries own dynamic entries until published or cleared.
+// On registration failure, the caller retains ownership.
+void brew_template_registry_init(BrewTemplateRegistry& registry);
+bool brew_template_registry_register(BrewTemplateRegistry& registry, const BrewTemplate* t);
+void brew_template_registry_clear(BrewTemplateRegistry& registry);
+// Thread-safe swap. Existing brews use independent copies of their templates.
+void brew_template_registry_publish(BrewTemplateRegistry& registry);
 
 // Iteration helpers for REST API / UI.
 uint8_t brew_template_count();
-const BrewTemplate* brew_template_get(uint8_t index);
-
-// Remove all dynamically-allocated templates (called before reloading from FS).
-void brew_templates_clear_dynamic();
+bool brew_template_summary_copy(uint8_t index, BrewTemplateSummary& summary);
+bool brew_template_summary_find(const char* name, BrewTemplateSummary& summary);
+// Copies into caller-owned storage. Changed means the registry was replaced
+// during the copy; the caller must discard the partial result.
+BrewTemplateCopyResult brew_template_copy(const char* name, BrewTemplate& out,
+                                          BrewStage* stages, uint8_t capacity);
+uint32_t brew_template_revision();
 
 // Register all built-in templates and load dynamic templates from persistent storage.
 // Call once at startup.

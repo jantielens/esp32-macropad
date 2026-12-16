@@ -120,7 +120,7 @@ TEST(MqttSubStore, TracksReceivedStateAndPreservesPreviewOwnership) {
     EXPECT_TRUE(g_owner_calls[1].active);
 
     g_owner_call_count = 0;
-    mqtt_sub_store_subscribe_all();
+    ASSERT_TRUE(mqtt_sub_store_subscribe_all());
     ASSERT_EQ(g_owner_call_count, 1U);
     EXPECT_EQ(g_owner_calls[0].owner, MqttSubscriptionOwner::Preview);
     EXPECT_FALSE(g_owner_calls[0].active);
@@ -141,7 +141,7 @@ TEST(MqttSubStore, ReconcilesSavedPreviewAndInspectionInterests) {
     mqtt_sub_store_init();
     g_saved_topic = topic;
     g_owner_call_count = 0;
-    mqtt_sub_store_subscribe_all();
+    ASSERT_TRUE(mqtt_sub_store_subscribe_all());
     ASSERT_EQ(g_owner_call_count, 1U);
     EXPECT_EQ(g_owner_calls[0].owner, MqttSubscriptionOwner::SavedBindings);
     EXPECT_TRUE(g_owner_calls[0].active);
@@ -154,7 +154,7 @@ TEST(MqttSubStore, ReconcilesSavedPreviewAndInspectionInterests) {
     g_workspace_fails = true;
     g_owner_call_count = 0;
     const size_t allocation_count = g_allocation_count;
-    mqtt_sub_store_subscribe_all();
+    EXPECT_FALSE(mqtt_sub_store_subscribe_all());
     EXPECT_EQ(g_allocation_count, allocation_count + 1);
     EXPECT_EQ(g_allocation_caps,
               static_cast<uint32_t>(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

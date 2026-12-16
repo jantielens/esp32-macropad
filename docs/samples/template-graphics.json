@@ -1,0 +1,174 @@
+{
+  "schema": 2,
+  "templates": [
+    {
+      "id": "clock_classic",
+      "name": "Analog clock - classic",
+      "view": {
+        "type": "column",
+        "style": {"align": "center", "justify": "center", "font_size": 14},
+        "children": [
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "48%", "start": 0, "sweep": 360, "stroke": "0.8%"},
+              {"type": "line", "points": [["50%", "5%"], ["50%", "7%"]], "repeat": 60, "step": 6, "stroke": "0.4%"},
+              {"type": "line", "points": [["50%", "5%"], ["50%", "11%"]], "repeat": 12, "step": 30, "stroke": "1.25%"},
+              {"type": "label", "x": "40%", "y": "12%", "width": "20%", "height": "16%", "text": "12", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "78%", "y": "44.7%", "width": "12%", "height": "16%", "text": "3", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "44%", "y": "76%", "width": "12%", "height": "16%", "text": "6", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "10%", "y": "44.7%", "width": "12%", "height": "16%", "text": "9", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "line", "points": [["50%", "54%"], ["50%", "26%"]], "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]", "stroke": "2.9%", "rounded": true},
+              {"type": "line", "points": [["50%", "56%"], ["50%", "15%"]], "angle": "[expr:[time:%M]*6+[time:%S]/10]", "stroke": "1.7%", "rounded": true},
+              {"type": "line", "points": [["50%", "60%"], ["50%", "10%"]], "angle": "[expr:[time:%S]*6]", "stroke": "0.4%", "color": "#D64C38"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "2%", "start": 0, "sweep": 360, "stroke": "2%", "color": "#D64C38"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "clock_modern",
+      "name": "Analog clock - shaped hands",
+      "view": {
+        "type": "column",
+        "style": {"align": "center", "justify": "center", "font_size": 14},
+        "children": [
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "46%", "start": 0, "sweep": 360, "stroke": "0.4%"},
+              {"type": "line", "points": [["50%", "7%"], ["50%", "9%"]], "repeat": 60, "step": 6, "stroke": "0.4%"},
+              {"type": "polygon", "points": [["48.5%", "6%"], ["51.5%", "6%"], ["51.5%", "12%"], ["48.5%", "12%"]], "repeat": 12, "step": 30},
+              {"type": "polygon", "points": [["50%", "25%"], ["54%", "47%"], ["50%", "56%"], ["46%", "47%"]], "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"},
+              {"type": "polygon", "points": [["50%", "13%"], ["52%", "48%"], ["50%", "58%"], ["48%", "48%"]], "angle": "[expr:[time:%M]*6+[time:%S]/10]", "color": "#64D6C1"},
+              {"type": "line", "points": [["50%", "61%"], ["50%", "9%"]], "angle": "[expr:[time:%S]*6]", "stroke": "0.8%", "color": "#F6B66C"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "2%", "start": 0, "sweep": 360, "stroke": "2%", "color": "#F6B66C"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "clock_station",
+      "name": "Analog clock - station",
+      "view": {
+        "type": "column",
+        "style": {"align": "center", "justify": "center", "font_size": 14},
+        "children": [
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "48%", "start": 0, "sweep": 360, "stroke": "0.8%"},
+              {"type": "line", "points": [["50%", "6%"], ["50%", "8%"]], "repeat": 60, "step": 6, "stroke": "0.8%"},
+              {"type": "line", "points": [["50%", "6%"], ["50%", "14%"]], "repeat": 12, "step": 30, "stroke": "2.5%"},
+              {"type": "line", "points": [["50%", "55%"], ["50%", "28%"]], "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]", "stroke": "3.75%"},
+              {"type": "line", "points": [["50%", "56%"], ["50%", "18%"]], "angle": "[expr:[time:%M]*6+[time:%S]/10]", "stroke": "2.5%"},
+              {"type": "line", "points": [["50%", "61%"], ["50%", "12%"]], "angle": "[expr:[time:%S]*6]", "stroke": "0.8%", "color": "#D13D37"},
+              {"type": "line", "points": [["50%", "18%"], ["50%", "18.5%"]], "angle": "[expr:[time:%S]*6]", "stroke": "5%", "rounded": true, "color": "#D13D37"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "1.7%", "start": 0, "sweep": 360, "stroke": "1.7%", "color": "#D13D37"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "clock_bauhaus",
+      "name": "Analog clock - geometric",
+      "view": {
+        "type": "column",
+        "style": {"align": "center", "justify": "center", "font_size": 14},
+        "children": [
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "46%", "start": 0, "sweep": 360, "stroke": "0.8%"},
+              {"type": "line", "points": [["50%", "8%"], ["50%", "13%"]], "repeat": 12, "step": 30, "stroke": "1.25%"},
+              {"type": "polygon", "points": [["48%", "28%"], ["52%", "28%"], ["52%", "55%"], ["48%", "55%"]], "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"},
+              {"type": "polygon", "points": [["48.5%", "17%"], ["51.5%", "17%"], ["51.5%", "57%"], ["48.5%", "57%"]], "angle": "[expr:[time:%M]*6+[time:%S]/10]", "color": "#D5A328"},
+              {"type": "line", "points": [["50%", "62%"], ["50%", "12%"]], "angle": "[expr:[time:%S]*6]", "stroke": "0.8%", "color": "#C44335"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "2.5%", "start": 0, "sweep": 360, "stroke": "2.5%", "color": "#C44335"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "clock_aviation",
+      "name": "Analog clock - instrument",
+      "view": {
+        "type": "column",
+        "style": {"align": "center", "justify": "center", "font_size": 14},
+        "children": [
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "47%", "start": 0, "sweep": 360, "stroke": "1.7%"},
+              {"type": "line", "points": [["50%", "7%"], ["50%", "10%"]], "repeat": 60, "step": 6, "stroke": "0.8%"},
+              {"type": "line", "points": [["50%", "7%"], ["50%", "14%"]], "repeat": 12, "step": 30, "stroke": "1.7%"},
+              {"type": "label", "x": "40%", "y": "15%", "width": "20%", "height": "16%", "text": "12", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "74%", "y": "44.7%", "width": "12%", "height": "16%", "text": "3", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "44%", "y": "74%", "width": "12%", "height": "16%", "text": "6", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "label", "x": "14%", "y": "44.7%", "width": "12%", "height": "16%", "text": "9", "overflow": "clip", "style": {"text_align": "center", "font_size": {"relative_to": "overlay", "scale": 0.1, "min": 8, "max": 160}}},
+              {"type": "polygon", "points": [["50%", "27%"], ["54%", "47%"], ["50%", "56%"], ["46%", "47%"]], "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"},
+              {"type": "polygon", "points": [["50%", "16%"], ["53%", "47%"], ["50%", "57%"], ["47%", "47%"]], "angle": "[expr:[time:%M]*6+[time:%S]/10]"},
+              {"type": "line", "points": [["50%", "61%"], ["50%", "11%"]], "angle": "[expr:[time:%S]*6]", "stroke": "0.8%", "color": "#E8A64B"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "2%", "start": 0, "sweep": 360, "stroke": "2%", "color": "#E8A64B"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gauge_target",
+      "name": "Gauge with target zone",
+      "view": {
+        "type": "column",
+        "style": {"padding": 4, "gap": 2, "align": "center", "justify": "center", "background": "#101D2D", "text_color": "#EBF2FA", "font_size": 12},
+        "children": [
+          {"type": "label", "text": "TEMPERATURE", "overflow": "clip", "style": {"text_align": "center"}},
+          {
+            "type": "overlay", "height": "fill", "aspect_ratio": 1,
+            "children": [
+              {"type": "arc", "center": ["50%", "50%"], "radius": "44%", "start": 135, "sweep": 270, "stroke": "5.8%", "color": "#304357"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "44%", "start": 135, "sweep": "[expr:clamp([var:temperature|68],0,100)*2.7]", "stroke": "5.8%", "color": "#64D6C1"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "44%", "start": "[expr:135+clamp([var:target|75],0,100)*2.7-5]", "sweep": 10, "stroke": "5.8%", "color": "#F6B66C"},
+              {"type": "line", "points": [["50%", "14%"], ["50%", "17%"]], "angle": 225, "repeat": 11, "step": 27, "stroke": "0.8%", "color": "#8194A8"},
+              {"type": "line", "points": [["50%", "4%"], ["50%", "17%"]], "angle": "[expr:225+clamp([var:target|75],0,100)*2.7]", "stroke": "1.25%", "color": "#F6B66C"},
+              {"type": "polygon", "points": [["50%", "20%"], ["52%", "50%"], ["50%", "55%"], ["48%", "50%"]], "angle": "[expr:225+clamp([var:temperature|68],0,100)*2.7]", "color": "#EBF2FA"},
+              {"type": "arc", "center": ["50%", "50%"], "radius": "2%", "start": 0, "sweep": 360, "stroke": "2%", "color": "#EBF2FA"},
+              {"type": "label", "x": "25%", "y": "62%", "width": "50%", "height": "22%", "text": "[var:temperature|68] C", "overflow": "clip", "style": {"font_size": {"relative_to": "overlay", "scale": 0.13, "min": 8, "max": 80}, "text_align": "center"}},
+              {"type": "label", "x": "2%", "y": "82%", "width": "24%", "height": "18%", "text": "0", "overflow": "clip", "style": {"font_size": {"relative_to": "overlay", "scale": 0.06, "min": 8, "max": 24}, "text_align": "center"}},
+              {"type": "label", "x": "74%", "y": "82%", "width": "24%", "height": "18%", "text": "100", "overflow": "clip", "style": {"font_size": {"relative_to": "overlay", "scale": 0.06, "min": 8, "max": 24}, "text_align": "center"}}
+            ]
+          },
+          {"type": "label", "text": "Target [var:target|75] C", "overflow": "clip", "style": {"text_align": "center", "text_color": "#F6B66C"}}
+        ]
+      }
+    },
+    {
+      "id": "line_chart",
+      "name": "Line chart - supplied points",
+      "view": {
+        "type": "column",
+        "style": {"padding": 16, "gap": 12, "align": "center", "justify": "center", "background": "#F5F1E8", "text_color": "#243448", "font_size": 14},
+        "children": [
+          {"type": "label", "text": "SUPPLIED SAMPLES / 0-100", "style": {"text_align": "center"}},
+          {
+            "type": "overlay", "height": 180,
+            "children": [
+              {"type": "line", "points": [["5%", "10%"], ["95%", "10%"]], "color": "#D9D7D0"},
+              {"type": "line", "points": [["5%", "50%"], ["95%", "50%"]], "color": "#D9D7D0"},
+              {"type": "line", "points": [["5%", "90%"], ["95%", "90%"]], "color": "#9B9B94"},
+              {"type": "line", "points": [["5%", "30%"], ["95%", "30%"]], "color": "#D78D45", "stroke": 2},
+              {"type": "polyline", "points": [["5%", "76%"], ["13%", "68%"], ["21%", "73%"], ["29%", "47%"], ["37%", "54%"], ["45%", "42%"], ["53%", "18%"], ["61%", "32%"]], "stroke": 3, "rounded": true, "color": "#258A7B"},
+              {"type": "polyline", "points": [["77%", "40%"], ["85%", "53%"], ["95%", "36%"]], "stroke": 3, "rounded": true, "color": "#258A7B"}
+            ]
+          },
+          {"type": "label", "text": "Trace + reference line + deliberate gap", "style": {"text_align": "center"}},
+          {"type": "label", "text": "Geometry only; no history collection", "style": {"text_align": "center", "text_color": "#657181"}}
+        ]
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 (() => {
     const prefix = 'pad-edit-option-';
+    const sources = () => deviceInfoCache?.list_sources || [];
     const id = (slot, name) => prefix + slot + '-' + name;
     const key = (slot, name) => 'widget_option_' + name + (slot === 1 ? '' : '_' + slot);
     const input = (slot, name) => document.getElementById(id(slot, name));
@@ -8,7 +9,8 @@
     });
     const fields = [
         { id: prefix + 'mode', key: 'widget_option_mode', kind: 'text', default: 'none', preview: syncMode },
-        { id: prefix + 'source', key: 'widget_data_binding', kind: 'text', default: '', binding: { isWidgetBinding: true }, preview: syncMode },
+        { id: prefix + 'source', key: 'widget_data_binding', kind: 'text', default: '', binding: { isWidgetBinding: true, collectionSource: true }, preview: syncMode },
+        { id: prefix + 'selected', key: 'widget_data_binding_2', kind: 'text', default: '', binding: { isWidgetBinding: true } },
         { id: prefix + 'backgrounds', key: 'widget_option_backgrounds', kind: 'checkbox', default: false },
         { id: prefix + 'group-background', key: 'widget_option_group_background', kind: 'checkbox', default: false },
         { id: prefix + 'group-color', key: 'widget_option_group_color', kind: 'color', default: '', binding: {} },
@@ -40,9 +42,14 @@
         throw Object.assign(new Error('Option ' + slot + ': ' + message), { fieldIds: [id(slot, name)] });
     }
     function syncMode() {
+        const collection = sources().some(source => source.token === document.getElementById(prefix + 'source').value.trim());
+        const bound = document.getElementById(prefix + 'mode').value === 'bound';
         document.getElementById(prefix + 'source-group').hidden =
-            document.getElementById(prefix + 'mode').value !== 'bound' &&
-            !document.getElementById(prefix + 'source').value.trim();
+            collection || (!bound && !document.getElementById(prefix + 'source').value.trim());
+        document.getElementById(prefix + 'selected-group').hidden = !collection || !bound;
+        const select = document.getElementById(prefix + 'collection');
+        select.value = collection ? document.getElementById(prefix + 'source').value.trim() : '';
+        padRefreshActionBindingHints();
     }
     function syncColors() {
         const track = PAD_FIRMWARE_DEFAULTS.widget_track_color || '';
@@ -88,6 +95,10 @@
         })),
         actions: {
             tap: true, longPress: false,
+            bindings: gesture => gesture === 'tap' ? [
+                { token: '[event:value]', description: 'Selected option value, not its label; requires a configured value or List source.' },
+                ...padWidgetItemActionBindings(document.getElementById(prefix + 'source').value.trim())
+            ] : [],
             labels: () => ['Option action', 'Long-press action'],
             buildTap: () => actionEditorListBuild(padActionPrefixes('tap'))
         },
@@ -122,6 +133,24 @@
             }).join('');
             document.getElementById(prefix + 'mode').addEventListener('change', syncMode);
             document.getElementById(prefix + 'source').addEventListener('change', syncMode);
+            const select = document.getElementById(prefix + 'collection');
+            select.replaceChildren();
+            const staticOption = document.createElement('option');
+            staticOption.value = '';
+            staticOption.textContent = 'Static options';
+            select.appendChild(staticOption);
+            sources().forEach(source => {
+                const option = document.createElement('option');
+                option.value = source.token;
+                option.textContent = source.title;
+                select.appendChild(option);
+            });
+            document.getElementById(prefix + 'collection-group').hidden = !sources().length;
+            select.addEventListener('change', () => {
+                document.getElementById(prefix + 'source').value = select.value;
+                syncMode();
+                padWorkspaceEdit();
+            });
             syncMode();
             for (let slot = 1; slot <= 5; slot++) {
                 input(slot, 'choose').addEventListener('click', () => padOpenIconPicker({
@@ -168,6 +197,7 @@
         },
         load(button) {
             for (let slot = 1; slot <= 5; slot++) setIcon(slot, button[key(slot, 'icon')] || null);
+            syncMode();
         },
         build(button) {
             const mode = button.widget_option_mode;
@@ -175,7 +205,7 @@
             if (!Number.isInteger(button.widget_option_height_pct) ||
                 button.widget_option_height_pct < 1 || button.widget_option_height_pct > 100)
                 throw Object.assign(new Error('Selector height must be an integer from 1 to 100.'), { fieldIds: [prefix + 'height'] });
-            for (const name of ['source', 'group-color', 'background-color']) {
+            for (const name of ['source', 'selected', 'group-color', 'background-color']) {
                 if (new TextEncoder().encode(document.getElementById(prefix + name).value).length > 191)
                     throw Object.assign(new Error('Use at most 191 UTF-8 bytes.'), { fieldIds: [prefix + name] });
             }
@@ -189,6 +219,8 @@
                 const label = button[key(slot, 'label')] || '';
                 const value = button[key(slot, 'value')] || '';
                 const weight = button[key(slot, 'weight')];
+                if (sources().some(source => source.token === button.widget_data_binding) && (label || icon || value))
+                    fail(slot, 'label', 'Remove static options when using a List source.');
                 if (weight !== undefined && (!Number.isInteger(weight) || weight < 1 || weight > 1000))
                     fail(slot, 'weight', 'Weight must be an integer from 1 to 1000.');
                 if (icon) button[key(slot, 'icon')] = icon;

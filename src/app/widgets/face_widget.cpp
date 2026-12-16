@@ -4,6 +4,8 @@
 
 #include "../binding_template.h"
 #include "../log_manager.h"
+#include <draw/sw/lv_draw_sw_mask_private.h>
+#include <algorithm>
 #include <math.h>
 #include <new>
 #include <string.h>
@@ -154,7 +156,7 @@ static void face_set_emotion(FaceState* state, FaceEmotion emotion, uint32_t now
 struct FaceDraw {
     lv_layer_t* layer;
     float x, y, scale;
-    lv_color_t color, background;
+    lv_color_t color;
 };
 
 static lv_point_precise_t face_point(const FaceDraw& draw, float x, float y) {
@@ -162,12 +164,16 @@ static lv_point_precise_t face_point(const FaceDraw& draw, float x, float y) {
             static_cast<lv_value_precise_t>(lroundf(draw.y + y * draw.scale))};
 }
 
-static void face_round_rect(const FaceDraw& draw, float x, float y, float width, float height, lv_color_t color) {
-    if (width <= 0 || height <= 0) return;
+static lv_area_t face_rect_bounds(const FaceDraw& draw, float x, float y, float width, float height) {
     const auto first = face_point(draw, x - width / 2, y - height / 2);
     const auto last = face_point(draw, x + width / 2, y + height / 2);
-    const lv_area_t bounds = {static_cast<int32_t>(first.x), static_cast<int32_t>(first.y),
-                              static_cast<int32_t>(last.x), static_cast<int32_t>(last.y)};
+    return {static_cast<int32_t>(first.x), static_cast<int32_t>(first.y),
+            static_cast<int32_t>(last.x), static_cast<int32_t>(last.y)};
+}
+
+static void face_round_rect(const FaceDraw& draw, float x, float y, float width, float height, lv_color_t color) {
+    if (width <= 0 || height <= 0) return;
+    const auto bounds = face_rect_bounds(draw, x, y, width, height);
     lv_draw_rect_dsc_t rectangle;
     lv_draw_rect_dsc_init(&rectangle);
     rectangle.bg_color = color;
@@ -198,8 +204,12 @@ static void face_eye(const FaceDraw& draw, const FaceState* state, float center,
     const float gaze_y = state->gaze_y;
     const float cy = gaze_y + (state->style == FaceStyle::Doodle ? -3 : 0);
     const float cx = center + gaze_x * 0.35f;
-    face_round_rect(draw, cx, cy, pose.width, height, draw.color);
-    // The pupil is negative space, using the button's live background color.
+    lv_area_t areas[3] = {face_rect_bounds(draw, cx, cy, pose.width, height)};
+    const auto& clip = draw.layer->_clip_area;
+    const lv_area_t visible = {std::max(areas[0].x1, clip.x1), std::max(areas[0].y1, clip.y1),
+                               std::min(areas[0].x2, clip.x2), std::min(areas[0].y2, clip.y2)};
+    if (visible.x1 > visible.x2 || visible.y1 > visible.y2) return;
+    unsigned area_count = 1;
     const float pupil_width = 18 * pose.pupil;
     const float smile_y = cy + face_mix(height + 1, 9 * state->eye_open, pose.smile);
     const float lid_slope = direction * pose.tilt * height / pose.width;
@@ -213,38 +223,58 @@ static void face_eye(const FaceDraw& draw, const FaceState* state, float center,
     if (pupil_height > 0) {
         const float pupil_y = clamp_val(cy + gaze_y * 0.25f + 2,
                                         top + rim + pupil_height / 2, bottom - rim - pupil_height / 2);
-        face_round_rect(draw, cx + gaze_x, pupil_y, pupil_width, pupil_height, draw.background);
+        areas[area_count++] = face_rect_bounds(draw, cx + gaze_x, pupil_y, pupil_width, pupil_height);
     }
     if (pose.smile > 0) {
-        face_round_rect(draw, cx, smile_y, pose.width + 4, height, draw.background);
+        areas[area_count++] = face_rect_bounds(draw, cx, smile_y, pose.width + 4, height);
     }
-    if (pose.lid > 0 || pose.tilt != 0) {
-        // Clip the eyelid's half-plane to this eye, not the surrounding face.
-        const auto first = face_point(draw, cx - pose.width / 2 - 1, cy - height / 2 - 1);
-        const auto last = face_point(draw, cx + pose.width / 2 + 1, cy + height / 2 + 1);
-        const lv_area_t eye = {static_cast<int32_t>(first.x), static_cast<int32_t>(first.y),
-                               static_cast<int32_t>(last.x), static_cast<int32_t>(last.y)};
-        const lv_area_t saved_clip = draw.layer->_clip_area;
-        draw.layer->_clip_area = {
-            eye.x1 > saved_clip.x1 ? eye.x1 : saved_clip.x1,
-            eye.y1 > saved_clip.y1 ? eye.y1 : saved_clip.y1,
-            eye.x2 < saved_clip.x2 ? eye.x2 : saved_clip.x2,
-            eye.y2 < saved_clip.y2 ? eye.y2 : saved_clip.y2
-        };
-        if (draw.layer->_clip_area.x1 <= draw.layer->_clip_area.x2 &&
-            draw.layer->_clip_area.y1 <= draw.layer->_clip_area.y2) {
-            const float lid_y = cy - height / 2 + height * pose.lid;
-            const float tilt = direction * pose.tilt * height * 2;
-            lv_draw_triangle_dsc_t lid;
-            lv_draw_triangle_dsc_init(&lid);
-            lid.color = draw.background;
-            lid.p[0] = face_point(draw, cx - pose.width * 2, lid_y - tilt);
-            lid.p[1] = face_point(draw, cx + pose.width * 2, lid_y + tilt);
-            lid.p[2] = face_point(draw, cx, cy - height * 5 - 2);
-            lv_draw_triangle(draw.layer, &lid);
+
+    // Subtract the cutouts before painting, so the actual background shows through.
+    lv_draw_sw_mask_radius_param_t rounded[3]{};
+    void* masks[5]{};
+    for (unsigned index = 0; index < area_count; ++index) {
+        if (lv_draw_sw_mask_radius_init(&rounded[index], &areas[index], LV_RADIUS_CIRCLE, index != 0)
+            != LV_RESULT_OK) {
+            LOGW("Face", "Unable to initialize eye mask");
+            for (unsigned previous = 0; previous < index; ++previous)
+                lv_draw_sw_mask_free_param(&rounded[previous]);
+            return;
         }
-        draw.layer->_clip_area = saved_clip;
+        masks[index] = &rounded[index];
     }
+    lv_draw_sw_mask_line_param_t lid;
+    if (pose.lid > 0 || pose.tilt != 0) {
+        const float lid_y = cy - height / 2 + height * pose.lid;
+        const float tilt = direction * pose.tilt * height * 2;
+        const auto first = face_point(draw, cx - pose.width * 2, lid_y - tilt);
+        const auto last = face_point(draw, cx + pose.width * 2, lid_y + tilt);
+        lv_draw_sw_mask_line_points_init(&lid, first.x, first.y, last.x, last.y,
+                                         LV_DRAW_SW_MASK_LINE_SIDE_BOTTOM);
+        masks[area_count] = &lid;
+    }
+    lv_draw_rect_dsc_t rectangle;
+    lv_draw_rect_dsc_init(&rectangle);
+    rectangle.bg_color = draw.color;
+    lv_opa_t coverage[128];
+    for (int32_t y = visible.y1; y <= visible.y2; ++y) {
+        for (int32_t x = visible.x1; x <= visible.x2; x += sizeof(coverage)) {
+            const int32_t length = std::min<int32_t>(sizeof(coverage), visible.x2 - x + 1);
+            memset(coverage, LV_OPA_COVER, length);
+            if (lv_draw_sw_mask_apply(masks, coverage, x, y, length) == LV_DRAW_SW_MASK_RES_TRANSP) continue;
+            for (int32_t start = 0, end; start < length; start = end) {
+                for (end = start + 1; end < length && coverage[end] == coverage[start]; ++end) {}
+                if (!coverage[start]) continue;
+                rectangle.bg_opa = coverage[start];
+                const lv_area_t span = {x + start, y, x + end - 1, y};
+                lv_draw_rect(draw.layer, &rectangle, &span);
+            }
+        }
+#if defined(ARDUINO_ARCH_ESP32)
+        if ((y & 15) == 15) taskYIELD();
+#endif
+    }
+    for (unsigned index = 0; index < area_count; ++index)
+        lv_draw_sw_mask_free_param(&rounded[index]);
 }
 
 static constexpr int capsule_columns = 15, capsule_rows = 11;
@@ -347,8 +377,7 @@ static void face_draw(lv_event_t* event) {
     const FaceDraw draw = {
         lv_event_get_layer(event), (bounds.x1 + bounds.x2) / 2.0f,
         (bounds.y1 + bounds.y2) / 2.0f, scale,
-        color,
-        lv_obj_get_style_bg_color(button, LV_PART_MAIN)
+        color
     };
     face_eye(draw, state, -41, -1);
     face_eye(draw, state, 41, 1);

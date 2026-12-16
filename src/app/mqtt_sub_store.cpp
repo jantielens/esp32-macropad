@@ -120,9 +120,9 @@ void mqtt_sub_store_init() {
 // Subscribe all — scan pad configs for unique topics
 // ============================================================================
 
-void mqtt_sub_store_subscribe_all() {
+bool mqtt_sub_store_subscribe_all() {
 #if HAS_DISPLAY
-    if (!g_entries || !g_mutex || !lock_interests()) return;
+    if (!g_entries || !g_mutex || !lock_interests()) return false;
 
     // Collect unique topics from all pad page label bindings and state/widget bindings.
     static const int MAX_UNIQUE = MQTT_SUB_STORE_MAX_ENTRIES;
@@ -138,7 +138,7 @@ void mqtt_sub_store_subscribe_all() {
     if (!unique) {
         LOGE(TAG, "OOM for topic dedup list");
         unlock_interests();
-        return;
+        return false;
     }
 
     TopicCollectorCtx ctx{unique, &unique_count, MAX_UNIQUE};
@@ -204,7 +204,7 @@ void mqtt_sub_store_subscribe_all() {
         LOGW(TAG, "Could not lock store while reconciling saved topics");
         free(unique);
         unlock_interests();
-        return;
+        return false;
     }
 
     for (int t = 0; t < old_saved_count; t++) {
@@ -221,6 +221,7 @@ void mqtt_sub_store_subscribe_all() {
     free(unique);
     unlock_interests();
 #endif // HAS_DISPLAY
+    return true;
 }
 
 // ============================================================================

@@ -1,27 +1,7 @@
 <div class="section-header">
-    <h2><span class="portal-icon" aria-hidden="true">palette</span>Pad and Button Defaults</h2>
-    <p>Set device-wide pad and button defaults. Pads and buttons can override the applicable values.</p>
+    <h2><span class="portal-icon" aria-hidden="true">palette</span>Button defaults</h2>
+    <p>Set device-wide button surfaces, labels, icons, and shadows. Individual buttons can override these values.</p>
 </div>
-<section class="card mb-3" aria-labelledby="device-typography-heading">
-    <div class="card-header"><h5 id="device-typography-heading" class="mb-0">Device Typography</h5></div>
-    <div class="card-body">
-    <p class="form-text">Applies to pads, widgets, system screens, and notifications after reboot.</p>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;">
-        <div class="form-group" style="flex:1;min-width:180px;">
-            <label for="pad-def-default-font">Default Font</label>
-            <select id="pad-def-default-font" name="default_font" class="form-select">
-                <option value="@builtin">Montserrat (built-in)</option>
-            </select>
-        </div>
-        <div class="form-group" style="flex:1;min-width:180px;">
-            <label for="pad-def-base-text-size">Base Text Size (px)</label>
-            <input id="pad-def-base-text-size" name="base_text_size" type="number" class="form-control" min="1" max="65535" step="1" placeholder="Automatic">
-            <small id="pad-def-base-text-size-hint" class="form-text"></small>
-        </div>
-    </div>
-    <p id="pad-def-typography-status" class="form-text" role="status"></p>
-    </div>
-</section>
 <div class="card mb-3">
     <div class="card-header"><h5 class="mb-0">Button Appearance</h5></div>
     <div class="card-body">
@@ -87,66 +67,6 @@
         </div>
     </div>
 </div>
-</div>
-
-<div class="card mb-3">
-    <div class="card-header"><h5 class="mb-0">Pad Appearance and Layout</h5></div>
-    <div class="card-body">
-        <div id="pad-def-pad-bg-color-wrap" class="form-group" style="max-width:280px; margin-bottom:10px;">
-            <label style="font-size:13px;">Default Pad Background</label>
-            <div class="bindable-color">
-                <div class="bc-swatch"></div>
-                <input type="text" id="pad-def-pad-bg-color" class="bc-input" maxlength="191" spellcheck="false" placeholder="(firmware default)">
-            </div>
-        </div>
-        <div class="form-group" style="max-width:180px; margin-bottom:10px;">
-            <label for="pad-def-button-spacing" style="font-size:13px;">Button Spacing</label>
-            <input type="number" id="pad-def-button-spacing" class="form-control form-control-sm" min="0" max="64" value="6">
-            <small class="form-text">Gap between adjacent buttons.</small>
-        </div>
-        <div class="form-group" style="max-width:220px; margin-bottom:10px;">
-            <label for="pad-def-pixel-shift-distance" style="font-size:13px;">Burn-in Pixel Shift Distance</label>
-            <input type="number" id="pad-def-pixel-shift-distance" class="form-control form-control-sm" min="0" max="8" value="4">
-            <small class="form-text">Pixels moved in each direction to prevent burn-in. Set 0 to disable.</small>
-        </div>
-        <div class="form-label">Extra Edge Insets</div>
-        <div style="display:flex; gap:12px; flex-wrap:wrap;">
-            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
-                <label for="pad-def-inset-top" style="font-size:13px;">Top</label>
-                <input type="number" id="pad-def-inset-top" class="form-control form-control-sm" min="0" max="64" value="0">
-            </div>
-            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
-                <label for="pad-def-inset-right" style="font-size:13px;">Right</label>
-                <input type="number" id="pad-def-inset-right" class="form-control form-control-sm" min="0" max="64" value="0">
-            </div>
-            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
-                <label for="pad-def-inset-bottom" style="font-size:13px;">Bottom</label>
-                <input type="number" id="pad-def-inset-bottom" class="form-control form-control-sm" min="0" max="64" value="0">
-            </div>
-            <div class="form-group" style="flex:1; min-width:100px; margin-bottom:4px;">
-                <label for="pad-def-inset-left" style="font-size:13px;">Left</label>
-                <input type="number" id="pad-def-inset-left" class="form-control form-control-sm" min="0" max="64" value="0">
-            </div>
-        </div>
-        <small class="form-text">Insets add space inside the burn-in pixel-shift distance.</small>
-        <div class="pad-layout-diagram" id="pad-layout-diagram" aria-label="Pad layout preview">
-            <div class="pad-layout-screen">
-                <span class="pad-layout-label pad-layout-label-shift">Pixel Shift <b id="pad-layout-shift-value">4 px</b></span>
-                <div class="pad-layout-shift">
-                    <span class="pad-layout-label pad-layout-label-top">Top <b id="pad-layout-top-value">0 px</b></span>
-                    <span class="pad-layout-label pad-layout-label-right">Right <b id="pad-layout-right-value">0 px</b></span>
-                    <span class="pad-layout-label pad-layout-label-bottom">Bottom <b id="pad-layout-bottom-value">0 px</b></span>
-                    <span class="pad-layout-label pad-layout-label-left">Left <b id="pad-layout-left-value">0 px</b></span>
-                    <div class="pad-layout-insets">
-                        <div class="pad-layout-grid">
-                            <div></div><div></div><div></div><div></div>
-                        </div>
-                    </div>
-                </div>
-                <span class="pad-layout-label pad-layout-label-gap">Spacing <b id="pad-layout-gap-value">6 px</b></span>
-            </div>
-        </div>
-    </div>
 </div>
 
 <div class="card mb-3">
@@ -227,7 +147,7 @@
 </div>
 
     <div class="save-bar">
-        <button type="button" id="btn-defaults-save-btn" class="btn btn-primary btn-sm">Save Pad and Button Defaults</button>
+        <button type="button" id="btn-defaults-save-btn" class="btn btn-primary btn-sm">Save changes</button>
     </div>
 
 {{BINDING_HELP}}

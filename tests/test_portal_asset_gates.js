@@ -36,6 +36,17 @@ try {
         '-DHAS_STATE_ICON_WIDGET=0', '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
     assert.equal(execFileSync('nm', ['--defined-only', disabledStateObject], {encoding: 'utf8'}).trim(), '',
         'State icon must emit no code or data when disabled');
+    for (const missing of ['HAS_DISPLAY', 'HAS_PSRAM', 'HAS_FILESYSTEM']) {
+        const flags = {HAS_DISPLAY: 1, HAS_PSRAM: 1, HAS_FILESYSTEM: 1};
+        flags[missing] = 0;
+        const object = path.join(directory, 'template-' + missing + '.o');
+        execFileSync('c++', ['-std=c++17', '-c', 'src/app/widgets/template_widget.cpp', '-o', object,
+            '-DBOARD_CONFIG_H',
+            ...Object.entries(flags).map(([name, value]) => '-D' + name + '=' + value),
+            '-Itests', '-Isrc/app'], {cwd: root, stdio: 'pipe'});
+        assert.equal(execFileSync('nm', ['--defined-only', object], {encoding: 'utf8'}).trim(), '',
+            'Template must emit no code or data when ' + missing + ' is disabled');
+    }
     for (const [flag, modules] of [
         ['HAS_EXTERNAL_DATA', ['external_data.cpp', 'external_data_config.cpp', 'ext_binding.cpp']],
         ['HAS_VOICE_NOTES', ['voice_notes.cpp', 'voice_notes_binding.cpp', 'voice_note_range.cpp', 'voice_notes_metadata.cpp',
@@ -190,7 +201,8 @@ try {
             ['HAS_VOICE_NOTES', 'voice_notes_fragment_html_gz'],
             ['HAS_VOICE_NOTES', 'voice_notes_settings_fragment_html_gz'],
             ['HAS_AUDIO_INPUT', 'microphone_fragment_html_gz'],
-            ['HAS_TTF_FONTS', 'fonts_fragment_html_gz'],
+            ['HAS_DISPLAY', 'fonts_fragment_html_gz'],
+            ['HAS_DISPLAY', 'pad_defaults_fragment_html_gz'],
             ['HAS_BLE || HAS_BLE_HID', 'bluetooth_fragment_html_gz']
         ]) {
             assert.equal(assets.has(symbol), conditions[gate], board + '/' + symbol);
@@ -212,6 +224,8 @@ try {
             ['const haButtonBuilderProvider=', conditions.HAS_HA_LIVE]
         ]) assert.equal(js.includes(marker), enabled, board + '/' + marker);
         if (conditions.HAS_DISPLAY) {
+            assert(assets.get('fonts_fragment_html_gz').includes('id="pad-def-base-text-size"'));
+            assert(js.includes('window.init_fonts_fragment='));
             const shared = js.indexOf('const BUTTON_BUILDER_PROVIDERS=');
             const templates = js.indexOf('const padButtonBuilders=');
             const dialog = js.indexOf('function padButtonBuilderOpen(');

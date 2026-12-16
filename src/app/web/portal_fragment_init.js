@@ -1127,24 +1127,41 @@ window.init_pad_editor_fragment = function () {
 };
 
 // ============================================================================
-// Pad and Button Defaults
+// Defaults and typography
 // ============================================================================
 
-window.init_button_defaults_fragment = function () {
+async function initDefaultsFragment(buttonId, section) {
     if (typeof bindingInitStaticInputs === 'function') bindingInitStaticInputs();
-    var btn = document.getElementById('btn-defaults-save-btn');
+    var btn = document.getElementById(buttonId);
     if (btn) btn.disabled = true;
-    if (typeof padLoadButtonDefaultsFromDevice === 'function') {
-        padLoadButtonDefaultsFromDevice().then(function () {
-            if (btn) btn.disabled = false;
-        }).catch(function (error) {
-            showMessage(error.message + '. Reopen this section to retry.', 'error');
-        });
-    } else {
-        showMessage('Pad and button defaults are unavailable. Reopen this section to retry.', 'error');
+    try {
+        if (section !== 'fonts' && typeof namedColorsLoad === 'function') await namedColorsLoad();
+        await padLoadButtonDefaultsFromDevice();
+        if (btn && document.getElementById(buttonId) === btn) btn.disabled = false;
+        if (section === 'fonts') {
+            var library = document.getElementById('fonts-library');
+            var unavailable = document.getElementById('fonts-unavailable');
+            if (library) library.hidden = !PAD_TYPOGRAPHY_STATUS.ttf_supported;
+            if (unavailable) unavailable.hidden = !!PAD_TYPOGRAPHY_STATUS.ttf_supported;
+            // @portal-if HAS_TTF_FONTS
+            if (PAD_TYPOGRAPHY_STATUS.ttf_supported && typeof init_fonts_library === 'function') init_fonts_library();
+            // @portal-endif
+        }
+    } catch (error) {
+        showMessage(error.message + '. Reopen this section to retry.', 'error');
     }
     if (btn) btn.addEventListener('click', function () {
-        if (typeof padSaveButtonDefaults === 'function') padSaveButtonDefaults();
+        padSaveButtonDefaults(section);
     });
+}
+
+window.init_button_defaults_fragment = function () {
+    return initDefaultsFragment('btn-defaults-save-btn', 'button-defaults');
+};
+window.init_pad_defaults_fragment = function () {
+    return initDefaultsFragment('pad-defaults-save-btn', 'pad-defaults');
+};
+window.init_fonts_fragment = function () {
+    return initDefaultsFragment('typography-save-btn', 'fonts');
 };
 // @portal-endif

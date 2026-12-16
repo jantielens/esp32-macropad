@@ -1,5 +1,6 @@
 #include "widgets/option_selector_config.h"
 #include "widgets/state_icon_config.h"
+#include "list_source.h"
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -9,6 +10,14 @@ namespace {
 bool fail_allocation = false;
 unsigned allocations = 0;
 unsigned frees = 0;
+const ListSourceField test_fields[] = {
+    {"id", "ID", ListSourceFieldType::String, false},
+};
+const ListSourceDescriptor test_source{"[test:items]", "Items", test_fields, 1};
+}
+
+const ListSourceDescriptor* list_source_find(const char* token) {
+    return token && !strcmp(token, test_source.token) ? &test_source : nullptr;
 }
 
 void* heap_caps_malloc(size_t size, uint32_t caps) {
@@ -44,6 +53,19 @@ TEST(OptionSelectorConfig, PsramFailureDoesNotFallBack) {
     fail_allocation = false;
     EXPECT_EQ(allocations, before);
     EXPECT_EQ(option_selector_config(data), nullptr);
+}
+
+TEST(OptionSelectorConfig, CollectionCannotMixStaticOptions) {
+    JsonDocument doc;
+    doc["widget_data_binding"] = "[test:items]";
+    doc["widget_data_binding_2"] = "[var:selected]";
+    doc["widget_option_mode"] = "bound";
+    uint8_t data[WIDGET_CONFIG_MAX_BYTES] = {};
+    ASSERT_TRUE(option_selector_parse_config(doc.as<JsonObject>(), data));
+    ASSERT_EQ(option_selector_config(data)->collection, &test_source);
+    option_selector_release_config(data);
+    doc["widget_option_label"] = "Manual";
+    EXPECT_NE(option_selector_validate_config(doc.as<JsonObjectConst>()), nullptr);
 }
 
 TEST(OptionSelectorConfig, SelectedColorsUseProfileDefaultsAndHonorOverrides) {

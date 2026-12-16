@@ -1,0 +1,3844 @@
+{
+ "schema": 2,
+ "templates": [
+  {
+   "id": "scalar_dashboard",
+   "name": "Basic bindings",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 6,
+     "gap": 6
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "[time:%H:%M|Waiting for time]",
+      "style": {
+       "font_size": 24
+      }
+     },
+     {
+      "type": "label",
+      "text": "Heap: [expr:[health:heap_free]/1024;%.0f] KiB"
+     },
+     {
+      "type": "label",
+      "text": "Counter: [var:counter|0]"
+     }
+    ]
+   }
+  },
+  {
+   "id": "health_overview",
+   "name": "Health metrics list",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 6,
+     "gap": 6
+    },
+    "children": [
+     {
+      "type": "row",
+      "wrap": true,
+      "style": {
+       "gap": 6
+      },
+      "children": [
+       {
+        "type": "label",
+        "min_width": 88,
+        "text": "Health metrics"
+       },
+       {
+        "type": "label",
+        "min_width": 72,
+        "text": "[var:status|No status set]"
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "height": "fill",
+      "min_height": 16,
+      "scroll": "vertical",
+      "style": {
+       "gap": 6
+      },
+      "children": [
+       {
+        "type": "repeat",
+        "source": "[health:metrics]",
+        "as": "metric",
+        "empty_text": "No metrics available",
+        "item": {
+         "type": "row",
+         "wrap": true,
+         "style": {
+          "gap": 8
+         },
+         "children": [
+          {
+           "type": "label",
+           "min_width": 80,
+           "text": "[item:metric.title]"
+          },
+          {
+           "type": "label",
+           "min_width": 64,
+           "text": "[item:metric.value|Unavailable] [item:metric.unit|]"
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "saved_pads",
+   "name": "Saved pads list",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 6,
+     "gap": 6
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "Saved pads",
+      "style": {
+       "font_size": 18
+      }
+     },
+     {
+      "type": "column",
+      "height": "fill",
+      "min_height": 16,
+      "scroll": "vertical",
+      "style": {
+       "gap": 4
+      },
+      "children": [
+       {
+        "type": "repeat",
+        "source": "[pad:pads]",
+        "as": "pad",
+        "empty_text": "No saved pads",
+        "item": {
+         "type": "label",
+         "text": "[item:pad.title]"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "pad_gallery",
+   "name": "Pad launcher",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 8,
+     "gap": 8,
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "PADS",
+      "style": {
+       "font_size": {
+        "relative_to": "width",
+        "scale": 0.05,
+        "min": 18,
+        "max": 48
+       }
+      }
+     },
+     {
+      "type": "column",
+      "height": "fill",
+      "min_height": 72,
+      "scroll": "vertical",
+      "children": [
+       {
+        "type": "row",
+        "wrap": true,
+        "style": {
+         "gap": 12,
+         "justify": "center"
+        },
+        "children": [
+         {
+          "type": "repeat",
+          "source": "[pad:pads]",
+          "as": "pad",
+          "empty_text": "No saved pads",
+          "item": {
+           "type": "button",
+           "width": "fill",
+           "min_width": 144,
+           "max_width": 180,
+           "min_height": 72,
+           "value": "[item:pad.id]",
+           "tap": "tap",
+           "long_tap": "none",
+           "style": {
+            "padding": 12,
+            "border_width": 1,
+            "border_color": "#0078D4",
+            "pressed_background": "#005A9E",
+            "pressed_text_color": "#FFFFFF"
+           },
+           "children": [
+            {
+             "type": "column",
+             "style": {
+              "gap": 8
+             },
+             "children": [
+              {
+               "type": "label",
+               "text": "[item:pad.title]",
+               "overflow": "ellipsis",
+               "style": {
+                "font_size": {
+                 "relative_to": "width",
+                 "scale": 0.035,
+                 "min": 18,
+                 "max": 32
+                }
+               }
+              },
+              {
+               "type": "label",
+               "text": "OPEN  >",
+               "style": {
+                "font_size": 12,
+                "text_color": "#0078D4"
+               }
+              }
+             ]
+            }
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "metro_timer",
+   "name": "Timer",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 6,
+     "gap": 3,
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "TIMER 01",
+      "style": {
+       "font_size": {
+        "relative_to": "width",
+        "scale": 0.04,
+        "min": 12,
+        "max": 24
+       }
+      }
+     },
+     {
+      "type": "column",
+      "height": "fill",
+      "min_height": 30,
+      "style": {
+       "gap": 6,
+       "justify": "center"
+      },
+      "children": [
+       {
+        "type": "label",
+        "text": "[expr:duration([timer:1],\"s\")]",
+        "overflow": "ellipsis",
+        "style": {
+         "font_size": {
+          "relative_to": "width",
+          "scale": 0.14,
+          "min": 24,
+          "max": 220
+         }
+        }
+       },
+       {
+        "type": "label",
+        "text": "[expr:[timer:1_expired]==\"ON\"?\"OVERTIME\":[timer:1_state]]",
+        "style": {
+         "font_size": {
+          "relative_to": "width",
+          "scale": 0.035,
+          "min": 12,
+          "max": 22
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "overlay",
+      "height": 6,
+      "style": {
+       "background": "#3A3A3A"
+      },
+      "children": [
+       {
+        "type": "box",
+        "x": "[expr:(floor(abs([timer:1]))%5)*20;%.0f]%",
+        "width": "20%",
+        "height": 6,
+        "visible_if": "[expr:[timer:1_state]==\"running\"?\"true\":\"false\"]",
+        "style": {
+         "background": "#0078D4"
+        }
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 12
+      },
+      "children": [
+       {
+        "type": "button",
+        "width": "fill",
+        "min_height": 40,
+        "text": "[expr:[timer:1_state]==\"running\"?\"PAUSE\":[timer:1_state]==\"paused\"?\"RESUME\":\"START\"]",
+        "tap": "tap",
+        "long_tap": "none",
+        "style": {
+         "padding": 6,
+         "font_size": {
+          "relative_to": "width",
+          "scale": 0.03,
+          "min": 12,
+          "max": 22
+         },
+         "background": "#0078D4",
+         "text_color": "#FFFFFF",
+         "pressed_background": "#005A9E",
+         "text_align": "center"
+        }
+       },
+       {
+        "type": "button",
+        "width": "fill",
+        "min_height": 40,
+        "text": "RESET",
+        "tap": "hold",
+        "long_tap": "none",
+        "style": {
+         "padding": 6,
+         "font_size": {
+          "relative_to": "width",
+          "scale": 0.03,
+          "min": 12,
+          "max": 22
+         },
+         "border_width": 1,
+         "border_color": "#0078D4",
+         "text_align": "center"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "variants": [
+    {
+     "min_width": 800,
+     "min_height": 240,
+     "view": {
+      "type": "row",
+      "style": {
+       "padding": 12,
+       "gap": 24,
+       "align": "center",
+       "font_size": 14
+      },
+      "children": [
+       {
+        "type": "column",
+        "weight": 3,
+        "style": {
+         "gap": 8
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "TIMER 01",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.06,
+            "min": 12,
+            "max": 24
+           }
+          }
+         },
+         {
+          "type": "label",
+          "text": "[expr:duration([timer:1],\"s\")]",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.4,
+            "min": 28,
+            "max": 220
+           }
+          }
+         },
+         {
+          "type": "label",
+          "text": "[expr:[timer:1_expired]==\"ON\"?\"OVERTIME\":[timer:1_state]]",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.05,
+            "min": 12,
+            "max": 22
+           }
+          }
+         },
+         {
+          "type": "overlay",
+          "height": 6,
+          "style": {
+           "background": "#3A3A3A"
+          },
+          "children": [
+           {
+            "type": "box",
+            "x": "[expr:(floor(abs([timer:1]))%5)*20;%.0f]%",
+            "width": "20%",
+            "height": 6,
+            "visible_if": "[expr:[timer:1_state]==\"running\"?\"true\":\"false\"]",
+            "style": {
+             "background": "#0078D4"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "max_width": 260,
+        "style": {
+         "gap": 12
+        },
+        "children": [
+         {
+          "type": "button",
+          "width": "fill",
+          "min_height": 64,
+          "text": "[expr:[timer:1_state]==\"running\"?\"PAUSE\":[timer:1_state]==\"paused\"?\"RESUME\":\"START\"]",
+          "tap": "tap",
+          "long_tap": "none",
+          "style": {
+           "padding": 12,
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.055,
+            "min": 12,
+            "max": 22
+           },
+           "background": "#0078D4",
+           "text_color": "#FFFFFF",
+           "pressed_background": "#005A9E",
+           "text_align": "center"
+          }
+         },
+         {
+          "type": "button",
+          "width": "fill",
+          "min_height": 64,
+          "text": "RESET",
+          "tap": "hold",
+          "long_tap": "none",
+          "style": {
+           "padding": 12,
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.055,
+            "min": 12,
+            "max": 22
+           },
+           "border_width": 1,
+           "border_color": "#0078D4",
+           "text_align": "center"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "device_health",
+   "name": "Device health",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 8,
+     "gap": 4,
+     "font_size": 12
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "DEVICE HEALTH",
+      "style": {
+       "font_size": 18
+      }
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 8
+      },
+      "children": [
+       {
+        "type": "label",
+        "text": "CPU"
+       },
+       {
+        "type": "label",
+        "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]",
+        "style": {
+         "text_align": "right"
+        }
+       }
+      ]
+     },
+     {
+      "type": "overlay",
+      "height": 6,
+      "style": {
+       "background": "#3A3A3A"
+      },
+      "children": [
+       {
+        "type": "box",
+        "width": "[expr:clamp([health:cpu],0,100);%.0f|0]%",
+        "height": 6,
+        "style": {
+         "background": "#0078D4"
+        }
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 8
+      },
+      "children": [
+       {
+        "type": "label",
+        "weight": 3,
+        "text": "Internal RAM"
+       },
+       {
+        "type": "label",
+        "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]",
+        "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+        "visibility": "collapsed",
+        "style": {
+         "text_align": "right"
+        }
+       },
+       {
+        "type": "label",
+        "text": "N/A",
+        "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]",
+        "visibility": "collapsed",
+        "style": {
+         "text_align": "right"
+        }
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 8
+      },
+      "children": [
+       {
+        "type": "label",
+        "weight": 3,
+        "text": "PSRAM"
+       },
+       {
+        "type": "label",
+        "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]",
+        "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+        "visibility": "collapsed",
+        "style": {
+         "text_align": "right"
+        }
+       },
+       {
+        "type": "label",
+        "text": "N/A",
+        "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]",
+        "visibility": "collapsed",
+        "style": {
+         "text_align": "right"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "variants": [
+    {
+     "min_width": 640,
+     "min_height": 240,
+     "view": {
+      "type": "column",
+      "style": {
+       "padding": 8,
+       "gap": 4,
+       "font_size": 14
+      },
+      "children": [
+       {
+        "type": "label",
+        "text": "DEVICE HEALTH",
+        "style": {
+         "font_size": {
+          "relative_to": "height",
+          "scale": 0.045,
+          "min": 16,
+          "max": 32
+         }
+        }
+       },
+       {
+        "type": "row",
+        "height": "fill",
+        "min_height": 64,
+        "style": {
+         "gap": 12,
+         "align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "CPU"
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.08,
+            "min": 18,
+            "max": 96
+           },
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "overlay",
+          "width": 64,
+          "height": 64,
+          "visible_if": "[expr:[health:cpu]>=0?\"true\":\"false\"|false]",
+          "children": [
+           {
+            "type": "arc",
+            "center": [
+             "50%",
+             "50%"
+            ],
+            "radius": "40%",
+            "start": 135,
+            "sweep": 270,
+            "stroke": 6,
+            "color": "#3A3A3A"
+           },
+           {
+            "type": "arc",
+            "center": [
+             "50%",
+             "50%"
+            ],
+            "radius": "40%",
+            "start": 135,
+            "sweep": "[expr:clamp([health:cpu],0,100)*2.7|0]",
+            "stroke": 6,
+            "color": "#0078D4"
+           },
+           {
+            "type": "line",
+            "points": [
+             [
+              "50%",
+              "17%"
+             ],
+             [
+              "50%",
+              "24%"
+             ]
+            ],
+            "angle": 225,
+            "repeat": 6,
+            "step": 54,
+            "stroke": 2,
+            "color": "#A0A0A0"
+           },
+           {
+            "type": "polygon",
+            "points": [
+             [
+              "50%",
+              "22%"
+             ],
+             [
+              "54%",
+              "50%"
+             ],
+             [
+              "50%",
+              "55%"
+             ],
+             [
+              "46%",
+              "50%"
+             ]
+            ],
+            "angle": "[expr:225+clamp([health:cpu],0,100)*2.7|225]",
+            "color": "#E8E8E8"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "row",
+        "height": "fill",
+        "min_height": 28,
+        "style": {
+         "gap": 12,
+         "align": "center"
+        },
+        "children": [
+         {
+          "type": "column",
+          "weight": 2,
+          "children": [
+           {
+            "type": "label",
+            "text": "INTERNAL RAM"
+           },
+           {
+            "type": "label",
+            "text": "[expr:[health:heap_internal_used]/1024;%.0f] / [expr:[health:heap_internal_total]/1024;%.0f] KiB used",
+            "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+            "visibility": "collapsed",
+            "overflow": "ellipsis",
+            "style": {
+             "font_size": 12
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "N/A",
+          "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]",
+          "visibility": "collapsed",
+          "style": {
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]",
+          "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+          "visibility": "collapsed",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.08,
+            "min": 18,
+            "max": 96
+           },
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "overlay",
+          "weight": 3,
+          "height": 8,
+          "style": {
+           "background": "#3A3A3A"
+          },
+          "children": [
+           {
+            "type": "box",
+            "width": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f|0]%",
+            "height": 8,
+            "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+            "style": {
+             "background": "#0078D4"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "row",
+        "height": "fill",
+        "min_height": 28,
+        "style": {
+         "gap": 12,
+         "align": "center"
+        },
+        "children": [
+         {
+          "type": "column",
+          "weight": 2,
+          "children": [
+           {
+            "type": "label",
+            "text": "PSRAM"
+           },
+           {
+            "type": "label",
+            "text": "[expr:[health:psram_used]/1048576;%.1f] / [expr:[health:psram_total]/1048576;%.1f] MiB used",
+            "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+            "visibility": "collapsed",
+            "overflow": "ellipsis",
+            "style": {
+             "font_size": 12
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "N/A",
+          "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]",
+          "visibility": "collapsed",
+          "style": {
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]",
+          "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+          "visibility": "collapsed",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "height",
+            "scale": 0.08,
+            "min": 18,
+            "max": 96
+           },
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "overlay",
+          "weight": 3,
+          "height": 8,
+          "style": {
+           "background": "#3A3A3A"
+          },
+          "children": [
+           {
+            "type": "box",
+            "width": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f|0]%",
+            "height": 8,
+            "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+            "style": {
+             "background": "#0078D4"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "height": "fill",
+        "weight": 3,
+        "min_height": 24,
+        "scroll": "vertical",
+        "style": {
+         "gap": 4
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "SYSTEM DETAILS"
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Uptime"
+           },
+           {
+            "type": "label",
+            "text": "[expr:duration([health:uptime],\"s\",\"hh:mm:ss\")|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Wi-Fi"
+           },
+           {
+            "type": "label",
+            "text": "[health:wifi_state|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "IP address"
+           },
+           {
+            "type": "label",
+            "text": "[health:wifi_ip|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Signal"
+           },
+           {
+            "type": "label",
+            "text": "[health:wifi_rssi;%d dBm|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Board"
+           },
+           {
+            "type": "label",
+            "text": "[health:board|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Chip"
+           },
+           {
+            "type": "label",
+            "text": "[health:chip|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Firmware"
+           },
+           {
+            "type": "label",
+            "text": "[health:firmware|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Last reset"
+           },
+           {
+            "type": "label",
+            "text": "[health:reset_reason|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "min_width": 200,
+     "min_height": 300,
+     "view": {
+      "type": "column",
+      "style": {
+       "padding": 12,
+       "gap": 8,
+       "font_size": {
+        "relative_to": "width",
+        "scale": 0.025,
+        "min": 12,
+        "max": 16
+       }
+      },
+      "children": [
+       {
+        "type": "label",
+        "text": "DEVICE HEALTH",
+        "style": {
+         "font_size": {
+          "relative_to": "width",
+          "scale": 0.04,
+          "min": 16,
+          "max": 32
+         }
+        }
+       },
+       {
+        "type": "row",
+        "style": {
+         "gap": 8,
+         "align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "weight": 1,
+          "text": "CPU"
+         },
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "[expr:clamp([health:cpu],0,100);%.0f%%|?]",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "width",
+            "scale": 0.1,
+            "min": 18,
+            "max": 72
+           },
+           "text_align": "right"
+          }
+         },
+         {
+          "type": "overlay",
+          "width": 80,
+          "height": 80,
+          "visible_if": "[expr:[health:cpu]>=0?\"true\":\"false\"|false]",
+          "children": [
+           {
+            "type": "arc",
+            "center": [
+             "50%",
+             "50%"
+            ],
+            "radius": "40%",
+            "start": 135,
+            "sweep": 270,
+            "stroke": 6,
+            "color": "#3A3A3A"
+           },
+           {
+            "type": "arc",
+            "center": [
+             "50%",
+             "50%"
+            ],
+            "radius": "40%",
+            "start": 135,
+            "sweep": "[expr:clamp([health:cpu],0,100)*2.7|0]",
+            "stroke": 6,
+            "color": "#0078D4"
+           },
+           {
+            "type": "line",
+            "points": [
+             [
+              "50%",
+              "17%"
+             ],
+             [
+              "50%",
+              "24%"
+             ]
+            ],
+            "angle": 225,
+            "repeat": 6,
+            "step": 54,
+            "stroke": 2,
+            "color": "#A0A0A0"
+           },
+           {
+            "type": "polygon",
+            "points": [
+             [
+              "50%",
+              "22%"
+             ],
+             [
+              "54%",
+              "50%"
+             ],
+             [
+              "50%",
+              "55%"
+             ],
+             [
+              "46%",
+              "50%"
+             ]
+            ],
+            "angle": "[expr:225+clamp([health:cpu],0,100)*2.7|225]",
+            "color": "#E8E8E8"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "style": {
+         "gap": 4
+        },
+        "children": [
+         {
+          "type": "row",
+          "style": {
+           "align": "center",
+           "gap": 8
+          },
+          "children": [
+           {
+            "type": "label",
+            "weight": 3,
+            "text": "INTERNAL RAM"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "N/A",
+            "visible_if": "[expr:[health:heap_internal_total]>0?\"false\":\"true\"]",
+            "visibility": "collapsed",
+            "style": {
+             "text_align": "right"
+            }
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f%%|?]",
+            "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+            "visibility": "collapsed",
+            "overflow": "ellipsis",
+            "style": {
+             "font_size": {
+              "relative_to": "width",
+              "scale": 0.1,
+              "min": 18,
+              "max": 72
+             },
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "overlay",
+          "height": 6,
+          "style": {
+           "background": "#3A3A3A"
+          },
+          "children": [
+           {
+            "type": "box",
+            "width": "[expr:clamp([health:heap_internal_used]*100/max([health:heap_internal_total],1),0,100);%.0f|0]%",
+            "height": 6,
+            "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+            "style": {
+             "background": "#0078D4"
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "text": "[expr:[health:heap_internal_used]/1024;%.0f] / [expr:[health:heap_internal_total]/1024;%.0f] KiB used",
+          "visible_if": "[expr:[health:heap_internal_total]>0?\"true\":\"false\"]",
+          "visibility": "collapsed",
+          "overflow": "ellipsis"
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "style": {
+         "gap": 4
+        },
+        "children": [
+         {
+          "type": "row",
+          "style": {
+           "align": "center",
+           "gap": 8
+          },
+          "children": [
+           {
+            "type": "label",
+            "weight": 3,
+            "text": "PSRAM"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "N/A",
+            "visible_if": "[expr:[health:psram_total]>0?\"false\":\"true\"]",
+            "visibility": "collapsed",
+            "style": {
+             "text_align": "right"
+            }
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f%%|?]",
+            "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+            "visibility": "collapsed",
+            "overflow": "ellipsis",
+            "style": {
+             "font_size": {
+              "relative_to": "width",
+              "scale": 0.1,
+              "min": 18,
+              "max": 72
+             },
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "overlay",
+          "height": 6,
+          "style": {
+           "background": "#3A3A3A"
+          },
+          "children": [
+           {
+            "type": "box",
+            "width": "[expr:clamp([health:psram_used]*100/max([health:psram_total],1),0,100);%.0f|0]%",
+            "height": 6,
+            "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+            "style": {
+             "background": "#0078D4"
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "text": "[expr:[health:psram_used]/1048576;%.1f] / [expr:[health:psram_total]/1048576;%.1f] MiB used",
+          "visible_if": "[expr:[health:psram_total]>0?\"true\":\"false\"]",
+          "visibility": "collapsed",
+          "overflow": "ellipsis"
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "height": "fill",
+        "min_height": 24,
+        "scroll": "vertical",
+        "style": {
+         "gap": 4
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "SYSTEM DETAILS"
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Uptime"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[expr:duration([health:uptime],\"s\",\"hh:mm:ss\")|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Wi-Fi"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:wifi_state|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "IP address"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:wifi_ip|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Signal"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:wifi_rssi;%d dBm|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Board"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:board|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Chip"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:chip|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Firmware"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:firmware|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         },
+         {
+          "type": "row",
+          "children": [
+           {
+            "type": "label",
+            "text": "Last reset"
+           },
+           {
+            "type": "label",
+            "weight": 2,
+            "text": "[health:reset_reason|--]",
+            "overflow": "ellipsis",
+            "style": {
+             "text_align": "right"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "week_calendar_stress",
+   "name": "Week calendar stress test",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 6,
+     "gap": 3,
+     "background": "#FFFFFF",
+     "text_color": "#242424"
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "Week of 30 Nov 2026   Now: [time:%H:%M|--:--]",
+      "style": {
+       "font_size": 18
+      }
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 2,
+       "font_size": 12
+      },
+      "children": [
+       {
+        "type": "label",
+        "width": 40,
+        "text": "Time"
+       },
+       {
+        "type": "label",
+        "text": "Mon 30",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-11-30\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-11-30\"?\"#FFFFFF\":\"#242424\"]"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "text": "Tue 1",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-01\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-01\"?\"#FFFFFF\":\"#242424\"]"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "text": "Wed 2",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-02\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-02\"?\"#FFFFFF\":\"#242424\"]"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "text": "Thu 3",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-03\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-03\"?\"#FFFFFF\":\"#242424\"]"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "text": "Fri 4",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-04\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-04\"?\"#FFFFFF\":\"#242424\"]"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "text": "Sat 5",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-05\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-05\"?\"#FFFFFF\":\"#242424\"]"
+        }
+       },
+       {
+        "type": "label",
+        "text": "Sun 6",
+        "style": {
+         "text_align": "center",
+         "background": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-06\"?\"#2563EB\":\"transparent\"]",
+         "text_color": "[expr:[time:%Y-%m-%d|unknown]==\"2026-12-06\"?\"#FFFFFF\":\"#242424\"]"
+        }
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "style": {
+       "gap": 2,
+       "font_size": 12
+      },
+      "children": [
+       {
+        "type": "label",
+        "width": 40,
+        "height": 36,
+        "text": "All day"
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "Travel",
+        "style": {
+         "background": "#2563EB",
+         "text_color": "#FFFFFF",
+         "radius": 4,
+         "padding": 3
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "",
+        "style": {
+         "background": "#E5E7EB"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "",
+        "style": {
+         "background": "#E5E7EB"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "Away",
+        "style": {
+         "background": "#BE185D",
+         "text_color": "#FFFFFF",
+         "radius": 4,
+         "padding": 3
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "",
+        "style": {
+         "background": "#E5E7EB"
+        },
+        "weight": 2
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "",
+        "style": {
+         "background": "#F3F4F6"
+        }
+       },
+       {
+        "type": "label",
+        "height": 36,
+        "text": "",
+        "style": {
+         "background": "#F3F4F6"
+        }
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "height": "fill",
+      "min_height": 16,
+      "scroll": "vertical",
+      "style": {
+       "font_size": 12
+      },
+      "children": [
+       {
+        "type": "row",
+        "style": {
+         "gap": 2
+        },
+        "children": [
+         {
+          "type": "overlay",
+          "width": 40,
+          "height": 432,
+          "children": [
+           {
+            "type": "column",
+            "children": [
+             {
+              "type": "label",
+              "height": 48,
+              "text": "09:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"09h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"09h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "10:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"10h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"10h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "11:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"11h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"11h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "12:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"12h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"12h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "13:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"13h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"13h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "14:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"14h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"14h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "15:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"15h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"15h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "16:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"16h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"16h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "17:00",
+              "style": {
+               "background": "[expr:[time:%Hh|unknown]==\"17h\"?\"#EF4444\":\"transparent\"]",
+               "text_color": "[expr:[time:%Hh|unknown]==\"17h\"?\"#FFFFFF\":\"#242424\"]"
+              }
+             }
+            ],
+            "width": "100%",
+            "height": 432
+           },
+           {
+            "type": "box",
+            "x": 31,
+            "y": "[expr:([time:%Y%m%d|0]>=20261130)*([time:%Y%m%d|0]<=20261206)*([time:%H|0]>=9)*([time:%H|0]<18)?([time:%H|0]*60+[time:%M|0]-540)*48/60:-10;%.0f]",
+            "width": 8,
+            "height": 8,
+            "style": {
+             "background": "#111827",
+             "radius": 4
+            }
+           }
+          ]
+         },
+         {
+          "type": "column",
+          "children": [
+           {
+            "type": "label",
+            "height": 48,
+            "text": "Team sync",
+            "style": {
+             "background": "#2563EB",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 96,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 48,
+            "text": "Lunch",
+            "style": {
+             "background": "#B45309",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 240,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           }
+          ],
+          "weight": 2
+         },
+         {
+          "type": "column",
+          "children": [
+           {
+            "type": "label",
+            "height": 48,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "row",
+            "height": 48,
+            "style": {
+             "gap": 2
+            },
+            "children": [
+             {
+              "type": "label",
+              "height": 48,
+              "text": "Call",
+              "style": {
+               "background": "#BE185D",
+               "text_color": "#FFFFFF",
+               "radius": 4,
+               "padding": 3
+              }
+             },
+             {
+              "type": "label",
+              "height": 48,
+              "text": "1:1",
+              "style": {
+               "background": "#7C3AED",
+               "text_color": "#FFFFFF",
+               "radius": 4,
+               "padding": 3
+              }
+             }
+            ]
+           },
+           {
+            "type": "label",
+            "height": 144,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 192,
+            "text": "Design workshop and roadmap",
+            "style": {
+             "background": "#7C3AED",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           }
+          ],
+          "weight": 2
+         },
+         {
+          "type": "column",
+          "children": [
+           {
+            "type": "label",
+            "height": 96,
+            "text": "Focus time for deep work",
+            "style": {
+             "background": "#7C3AED",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 48,
+            "text": "Product demo",
+            "style": {
+             "background": "#D97706",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 96,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 192,
+            "text": "Project planning and review",
+            "style": {
+             "background": "#0F766E",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           }
+          ],
+          "weight": 2
+         },
+         {
+          "type": "column",
+          "children": [
+           {
+            "type": "label",
+            "height": 48,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 48,
+            "text": "Review",
+            "style": {
+             "background": "#2563EB",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 144,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 192,
+            "text": "Ideas and feedback session",
+            "style": {
+             "background": "#BE185D",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           }
+          ],
+          "weight": 2
+         },
+         {
+          "type": "column",
+          "children": [
+           {
+            "type": "label",
+            "height": 48,
+            "text": "Planning",
+            "style": {
+             "background": "#0F766E",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 96,
+            "text": "",
+            "style": {
+             "background": "#E5E7EB"
+            }
+           },
+           {
+            "type": "label",
+            "height": 96,
+            "text": "Focus",
+            "style": {
+             "background": "#7C3AED",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           },
+           {
+            "type": "label",
+            "height": 192,
+            "text": "Weekly wrap up and next steps",
+            "style": {
+             "background": "#2563EB",
+             "text_color": "#FFFFFF",
+             "radius": 4,
+             "padding": 3
+            }
+           }
+          ],
+          "weight": 2
+         },
+         {
+          "type": "label",
+          "height": 432,
+          "text": "",
+          "style": {
+           "background": "#F3F4F6"
+          }
+         },
+         {
+          "type": "label",
+          "height": 432,
+          "text": "",
+          "style": {
+           "background": "#F3F4F6"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "berlin_weather",
+   "name": "Weather dashboard",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 8,
+     "gap": 4,
+     "background": "#0B1220",
+     "text_color": "#E8F0FA",
+     "font_size": 12,
+     "justify": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "WEATHER",
+      "style": {
+       "text_color": "#74DCCB"
+      }
+     },
+     {
+      "type": "label",
+      "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]",
+      "overflow": "ellipsis",
+      "style": {
+       "font_size": {
+        "relative_to": "width",
+        "scale": 0.2,
+        "min": 24,
+        "max": 96
+       }
+      }
+     },
+     {
+      "type": "label",
+      "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]",
+      "overflow": "ellipsis"
+     },
+     {
+      "type": "label",
+      "text": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"Last fetch OK\":[ext:weather;.@state|waiting]==\"stale\"?\"Cached data\":[ext:weather;.@state|waiting]==\"error\"?\"Fetch failed\":\"Waiting for data\"]",
+      "style": {
+       "font_size": 10,
+       "text_color": "#93A6BD"
+      }
+     }
+    ]
+   },
+   "variants": [
+    {
+     "min_width": 520,
+     "min_height": 580,
+     "view": {
+      "type": "column",
+      "style": {
+       "padding": 16,
+       "gap": 12,
+       "background": "#0B1220",
+       "text_color": "#E8F0FA",
+       "font_size": {
+        "relative_to": "width",
+        "scale": 0.025,
+        "min": 12,
+        "max": 18
+       }
+      },
+      "children": [
+       {
+        "type": "row",
+        "style": {
+         "align": "center",
+         "gap": 8
+        },
+        "children": [
+         {
+          "type": "label",
+          "weight": 2,
+          "text": "WEATHER DASHBOARD",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "width",
+            "scale": 0.03,
+            "min": 14,
+            "max": 24
+           },
+           "text_color": "#74DCCB"
+          }
+         },
+         {
+          "type": "label",
+          "text": "OPEN-METEO",
+          "style": {
+           "font_size": 12,
+           "text_align": "right",
+           "text_color": "#93A6BD"
+          }
+         }
+        ]
+       },
+       {
+        "type": "row",
+        "style": {
+         "gap": 12,
+         "align": "center"
+        },
+        "children": [
+         {
+          "type": "button",
+          "weight": 3,
+          "tap": "hold",
+          "long_tap": "hold",
+          "value": "Current: [ext:weather;current.temperature_2m;%.1f|--] C, humidity [ext:weather;current.relative_humidity_2m;%.0f|--]%",
+          "style": {
+           "padding": 12,
+           "background": "#14263A",
+           "border_width": 1,
+           "border_color": "#74DCCB",
+           "pressed_background": "#245080",
+           "pressed_text_color": "#FFFFFF",
+           "radius": 16
+          },
+          "children": [
+           {
+            "type": "column",
+            "style": {
+             "gap": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "text": "CURRENT CONDITIONS",
+              "style": {
+               "font_size": 12,
+               "text_color": "#93A6BD"
+              }
+             },
+             {
+              "type": "label",
+              "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]",
+              "overflow": "ellipsis",
+              "style": {
+               "font_size": {
+                "relative_to": "width",
+                "scale": 0.14,
+                "min": 48,
+                "max": 144
+               }
+              }
+             },
+             {
+              "type": "label",
+              "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]",
+              "overflow": "ellipsis",
+              "style": {
+               "text_color": "#74DCCB"
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "column",
+          "weight": 2,
+          "style": {
+           "padding": 12,
+           "gap": 8,
+           "background": "#132032",
+           "radius": 16
+          },
+          "children": [
+           {
+            "type": "label",
+            "text": "HUMIDITY",
+            "style": {
+             "font_size": 12,
+             "text_color": "#93A6BD"
+            }
+           },
+           {
+            "type": "label",
+            "text": "[ext:weather;current.relative_humidity_2m;%.0f|--]%",
+            "overflow": "ellipsis",
+            "style": {
+             "font_size": {
+              "relative_to": "width",
+              "scale": 0.08,
+              "min": 32,
+              "max": 88
+             },
+             "text_color": "#86BFFF"
+            }
+           },
+           {
+            "type": "overlay",
+            "height": 8,
+            "style": {
+             "background": "#26394F",
+             "radius": 4
+            },
+            "children": [
+             {
+              "type": "box",
+              "width": "[expr:clamp([ext:weather;current.relative_humidity_2m],0,100);%.0f]%",
+              "height": 8,
+              "style": {
+               "background": "#86BFFF",
+               "radius": 4
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "height": "fill",
+        "min_height": 120,
+        "style": {
+         "padding": 12,
+         "gap": 8,
+         "background": "#132032",
+         "radius": 16
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "NEXT HOURS",
+          "style": {
+           "font_size": {
+            "relative_to": "width",
+            "scale": 0.025,
+            "min": 14,
+            "max": 24
+           },
+           "text_color": "#74DCCB"
+          }
+         },
+         {
+          "type": "label",
+          "text": "Tap / scroll | bars: -20 to 40 C",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": 12,
+           "text_color": "#93A6BD"
+          }
+         },
+         {
+          "type": "column",
+          "height": "fill",
+          "scroll": "vertical",
+          "style": {
+           "gap": 6,
+           "scrollbar_color": "#74DCCB",
+           "scrollbar_width": 4,
+           "scrollbar_opacity": 80
+          },
+          "children": [
+           {
+            "type": "repeat",
+            "source": {
+             "source": "weather",
+             "path": "hourly",
+             "layout": "parallel",
+             "window": {
+              "from": "current.time",
+              "order_by": "time",
+              "count": 6
+             },
+             "fields": {
+              "id": {
+               "path": "time",
+               "type": "integer"
+              },
+              "time": {
+               "path": "time",
+               "type": "integer"
+              },
+              "temperature": {
+               "path": "temperature_2m",
+               "type": "number"
+              },
+              "rain": {
+               "path": "precipitation_probability",
+               "type": "number"
+              }
+             }
+            },
+            "as": "hour",
+            "empty_text": "No upcoming forecast",
+            "item": {
+             "type": "row",
+             "min_height": 44,
+             "style": {
+              "align": "center",
+              "gap": 8
+             },
+             "children": [
+              {
+               "type": "button",
+               "min_height": 40,
+               "weight": 3,
+               "text": "[expr:datetime([item:hour.time],\"%H:%M\")|--:--]  [expr:[item:hour.temperature];%.1f] C  [expr:[item:hour.rain];%.0f]% rain chance",
+               "tap": "tap",
+               "long_tap": "none",
+               "value": "Forecast [expr:datetime([item:hour.time],\"%H:%M\")]: [expr:[item:hour.temperature];%.1f] C, [expr:[item:hour.rain];%.0f]% rain chance",
+               "style": {
+                "padding": 8,
+                "font_size": {
+                 "relative_to": "width",
+                 "scale": 0.02,
+                 "min": 12,
+                 "max": 18
+                },
+                "background": "#14263A",
+                "pressed_background": "#245080",
+                "pressed_text_color": "#FFFFFF",
+                "radius": 6
+               }
+              },
+              {
+               "type": "overlay",
+               "height": 8,
+               "style": {
+                "background": "#26394F",
+                "radius": 4
+               },
+               "children": [
+                {
+                 "type": "box",
+                 "width": "[expr:clamp(([item:hour.temperature]+20)*100/60,0,100);%.1f]%",
+                 "height": 8,
+                 "style": {
+                  "background": "#74DCCB",
+                  "radius": 4
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "row",
+        "wrap": true,
+        "style": {
+         "gap": 8,
+         "justify": "center"
+        },
+        "children": [
+         {
+          "type": "column",
+          "min_width": 128,
+          "max_width": 280,
+          "style": {
+           "padding": 8,
+           "background": "#14263A",
+           "radius": 12
+          },
+          "children": [
+           {
+            "type": "label",
+            "text": "[expr:datetime([ext:weather;daily.time.0],\"%Y-%m-%d\",\"UTC\")|--] UTC",
+            "style": {
+             "text_align": "center"
+            }
+           },
+           {
+            "type": "label",
+            "text": "[expr:threshold([ext:weather;daily.weather_code.0],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]",
+            "style": {
+             "text_align": "center"
+            }
+           }
+          ]
+         },
+         {
+          "type": "column",
+          "min_width": 128,
+          "max_width": 280,
+          "style": {
+           "padding": 8,
+           "background": "#14263A",
+           "radius": 12
+          },
+          "children": [
+           {
+            "type": "label",
+            "text": "[expr:datetime([ext:weather;daily.time.1],\"%Y-%m-%d\",\"UTC\")|--] UTC",
+            "style": {
+             "text_align": "center"
+            }
+           },
+           {
+            "type": "label",
+            "text": "[expr:threshold([ext:weather;daily.weather_code.1],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]",
+            "style": {
+             "text_align": "center"
+            }
+           }
+          ]
+         },
+         {
+          "type": "column",
+          "min_width": 128,
+          "max_width": 280,
+          "style": {
+           "padding": 8,
+           "background": "#14263A",
+           "radius": 12
+          },
+          "children": [
+           {
+            "type": "label",
+            "text": "[expr:datetime([ext:weather;daily.time.2],\"%Y-%m-%d\",\"UTC\")|--] UTC",
+            "style": {
+             "text_align": "center"
+            }
+           },
+           {
+            "type": "label",
+            "text": "[expr:threshold([ext:weather;daily.weather_code.2],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|--]",
+            "style": {
+             "text_align": "center"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "label",
+        "text": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"OK\":[ext:weather;.@state|waiting]] / obs [expr:datetime([ext:weather;current.time],\"%m-%d %H:%M\")|--] / cache [ext:weather;.@age;%.0f|--] s",
+        "overflow": "ellipsis",
+        "style": {
+         "font_size": 12,
+         "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "min_width": 280,
+     "min_height": 240,
+     "view": {
+      "type": "column",
+      "style": {
+       "padding": 12,
+       "gap": 8,
+       "background": "#0B1220",
+       "text_color": "#E8F0FA",
+       "font_size": 14
+      },
+      "children": [
+       {
+        "type": "row",
+        "style": {
+         "gap": 8
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "WEATHER",
+          "style": {
+           "text_color": "#74DCCB"
+          }
+         },
+         {
+          "type": "label",
+          "text": "OPEN-METEO",
+          "style": {
+           "text_align": "right",
+           "text_color": "#93A6BD",
+           "font_size": 12
+          }
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "height": "fill",
+        "min_height": 80,
+        "style": {
+         "gap": 6,
+         "justify": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "[ext:weather;current.temperature_2m;%.1f C|-- C]",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": {
+            "relative_to": "width",
+            "scale": 0.2,
+            "min": 32,
+            "max": 112
+           }
+          }
+         },
+         {
+          "type": "label",
+          "text": "[expr:threshold([ext:weather;current.weather_code],\"Clear\",1,\"Cloudy\",45,\"Fog\",51,\"Drizzle\",61,\"Rain\",71,\"Snow\",80,\"Showers\",85,\"Snow\",95,\"Storm\")|No conditions]",
+          "overflow": "ellipsis",
+          "style": {
+           "text_color": "#74DCCB"
+          }
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "style": {
+         "gap": 6
+        },
+        "children": [
+         {
+          "type": "row",
+          "style": {
+           "gap": 8
+          },
+          "children": [
+           {
+            "type": "label",
+            "text": "Humidity",
+            "style": {
+             "text_color": "#86BFFF"
+            }
+           },
+           {
+            "type": "label",
+            "text": "[ext:weather;current.relative_humidity_2m;%.0f|--]%",
+            "style": {
+             "text_align": "right",
+             "text_color": "#86BFFF"
+            }
+           }
+          ]
+         },
+         {
+          "type": "overlay",
+          "height": 6,
+          "style": {
+           "background": "#26394F",
+           "radius": 3
+          },
+          "children": [
+           {
+            "type": "box",
+            "width": "[expr:clamp([ext:weather;current.relative_humidity_2m],0,100);%.0f]%",
+            "height": 6,
+            "style": {
+             "background": "#86BFFF",
+             "radius": 3
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "column",
+        "style": {
+         "gap": 4
+        },
+        "children": [
+         {
+          "type": "label",
+          "text": "[expr:datetime([ext:weather;daily.time.0],\"%Y-%m-%d\",\"UTC\")|--] UTC",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": 12,
+           "text_color": "#93A6BD"
+          }
+         },
+         {
+          "type": "label",
+          "text": "Open-Meteo / [expr:[ext:weather;.@state|waiting]==\"healthy\"?\"Fetch OK\":[ext:weather;.@state|waiting]]",
+          "overflow": "ellipsis",
+          "style": {
+           "font_size": 12,
+           "text_color": "[expr:[ext:weather;.@state|waiting]==\"healthy\"?\"#93A6BD\":\"#F5BB74\"]"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "clock_classic",
+   "name": "Analog clock - classic",
+   "view": {
+    "type": "column",
+    "style": {
+     "align": "center",
+     "justify": "center",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "48%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "0.8%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "5%"
+         ],
+         [
+          "50%",
+          "7%"
+         ]
+        ],
+        "repeat": 60,
+        "step": 6,
+        "stroke": "0.4%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "5%"
+         ],
+         [
+          "50%",
+          "11%"
+         ]
+        ],
+        "repeat": 12,
+        "step": 30,
+        "stroke": "1.25%"
+       },
+       {
+        "type": "label",
+        "x": "40%",
+        "y": "12%",
+        "width": "20%",
+        "height": "16%",
+        "text": "12",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "78%",
+        "y": "44.7%",
+        "width": "12%",
+        "height": "16%",
+        "text": "3",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "44%",
+        "y": "76%",
+        "width": "12%",
+        "height": "16%",
+        "text": "6",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "10%",
+        "y": "44.7%",
+        "width": "12%",
+        "height": "16%",
+        "text": "9",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "54%"
+         ],
+         [
+          "50%",
+          "26%"
+         ]
+        ],
+        "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]",
+        "stroke": "2.9%",
+        "rounded": true
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "56%"
+         ],
+         [
+          "50%",
+          "15%"
+         ]
+        ],
+        "angle": "[expr:[time:%M]*6+[time:%S]/10]",
+        "stroke": "1.7%",
+        "rounded": true
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "60%"
+         ],
+         [
+          "50%",
+          "10%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "0.4%",
+        "color": "#D64C38"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "2%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "2%",
+        "color": "#D64C38"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "clock_modern",
+   "name": "Analog clock - shaped hands",
+   "view": {
+    "type": "column",
+    "style": {
+     "align": "center",
+     "justify": "center",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "46%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "0.4%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "7%"
+         ],
+         [
+          "50%",
+          "9%"
+         ]
+        ],
+        "repeat": 60,
+        "step": 6,
+        "stroke": "0.4%"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "48.5%",
+          "6%"
+         ],
+         [
+          "51.5%",
+          "6%"
+         ],
+         [
+          "51.5%",
+          "12%"
+         ],
+         [
+          "48.5%",
+          "12%"
+         ]
+        ],
+        "repeat": 12,
+        "step": 30
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "50%",
+          "25%"
+         ],
+         [
+          "54%",
+          "47%"
+         ],
+         [
+          "50%",
+          "56%"
+         ],
+         [
+          "46%",
+          "47%"
+         ]
+        ],
+        "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "50%",
+          "13%"
+         ],
+         [
+          "52%",
+          "48%"
+         ],
+         [
+          "50%",
+          "58%"
+         ],
+         [
+          "48%",
+          "48%"
+         ]
+        ],
+        "angle": "[expr:[time:%M]*6+[time:%S]/10]",
+        "color": "#64D6C1"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "61%"
+         ],
+         [
+          "50%",
+          "9%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "0.8%",
+        "color": "#F6B66C"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "2%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "2%",
+        "color": "#F6B66C"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "clock_station",
+   "name": "Analog clock - station",
+   "view": {
+    "type": "column",
+    "style": {
+     "align": "center",
+     "justify": "center",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "48%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "0.8%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "6%"
+         ],
+         [
+          "50%",
+          "8%"
+         ]
+        ],
+        "repeat": 60,
+        "step": 6,
+        "stroke": "0.8%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "6%"
+         ],
+         [
+          "50%",
+          "14%"
+         ]
+        ],
+        "repeat": 12,
+        "step": 30,
+        "stroke": "2.5%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "55%"
+         ],
+         [
+          "50%",
+          "28%"
+         ]
+        ],
+        "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]",
+        "stroke": "3.75%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "56%"
+         ],
+         [
+          "50%",
+          "18%"
+         ]
+        ],
+        "angle": "[expr:[time:%M]*6+[time:%S]/10]",
+        "stroke": "2.5%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "61%"
+         ],
+         [
+          "50%",
+          "12%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "0.8%",
+        "color": "#D13D37"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "18%"
+         ],
+         [
+          "50%",
+          "18.5%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "5%",
+        "rounded": true,
+        "color": "#D13D37"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "1.7%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "1.7%",
+        "color": "#D13D37"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "clock_bauhaus",
+   "name": "Analog clock - geometric",
+   "view": {
+    "type": "column",
+    "style": {
+     "align": "center",
+     "justify": "center",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "46%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "0.8%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "8%"
+         ],
+         [
+          "50%",
+          "13%"
+         ]
+        ],
+        "repeat": 12,
+        "step": 30,
+        "stroke": "1.25%"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "48%",
+          "28%"
+         ],
+         [
+          "52%",
+          "28%"
+         ],
+         [
+          "52%",
+          "55%"
+         ],
+         [
+          "48%",
+          "55%"
+         ]
+        ],
+        "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "48.5%",
+          "17%"
+         ],
+         [
+          "51.5%",
+          "17%"
+         ],
+         [
+          "51.5%",
+          "57%"
+         ],
+         [
+          "48.5%",
+          "57%"
+         ]
+        ],
+        "angle": "[expr:[time:%M]*6+[time:%S]/10]",
+        "color": "#D5A328"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "62%"
+         ],
+         [
+          "50%",
+          "12%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "0.8%",
+        "color": "#C44335"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "2.5%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "2.5%",
+        "color": "#C44335"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "clock_aviation",
+   "name": "Analog clock - instrument",
+   "view": {
+    "type": "column",
+    "style": {
+     "align": "center",
+     "justify": "center",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "47%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "1.7%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "7%"
+         ],
+         [
+          "50%",
+          "10%"
+         ]
+        ],
+        "repeat": 60,
+        "step": 6,
+        "stroke": "0.8%"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "7%"
+         ],
+         [
+          "50%",
+          "14%"
+         ]
+        ],
+        "repeat": 12,
+        "step": 30,
+        "stroke": "1.7%"
+       },
+       {
+        "type": "label",
+        "x": "40%",
+        "y": "15%",
+        "width": "20%",
+        "height": "16%",
+        "text": "12",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "74%",
+        "y": "44.7%",
+        "width": "12%",
+        "height": "16%",
+        "text": "3",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "44%",
+        "y": "74%",
+        "width": "12%",
+        "height": "16%",
+        "text": "6",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "label",
+        "x": "14%",
+        "y": "44.7%",
+        "width": "12%",
+        "height": "16%",
+        "text": "9",
+        "overflow": "clip",
+        "style": {
+         "text_align": "center",
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.1,
+          "min": 8,
+          "max": 160
+         }
+        }
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "50%",
+          "27%"
+         ],
+         [
+          "54%",
+          "47%"
+         ],
+         [
+          "50%",
+          "56%"
+         ],
+         [
+          "46%",
+          "47%"
+         ]
+        ],
+        "angle": "[expr:([time:%H]%12)*30+[time:%M]/2+[time:%S]/120]"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "50%",
+          "16%"
+         ],
+         [
+          "53%",
+          "47%"
+         ],
+         [
+          "50%",
+          "57%"
+         ],
+         [
+          "47%",
+          "47%"
+         ]
+        ],
+        "angle": "[expr:[time:%M]*6+[time:%S]/10]"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "61%"
+         ],
+         [
+          "50%",
+          "11%"
+         ]
+        ],
+        "angle": "[expr:[time:%S]*6]",
+        "stroke": "0.8%",
+        "color": "#E8A64B"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "2%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "2%",
+        "color": "#E8A64B"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "gauge_target",
+   "name": "Gauge with target zone",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 4,
+     "gap": 2,
+     "align": "center",
+     "justify": "center",
+     "background": "#101D2D",
+     "text_color": "#EBF2FA",
+     "font_size": 12
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "TEMPERATURE",
+      "overflow": "clip",
+      "style": {
+       "text_align": "center"
+      }
+     },
+     {
+      "type": "overlay",
+      "height": "fill",
+      "aspect_ratio": 1,
+      "children": [
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "44%",
+        "start": 135,
+        "sweep": 270,
+        "stroke": "5.8%",
+        "color": "#304357"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "44%",
+        "start": 135,
+        "sweep": "[expr:clamp([var:temperature|68],0,100)*2.7]",
+        "stroke": "5.8%",
+        "color": "#64D6C1"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "44%",
+        "start": "[expr:135+clamp([var:target|75],0,100)*2.7-5]",
+        "sweep": 10,
+        "stroke": "5.8%",
+        "color": "#F6B66C"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "14%"
+         ],
+         [
+          "50%",
+          "17%"
+         ]
+        ],
+        "angle": 225,
+        "repeat": 11,
+        "step": 27,
+        "stroke": "0.8%",
+        "color": "#8194A8"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "50%",
+          "4%"
+         ],
+         [
+          "50%",
+          "17%"
+         ]
+        ],
+        "angle": "[expr:225+clamp([var:target|75],0,100)*2.7]",
+        "stroke": "1.25%",
+        "color": "#F6B66C"
+       },
+       {
+        "type": "polygon",
+        "points": [
+         [
+          "50%",
+          "20%"
+         ],
+         [
+          "52%",
+          "50%"
+         ],
+         [
+          "50%",
+          "55%"
+         ],
+         [
+          "48%",
+          "50%"
+         ]
+        ],
+        "angle": "[expr:225+clamp([var:temperature|68],0,100)*2.7]",
+        "color": "#EBF2FA"
+       },
+       {
+        "type": "arc",
+        "center": [
+         "50%",
+         "50%"
+        ],
+        "radius": "2%",
+        "start": 0,
+        "sweep": 360,
+        "stroke": "2%",
+        "color": "#EBF2FA"
+       },
+       {
+        "type": "label",
+        "x": "25%",
+        "y": "62%",
+        "width": "50%",
+        "height": "22%",
+        "text": "[var:temperature|68] C",
+        "overflow": "clip",
+        "style": {
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.13,
+          "min": 8,
+          "max": 80
+         },
+         "text_align": "center"
+        }
+       },
+       {
+        "type": "label",
+        "x": "2%",
+        "y": "82%",
+        "width": "24%",
+        "height": "18%",
+        "text": "0",
+        "overflow": "clip",
+        "style": {
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.06,
+          "min": 8,
+          "max": 24
+         },
+         "text_align": "center"
+        }
+       },
+       {
+        "type": "label",
+        "x": "74%",
+        "y": "82%",
+        "width": "24%",
+        "height": "18%",
+        "text": "100",
+        "overflow": "clip",
+        "style": {
+         "font_size": {
+          "relative_to": "overlay",
+          "scale": 0.06,
+          "min": 8,
+          "max": 24
+         },
+         "text_align": "center"
+        }
+       }
+      ]
+     },
+     {
+      "type": "label",
+      "text": "Target [var:target|75] C",
+      "overflow": "clip",
+      "style": {
+       "text_align": "center",
+       "text_color": "#F6B66C"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "line_chart",
+   "name": "Line chart - supplied points",
+   "view": {
+    "type": "column",
+    "style": {
+     "padding": 16,
+     "gap": 12,
+     "align": "center",
+     "justify": "center",
+     "background": "#F5F1E8",
+     "text_color": "#243448",
+     "font_size": 14
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "SUPPLIED SAMPLES / 0-100",
+      "style": {
+       "text_align": "center"
+      }
+     },
+     {
+      "type": "overlay",
+      "height": 180,
+      "children": [
+       {
+        "type": "line",
+        "points": [
+         [
+          "5%",
+          "10%"
+         ],
+         [
+          "95%",
+          "10%"
+         ]
+        ],
+        "color": "#D9D7D0"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "5%",
+          "50%"
+         ],
+         [
+          "95%",
+          "50%"
+         ]
+        ],
+        "color": "#D9D7D0"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "5%",
+          "90%"
+         ],
+         [
+          "95%",
+          "90%"
+         ]
+        ],
+        "color": "#9B9B94"
+       },
+       {
+        "type": "line",
+        "points": [
+         [
+          "5%",
+          "30%"
+         ],
+         [
+          "95%",
+          "30%"
+         ]
+        ],
+        "color": "#D78D45",
+        "stroke": 2
+       },
+       {
+        "type": "polyline",
+        "points": [
+         [
+          "5%",
+          "76%"
+         ],
+         [
+          "13%",
+          "68%"
+         ],
+         [
+          "21%",
+          "73%"
+         ],
+         [
+          "29%",
+          "47%"
+         ],
+         [
+          "37%",
+          "54%"
+         ],
+         [
+          "45%",
+          "42%"
+         ],
+         [
+          "53%",
+          "18%"
+         ],
+         [
+          "61%",
+          "32%"
+         ]
+        ],
+        "stroke": 3,
+        "rounded": true,
+        "color": "#258A7B"
+       },
+       {
+        "type": "polyline",
+        "points": [
+         [
+          "77%",
+          "40%"
+         ],
+         [
+          "85%",
+          "53%"
+         ],
+         [
+          "95%",
+          "36%"
+         ]
+        ],
+        "stroke": 3,
+        "rounded": true,
+        "color": "#258A7B"
+       }
+      ]
+     },
+     {
+      "type": "label",
+      "text": "Trace + reference line + deliberate gap",
+      "style": {
+       "text_align": "center"
+      }
+     },
+     {
+      "type": "label",
+      "text": "Geometry only; no history collection",
+      "style": {
+       "text_align": "center",
+       "text_color": "#657181"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

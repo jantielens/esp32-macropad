@@ -3,7 +3,7 @@ title: Option selector
 description: Configure labeled or icon choices, send their values to actions, and follow a reported selection.
 ---
 
-An Option selector puts up to five choices inside one button. Each choice has
+An Option selector puts choices inside one button. Each static choice has
 a label or icon and can have a separate value that its actions use. Select a fan
 mode, send a scene command, or choose a local setting without dedicating a
 button to each choice.
@@ -78,12 +78,30 @@ An option with actions shows tap feedback. Local mode still changes its
 highlight without actions. On devices with audio, accepted actions and Local
 selection changes use the configured tap sound unless an action produces audio.
 
-Matching ignores letter case and surrounding ASCII whitespace. A valid source
+For static options, matching ignores letter case and surrounding ASCII
+whitespace. A valid source
 value that matches no option leaves all options unselected but allows taps.
 An unavailable source leaves no option selected and blocks taps. After a
 request, options dim and further taps are blocked until the requested value is
 reported or five seconds pass. A timeout does not retry the action or prove
 that the requested change happened.
+
+## Choose from a List source
+
+On devices that expose List sources, choose one under **Options source** instead
+of entering static options. The selector displays each item's title and uses its
+stable ID as the value. Remove existing static options before saving. Sources
+with more than five items use previous and next controls.
+
+In Bound mode, enter a binding in **Selected ID source**. Collection IDs match
+exactly, including case. Add an option action with a dynamic argument containing
+`[item:id]` or `[event:value]`. For example, on a Coffee Scale choose
+`[brew:templates]`, set the selected ID source to `[brew:template]`, and use
+`[item:id]` as the **Set brew template** argument. Selecting a template resets
+an active brew.
+
+The selector displays loading, empty, or source-error messages when appropriate.
+Its selection follows stable IDs when source items change order.
 
 ## Style the selector
 

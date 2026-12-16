@@ -246,6 +246,11 @@
                                 <div class="bindable-color"><div class="bc-swatch"></div><input type="text" id="pad-edit-gauge-marker-zone-color" class="bc-input" maxlength="63" placeholder="#hex or [binding]" value="#FF5722"></div>
                             </div>
                         </div>
+                        <div class="form-group">
+                            <label for="pad-edit-gauge-marker-visible">Target visibility <span class="fx-hint" onclick="showBindingHelp()">fx</span></label>
+                            <input type="text" id="pad-edit-gauge-marker-visible" maxlength="39" value="1" placeholder="1 or [binding]">
+                            <small>Nonzero shows the target marker and zone. Zero or an unavailable binding hides both without hiding the gauge.</small>
+                        </div>
                         <small>Target zone rendered as a semi-transparent overlay</small>
                         </div>
                     </div>

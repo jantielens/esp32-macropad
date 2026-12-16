@@ -13,7 +13,8 @@
 #define HAS_BLE false
 #define HAS_IMAGE_FETCH false
 #define HAS_IMAGE_LIBRARY false
-#define HAS_NATIVE_EXTENSIONS true
+// Keep the interactive firmware within its fixed no-OTA app partition.
+#define HAS_NATIVE_EXTENSIONS false
 #define HAS_BUTTON false
 #define HAS_BACKLIGHT true
 #define APPEARANCE_PROFILE APPEARANCE_PROFILE_MONOCHROME
@@ -29,9 +30,8 @@
 // Keep decoded ARGB icon buffers modest on the classic ESP32's 8 MB PSRAM.
 #define ICON_MAX_DIMENSION 128
 
-#define HAS_MQTT true
-// The classic ESP32 FreeRTOS port rejects the history worker's PSRAM static
-// stack. Live MQTT bindings remain available without history backfill.
+// MQTT is omitted for the same firmware-size limit.
+#define HAS_MQTT false
 #define HAS_HA_HISTORY false
 #define HAS_MCP false
 

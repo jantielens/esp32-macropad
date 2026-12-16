@@ -27,7 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32)
+#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
   #include "log_manager.h"
   #include "ota_activity.h"
 #endif
@@ -44,7 +44,7 @@
 #endif
 
 inline bool storage_mutation_begin() {
-#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32)
+#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
   if (!ota_activity_try_begin_config_write()) {
     LOGW("Storage", "Write rejected: shutdown, update, or network transition is active");
     return false;
@@ -54,7 +54,7 @@ inline bool storage_mutation_begin() {
 }
 
 inline void storage_mutation_finish() {
-#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32)
+#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
   ota_activity_finish_config_write();
 #endif
 }
@@ -108,7 +108,20 @@ inline bool storage_remove_sd_owned_roots(RemoveRoot remove_root) {
 bool storage_mount();
 
 #if HAS_FILESYSTEM
+enum class StorageReplaceResult : uint8_t {
+  ActivityBusy,
+  Failed,
+  RecoveryFailed,
+  Committed,
+  CommittedCleanupPending,
+};
+
 bool storage_write_verified(const char* path, const uint8_t* data, size_t length);
+// recover_backup is used only when the caller has validated the backup and
+// selected it as the last-good runtime document.
+StorageReplaceResult storage_write_atomic_detailed(const char* path, const uint8_t* data,
+                                                   size_t length, bool recover_backup = false,
+                                                   bool* backup_recovered = nullptr);
 bool storage_write_atomic(const char* path, const uint8_t* data, size_t length);
 #endif
 

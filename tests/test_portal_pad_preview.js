@@ -672,8 +672,10 @@ context.padButtonBuilderSetScenario(context.testBuilderSession, barBuilder);
 vm.runInContext('padButtonBuilderSession = testBuilderSession', context);
 context.padColorPopoverClose = () => {};
 const updateValidation = context.padButtonBuilderUpdateValidation;
+const renderValuePreview = context.padButtonBuilderRenderValuePreview;
 let validationUpdates = 0;
 context.padButtonBuilderUpdateValidation = () => validationUpdates++;
+context.padButtonBuilderRenderValuePreview = () => {};
 context.padButtonBuilderRenderFields();
 const builderInputs = builderElements['[data-bb-fields]'].children.map(label => label.children[0]);
 assert.strictEqual(builderInputs.find(input => input.name === 'min').step, 'any');
@@ -693,6 +695,7 @@ minimumInput.oninput();
 assert.strictEqual(context.testBuilderSession.draft.options.min, '-0.5');
 assert.doesNotThrow(() => context.padButtonBuilderValidateFields(context.testBuilderSession));
 context.padButtonBuilderUpdateValidation = updateValidation;
+context.padButtonBuilderRenderValuePreview = renderValuePreview;
 vm.runInContext('padButtonBuilderSession = null', context);
 for (const source of ['', 'on', 'off', '[expr:[ha:climate.bureau_boven_thermostaat;attributes.temperature]>20?"on":"off"]']) {
     const cell = createElement();
@@ -786,6 +789,21 @@ async function checkPickerResults() {
     assert.strictEqual(liveUrls.size, 0);
     assert.strictEqual(session.urls.size, 0);
     assert.strictEqual(resultGrid.children.length, 0);
+    session.monoOnly = true;
+    session.metadataController = new AbortController();
+    const prefixes = [];
+    context.Option = function(text, value) { return Object.assign(createElement(), { textContent: text, value }); };
+    pickerNode('[data-icon-category]').options = [];
+    context.padIconifyRequest = async url => {
+        prefixes.push(url);
+        return { uncategorized: ['favorite'], categories: {} };
+    };
+    await context.padIconPickerLoadCollections(session);
+    assert.deepStrictEqual(prefixes, ['/collection?prefix=material-symbols']);
+    assert.strictEqual(session.collections.length, 1);
+    assert.strictEqual(session.collections[0].kind, 'mono');
+    context.padIconPickerActivateSource(session, 'image');
+    assert.strictEqual(session.activeSource, 'all', 'A Material-only picker cannot activate image uploads');
 }
 
 checkPickerResults().then(() => console.log('portal_pad_preview: PASS')).catch(error => {

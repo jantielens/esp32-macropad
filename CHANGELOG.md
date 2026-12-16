@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-11-29
+ms.date: 2026-12-15
 ms.topic: reference
 ---
 
@@ -13,6 +13,89 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.53.0] - 2026-12-15
+
+### Breaking changes
+
+* Template `font_size` no longer forces Montserrat. It inherits the font family
+  from the enclosing container or device default. Add `"font": "@builtin"` to
+  retain Montserrat.
+* Remove Coffee Scale `tpl_N_*` and `template_count` bindings. Choose templates
+  through the `[brew:templates]` List source and pass `[item:id]` to
+  **Set brew template**. Remove the duplicate `brew:weight`,
+  `brew:stage_weight_current`, `brew:flow_rate`, and `brew:stage_flow_current`
+  bindings; use `[scale:weight]` and `[scale:flow_rate]` for live readings.
+
+### Added
+
+* Add a reusable Template widget for custom dashboards with responsive layouts,
+  live bindings, repeated collections, interactive child buttons, scrolling,
+  drawing primitives, and inherited typography. Manage the shared catalog in
+  the portal and preview layouts as PNGs offline with a watch-mode CLI and
+  VS Code workflow. Include weather, clock, gauge, chart, timer, pad launcher,
+  and device health examples. See the
+  [Template widget guide](docs/user/widgets/template.md).
+* Add device-wide named colors for pad backgrounds, buttons, and supported
+  widget fields. Manage up to 32 shared colors in **Pads > Named colors** or
+  through MCP, and update their uses without editing each pad or rebooting.
+  See [named colors](docs/user/pads/appearance.md#reuse-named-colors).
+* Support complete multi-pad recipes with fixed grids, Main and Overlay buttons,
+  pad settings, bindings, and linked navigation that follows selected
+  destinations. Confirm before replacing pads or conflicting shared colors.
+  See [full recipe installation](docs/user/pads/recipes.md#install-complete-pads).
+* Add a five-pad Coffee Scale recipe for free weighing, brew template selection,
+  guided brewing, summaries, and calibration, with a shared palette and font.
+  Add template and recent-brew collection sources, plus shared visualizations
+  for planned pours, flow guidance, and stage progress.
+  See the [Coffee Scale guide](docs/user/specialized/coffee-scale/README.md).
+* Expand Progress with positive and negative contributions around zero,
+  three bindable reference lines, per-series Material icons, and automatic
+  unit density and spacing. Preserve existing saved numeric unit counts unless
+  auto-fit is enabled. See the [Progress guide](docs/user/widgets/progress.md).
+* Browse cached external JSON as a tree and copy bindings for individual values
+  from **Connectivity > External Data**.
+  See [live data sources](docs/user/pads/data-sources.md#read-external-json).
+* Add contextual **Widget event data** helpers for dynamic action arguments
+  and searchable collection item fields in the Binding editor, so event values,
+  adjustment steps, and item bindings can be inserted at the cursor.
+* Format supported ISO timestamp strings with `datetime()` expressions,
+  preserving offset-free wall times and converting offset-bearing timestamps
+  to the requested or device timezone.
+* Support wrapped List titles and descriptions within fixed-height rows
+  without changing the visible-item count.
+  See the [List guide](docs/user/widgets/list.md).
+
+### Changed
+
+* Split appearance settings into **Pads > Pad defaults**, **Button defaults**,
+  and **Named colors**. Combine typography selection and font management under
+  **Display > Fonts and typography**; each defaults section saves only its own
+  settings.
+* Align Button Builder value customization with the Binding editor: show compact
+  attribute lists, formatting controls, lookup samples, and inline errors.
+  Return from source selection with
+  **Back to button draft** without losing the button design.
+* Add independent Gauge target visibility for binding-controlled guidance.
+* Disable MQTT and native Extension support on Inkplate 6FLICK Interactive to
+  reduce its firmware footprint; other board profiles retain these features.
+
+### Fixed
+
+* Make Robot Eyes and Doodle Buddy pupils and eyelid cutouts reveal the actual
+  background, respecting transparent and semi-transparent button backgrounds.
+* Increase idle-task stack headroom to address a CrowPanel stack-overflow crash.
+* Restore collection sources and their field descriptions in Binding Reference.
+* Improve Coffee Scale brew-record saving, history imports, and calibration
+  validation. Report save failures and allow retrying or discarding a retained
+  report; keep active brews on their original template when templates change.
+* Preserve edited decimal places and fallback text when changing Button Builder
+  attributes or sources; clear incompatible display units with an explanation.
+* Show an actionable **Stop** label during running automatic brew stages.
+* Honor `[brew:ratio]` fallback values when no coffee dose is available.
+* Reduce idle display-task CPU usage for Lists and clarify their style
+  validation errors.
+* Prevent an LVGL crash while editing pads.
 
 ## [1.52.0] - 2026-11-29
 

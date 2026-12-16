@@ -19,6 +19,8 @@ static const uint8_t fixture[] = {
 };
 static unsigned loads = 0;
 static bool ota_active = false;
+static uint32_t ota_epoch = 0;
+static bool interrupt_load = false;
 static bool missing_available = false;
 static int presentation_mode = EPAPER_RENDER_MODE_BW;
 static std::unordered_set<void*> buffers;
@@ -98,10 +100,16 @@ static GlyphImage glyph_image(const lv_font_t* font, uint32_t character) {
 #endif
 
 bool ota_activity_is_active() { return ota_active; }
+uint32_t ota_activity_epoch() { return ota_epoch; }
 int display_manager_get_presentation_mode() { return presentation_mode; }
 bool font_store_validate_name(const char* name) { return name && *name && strlen(name) < FONT_NAME_MAX_LEN; }
 uint8_t* font_store_load(const char* name, size_t& length) {
     ++loads;
+    if (interrupt_load) {
+        interrupt_load = false;
+        ++ota_epoch;
+        return nullptr;
+    }
     if (strcmp(name, "missing") == 0 && !missing_available) return nullptr;
     const bool external = strcmp(name, "broken-metrics") == 0 && !external_font.empty();
     length = external ? external_font.size() : sizeof(fixture);
@@ -135,6 +143,13 @@ int main(int argument_count, char** arguments) {
         if (external_font.empty()) return 1;
     }
     lv_init();
+    {
+        PadFontCache interrupted;
+        interrupt_load = true;
+        CHECK(interrupted.resolve("test-font", 24, &lv_font_montserrat_24) == &lv_font_montserrat_24);
+        CHECK(interrupted.resolve("test-font", 24, &lv_font_montserrat_24) != &lv_font_montserrat_24);
+    }
+    log_lines.clear();
     {
         device_typography_init("test-font", 0);
         const lv_font_t* font = native_extension_text_font("default", 24);

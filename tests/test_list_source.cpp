@@ -368,7 +368,7 @@ TEST_F(ListSourceTest, ItemValidationFollowsPadAliasesAndEnforcesContext) {
                  "item binding is unavailable in this context");
     EXPECT_STREQ(item_binding_validate("[pad:selected]", nullptr, bindings, 2),
                  "item binding is unavailable in this context");
-    EXPECT_EQ(item_binding_validate("[expr:[item:unknown|0]==0]", &source, bindings, 2), nullptr);
+    EXPECT_NE(item_binding_validate("[expr:[item:unknown|0]==0]", &source, bindings, 2), nullptr);
     EXPECT_STREQ(item_binding_validate("[expr:[item:unknown|0]==0]", nullptr, bindings, 2),
                  "item binding is unavailable in this context");
     EXPECT_EQ(item_binding_validate("[pad:cycle]", &source, bindings, 2), nullptr);
@@ -402,6 +402,27 @@ TEST_F(ListSourceTest, ActionValidationChecksDynamicItemContext) {
     action["type"] = "set_var";
     EXPECT_NE(item_binding_validate_actions(input.as<JsonArrayConst>(), &source, nullptr, 0), nullptr);
     EXPECT_STREQ(action["args"]["value"]["$template"], "[item:id]");
+}
+
+TEST_F(ListSourceTest, CollectionSelectorValidatesItemActionsAgainstItsSource) {
+    static const ListSourceField fields[] = {{"id", "ID", ListSourceFieldType::String, false}};
+    static const ListSourceDescriptor source{"[test:selector]", "Test", fields, 1};
+    ASSERT_TRUE(list_source_register(&source));
+    JsonDocument doc;
+    doc["cols"] = 1;
+    doc["rows"] = 1;
+    JsonObject button = doc["buttons"].to<JsonArray>().add<JsonObject>();
+    button["col"] = 0;
+    button["row"] = 0;
+    button["widget_type"] = "option_selector";
+    button["widget_data_binding"] = source.token;
+    JsonObject action = button["actions"].to<JsonArray>().add<JsonObject>();
+    action["op"] = "variable.set";
+    action["args"]["name"] = "selected";
+    action["args"]["value"]["$template"] = "[item:id]";
+    EXPECT_EQ(validate_list_pad(doc.as<JsonObjectConst>(), JsonObjectConst()), nullptr);
+    button["widget_data_binding"] = "[var:choice]";
+    EXPECT_NE(validate_list_pad(doc.as<JsonObjectConst>(), JsonObjectConst()), nullptr);
 }
 
 TEST_F(ListSourceTest, ListConfigChecksSourceRowsGeometryAndOwnership) {
@@ -487,12 +508,24 @@ TEST_F(ListSourceTest, ListConfigChecksSourceRowsGeometryAndOwnership) {
     doc["widget_list_label_top"] = "[pad:name]";
     EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
     doc["widget_list_label_top"] = "[item:missing|none]";
-    EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
     doc["widget_list_label_top"] = "[item:title]";
     doc["widget_list_style_top"] = "color:[expr:[item:id]==\"x\"?\"#fff\":\"#000\"];mode:wrap";
-    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    for (const char* mode : {"clip", "scroll"}) {
+        doc["widget_list_style_top"] = std::string("mode:") + mode;
+        const char* error = list_validate_config(doc.as<JsonObjectConst>(), aliases, 1);
+        ASSERT_NE(error, nullptr);
+        EXPECT_NE(strstr(error, "notes_1"), nullptr);
+        EXPECT_NE(strstr(error, "widget_list_style_top"), nullptr);
+        EXPECT_NE(strstr(error, mode), nullptr);
+        EXPECT_NE(strstr(error, "mode:dot or mode:wrap"), nullptr);
+    }
     doc["widget_list_style_top"] = "font_size:[item:id]";
-    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    const char* style_error = list_validate_config(doc.as<JsonObjectConst>(), aliases, 1);
+    ASSERT_NE(style_error, nullptr);
+    EXPECT_NE(strstr(style_error, "widget_list_style_top"), nullptr);
+    EXPECT_NE(strstr(style_error, "'font_size' requires a static value"), nullptr);
     doc["widget_list_style_top"] = "";
     doc["widget_list_padding"] = 28;
     EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
@@ -518,7 +551,7 @@ TEST_F(ListSourceTest, ListConfigChecksSourceRowsGeometryAndOwnership) {
     doc.remove("widget_list_indicator_color");
     doc.remove("widget_list_indicator_track_color");
     doc["widget_list_selected_top_color"] = "[item:missing]";
-    EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
+    EXPECT_NE(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
     doc["widget_list_selected_top_color"] = "[item:title]";
     doc["widget_list_selected_border_width"] = 0;
     EXPECT_EQ(list_validate_config(doc.as<JsonObjectConst>(), aliases, 1), nullptr);
@@ -701,6 +734,86 @@ TEST_F(ListSourceTest, SnapshotOwnsDataAndCanBeShared) {
     EXPECT_EQ(item["duration_ms"].as<int>(), 1234);
     EXPECT_FALSE(item["has_transcript"].as<bool>());
     EXPECT_NE(snapshot->append(input.as<JsonObjectConst>()), nullptr);
+    snapshot->release();
+}
+
+TEST_F(ListSourceTest, TypedNestedCollectionsAreCopiedAndBounded) {
+    static const ListSourceField event_fields[] = {
+        {"id", "Stable event ID", ListSourceFieldType::String, false},
+        {"title", "Event title", ListSourceFieldType::String, false},
+        {"start", "Start offset", ListSourceFieldType::Number, false},
+    };
+    static const ListSourceField fields[] = {
+        {"id", "Stable parent ID", ListSourceFieldType::String, false},
+        {"events", "Child events", ListSourceFieldType::Collection, false, event_fields, 3},
+    };
+    static const ListSourceDescriptor source{"[test:hierarchy]", "Hierarchy", fields, 2};
+    JsonDocument input;
+    input["id"] = "day-1";
+    JsonArray events = input["events"].to<JsonArray>();
+    JsonObject event = events.add<JsonObject>();
+    event["id"] = "event-1";
+    event["title"] = "Planning";
+    event["start"] = 540;
+
+    auto* snapshot = ListSourceSnapshot::create(&source);
+    ASSERT_NE(snapshot, nullptr);
+    ASSERT_EQ(snapshot->append(input.as<JsonObjectConst>()), nullptr);
+    input["events"][0]["title"] = "Changed";
+    ASSERT_EQ(snapshot->seal(), nullptr);
+    EXPECT_STREQ(snapshot->items()[0]["events"][0]["title"], "Planning");
+    snapshot->release();
+
+    snapshot = ListSourceSnapshot::create(&source);
+    ASSERT_NE(snapshot, nullptr);
+    JsonObject duplicate = input["events"].add<JsonObject>();
+    duplicate["id"] = "event-1";
+    duplicate["title"] = "Duplicate";
+    duplicate["start"] = 600;
+    EXPECT_STREQ(snapshot->append(input.as<JsonObjectConst>()), "duplicate nested item id");
+    snapshot->release();
+    input["events"].as<JsonArray>().remove(1);
+
+    snapshot = ListSourceSnapshot::create(&source);
+    ASSERT_NE(snapshot, nullptr);
+    input["events"][0]["start"] = "540";
+    EXPECT_STREQ(snapshot->append(input.as<JsonObjectConst>()), "item field has the wrong type");
+    EXPECT_NE(snapshot->seal(), nullptr);
+    snapshot->release();
+
+    snapshot = ListSourceSnapshot::create(&source);
+    ASSERT_NE(snapshot, nullptr);
+    input["events"][0]["start"] = 540;
+    input["events"].add(1);
+    EXPECT_STREQ(snapshot->append(input.as<JsonObjectConst>()), "nested items must be objects");
+    snapshot->release();
+}
+
+TEST_F(ListSourceTest, AggregateNestedItemBudgetRejectsTheWholeSnapshot) {
+    static const ListSourceField event_fields[] = {
+        {"id", "Stable event ID", ListSourceFieldType::String, false},
+    };
+    static const ListSourceField fields[] = {
+        {"id", "Stable parent ID", ListSourceFieldType::String, false},
+        {"events", "Child events", ListSourceFieldType::Collection, false, event_fields, 1},
+    };
+    static const ListSourceDescriptor source{"[test:aggregate]", "Aggregate", fields, 2};
+    auto* snapshot = ListSourceSnapshot::create(&source);
+    ASSERT_NE(snapshot, nullptr);
+    for (size_t i = 0; i < 20; ++i) {
+        JsonDocument input;
+        input["id"] = std::string("parent-") + std::to_string(i);
+        JsonArray events = input["events"].to<JsonArray>();
+        for (size_t j = 0; j < 12; ++j) {
+            JsonObject event = events.add<JsonObject>();
+            event["id"] = std::string("event-") + std::to_string(j);
+        }
+        const char* error = snapshot->append(input.as<JsonObjectConst>());
+        if (i < 19) ASSERT_EQ(error, nullptr);
+        else EXPECT_STREQ(error, "too many aggregate items");
+    }
+    EXPECT_STREQ(snapshot->seal(), "too many aggregate items");
+    EXPECT_TRUE(snapshot->items().isNull());
     snapshot->release();
 }
 

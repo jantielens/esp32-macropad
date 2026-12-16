@@ -42,16 +42,17 @@ bool binding_value_parse_params(const char* params,
     return copy_part(second + 1, strlen(second + 1), format, format_len) && fits;
 }
 
-bool binding_value_extract_json(const char* payload, const char* path, char* out, size_t out_len) {
-    if (!payload || !path || !out || out_len == 0) return false;
+BindingValueExtractResult binding_value_extract_json_result(const char* payload, const char* path,
+                                                            char* out, size_t out_len) {
+    if (!payload || !path || !out || out_len == 0) return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     if (path[0] == '.' && path[1] == '\0') {
-        return copy_value(payload, out, out_len);
+        return copy_value(payload, out, out_len) ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     }
 
     BasicJsonDocument<PsramJsonAllocator> doc(2048);
     if (deserializeJson(doc, payload)) {
         copy_value(payload, out, out_len);
-        return false;
+        return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     }
 
     JsonVariant value = doc.as<JsonVariant>();
@@ -66,23 +67,30 @@ bool binding_value_extract_json(const char* payload, const char* path, char* out
     }
     if (value.isNull()) {
         out[0] = '\0';
-        return false;
+        return BINDING_VALUE_EXTRACT_UNAVAILABLE;
     }
     if (value.is<const char*>()) {
-        return copy_value(value.as<const char*>(), out, out_len);
+        return copy_value(value.as<const char*>(), out, out_len)
+            ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else if (value.is<float>() || value.is<double>()) {
         const int length = snprintf(out, out_len, "%g", value.as<double>());
-        return length >= 0 && (size_t)length < out_len;
+        return length < 0 ? BINDING_VALUE_EXTRACT_UNAVAILABLE
+            : (size_t)length < out_len ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else if (value.is<bool>()) {
-        return copy_value(value.as<bool>() ? "true" : "false", out, out_len);
+        return copy_value(value.as<bool>() ? "true" : "false", out, out_len)
+            ? BINDING_VALUE_EXTRACT_OK : BINDING_VALUE_EXTRACT_OVERFLOW;
     } else {
         const size_t written = serializeJson(value, out, out_len);
         if (written == out_len) {
             out[out_len - 1] = '\0';
-            return false;
+            return BINDING_VALUE_EXTRACT_OVERFLOW;
         }
     }
-    return true;
+    return BINDING_VALUE_EXTRACT_OK;
+}
+
+bool binding_value_extract_json(const char* payload, const char* path, char* out, size_t out_len) {
+    return binding_value_extract_json_result(payload, path, out, out_len) == BINDING_VALUE_EXTRACT_OK;
 }
 
 #if HAS_EXTERNAL_DATA || (HAS_DISPLAY && HAS_PSRAM)
@@ -133,7 +141,7 @@ bool binding_value_scalar_json_preview(JsonVariantConst value, char* out, size_t
 #endif
 
 #if HAS_EXTERNAL_DATA
-static JsonVariantConst select_json_path(JsonVariantConst value, const char* path) {
+JsonVariantConst binding_value_select_json_value(JsonVariantConst value, const char* path) {
     if (!path) return JsonVariantConst();
     const char* token = path;
     if (strcmp(path, ".") == 0) token += 1;
@@ -167,7 +175,7 @@ bool binding_value_select_json(JsonVariantConst value, const char* path,
                                char* out, size_t out_len) {
     if (!path || !out || !out_len) return false;
     out[0] = '\0';
-    value = select_json_path(value, path);
+    value = binding_value_select_json_value(value, path);
     if (value.is<JsonObjectConst>() || value.is<JsonArrayConst>()) {
         if (measureJson(value) >= out_len) return false;
         return serializeJson(value, out, out_len) < out_len;
@@ -175,7 +183,6 @@ bool binding_value_select_json(JsonVariantConst value, const char* path,
     return binding_value_scalar_json(value, out, out_len);
 }
 
-#if HAS_MCP
 #include "pad_config.h"
 static constexpr size_t INSPECT_PAGE_SIZE = 8;
 static constexpr size_t INSPECT_TEXT_BYTES = 96;
@@ -238,7 +245,7 @@ static void inspect_child(JsonObject output, const char* path, JsonString name,
 bool binding_value_inspect_json(JsonVariantConst root, const char* path,
                                 size_t offset, JsonObject result) {
     if (!path || strlen(path) >= CONFIG_JSON_PATH_MAX_LEN || strpbrk(path, ";[]|")) return false;
-    JsonVariantConst value = select_json_path(root, path);
+    JsonVariantConst value = binding_value_select_json_value(root, path);
     if (value.isNull()) return false;
     inspect_value(result, value);
     size_t count = 0;
@@ -269,7 +276,6 @@ bool binding_value_inspect_json(JsonVariantConst root, const char* path,
         result["next_offset"] = offset + INSPECT_PAGE_SIZE;
     return true;
 }
-#endif
 #endif
 
 enum class Length { NONE, HH, H, L, LL, J, Z, T, LONG_DOUBLE };

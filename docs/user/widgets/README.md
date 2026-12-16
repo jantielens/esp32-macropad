@@ -31,6 +31,7 @@ collapsing a section does not disable it.
 * [Gauge](gauge.md) for rings, signed balance, needle, and targets
 * [Sparkline](sparkline.md) for sampled history
 * [Table](table.md) for structured rows
+* [Template](template.md) for reusable layouts and live values
 * [Text reader](#text-reader) for manually scrolling or paging through text
 * [Camera Preview](../media/camera.md#put-a-preview-on-a-pad) for an attached camera
 * [Extension](../media/extensions.md) for installed native content
@@ -116,9 +117,11 @@ pad widgets.
  **Still** disables blinking and gaze movement, keeps the gaze centered, and
  still shows emotion changes. The other options change idle activity, not the
  emotion source. **Normal** is the default.
-5. Use the existing button text color for the face and background color for its
- background. Labels and icons remain available in the shared content group.
- Ordinary tap and long-press actions still work.
+5. Use the existing button text color for the face and background color and
+ opacity for its background. Eye cutouts reveal the background, including any
+ pad image visible through a transparent button. Labels and icons remain
+ available in the shared content group. Ordinary tap and long-press actions
+ still work.
 6. Select **Save Pad**. No reboot is needed. Inspect the face on the device;
  the editor grid shows the widget symbol, not a live animation.
 

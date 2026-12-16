@@ -10,22 +10,29 @@
 #include <string.h>
 
 void list_source_emit_metadata(JsonArray output) {
-    for (uint8_t index = 0; index < list_source_count(); ++index) {
-        const ListSourceDescriptor* source = list_source_at(index);
-        JsonObject entry = output.add<JsonObject>();
-        entry["token"] = source->token;
-        entry["title"] = source->title;
-        JsonArray fields = entry["fields"].to<JsonArray>();
-        for (uint8_t field_index = 0; field_index < source->field_count; ++field_index) {
-            const ListSourceField& field = source->fields[field_index];
+    const auto emit_fields = [](auto&& self, JsonArray fields,
+                                const ListSourceField* descriptors, uint8_t count) -> void {
+        for (uint8_t index = 0; index < count; ++index) {
+            const ListSourceField& field = descriptors[index];
             JsonObject item = fields.add<JsonObject>();
             item["name"] = field.name;
             item["description"] = field.description;
             item["type"] = field.type == ListSourceFieldType::Number ? "number" :
                            field.type == ListSourceFieldType::Boolean ? "boolean" :
-                           field.type == ListSourceFieldType::Scalar ? "scalar" : "string";
+                           field.type == ListSourceFieldType::Scalar ? "scalar" :
+                           field.type == ListSourceFieldType::Collection ? "collection" : "string";
             item["optional"] = field.optional;
+            if (field.type == ListSourceFieldType::Collection) {
+                self(self, item["items"].to<JsonArray>(), field.item_fields, field.item_field_count);
+            }
         }
+    };
+    for (uint8_t index = 0; index < list_source_count(); ++index) {
+        const ListSourceDescriptor* source = list_source_at(index);
+        JsonObject entry = output.add<JsonObject>();
+        entry["token"] = source->token;
+        entry["title"] = source->title;
+        emit_fields(emit_fields, entry["fields"].to<JsonArray>(), source->fields, source->field_count);
     }
 }
 
@@ -77,7 +84,37 @@ bool valid_field(JsonString name) {
     return true;
 }
 
-const char* validate_item(JsonObjectConst item) {
+const ListSourceField* find_field(const ListSourceField* fields, uint8_t count, const char* name) {
+    if (!fields || !name) return nullptr;
+    for (uint8_t i = 0; i < count; ++i)
+        if (!strcmp(fields[i].name, name)) return &fields[i];
+    return nullptr;
+}
+
+bool valid_descriptors(const ListSourceField* fields, uint8_t count, size_t depth) {
+    if (!fields || !count || count > LIST_SOURCE_MAX_FIELDS || depth > LIST_SOURCE_MAX_NESTING) return false;
+    bool has_id = false;
+    for (uint8_t i = 0; i < count; ++i) {
+        const ListSourceField& field = fields[i];
+        if (!field.name || !valid_field(JsonString(field.name)) ||
+            !field.description || !field.description[0]) return false;
+        for (uint8_t j = 0; j < i; ++j)
+            if (!strcmp(fields[j].name, field.name)) return false;
+        if (!strcmp(field.name, "id")) {
+            if (field.type != ListSourceFieldType::String || field.optional) return false;
+            has_id = true;
+        }
+        if (field.type == ListSourceFieldType::Collection) {
+            if (!valid_descriptors(field.item_fields, field.item_field_count, depth + 1)) return false;
+        } else if (field.item_fields || field.item_field_count) {
+            return false;
+        }
+    }
+    return has_id;
+}
+
+const char* validate_item(JsonObjectConst item, const ListSourceField* fields,
+                          uint8_t field_count, size_t depth, size_t& aggregate_items) {
     if (item.isNull() || item.size() > LIST_SOURCE_MAX_FIELDS) return "invalid item field count";
     JsonVariantConst id_value = item["id"];
     if (!id_value.is<const char*>()) return "item id must be a string";
@@ -85,19 +122,117 @@ const char* validate_item(JsonObjectConst item) {
     if (!id.size() || id.size() > LIST_SOURCE_MAX_ID_BYTES ||
         !valid_utf8(id.c_str(), id.size(), true)) return "invalid item id";
 
-    for (JsonPairConst field : item) {
-        if (!valid_field(field.key())) return "invalid item field name";
-        JsonVariantConst value = field.value();
-        if (value.isNull() || value.is<bool>()) continue;
-        if (value.is<const char*>()) {
-            JsonString text = value.as<JsonString>();
-            if (text.size() > LIST_SOURCE_MAX_TEXT_BYTES ||
-                !valid_utf8(text.c_str(), text.size(), false)) return "invalid item text";
-        } else if (!value.is<double>() || !isfinite(value.as<double>())) {
-            return "item fields must be finite scalars";
+    if (depth > LIST_SOURCE_MAX_NESTING) return "collection nesting limit exceeded";
+    if (++aggregate_items > LIST_SOURCE_MAX_AGGREGATE_ITEMS) return "too many aggregate items";
+    for (JsonPairConst pair : item) {
+        if (!valid_field(pair.key())) return "invalid item field name";
+        const ListSourceField* descriptor = find_field(fields, field_count, pair.key().c_str());
+        if (fields && !descriptor) return "unknown item field";
+        JsonVariantConst value = pair.value();
+        if (value.isNull()) return "item fields cannot be null";
+        if (!descriptor) {
+            if (value.is<bool>()) continue;
+            if (value.is<const char*>()) {
+                JsonString text = value.as<JsonString>();
+                if (text.size() > LIST_SOURCE_MAX_TEXT_BYTES ||
+                    !valid_utf8(text.c_str(), text.size(), false)) return "invalid item text";
+            } else if (!value.is<double>() || !isfinite(value.as<double>())) {
+                return "item fields must be finite scalars";
+            }
+            continue;
+        }
+        switch (descriptor->type) {
+            case ListSourceFieldType::String: {
+                if (!value.is<const char*>()) return "item field has the wrong type";
+                JsonString text = value.as<JsonString>();
+                if (text.size() > LIST_SOURCE_MAX_TEXT_BYTES ||
+                    !valid_utf8(text.c_str(), text.size(), false)) return "invalid item text";
+                break;
+            }
+            case ListSourceFieldType::Number:
+                if (!value.is<double>() || !isfinite(value.as<double>()))
+                    return "item field has the wrong type";
+                break;
+            case ListSourceFieldType::Boolean:
+                if (!value.is<bool>()) return "item field has the wrong type";
+                break;
+            case ListSourceFieldType::Scalar:
+                if (value.is<const char*>()) {
+                    JsonString text = value.as<JsonString>();
+                    if (text.size() > LIST_SOURCE_MAX_TEXT_BYTES ||
+                        !valid_utf8(text.c_str(), text.size(), false)) return "invalid item text";
+                } else if (!value.is<bool>() &&
+                           (!value.is<double>() || !isfinite(value.as<double>()))) {
+                    return "item fields must be finite scalars";
+                }
+                break;
+            case ListSourceFieldType::Collection: {
+                if (!value.is<JsonArrayConst>()) return "item field has the wrong type";
+                JsonArrayConst children = value.as<JsonArrayConst>();
+                if (children.size() > LIST_SOURCE_MAX_ITEMS) return "too many nested items";
+                for (size_t child_index = 0; child_index < children.size(); ++child_index) {
+                    JsonVariantConst child = children[child_index];
+                    if (!child.is<JsonObjectConst>()) return "nested items must be objects";
+                    JsonObjectConst child_object = child.as<JsonObjectConst>();
+                    if (const char* error = validate_item(child_object,
+                            descriptor->item_fields, descriptor->item_field_count,
+                            depth + 1, aggregate_items)) return error;
+                    const JsonString child_id = child_object["id"].as<JsonString>();
+                    for (size_t previous_index = 0; previous_index < child_index; ++previous_index) {
+                        const JsonString previous_id =
+                            children[previous_index]["id"].as<JsonString>();
+                        if (previous_id.size() == child_id.size() &&
+                            !memcmp(previous_id.c_str(), child_id.c_str(), child_id.size()))
+                            return "duplicate nested item id";
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if (fields) {
+        for (uint8_t i = 0; i < field_count; ++i) {
+            const ListSourceField& field = fields[i];
+            if (!field.optional && !item.containsKey(field.name)) return "required item field is missing";
         }
     }
     return nullptr;
+}
+
+bool copy_object(JsonObject output, JsonObjectConst input);
+
+bool copy_array(JsonArray output, JsonArrayConst input) {
+    for (JsonVariantConst value : input) {
+        if (value.is<JsonObjectConst>()) {
+            if (!copy_object(output.add<JsonObject>(), value.as<JsonObjectConst>())) return false;
+        } else if (value.is<JsonArrayConst>()) {
+            if (!copy_array(output.add<JsonArray>(), value.as<JsonArrayConst>())) return false;
+        } else if (value.is<const char*>()) {
+            JsonString text = value.as<JsonString>();
+            output.add(JsonString(text.c_str(), text.size(), JsonString::Copied));
+        } else {
+            output.add(value);
+        }
+    }
+    return true;
+}
+
+bool copy_object(JsonObject output, JsonObjectConst input) {
+    for (JsonPairConst pair : input) {
+        JsonString key(pair.key().c_str(), pair.key().size(), JsonString::Copied);
+        JsonVariantConst value = pair.value();
+        if (value.is<JsonObjectConst>()) {
+            if (!copy_object(output[key].to<JsonObject>(), value.as<JsonObjectConst>())) return false;
+        } else if (value.is<JsonArrayConst>()) {
+            if (!copy_array(output[key].to<JsonArray>(), value.as<JsonArrayConst>())) return false;
+        } else if (value.is<const char*>()) {
+            JsonString text = value.as<JsonString>();
+            output[key] = JsonString(text.c_str(), text.size(), JsonString::Copied);
+        } else {
+            output[key] = value;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -114,30 +249,8 @@ bool list_source_register(const ListSourceDescriptor* source) {
         LOGE("ListSource", "Invalid, duplicate, or excess source descriptor");
         return false;
     }
-    bool has_id = false;
-    for (uint8_t i = 0; i < source->field_count; ++i) {
-        const ListSourceField& field = source->fields[i];
-        if (!field.name || !valid_field(JsonString(field.name)) ||
-            !field.description || !field.description[0]) {
-            LOGE("ListSource", "Invalid source field descriptor");
-            return false;
-        }
-        for (uint8_t j = 0; j < i; ++j) {
-            if (!strcmp(source->fields[j].name, field.name)) {
-                LOGE("ListSource", "Duplicate source field descriptor");
-                return false;
-            }
-        }
-        if (!strcmp(field.name, "id")) {
-            if (field.type != ListSourceFieldType::String || field.optional) {
-                LOGE("ListSource", "Source id must be a required string");
-                return false;
-            }
-            has_id = true;
-        }
-    }
-    if (!has_id) {
-        LOGE("ListSource", "Source descriptor is missing an id field");
+    if (!valid_descriptors(source->fields, source->field_count, 0)) {
+        LOGE("ListSource", "Invalid source field descriptors");
         return false;
     }
     sources[source_count++] = source;
@@ -154,10 +267,12 @@ const ListSourceDescriptor* list_source_find(const char* token) {
 
 const ListSourceField* list_source_field(const ListSourceDescriptor* source, const char* name) {
     if (!source || !name) return nullptr;
-    for (uint8_t i = 0; i < source->field_count; ++i) {
-        if (!strcmp(source->fields[i].name, name)) return &source->fields[i];
-    }
-    return nullptr;
+    return find_field(source->fields, source->field_count, name);
+}
+
+const ListSourceField* list_source_find_field(const ListSourceField* fields, uint8_t field_count,
+                                              const char* name) {
+    return find_field(fields, field_count, name);
 }
 
 uint8_t list_source_count() { return source_count; }
@@ -177,19 +292,19 @@ bool list_source_preview_length(const char* text, size_t length, size_t max_byte
     return true;
 }
 
-ListSourceSnapshot::ListSourceSnapshot()
+ListSourceSnapshot::ListSourceSnapshot(const ListSourceDescriptor* source)
     : references_(1), allocator_(LIST_SOURCE_DOCUMENT_BYTES), document_(&allocator_),
-      error_(nullptr), sealed_(false) {
+      source_(source), error_(nullptr), aggregate_items_(0), sealed_(false) {
     document_.to<JsonArray>();
 }
 
-ListSourceSnapshot* ListSourceSnapshot::create() {
+ListSourceSnapshot* ListSourceSnapshot::create(const ListSourceDescriptor* source) {
     void* memory = heap_caps_malloc(sizeof(ListSourceSnapshot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!memory) {
         LOGE("ListSource", "Cannot allocate snapshot in PSRAM");
         return nullptr;
     }
-    return new (memory) ListSourceSnapshot();
+    return new (memory) ListSourceSnapshot(source);
 }
 
 void ListSourceSnapshot::retain() {
@@ -207,9 +322,13 @@ const char* ListSourceSnapshot::append(JsonObjectConst item) {
     if (sealed_) return "snapshot is sealed";
     if (error_) return error_;
     if (document_.overflowed()) return error_ = "snapshot allocation failed";
-    if (const char* error = validate_item(item)) return error_ = error;
     JsonArray array = document_.as<JsonArray>();
     if (array.size() >= LIST_SOURCE_MAX_ITEMS) return error_ = "too many items";
+    size_t aggregate_items = aggregate_items_;
+    const char* validation_error = source_ ?
+        validate_item(item, source_->fields, source_->field_count, 0, aggregate_items) :
+        validate_item(item, nullptr, 0, 0, aggregate_items);
+    if (validation_error) return error_ = validation_error;
     const JsonString id = item["id"].as<JsonString>();
     for (JsonObjectConst existing : array) {
         const JsonString existing_id = existing["id"].as<JsonString>();
@@ -218,18 +337,9 @@ const char* ListSourceSnapshot::append(JsonObjectConst item) {
     }
 
     JsonObject output = array.add<JsonObject>();
-    for (JsonPairConst field : item) {
-        JsonString key = field.key();
-        JsonVariantConst value = field.value();
-        JsonString copied_key(key.c_str(), key.size(), JsonString::Copied);
-        if (value.is<const char*>()) {
-            JsonString text = value.as<JsonString>();
-            output[copied_key] = JsonString(text.c_str(), text.size(), JsonString::Copied);
-        } else {
-            output[copied_key] = value;
-        }
-    }
+    if (!copy_object(output, item)) return error_ = "snapshot allocation failed";
     if (document_.overflowed()) return error_ = "snapshot allocation failed";
+    aggregate_items_ = aggregate_items;
     return nullptr;
 }
 

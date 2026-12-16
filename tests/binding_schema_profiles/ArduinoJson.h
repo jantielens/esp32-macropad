@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 class JsonObject;
+class JsonObjectConst;
 class JsonVariantConst;
 class JsonArray;
 

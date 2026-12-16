@@ -12,10 +12,15 @@ padRegisterWidgetEditor({
         { id: 'pad-edit-numericrocker-color', key: 'widget_numericrocker_color', kind: 'color', default: () => PAD_FIRMWARE_DEFAULTS.widget_indicator_color },
         { id: 'pad-edit-numericrocker-opacity', key: 'widget_numericrocker_opacity', kind: 'number', default: 80 }
     ],
-    actions: { tap: true, longPress: false, prefixes: ['pad-edit-nr-adjust'] },
+    actions: {
+        tap: true, longPress: false, prefixes: ['pad-edit-nr-adjust'],
+        bindings: gesture => gesture === 'adjust'
+            ? [{ token: '[event:step]', description: 'Signed small or large adjustment step; may be fractional.' }] : []
+    },
     init() {
         document.getElementById('pad-edit-nr-adjust-container').innerHTML = actionEditorHTML(
-            'pad-edit-nr-adjust', 'Adjustment Action', { showBleHint: true, showKeyHelp: true, operations: true });
+            'pad-edit-nr-adjust', 'Adjustment Action', { showBleHint: true, showKeyHelp: true, operations: true,
+                bindingSuggestions: () => padWidgetActionBindings('adjust') });
     },
     load(button) {
         actionEditorLoad('pad-edit-nr-adjust', button.widget_numericrocker_action || null);

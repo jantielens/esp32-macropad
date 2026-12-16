@@ -1,0 +1,28 @@
+{
+  "time": {
+    "%H": "10",
+    "%M": "08",
+    "%S": "36",
+    "%H:%M:%S": "10:08:36",
+    "%a %d %b": "Tue 15 Dec"
+  },
+  "variables": {
+    "temperature": "68",
+    "target": "75"
+  },
+  "values": {
+    "cpu": "37",
+    "heap_internal_used": "196608",
+    "heap_internal_total": "393216",
+    "psram_used": "8388608",
+    "psram_total": "33554432",
+    "uptime": "3661",
+    "wifi_state": "connected",
+    "wifi_ip": "192.168.1.123",
+    "wifi_rssi": "-62",
+    "board": "ESP32",
+    "chip": "ESP32",
+    "firmware": "preview",
+    "reset_reason": "POWERON"
+  }
+}

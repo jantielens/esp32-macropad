@@ -21,7 +21,8 @@ BindingResolverStatus resolve_event(const char* params, char* out, size_t out_le
     const char* value = event_value(params);
     if (!value) return BINDING_RESOLVER_UNAVAILABLE;
     const size_t length = strlen(value);
-    if (length >= out_len) return BINDING_RESOLVER_UNAVAILABLE;
+    if (length >= out_len) return binding_template_display_resolution_active()
+        ? BINDING_RESOLVER_OVERFLOW : BINDING_RESOLVER_UNAVAILABLE;
     memcpy(out, value, length + 1);
     return BINDING_RESOLVER_RESOLVED;
 }

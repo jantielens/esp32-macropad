@@ -23,7 +23,7 @@ this public weather URL with your location:
 [
   {
     "name": "weather",
-    "url": "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m&daily=temperature_2m_max&timezone=auto&forecast_days=2",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=3.72&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&daily=weather_code&timezone=UTC&timeformat=unixtime&forecast_days=3",
     "refresh_seconds": 1800
   }
 ]
@@ -33,8 +33,17 @@ Use the source in a label or widget binding:
 
 ```text
 [ext:weather;current.temperature_2m;%.1f C|No data]
-[ext:weather;daily.temperature_2m_max.1;%.0f C|No data]
+[ext:weather;daily.weather_code.1;%.0f|No data]
 ```
+
+Under **Browse data**, expand a source and its objects or arrays to see cached
+values and bindings. Select the **Copy binding** icon beside a value, then paste
+it into a button or widget. Each expanded node loads its immediate children;
+large arrays can take longer. Expand the source again to reload the view;
+browsing does not fetch the provider. A stale source shows its last successful
+data. Array bindings use
+zero-based positions, which can refer to different items if the source reorders
+the array. Keys that cannot be represented in a binding cannot be expanded.
 
 In the pad editor, open **Binding tools > Edit binding...** and select
 **External Data** from source selection (**Change source** for an existing value).
@@ -52,6 +61,32 @@ Null, missing paths, and values too long for the output use the fallback.
 Paths are limited to 47 bytes, formats to 23 bytes, and normal binding values
 to 127 bytes.
 
+Template widgets can also repeat over an external JSON array or map parallel
+arrays into typed item fields. The repeat definition requires a source name,
+JSON collection path, `objects` or `parallel` layout, explicit `window`, and
+field mappings with a required string or integer `id`. A window selects at most
+20 items using an `offset` or a typed ordering field and `from` anchor, plus a
+`count` from 1 to 20. This makes large upstream arrays usable without silently
+truncating the tail. Unequal
+parallel-array lengths reject the collection; missing required values, nulls,
+invalid types, or duplicate IDs in selected items reject the selected window.
+Unavailable/reconfigured sources and allocation failures also make the
+collection unavailable. Missing/null optional fields are omitted. Mapping
+reads one immutable cached response generation; a refresh cannot mix array
+generations.
+The last-good response remains available while stale, but removing a source or
+changing its URL clears that cache. Collection mapping is deferred during OTA.
+See the [Template widget guide](../widgets/template.md#author-catalog-json) for
+the exact schema and full failure behavior.
+
+For a rolling window, `from` points to an anchor in the same response as the
+collection. `order_by` selects a mapped field independently of the stable ID.
+The source must supply the intended ascending order; string comparisons are
+lexical. For time-based windows, use unambiguous instants for ordering and
+identity, then format them for display in the device timezone. Offset-free local
+timestamps cannot distinguish repeated daylight-saving hours. The weather
+sample uses UTC Unix seconds and labels its UTC daily summaries explicitly.
+
 Up to four sources are supported. Names are case-sensitive and use 1-32 ASCII
 letters, digits, underscores, or hyphens. URLs are limited to 511 bytes and
 cannot contain credentials in the authority portion. Refresh intervals range
@@ -63,7 +98,8 @@ keeps both the current and replacement snapshots. TLS, the response buffer, and
 the worker stack use additional memory.
 
 Saved URLs are visible in the portal and configuration API. Without portal
-authentication, anyone with access to the device can read them. Avoid using
+authentication, anyone with access to the device can read them and inspect
+cached external data. Avoid using
 sensitive tokens or API keys. Edit the JSON to change or rename a source, and
 remove an entry to delete it. Changes apply without reboot. HTTP exposes URLs
 and data in transit; use HTTPS where possible.

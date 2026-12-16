@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
@@ -51,6 +53,23 @@ public:
     size_t print(const String& text) {
         return write(reinterpret_cast<const uint8_t*>(text.c_str()), text.length());
     }
+    size_t print(const char* text) {
+        return write(reinterpret_cast<const uint8_t*>(text), strlen(text));
+    }
+    size_t print(char value) { return write(static_cast<uint8_t>(value)); }
+    size_t printf(const char* format, ...) {
+        va_list args;
+        va_start(args, format);
+        va_list copy;
+        va_copy(copy, args);
+        int length = vsnprintf(nullptr, 0, format, copy);
+        va_end(copy);
+        if (length < 0) { va_end(args); return 0; }
+        std::vector<char> buffer(static_cast<size_t>(length) + 1);
+        vsnprintf(buffer.data(), buffer.size(), format, args);
+        va_end(args);
+        return write(reinterpret_cast<const uint8_t*>(buffer.data()), static_cast<size_t>(length));
+    }
     String readString();
     void close() { valid_ = false; }
     File openNextFile();
@@ -82,6 +101,7 @@ public:
     void (*exists_hook)(const char*) = nullptr;
     bool short_write = false;
     uint64_t capacity = 1024 * 1024;
+    bool begin(bool, const char*, unsigned, const char*) { return true; }
 
     bool exists(const char* path) const {
         if (exists_hook) exists_hook(path);

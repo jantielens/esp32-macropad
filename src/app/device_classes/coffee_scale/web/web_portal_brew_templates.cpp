@@ -13,7 +13,33 @@
 #include "web_portal_json.h"
 
 #include <ArduinoJson.h>
+#include <esp_heap_caps.h>
+#include <new>
 #define TAG "WebBTpl"
+
+struct BrewTemplateUpload {
+    size_t total;
+    size_t received;
+    char* data;
+};
+
+static void template_upload_cleanup(AsyncWebServerRequest* request) {
+    auto* body = static_cast<BrewTemplateUpload*>(request->_tempObject);
+    if (body) {
+        delete[] body->data;
+        delete body;
+    }
+    request->_tempObject = nullptr;
+}
+
+static void template_store_send_error(AsyncWebServerRequest* request, BrewTemplateStoreResult result,
+                                      const char* detail = nullptr) {
+    int status = 500;
+    if (result == BrewTemplateStoreResult::Invalid) status = 400;
+    else if (result == BrewTemplateStoreResult::NotFound) status = 404;
+    else if (result == BrewTemplateStoreResult::BuiltIn || result == BrewTemplateStoreResult::Busy) status = 409;
+    web_portal_send_json_error(request, status, detail && detail[0] ? detail : brew_template_store_error(result));
+}
 
 // ----------------------------------------------------------------------------
 // GET /api/brew-templates — list all templates
@@ -30,14 +56,14 @@ void handleGetBrewTemplates(AsyncWebServerRequest* request) {
 
     JsonArray arr = doc->to<JsonArray>();
     for (uint8_t i = 0; i < count; i++) {
-        const BrewTemplate* t = brew_template_get(i);
-        if (!t) continue;
+        BrewTemplateSummary t;
+        if (!brew_template_summary_copy(i, t)) continue;
         JsonObject obj = arr.createNestedObject();
-        obj["name"]         = t->name;
-        obj["display_name"] = t->display_name;
-        obj["description"]  = t->description;
-        obj["is_dynamic"]   = t->is_dynamic;
-        obj["stage_count"]  = t->stage_count;
+        obj["name"]         = String(t.name);
+        obj["display_name"] = String(t.display_name);
+        obj["description"]  = String(t.description);
+        obj["is_dynamic"]   = t.is_dynamic;
+        obj["stage_count"]  = t.stage_count;
     }
 
     web_portal_send_json_chunked(request, doc);
@@ -54,26 +80,45 @@ void handleGetBrewTemplate(AsyncWebServerRequest* request) {
     }
 
     String name = request->getParam("name")->value();
-    if (name.length() == 0 || name.indexOf("..") >= 0 || name.indexOf('/') >= 0) {
+    if (name.length() == 0 || name.indexOf("..") >= 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
         web_portal_send_json_error(request, 400, "Invalid name");
         return;
     }
 
-    const BrewTemplate* t = brew_template_find(name.c_str());
-    if (!t) {
+    BrewStage* stages = static_cast<BrewStage*>(
+        heap_caps_malloc(sizeof(BrewStage) * BREW_DSL_MAX_STAGES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!stages) {
+        web_portal_send_json_error(request, 503, "Out of memory");
+        return;
+    }
+    BrewTemplate snapshot;
+    BrewTemplateCopyResult copied = brew_template_copy(name.c_str(), snapshot, stages, BREW_DSL_MAX_STAGES);
+    if (copied != BrewTemplateCopyResult::Ok) {
+        heap_caps_free(stages);
+        if (copied != BrewTemplateCopyResult::NotFound) {
+            web_portal_send_json_error(request, 503, "Template changed or could not be copied");
+            return;
+        }
         web_portal_send_json_error(request, 404, "Template not found");
         return;
     }
 
-    // Serialize to JSON via brew_dsl_serialize
-    char buf[4096];
-    int len = brew_dsl_serialize(t, buf, sizeof(buf));
+    char* buf = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buf) {
+        heap_caps_free(stages);
+        web_portal_send_json_error(request, 503, "Out of memory");
+        return;
+    }
+    int len = brew_dsl_serialize(&snapshot, buf, 4096);
+    heap_caps_free(stages);
     if (len < 0) {
+        heap_caps_free(buf);
         web_portal_send_json_error(request, 500, "Serialization failed");
         return;
     }
 
     request->send(200, "application/json", buf);
+    heap_caps_free(buf);
 }
 
 // ----------------------------------------------------------------------------
@@ -84,83 +129,46 @@ void handlePostBrewTemplate(AsyncWebServerRequest* request, uint8_t* data,
                             size_t len, size_t index, size_t total) {
     if (!portal_auth_gate(request)) return;
 
-    if (total > 8192) {
+    if (!total || total > 8192) {
         web_portal_send_json_error(request, 413, "Template too large (max 8KB)");
         return;
     }
 
     // Allocate accumulation buffer on first chunk
     if (index == 0) {
-        char* buf = new (std::nothrow) char[total + 1];
-        if (!buf) {
+        auto* body = new (std::nothrow) BrewTemplateUpload{};
+        if (body) body->data = new (std::nothrow) char[total + 1];
+        if (!body || !body->data) {
+            delete body;
             web_portal_send_json_error(request, 503, "Out of memory");
             return;
         }
-        request->_tempObject = buf;
+        body->total = total;
+        request->_tempObject = body;
+        request->onDisconnect([request]() { template_upload_cleanup(request); });
     }
 
-    // Accumulate this chunk
-    char* buf = (char*)request->_tempObject;
-    if (!buf) return;  // allocation failed on first chunk
-    memcpy(buf + index, data, len);
-
-    // Not all data received yet
-    if (index + len < total) return;
-
-    // Final chunk — null-terminate and process
-    buf[total] = '\0';
-    char* json = buf;
-    request->_tempObject = nullptr;  // we own the pointer now
-
-    // Validate by parsing
-    BrewTemplate* tmpl = nullptr;
-    BrewStage* stages = nullptr;
+    auto* body = static_cast<BrewTemplateUpload*>(request->_tempObject);
+    if (!body) return;
+    if (total != body->total || index != body->received || index > total ||
+        len > total - index || (len && !data)) {
+        template_upload_cleanup(request);
+        web_portal_send_json_error(request, 400, "Invalid template body");
+        return;
+    }
+    if (len) memcpy(body->data + index, data, len);
+    body->received += len;
+    if (body->received != total) return;
+    body->data[total] = '\0';
+    char name[24];
     char err[80] = {};
-    int rc = brew_dsl_parse(json, total, &tmpl, &stages, err, sizeof(err));
-    if (rc != BREW_DSL_OK) {
-        delete[] json;
-        web_portal_send_json_error(request, 400, err[0] ? err : "Invalid template JSON");
+    const BrewTemplateStoreResult result = brew_template_store_save(body->data, total, name, sizeof(name),
+                                                                    err, sizeof(err));
+    template_upload_cleanup(request);
+    if (result != BrewTemplateStoreResult::Ok) {
+        template_store_send_error(request, result, result == BrewTemplateStoreResult::Invalid ? err : nullptr);
         return;
     }
-
-    // Sanitize name for filesystem safety
-    const char* tname = tmpl->name;
-    if (strchr(tname, '/') || strchr(tname, '\\') || strstr(tname, "..")) {
-        delete[] stages;
-        delete tmpl;
-        delete[] json;
-        web_portal_send_json_error(request, 400, "Invalid template name");
-        return;
-    }
-
-    // Ensure directory exists
-    if (!Storage.exists(BREW_TEMPLATE_DIR)) {
-        Storage.mkdir(BREW_TEMPLATE_DIR);
-    }
-
-    // Write file
-    char path[64];
-    snprintf(path, sizeof(path), BREW_TEMPLATE_DIR "/%s.json", tname);
-
-    // Free parsed template — we write the raw JSON, not re-serialized
-    delete[] stages;
-    delete tmpl;
-
-    File f = Storage.open(path, "w");
-    if (!f) {
-        delete[] json;
-        web_portal_send_json_error(request, 500, "Failed to write file");
-        return;
-    }
-    f.write((const uint8_t*)json, total);
-    f.close();
-    delete[] json;
-
-    // Reload dynamic templates
-    brew_template_loader_reload();
-    storage_publish_usage();
-
-    LOGI(TAG, "Saved template to %s", path);
     request->send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -176,36 +184,13 @@ void handleDeleteBrewTemplate(AsyncWebServerRequest* request) {
         return;
     }
 
-    String name = request->getParam("name")->value();
-    if (name.length() == 0 || name.indexOf("..") >= 0 || name.indexOf('/') >= 0) {
-        web_portal_send_json_error(request, 400, "Invalid name");
+    const String name = request->getParam("name")->value();
+    bool reset_to_default = false;
+    const BrewTemplateStoreResult result = brew_template_store_delete(name.c_str(), reset_to_default);
+    if (result != BrewTemplateStoreResult::Ok) {
+        template_store_send_error(request, result);
         return;
     }
-
-    char path[64];
-    snprintf(path, sizeof(path), BREW_TEMPLATE_DIR "/%s.json", name.c_str());
-
-    if (!Storage.exists(path)) {
-        // No FS file — check if it's a built-in
-        const BrewTemplate* t = brew_template_find(name.c_str());
-        if (t && !t->is_dynamic) {
-            web_portal_send_json_error(request, 409, "Cannot delete built-in template");
-            return;
-        }
-        web_portal_send_json_error(request, 404, "Template file not found");
-        return;
-    }
-
-    Storage.remove(path);
-    brew_template_loader_reload();
-    storage_publish_usage();
-
-    // Check if a built-in re-emerged with this name
-    const BrewTemplate* t = brew_template_find(name.c_str());
-    bool reset_to_default = (t && !t->is_dynamic && strcmp(t->name, name.c_str()) == 0);
-
-    LOGI(TAG, "Deleted %s%s", path, reset_to_default ? " (reset to built-in)" : "");
-
     if (reset_to_default) {
         request->send(200, "application/json", "{\"ok\":true,\"status\":\"reset_to_default\"}");
     } else {
@@ -225,8 +210,7 @@ void web_portal_brew_templates_register_routes(AsyncWebServer* server) {
         [](AsyncWebServerRequest *request) {
             if (!portal_auth_gate(request)) return;
             if (request->_tempObject) {
-                delete[] (char*)request->_tempObject;
-                request->_tempObject = nullptr;
+                template_upload_cleanup(request);
             }
         },
         NULL,

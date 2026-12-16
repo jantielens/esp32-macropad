@@ -33,10 +33,14 @@
 // Brew engine + scale/brew binding schemes + NVS config singleton.
 #include "scale_binding.cpp"
 #include "coffee_scale_config.cpp"
+#include "coffee_scale_config_validation.cpp"
 #include "brew/brew_template_dsl.cpp"
 #include "brew/brew_template_loader.cpp"
 #include "brew/brew_templates.cpp"
 #include "brew/brew_log.cpp"
+#include "brew/brew_history.cpp"
+#include "brew/list_source_recent_brews.cpp"
+#include "brew/list_source_templates.cpp"
 #include "brew/brew_manager.cpp"
 #include "brew/brew_binding.cpp"
 
@@ -82,6 +86,10 @@ static void coffee_scale_register_sensors() {
 static void on_setup_late_hook(DeviceConfig * /*config*/, PowerMode /*current_mode*/) {
     brew_templates_init();
     brew_log_init();
+#if HAS_SCALE && HAS_DISPLAY && HAS_PSRAM
+    list_source_recent_brews_init();
+    list_source_brew_templates_init();
+#endif
     brew_manager_init();
     scale_binding_init();
     brew_binding_init();
@@ -89,6 +97,8 @@ static void on_setup_late_hook(DeviceConfig * /*config*/, PowerMode /*current_mo
 
 // Brew tick runs on the main loop pump (cheap state-machine advance).
 static void on_loop_hook() {
+    scale_apply_queued_config();
+    scale_operation_loop();
     brew_tick();
 }
 
@@ -113,33 +123,23 @@ static bool on_config_save_hook(const DeviceConfig * /*config*/, Preferences& pr
 // Sensor Configuration fragment can load them. Matches the field names
 // registered via window.registerConfigFields() in portal_brews_init.js.
 static void config_api_get_hook(const DeviceConfig * /*config*/, JsonObject& root) {
-    root["scale_cal_factor"] = coffee_scale_config.scale_cal_factor;
-    root["scale_offset"]     = coffee_scale_config.scale_offset;
-    root["scale_smoothing"]  = coffee_scale_config.scale_smoothing;
+    CoffeeScaleConfig config;
+    coffee_scale_config_snapshot(config);
+    root["scale_cal_factor"] = JsonString(config.scale_cal_factor, strlen(config.scale_cal_factor), JsonString::Copied);
+    root["scale_offset"] = JsonString(config.scale_offset, strlen(config.scale_offset), JsonString::Copied);
+    root["scale_smoothing"] = config.scale_smoothing;
 }
 
 // Apply coffee_scale_config fields from POST /api/config. The post handler
 // runs config_save() after dispatch, which persists via on_config_save_hook.
-// Also applies live changes (calibration + smoothing preset) so the new
-// values take effect immediately without a reboot.
+// Live changes are applied by the main-loop sensor owner.
 static void config_api_set_hook(DeviceConfig * /*config*/, JsonObject& body) {
-    if (body.containsKey("scale_cal_factor")) {
-        const char* v = body["scale_cal_factor"] | "";
-        strlcpy(coffee_scale_config.scale_cal_factor, v, COFFEE_SCALE_CAL_MAX_LEN);
-        float f = strtof(v, nullptr);
-        if (f == 0.0f) f = 1.0f;
-        scale_set_calibration(f);
-    }
-    if (body.containsKey("scale_offset")) {
-        const char* v = body["scale_offset"] | "";
-        strlcpy(coffee_scale_config.scale_offset, v, COFFEE_SCALE_CAL_MAX_LEN);
-    }
-    if (body.containsKey("scale_smoothing")) {
-        uint8_t s = body["scale_smoothing"].as<uint8_t>();
-        if (s >= SCALE_PRESET_COUNT) s = 1;
-        coffee_scale_config.scale_smoothing = s;
-        scale_apply_preset(s);
-    }
+    const char* error = coffee_scale_config_apply(body);
+    if (error) LOGE(TAG, "Cannot apply scale configuration: %s", error);
+}
+
+static const char* config_api_validate_hook(const DeviceConfig * /*config*/, JsonObject& body) {
+    return coffee_scale_config_validate(body);
 }
 
 static const DeviceClass kCoffeeScaleClass = {
@@ -158,6 +158,10 @@ static const DeviceClass kCoffeeScaleClass = {
     /* .config_api_set    = */ config_api_set_hook,
     /* .mqtt_on_discovery = */ nullptr,
     /* .mqtt_publish_state = */ nullptr,
+    /* .pad_hold_scheme    = */ nullptr,
+    /* .pad_hold_acquire   = */ nullptr,
+    /* .pad_hold_release   = */ nullptr,
+    /* .config_api_validate = */ config_api_validate_hook,
 };
 
 void coffee_scale_device_class_register() {

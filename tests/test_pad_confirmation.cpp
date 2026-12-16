@@ -10,6 +10,7 @@
 #include "action_registry.h"
 #include "pad_validate.h"
 #include "pad_composition.h"
+#include "list_source.h"
 #include "widgets/widget_registry.h"
 #include "pad_json.h"
 
@@ -35,6 +36,7 @@ const WidgetType* widget_find(const char* type_name) {
     static WidgetType sparkline_widget = {};
     static WidgetType rocker_widget = {};
     static WidgetType list_widget = {};
+    static WidgetType template_widget = {};
     if (type_name && std::strcmp(type_name, "list") == 0) {
         list_widget.name = "list";
         list_widget.validatePadContext = g_contextual_list
@@ -59,11 +61,44 @@ const WidgetType* widget_find(const char* type_name) {
         test_widget.describeSchema = describe_test_widget;
         return &test_widget;
     }
+    if (type_name && std::strcmp(type_name, "template") == 0) {
+        template_widget.name = "template";
+        template_widget.validateConfig = +[](JsonObjectConst) -> const char* { return nullptr; };
+        template_widget.describeSchema = +[](JsonObject& out) {
+            JsonObject field = out["config_fields"].to<JsonArray>().add<JsonObject>();
+            field["name"] = "widget_template_id";
+            field["type"] = "string";
+            field["required"] = true;
+            field["max_length"] = 32;
+        };
+        return &template_widget;
+    }
     return nullptr;
 }
 
-uint8_t widget_count() { return 1; }
-const WidgetType* widget_at(uint8_t index) { return index == 0 ? widget_find("list") : nullptr; }
+uint8_t widget_count() { return 2; }
+const WidgetType* widget_at(uint8_t index) {
+    return index == 0 ? widget_find("list") : index == 1 ? widget_find("template") : nullptr;
+}
+
+bool widget_schema_emit(JsonArray widgets, const char* widget_filter) {
+    bool found = false;
+    for (uint8_t index = 0; index < widget_count(); ++index) {
+        const WidgetType* type = widget_at(index);
+        if (!type || (widget_filter && std::strcmp(type->name, widget_filter))) continue;
+        found = true;
+        JsonObject entry = widgets.createNestedObject();
+        entry["type"] = type->name;
+        if (type->describeSchema) type->describeSchema(entry);
+    }
+    return !widget_filter || found;
+}
+
+const ListSourceDescriptor* list_source_find(const char* token) {
+    static const ListSourceField fields[] = {{"id", "ID", ListSourceFieldType::String, false}};
+    static const ListSourceDescriptor source{"[test:collection]", "Test", fields, 1};
+    return token && !std::strcmp(token, source.token) ? &source : nullptr;
+}
 
 bool binding_template_scheme_known(const char* scheme, size_t name_len) {
     return !(name_len == 7 && std::strncmp(scheme, "unknown", name_len) == 0);
@@ -138,8 +173,16 @@ public:
 static DisplayManager* displayManager = nullptr;
 
 #include "mcp_tool_registry.h"
+static const McpTool* g_registered_pad_tools[64] = {};
+static size_t g_registered_pad_tool_count = 0;
 #undef REGISTER_MCP_TOOL
-#define REGISTER_MCP_TOOL(var)
+#define REGISTER_MCP_TOOL(var) \
+    static struct _TestMcpReg_##var { \
+        _TestMcpReg_##var() { \
+            if (g_registered_pad_tool_count < sizeof(g_registered_pad_tools) / sizeof(g_registered_pad_tools[0])) \
+                g_registered_pad_tools[g_registered_pad_tool_count++] = &var; \
+        } \
+    } _test_mcp_reg_##var;
 #include "../src/app/mcp_tools_pads.cpp"
 
 static std::string stored_pad;
@@ -170,6 +213,18 @@ bool mcp_tool_fail(JsonObject& result, String& error, int code, const char* mess
     error = message;
     return false;
 }
+bool binding_schema_emit(void* out_json, bool, const char*) {
+    static_cast<JsonArray*>(out_json)->clear();
+    return true;
+}
+void action_catalog_emit(JsonArray) {}
+void list_source_emit_metadata(JsonArray) {}
+void mcp_config_capabilities(JsonObject&) {}
+PadResolveStatus pad_resolve_request(JsonObjectConst, JsonObject, const char**) {
+    return PAD_RESOLVE_ERROR;
+}
+const PadBlock* const* pad_block_catalog() { return nullptr; }
+uint8_t pad_block_catalog_count() { return 0; }
 bool mcp_finish_control(McpControlResult status, bool ok, const char* message,
                         JsonObject& result, String& error) {
     if (status == MCP_CONTROL_UNAVAILABLE)
@@ -220,7 +275,7 @@ bool pad_config_save_raw(uint8_t, const uint8_t* json, size_t length,
     return true;
 }
 void pad_config_rebuild_all_caches() { ++cache_rebuilds; active_pad = stored_pad; }
-void mqtt_sub_store_subscribe_all() { ++subscription_refreshes; }
+bool mqtt_sub_store_subscribe_all() { ++subscription_refreshes; return true; }
 
 static bool call_pad_tool(McpToolHandler handler, const char* input,
                           const char* expected_error = nullptr) {
@@ -238,7 +293,7 @@ static bool call_pad_tool(McpToolHandler handler, const char* input,
 static void test_pad_replacement() {
     stored_pad = R"({"action_format_version":1,"name":"Old","cols":4,"rows":4,"bg_color":"#123456","template_pad":2,"buttons":[{"col":3,"row":3}],"overlay_buttons":[{"col":2,"row":3}],"bindings":{"old":"[mqtt:old]"},"pad_actions":[{"op":"screen.open","args":{"target":"pad_1"}}]})";
     active_pad = stored_pad;
-    CHECK(call_pad_tool(tool_replace_pad, R"({"screen":"pad_0","pad":{"action_format_version":1,"cols":2,"rows":2,"buttons":[{"col":1,"row":1,"label_center":"[pad:new]","actions":[{"op":"screen.open","args":{"target":"pad_1"}}]}],"overlay_buttons":[{"col":0,"row":0}],"bindings":{"new":"[mqtt:new]"},"pad_actions":[{"op":"timer.adjust","args":{"timer":1,"seconds":15}}]}})"));
+    CHECK(call_pad_tool(tool_replace_pad, R"({"screen":"pad_0","pad":{"action_format_version":1,"cols":2,"rows":2,"buttons":[{"col":1,"row":1,"widget_type":"template","widget_template_id":"health_overview","label_center":"[pad:new]","actions":[{"op":"screen.open","args":{"target":"pad_1"}}]}],"overlay_buttons":[{"col":0,"row":0}],"bindings":{"new":"[mqtt:new]"},"pad_actions":[{"op":"timer.adjust","args":{"timer":1,"seconds":15}}]}})"));
     CHECK(save_calls == 1 && cache_rebuilds == 0 && subscription_refreshes == 1);
     CHECK(stored_pad == active_pad && saved_pad_reads == 0);
     JsonDocument saved;
@@ -246,6 +301,7 @@ static void test_pad_replacement() {
     CHECK(saved["cols"] == 2 && saved["rows"] == 2);
     CHECK(saved["buttons"].size() == 1 && saved["overlay_buttons"].size() == 1);
     CHECK(saved["buttons"][0]["col"] == 1 && saved["overlay_buttons"][0]["row"] == 0);
+    CHECK(saved["buttons"][0]["widget_template_id"] == "health_overview");
     CHECK(saved["buttons"][0]["actions"].size() == 1 && saved["pad_actions"].size() == 1);
     CHECK(saved["bindings"].size() == 1 && saved["bindings"]["new"] == "[mqtt:new]");
     CHECK(!saved.containsKey("name") && !saved.containsKey("bg_color") &&
@@ -300,8 +356,37 @@ static void test_pad_replacement() {
     CHECK(saved["buttons"][0]["bg_image_password_set"] == false);
 }
 
+static void test_template_mcp_metadata() {
+    JsonDocument arguments, output;
+    JsonObject result = output.to<JsonObject>();
+    String error;
+    CHECK(tool_get_capabilities(arguments.to<JsonObject>(), result, error));
+
+    bool has_template_id = false;
+    for (JsonVariantConst field : result["button"]["fields"].as<JsonArrayConst>())
+        has_template_id |= field == "widget_template_id";
+    CHECK(has_template_id);
+
+    bool has_template_schema = false;
+    for (JsonObjectConst widget : result["widgets"].as<JsonArrayConst>()) {
+        if (widget["type"] != "template") continue;
+        for (JsonObjectConst field : widget["config_fields"].as<JsonArrayConst>())
+            has_template_schema |= field["name"] == "widget_template_id";
+    }
+    CHECK(has_template_schema);
+    CHECK(result["template_catalog"].isNull());
+
+    CHECK(g_registered_pad_tool_count > 0);
+    for (size_t index = 0; index < g_registered_pad_tool_count; ++index) {
+        const char* name = g_registered_pad_tools[index]->name;
+        CHECK(std::strstr(name, "template") == nullptr);
+        CHECK(std::strstr(name, "catalog") == nullptr);
+    }
+}
+
 int main() {
     std::printf("=== pad confirmation validation tests ===\n");
+    test_template_mcp_metadata();
 
     {
         JsonDocument doc;
@@ -395,6 +480,8 @@ int main() {
         g_contextual_list = false;
         CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
         g_contextual_list = true;
+        CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
+        button["widget_data_binding"] = "[test:collection]";
         g_context_called = false;
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         CHECK(g_context_called);

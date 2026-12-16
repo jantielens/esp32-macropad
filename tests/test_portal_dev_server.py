@@ -40,6 +40,7 @@ class PortalDevServerTest(unittest.TestCase):
             "audio_volume": 70, "current_audio_volume": 70, "keyboard_transport": "none",
             "keyboard_layout": "us", "keyboard_active_layout": "us",
             "keyboard_active_transport": "none", "device_name": "Mock",
+            "bluetooth_tx_power_dbm": 9,
             "wifi_failure_mode": "ap", "ap_password": "",
         }
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -98,6 +99,11 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertIn("Data binding", fragment)
         self.assertNotIn("pad-slider-preview", fragment)
         self.assertNotIn('id="binding-help-overlay"', fragment)
+        self.assertIn('id="pad-edit-template-id"', fragment)
+        template_fragment = self.request("/api/section/templates", raw=True)[1]
+        self.assertIn('id="templates-json"', template_fragment)
+        self.assertIn('aria-live="polite"', template_fragment)
+        self.assertIn("Download Saved Catalog", template_fragment)
 
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
@@ -561,6 +567,14 @@ class PortalDevServerTest(unittest.TestCase):
                 self.assertEqual(widget["any_gates"], ["HAS_USB_HID", "HAS_BLE_HID"])
                 condition += " && (HAS_USB_HID || HAS_BLE_HID)"
             self.assertIn(f"#if {condition}\n#include \"{widget['source']}\"", includes)
+        template = next(widget for widget in widgets if widget["type"] == "template")
+        self.assertEqual(template["gates"], ["HAS_DISPLAY", "HAS_PSRAM", "HAS_FILESYSTEM"])
+        self.assertEqual(template["portal"]["condition"], "HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM")
+        self.assertIn(
+            '#if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM\n#include "widgets/template_widget.cpp"',
+            includes,
+        )
+        self.assertIn("portal_widget_template.js", portal_assets(widgets, "js"))
         invalid = [
             widgets + [widgets[0]],
             [{**widgets[0], "gates": ["HAS_MISSPELLED_FLAG"]}],
@@ -601,7 +615,8 @@ class PortalDevServerTest(unittest.TestCase):
         parser = WidgetParser()
         parser.feed(self.request("/api/section/pad-editor", raw=True)[1])
         widgets = portal_widgets(load_widgets(), {
-            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
+            "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FILESYSTEM",
+            "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
             "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
@@ -1348,8 +1363,26 @@ class PortalDevServerTest(unittest.TestCase):
             self.assertEqual(self.request("/api/config")[1], before)
         self.assertEqual(self.request("/api/component/dialog-appearance/test", "POST", {"type": "unknown"})[0], 400)
 
+    def test_named_colors(self):
+        path = "/api/component/named-colors/config"
+        palette = {"media-bg": "#263238"}
+        self.assertEqual(self.request(path, "POST", palette)[0], 200)
+        self.assertEqual(self.request(path)[1], palette)
+        schemes = self.request("/api/bindings")[1]["schemes"]
+        self.assertTrue(any(scheme["name"] == "color" for scheme in schemes))
+        resolve = "/api/pad/resolve"
+        payload = {"button": {"bg_color": "[color:media-bg]"}, "bindings": []}
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#263238")
+        self.assertEqual(self.request(path, "POST", {"media-bg": "#123456"})[0], 200)
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#123456")
+        self.assertEqual(self.request(path, "POST", {})[0], 200)
+        self.assertEqual(self.request(resolve, "POST", payload)[1]["button"]["bg_color"], "#FF00FF")
+        self.assertEqual(self.request(path, "POST", {"media-bg": "[color:other]"})[0], 400)
+
     def test_epaper_appearance_defaults(self):
         profile = "crowpanel-4.2-interactive"
+        self.request("/api/component/pad-defaults/config", "POST", {}, profile=profile)
+        self.request("/api/component/fonts/config", "POST", {}, profile=profile)
         self.assertEqual(self.request("/api/component/button-defaults/config", "POST", {}, profile=profile)[0], 200)
         defaults = self.request("/api/component/button-defaults/config", profile=profile)[1]
         self.assertEqual(set(defaults), {"firmware_defaults", "typography_status"})
@@ -1362,7 +1395,7 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(self.request("/api/info", profile=profile)[1]["display_coord_width"], 400)
 
     def test_typography_defaults(self):
-        path = "/api/component/button-defaults/config"
+        path = "/api/component/fonts/config"
         settings = {"default_font": "missing-font", "base_text_size": 60}
         self.assertEqual(self.request(path, "POST", settings)[0], 200)
         saved = self.request(path)[1]
@@ -1379,6 +1412,36 @@ class PortalDevServerTest(unittest.TestCase):
                          {"base_text_size": True}, {"default_font": "../font"}):
             self.assertEqual(self.request(path, "POST", settings)[0], 400)
         self.assertEqual(self.request(path)[1]["default_font"], "missing-font")
+
+    def test_scoped_defaults_and_typography_without_ttf(self):
+        profile = "crowpanel-4.2-interactive"
+        def request(section, values=None):
+            return self.request("/api/component/" + section + "/config",
+                                "GET" if values is None else "POST", values, profile=profile)
+        self.assertEqual(request("fonts", {"base_text_size": 30})[0], 200)
+        self.assertEqual(request("pad-defaults", {"default_pad_bg_color": "#123456", "base_text_size": 80})[0], 200)
+        self.assertEqual(request("button-defaults", {"bg_color": "#654321", "default_pad_bg_color": "#000000"})[0], 200)
+        saved = request("fonts")[1]
+        self.assertEqual(saved["base_text_size"], 30)
+        self.assertEqual(saved["default_pad_bg_color"], "#123456")
+        self.assertEqual(saved["bg_color"], "#654321")
+        self.assertFalse(saved["typography_status"]["ttf_supported"])
+        self.assertEqual(request("pad-defaults", {})[0], 200)
+        saved = request("pad-defaults")[1]
+        self.assertNotIn("default_pad_bg_color", saved)
+        self.assertEqual(saved["base_text_size"], 30)
+        self.assertEqual(saved["bg_color"], "#654321")
+        self.assertEqual(self.request("/api/section/fonts", profile=profile, raw=True)[0], 200)
+        self.assertEqual(self.request("/portal_fonts.js", profile=profile, raw=True)[0], 404)
+        categories = self.request("/api/portal/nav", profile=profile)[1]["categories"]
+        display = next(category for category in categories if category["id"] == "display")["items"]
+        pads = next(category for category in categories if category["id"] == "pads")["items"]
+        fonts = next(item for item in display if item["id"] == "fonts")
+        self.assertNotIn("portal_script", fonts)
+        self.assertFalse(any(item["id"] == "fonts" for item in pads))
+        ids = [item["id"] for item in pads]
+        self.assertLess(ids.index("pad-editor"), ids.index("pad-defaults"))
+        self.assertLess(ids.index("pad-defaults"), ids.index("button-defaults"))
 
     def test_failure_scenarios(self):
         self.request("/__mock/reset", "POST", {"scenario": "load-error"})
@@ -1498,6 +1561,44 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertTrue(any(widget["type"] == "face" for widget in non_touch_info["widget_catalog"]))
         _, lcd_info = self.request("/api/info?catalog=1", profile="jc3248w535")
         self.assertTrue(any(widget["type"] == "face" for widget in lcd_info["widget_catalog"]))
+
+    def test_template_catalog_api_and_profile_gate(self):
+        status, saved = self.request("/api/templates")
+        self.assertEqual(status, 200)
+        self.assertEqual(saved, self.server.mock_template_catalog)
+
+        updated = {"schema": 2, "templates": []}
+        status, result = self.request("/api/templates", "POST", updated)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"success": True, "generation": 2})
+        self.assertEqual(self.request("/api/templates")[1], updated)
+
+        self.assertEqual(self.request("/api/templates", "POST", b"{" )[0], 400)
+        self.assertEqual(self.request("/api/templates", "POST", {"schema": 1, "templates": []})[0], 400)
+        compact = json.dumps(updated).encode()
+        maximum = compact + b" " * (131072 - len(compact))
+        self.assertEqual(self.request("/api/templates", "POST", maximum)[0], 200)
+        self.assertEqual(self.request("/api/templates", "POST", maximum + b" ")[0], 413)
+        self.assertEqual(self.request("/api/templates", "GET", profile="reterminal-e1003-frame")[0], 404)
+        self.assertEqual(self.request("/api/templates", "POST", updated,
+                                      profile="reterminal-e1003-frame")[0], 404)
+
+        nav = self.request("/api/portal/nav")[1]
+        pads = next(category for category in nav["categories"] if category["id"] == "pads")
+        templates = next(item for item in pads["items"] if item["id"] == "templates")
+        self.assertEqual(templates["display_name"], "Widget Templates")
+        display = next(category for category in nav["categories"] if category["id"] == "display")
+        self.assertFalse(any(item["id"] == "templates" for item in display["items"]))
+        self.assertEqual(templates["portal_script"], "/portal_templates.js")
+        self.assertEqual(self.request("/portal_templates.js", raw=True)[0], 200)
+        unsupported_nav = self.request("/api/portal/nav", profile="reterminal-e1003-frame")[1]
+        self.assertFalse(any(item["id"] == "templates"
+                             for category in unsupported_nav["categories"] for item in category["items"]))
+
+        self.server.scenario = "load-error"
+        self.assertEqual(self.request("/api/templates")[0], 503)
+        self.server.scenario = "save-error"
+        self.assertEqual(self.request("/api/templates", "POST", updated)[0], 500)
 
     def test_binding_schema_source_parity(self):
         schema = self.server.pad_fixture["binding_schema"]["schemes"]

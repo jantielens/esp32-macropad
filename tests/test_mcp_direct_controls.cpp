@@ -113,6 +113,15 @@ static bool call(McpToolHandler handler, const char* json) {
 }
 
 int main() {
+    for (const char* json : {s_tool_get_component_config.input_schema_json,
+                             s_tool_set_component_config.input_schema_json}) {
+        JsonDocument schema;
+        CHECK(!deserializeJson(schema, json));
+        bool exposes_palette = false;
+        for (const char* component : schema["properties"]["component"]["enum"].as<JsonArrayConst>())
+            exposes_palette |= strcmp(component, "named-colors") == 0;
+        CHECK(exposes_palette);
+    }
     var_binding_init();
     CHECK(!call(tool_set_volume, R"({"value":"garbage"})"));
     CHECK(bridge_calls == 0 && volume_calls == 0);

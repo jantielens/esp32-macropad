@@ -120,7 +120,8 @@ function bindingSourcePickerMount(session) {
     root.querySelector('[data-bb-continue]').onclick = () => {
         try {
             bindingSourceToken(session.picked, session.selection, session.rawOnly);
-            const candidate = { ...session.picked, selection: { ...session.selection } };
+            const candidate = { ...session.picked, selection: { ...session.selection },
+                automaticFormatting: session.automaticFormatting };
             if (!session.bindingOnly) padButtonBuilderAcceptCandidate(session, candidate, true);
         } catch (error) {
             padButtonBuilderStatus(error.message, true, session);
@@ -135,8 +136,15 @@ function bindingSourcePickerMount(session) {
 function bindingSourcePickerSelect(session, candidate) {
     const root = session.dialog;
     root.querySelector('[data-bb-path-options]')?.remove();
+    const previous = session.picked && {
+        candidate: session.picked, selection: session.selection,
+        automaticFormatting: session.automaticFormatting
+    };
+    const formatting = bindingSourceChangeFormatting(candidate, previous, session.rawOnly);
     session.picked = candidate;
-    session.selection = bindingSourceSelection(candidate);
+    session.selection = candidate.selection ? bindingSourceSelection(candidate) : formatting.selection;
+    session.automaticFormatting = candidate.automaticFormatting ?? (candidate.selection ? false : formatting.automaticFormatting);
+    session.formattingMessage = candidate.selection ? '' : formatting.message;
     root.querySelector('[data-bb-source]').hidden = true;
     root.querySelector('[data-bb-provider-picker]').hidden = true;
     root.querySelector('[data-bb-picked]').hidden = false;
@@ -146,6 +154,7 @@ function bindingSourcePickerSelect(session, candidate) {
     const modes = session.rawOnly ? ['raw'] : candidate.formatModes;
     root.querySelector('[data-bb-format]').innerHTML = bindingBuilderFormatControlsHTML({
         idPrefix: 'source-format', dataPrefix: 'source',
+        inlineValidation: true,
         ...session.selection,
         formatModes: modes.map(mode => [mode, {
             raw: 'As received', number: 'Number', text: 'Text', integer: 'Whole number'
@@ -153,71 +162,113 @@ function bindingSourcePickerSelect(session, candidate) {
     });
     const mode = root.querySelector('#source-format-mode');
     mode.closest('label').hidden = modes.length < 2;
-    const update = () => {
+    root.querySelector('[data-bb-format] details').open = !!session.selection.fallback;
+    const update = event => {
+        if (event?.target.matches('#source-format-mode, #source-format-decimals, #source-format-unit')) {
+            session.automaticFormatting = false;
+        }
         const selection = session.selection;
         for (const key of ['mode', 'decimals', 'unit', 'fallback']) {
             selection[key] = root.querySelector('#source-format-' + key).value;
         }
-        root.querySelector('[data-source-number]').hidden = selection.mode !== 'number';
+        root.querySelector('[data-source-number]').hidden = selection.mode !== 'number' || session.rawOnly;
         root.querySelectorAll('[data-source-formatted]').forEach(node =>
-            node.hidden = session.rawOnly || node.tagName !== 'LABEL');
+            node.hidden = session.rawOnly || (node.tagName !== 'LABEL' && selection.mode === 'raw'));
         root.querySelector('[data-source-raw-note]').hidden = true;
-        const result = root.querySelector('[data-bb-picked-result]');
         const next = root.querySelector('[data-bb-continue]');
+        for (const name of ['format', 'fallback']) {
+            root.querySelector('#source-format-' + name + '-error').textContent = '';
+        }
+        root.querySelectorAll('[data-bb-format] [aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'));
+        let errorField = 'fallback';
         try {
-            const token = bindingSourceToken(candidate, selection, session.rawOnly);
-            const sample = bindingSourceSample(candidate, selection, session.rawOnly);
-            result.innerHTML = sample == null ? '<p class="binding-builder-note">No sample available.</p>' :
-                '<div class="binding-builder-sample"><span>Sample value' +
-                (candidate.sampleIsExample ? ' (example)' : candidate.cached ? ' (cached)' : '') +
-                '</span><output aria-live="polite">' +
-                _bhEsc(sample) + (candidate.sampleTruncated ? ' <small>(truncated)</small>' : '') +
-                '</output></div>';
-            next.disabled = false;
-            padButtonBuilderStatus('', false, session);
+            if (/[;[\]|]/.test(selection.fallback)) {
+                throw new Error('The fallback cannot contain binding delimiters (; [ ] |).');
+            }
+            errorField = 'format';
+            padButtonBuilderRenderValuePreview(session, [{ ...candidate, selection }]);
+            const customPath = root.querySelector('#button-builder-custom-path');
+            next.disabled = !!customPath && customPath.value !== (candidate.reference.path || '');
+            padButtonBuilderStatus(session.formattingMessage, false, session);
         } catch (error) {
-            result.replaceChildren();
+            root.querySelector('[data-bb-picked-result]').replaceChildren();
+            root.querySelector('#source-format-' + errorField + '-error').textContent = error.message;
+            const name = errorField === 'fallback' ? 'fallback' :
+                selection.mode === 'number' && (!Number.isInteger(Number(selection.decimals)) ||
+                    Number(selection.decimals) < 0 || Number(selection.decimals) > 6) ? 'decimals' : 'unit';
+            root.querySelector('#source-format-' + name).setAttribute('aria-invalid', 'true');
             next.disabled = true;
-            padButtonBuilderStatus(error.message, true, session);
+            padButtonBuilderStatus('', false, session);
         }
     };
     root.querySelector('[data-bb-format]').oninput = update;
     root.querySelector('[data-bb-format]').onchange = update;
-    if (candidate.providerId === 'ha' && candidate.fields?.length > 1) {
+    if (candidate.providerId === 'ha') {
         const values = document.createElement('details');
         values.dataset.bbPathOptions = '';
-        values.className = 'binding-builder-options';
-        values.innerHTML = '<summary>Change value</summary><div class="binding-builder-suggestions"></div>';
-        for (const field of candidate.fields) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'binding-builder-suggestion';
-            button.textContent = field.displayName + (field.sample !== undefined ? ' · ' + field.sample : '');
-            button.onclick = () => bindingSourcePickerSelect(session,
-                session.provider.selectField(candidate, field.path));
-            values.lastElementChild.appendChild(button);
-        }
-        const label = document.createElement('label');
-        label.textContent = 'Custom path';
-        const input = document.createElement('input');
-        input.className = 'form-control';
-        input.maxLength = 127;
-        input.placeholder = 'attributes.brightness';
-        const use = document.createElement('button');
-        use.type = 'button';
-        use.className = 'btn btn-secondary';
-        use.textContent = 'Use path';
-        use.onclick = () => {
+        values.className = 'be-path-options';
+        values.open = true;
+        const path = candidate.reference.path || '';
+        const custom = !!path && !candidate.fields?.some(field => field.path === path);
+        values.innerHTML = '<summary>Attribute or path</summary>' +
+            '<div class="be-value-list" role="group" aria-label="Available values">' +
+            bindingSourcePathsHTML(candidate, path, 'data-bb-value-path') + '</div>' +
+            (candidate.reference.detail?.more ? '<p class="binding-builder-note">' +
+                'Some values are omitted. Enter a custom path for other attributes.</p>' : '') +
+            '<details class="be-custom-path"' + (custom ? ' open' : '') + '><summary>Custom path</summary>' +
+            '<label class="be-path" for="button-builder-custom-path">Value / attribute path' +
+            '<input id="button-builder-custom-path" class="form-control" maxlength="127" ' +
+            'placeholder="State (default)" value="' + _bhEsc(path) + '" aria-describedby="button-builder-path-error">' +
+            '<span class="be-field-error" id="button-builder-path-error" role="alert"></span></label>' +
+            '<button type="button" class="btn btn-secondary" data-bb-custom-path>Use path</button></details>';
+        const input = values.querySelector('#button-builder-custom-path');
+        const choosePath = nextPath => {
             try {
-                bindingSourcePickerSelect(session, session.provider.selectField(candidate, input.value));
-            } catch (error) { padButtonBuilderStatus(error.message, true, session); }
+                bindingSourcePickerSelect(session, session.provider.selectField(candidate, nextPath));
+            } catch (error) {
+                values.querySelector('#button-builder-path-error').textContent = error.message;
+                input.setAttribute('aria-invalid', 'true');
+                root.querySelector('[data-bb-continue]').disabled = true;
+            }
         };
-        label.appendChild(input);
-        values.append(label, use);
+        values.querySelectorAll('[data-bb-value-path]').forEach(button => {
+            button.onclick = () => choosePath(button.dataset.bbValuePath);
+        });
+        values.querySelector('[data-bb-custom-path]').onclick = () => choosePath(input.value);
+        input.oninput = () => {
+            values.querySelector('#button-builder-path-error').textContent = '';
+            input.removeAttribute('aria-invalid');
+            update();
+        };
+        input.onkeydown = event => {
+            if (event.key === 'Enter') { event.preventDefault(); choosePath(input.value); }
+        };
         root.querySelector('[data-bb-display]').before(values);
     }
     update();
     root.querySelector('[data-bb-picked-name]').focus({ preventScroll: true });
+}
+
+function padButtonBuilderRenderValuePreview(session, candidates) {
+    const html = candidates.map(candidate => {
+        const selection = candidate.selection || bindingSourceSelection(candidate);
+        const token = bindingSourceToken(candidate, selection, session.rawOnly);
+        const sample = bindingSourceSample(candidate, selection, session.rawOnly);
+        const sampleLabel = candidate.sampleIsExample ? 'Sample value (example)' :
+            candidate.providerId === 'ha' ? 'Lookup sample' : candidate.cached ? 'Sample value (cached)' : 'Sample value';
+        return '<section class="bb-value-preview" aria-label="' + _bhEsc(candidate.displayName) + '">' +
+            (candidates.length > 1 ? '<h3>' + _bhEsc(candidate.displayName) + '</h3>' : '') +
+            '<div class="bb-generated"><span class="binding-builder-code-label">Display binding</span>' +
+            '<pre><code>' + _bhEsc(token) + '</code></pre><span class="bb-bytes">' +
+            new TextEncoder().encode(token).length + ' / 191 bytes</span></div>' +
+            '<div class="binding-builder-sample"><span>' + sampleLabel + '</span><output aria-live="polite">' +
+            _bhEsc(sample == null ? 'No sample available.' : sample === '' ? '(empty)' : sample) +
+            '</output>' + (candidate.sampleTruncated ? '<small>Sample is truncated.</small>' : '') + '</div>' +
+            '<p class="binding-builder-note">' + (candidate.sampleIsExample
+                ? 'Illustrative value, not a current device reading.' : 'From source lookup, not a live device test.') +
+            ' Display formatting does not change raw widget inputs.</p></section>';
+    }).join('');
+    session.dialog.querySelector('[data-bb-picked-result]').innerHTML = html;
 }
 
 function padButtonBuilderProvider(candidate) {
@@ -227,11 +278,13 @@ function padButtonBuilderProvider(candidate) {
 }
 
 function padButtonBuilderCandidateValueText(candidate) {
+    const label = candidate.sampleIsExample ? 'Sample value (example): ' :
+        candidate.providerId === 'ha' ? 'Lookup sample: ' : 'Sample value: ';
+    if (candidate.acquisitionState === 'unavailable') return label + (candidate.selection?.fallback || '---');
     if (candidate.sample !== undefined) {
-        return (candidate.sampleIsExample ? 'Sample value (example): ' : 'Sample value: ') + candidate.sample +
+        return label + candidate.sample +
             (candidate.sampleTruncated ? ' (truncated sample)' : '');
     }
-    if (candidate.acquisitionState === 'unavailable') return 'Sample value: ---';
     if (candidate.exampleValue !== undefined) return 'Sample value (example): ' + candidate.exampleValue;
     return 'No sample available';
 }
@@ -438,13 +491,20 @@ function padButtonBuilderOpen() {
     if (padButtonBuilderSession || !padWorkspace || !padWorkspace.selected ||
         !padButtonBuilderCanCreate(padState.editCol, padState.editRow)) return;
     const dialog = document.createElement('dialog');
-    dialog.className = 'pad-button-builder portal-form';
+    dialog.className = 'pad-button-builder portal-form button-builder-dialog binding-dialog';
     dialog.dataset.stage = 'source';
     dialog.setAttribute('aria-labelledby', 'button-builder-title');
     dialog.innerHTML = `
-        <header><div><h2 id="button-builder-title">Build a button from...</h2></div>
-        <button type="button" class="btn btn-sm" data-bb-close aria-label="Close Button Builder">&#215;</button></header>
-        <div class="pad-button-builder-body">
+        <header class="binding-dialog-header"><div><h2 id="button-builder-title">Build a button from...</h2></div>
+        <button type="button" class="binding-dialog-close" data-bb-close aria-label="Close Button Builder">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+        </button></header>
+        <div class="pad-button-builder-body bb-layout">
+          <div class="bb-workspace">
+            <div class="be-section-heading" data-bb-source-heading><h3>Choose a value</h3>
+                <button type="button" class="binding-docs-link" data-bb-back hidden>Back to button draft</button></div>
             ${bindingSourcePickerHTML()}
             <section data-bb-selection hidden class="binding-builder-selection">
                 <div class="binding-builder-selection-info"><strong data-bb-name></strong><code data-bb-id></code>
@@ -460,6 +520,8 @@ function padButtonBuilderOpen() {
                 <p class="binding-builder-note" data-bb-note></p>
             </div>
             <p class="binding-builder-status" data-bb-validation role="alert" data-kind="error" hidden></p>
+          </div>
+          <aside class="bb-inspector" aria-label="Selected value"><div data-bb-picked-result></div></aside>
         </div>
         <footer><span>Creates a draft. Save Pad to keep your changes.</span><div>
             <button type="button" class="btn btn-secondary" data-bb-cancel>Cancel</button>
@@ -481,6 +543,7 @@ function padButtonBuilderOpen() {
     };
     bindingSourcePickerMount(session);
     dialog.querySelector('[data-bb-change]').onclick = () => padButtonBuilderPickSource(0);
+    dialog.querySelector('[data-bb-back]').onclick = padButtonBuilderReturnToDraft;
     dialog.querySelector('[data-bb-create]').onclick = padButtonBuilderCreate;
     dialog.showModal();
     padButtonBuilderLoadConfig(session);
@@ -491,6 +554,8 @@ function padButtonBuilderPickSource(index) {
     padButtonBuilderStopLookup();
     padColorPopoverClose();
     session.sourceIndex = index;
+    session.picked = null;
+    session.selection = null;
     const dialog = session.dialog;
     dialog.dataset.stage = 'source';
     dialog.querySelector('#button-builder-title').textContent = 'Build a button from...';
@@ -501,6 +566,10 @@ function padButtonBuilderPickSource(index) {
     dialog.querySelector('[data-bb-source]').hidden = false;
     dialog.querySelector('[data-bb-provider-picker]')?.removeAttribute('hidden');
     dialog.querySelector('[data-bb-design]').hidden = true;
+    dialog.querySelector('[data-bb-source-heading]')?.removeAttribute('hidden');
+    dialog.querySelector('[data-bb-back]')?.removeAttribute('hidden');
+    dialog.querySelector('[data-bb-validation]').hidden = true;
+    dialog.querySelector('[data-bb-picked-result]')?.replaceChildren();
     dialog.querySelector('[data-bb-picked]')?.setAttribute('hidden', '');
     dialog.querySelector('[data-bb-create]').disabled = true;
     if (session.config) padButtonBuilderChooseProvider(session.provider.id);
@@ -512,6 +581,25 @@ function padButtonBuilderPickSource(index) {
     }
     padButtonBuilderStatus('Choose a source for value ' + (index + 1) + '.');
     search.focus();
+}
+
+function padButtonBuilderReturnToDraft() {
+    const session = padButtonBuilderSession;
+    padButtonBuilderStopLookup(session);
+    padColorPopoverClose();
+    delete session.sourceIndex;
+    session.picked = null;
+    session.selection = null;
+    session.dialog.dataset.stage = 'design';
+    session.dialog.querySelector('#button-builder-title').textContent = 'Customize your button';
+    session.dialog.querySelector('[data-bb-source-heading]').hidden = true;
+    session.dialog.querySelector('[data-bb-selection]').hidden = false;
+    session.dialog.querySelector('[data-bb-design]').hidden = false;
+    padButtonBuilderStatus('');
+    padButtonBuilderRenderChoices();
+    padButtonBuilderRenderFields();
+    const source = session.dialog.querySelector('[data-bb-sources] .pad-button-builder-source-actions button');
+    (source || session.dialog.querySelector('[data-bb-change]')).focus();
 }
 
 function padButtonBuilderStopLookup(session = padButtonBuilderSession) {
@@ -773,11 +861,15 @@ function padButtonBuilderAcceptCandidate(session, candidate, confirmed = false) 
     dialog.querySelector('[data-bb-retry]').hidden = true;
     dialog.dataset.stage = 'design';
     dialog.querySelector('#button-builder-title').textContent = 'Customize your button';
+    dialog.querySelector('[data-bb-source-heading]')?.setAttribute('hidden', '');
     dialog.querySelector('[data-bb-selection]').hidden = false;
     dialog.querySelector('[data-bb-design]').hidden = false;
     padButtonBuilderRenderChoices();
     padButtonBuilderRenderFields();
-    dialog.querySelector('[data-bb-choices] input:checked').focus();
+    const choices = dialog.querySelector('[data-bb-choices]');
+    const focus = choices.closest('fieldset').hidden ? dialog.querySelector('[data-bb-fields] input') :
+        dialog.querySelector('[data-bb-choices] input:checked');
+    focus.focus();
     padButtonBuilderStatus('');
 }
 
@@ -816,9 +908,19 @@ function padButtonBuilderRenderFields() {
     const fields = session.dialog.querySelector('[data-bb-fields]');
     padColorPopoverClose();
     fields.replaceChildren();
+    session.nextFieldId = 0;
     padButtonBuilderRenderSelection();
     padButtonBuilderRenderOptions(fields, session.fields, draft.options);
     padButtonBuilderRenderSources();
+    padButtonBuilderRenderValuePreview(session,
+        (builder.maxSources ? draft.sources : draft.sources.slice(0, 1)).map(source => {
+            if (source.candidate.selection) return source.candidate;
+            return { ...source.candidate, selection: {
+                ...bindingSourceSelection(source.candidate),
+                decimals: source.options.decimals ?? draft.options.decimals ?? 1,
+                unit: source.options.unit ?? draft.options.unit ?? source.candidate.unit ?? ''
+            } };
+        }));
     session.dialog.querySelector('[data-bb-note]').textContent = builder.note || '';
     padButtonBuilderUpdateValidation();
 }
@@ -893,6 +995,13 @@ function padButtonBuilderRenderOptions(host, fields, options) {
         label.textContent = field.label;
         if (field.type === 'color') label.className = 'pad-button-builder-color';
         const input = document.createElement(field.type === 'select' ? 'select' : 'input');
+        const id = 'button-builder-option-' + padButtonBuilderSession.nextFieldId++;
+        input.id = id;
+        input.dataset.bbOption = '';
+        input.buttonBuilderField = field;
+        input.buttonBuilderOptions = options;
+        input.setAttribute('aria-describedby', id + '-error');
+        label.htmlFor = id;
         input.className = field.type === 'color' ? 'bc-input' : 'form-control';
         for (const key of ['type', 'min', 'max', 'maxlength']) {
             if (field[key] !== undefined && !(key === 'type' && field.type === 'select')) input.setAttribute(key, field[key]);
@@ -937,6 +1046,11 @@ function padButtonBuilderRenderOptions(host, fields, options) {
             link.rel = 'noopener noreferrer';
             label.appendChild(link);
         }
+        const error = document.createElement('span');
+        error.id = id + '-error';
+        error.className = 'be-field-error';
+        error.setAttribute('role', 'alert');
+        label.appendChild(error);
         host.appendChild(label);
     }
 }
@@ -974,6 +1088,19 @@ function padButtonBuilderUpdateValidation() {
     const validation = session.dialog.querySelector('[data-bb-validation]');
     const create = session.dialog.querySelector('[data-bb-create]');
     const sampling = session.dialog.querySelector('[data-bb-sampling]');
+    let fieldInvalid = false;
+    session.dialog.querySelectorAll('[data-bb-option]').forEach(input => {
+        const error = session.dialog.querySelector('#' + input.id + '-error');
+        error.textContent = '';
+        input.removeAttribute('aria-invalid');
+        try {
+            padButtonBuilderValidateOptions([input.buttonBuilderField], input.buttonBuilderOptions);
+        } catch (failure) {
+            fieldInvalid = true;
+            error.textContent = failure.message;
+            input.setAttribute('aria-invalid', 'true');
+        }
+    });
     try {
         padButtonBuilderBuild(session);
         sampling.textContent = session.scenario.samplingNote?.(draft) || '';
@@ -984,7 +1111,7 @@ function padButtonBuilderUpdateValidation() {
         sampling.textContent = '';
         sampling.hidden = true;
         validation.textContent = error.message;
-        validation.hidden = false;
+        validation.hidden = fieldInvalid;
         create.disabled = true;
     }
 }
