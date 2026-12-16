@@ -58,8 +58,18 @@ static ActionResult g_dispatch_result = ACTION_COMPLETE;
 static lv_obj_t* g_delete_on_dispatch = nullptr;
 
 static const WidgetType* g_registered_slider = nullptr;
+static bool g_slider_ready_at_registration = false;
 void widget_register(const WidgetType* type) {
-    if (!strcmp(type->name, "slider")) g_registered_slider = type;
+    if (!strcmp(type->name, "slider")) {
+        g_registered_slider = type;
+        g_slider_ready_at_registration = type->createUI && type->onShow &&
+            type->onHide && type->validateConfig && type->cancelInput && type->preview;
+    }
+}
+
+TEST(SliderRegistration, CallbacksAreReadyDuringRegistration) {
+    ASSERT_NE(g_registered_slider, nullptr);
+    EXPECT_TRUE(g_slider_ready_at_registration);
 }
 
 static OptionSelectorConfig g_selector_config{};

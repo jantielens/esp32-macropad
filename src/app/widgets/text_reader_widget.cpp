@@ -523,18 +523,25 @@ void describe(JsonObject& out) {
 
 }
 
-static const WidgetType text_reader_widget_type{
-    "text_reader", text_reader_impl::parse, text_reader_impl::create, nullptr,
-    text_reader_impl::destroy, text_reader_impl::tick, nullptr, true,
+static const WidgetType text_reader_widget_type = [] {
+    WidgetType type{};
+    type.name = "text_reader";
+    type.parseConfig = text_reader_impl::parse;
+    type.createUI = text_reader_impl::create;
+    type.destroyUI = text_reader_impl::destroy;
+    type.tick = text_reader_impl::tick;
+    type.resolveInTick = true;
 #if HAS_MCP
-    text_reader_impl::describe,
-#else
-    nullptr,
+    type.describeSchema = text_reader_impl::describe;
 #endif
-    text_reader_impl::show, text_reader_impl::hide, text_reader_impl::validate,
-    &text_reader_impl::text_reader_preview, text_reader_impl::cancel_runtime, nullptr, nullptr, nullptr,
-    text_reader_impl::resources, nullptr, nullptr, false, nullptr, nullptr, nullptr, false, nullptr
-};
+    type.onShow = text_reader_impl::show;
+    type.onHide = text_reader_impl::hide;
+    type.validateConfig = text_reader_impl::validate;
+    type.preview = &text_reader_impl::text_reader_preview;
+    type.cancelInput = text_reader_impl::cancel_runtime;
+    type.visitResources = text_reader_impl::resources;
+    return type;
+}();
 static struct TextReaderRegistration {
     TextReaderRegistration() { widget_register(&text_reader_widget_type); }
 } text_reader_registration;

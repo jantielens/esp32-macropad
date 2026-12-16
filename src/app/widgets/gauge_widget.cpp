@@ -1409,16 +1409,21 @@ static void gauge_describe(JsonObject& out) {
 }
 #endif
 static const WidgetPreview gauge_preview = {"Gauge", "speed"};
-static const WidgetType gauge_widget_type{
-    "gauge", gauge_parse, gauge_create, gauge_update, gauge_destroy, gauge_tick, nullptr, false,
+static const WidgetType gauge_widget_type = [] {
+    WidgetType type{};
+    type.name = "gauge";
+    type.parseConfig = gauge_parse;
+    type.createUI = gauge_create;
+    type.update = gauge_update;
+    type.destroyUI = gauge_destroy;
+    type.tick = gauge_tick;
 #if HAS_MCP
-    gauge_describe,
-#else
-    nullptr,
+    type.describeSchema = gauge_describe;
 #endif
-    nullptr, nullptr, gauge_validate, &gauge_preview, nullptr,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, nullptr, nullptr, nullptr, false, nullptr
-};
+    type.validateConfig = gauge_validate;
+    type.preview = &gauge_preview;
+    return type;
+}();
 static struct GaugeRegistration {
     GaugeRegistration() { widget_register(&gauge_widget_type); }
 } gauge_registration;

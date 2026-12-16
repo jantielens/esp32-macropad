@@ -143,18 +143,27 @@ void describe(JsonObject& out) {
 const WidgetPreview preview{"State icon", "image"};
 }
 
-static const WidgetType state_icon_widget_type{
-    "state_icon", nullptr, state_icon_widget_impl::create, nullptr, state_icon_widget_impl::destroy,
-    state_icon_widget_impl::tick, nullptr, true,
+static const WidgetType state_icon_widget_type = [] {
+    WidgetType type{};
+    type.name = "state_icon";
+    type.createUI = state_icon_widget_impl::create;
+    type.destroyUI = state_icon_widget_impl::destroy;
+    type.tick = state_icon_widget_impl::tick;
+    type.resolveInTick = true;
 #if HAS_MCP
-    state_icon_widget_impl::describe,
-#else
-    nullptr,
+    type.describeSchema = state_icon_widget_impl::describe;
 #endif
-    nullptr, nullptr, state_icon_validate, &state_icon_widget_impl::preview, nullptr,
-    state_icon_parse, state_icon_retain, state_icon_release, state_icon_visit, nullptr, nullptr, false,
-    state_icon_visit_metadata, state_icon_widget_impl::render_key, state_icon_widget_impl::attach, false, nullptr
-};
+    type.validateConfig = state_icon_validate;
+    type.preview = &state_icon_widget_impl::preview;
+    type.parseOwnedConfig = state_icon_parse;
+    type.retainConfig = state_icon_retain;
+    type.releaseConfig = state_icon_release;
+    type.visitResources = state_icon_visit;
+    type.visitIconMetadata = state_icon_visit_metadata;
+    type.iconRenderKey = state_icon_widget_impl::render_key;
+    type.attachIcons = state_icon_widget_impl::attach;
+    return type;
+}();
 static struct StateIconRegistration {
     StateIconRegistration() { widget_register(&state_icon_widget_type); }
 } state_icon_registration;

@@ -746,20 +746,30 @@ void visit_icon_metadata(JsonObjectConst button, WidgetIconMetadataVisitor visit
 
 } // namespace option_selector_widget_impl
 
-static const WidgetType option_selector_widget_type{
-    "option_selector", nullptr, option_selector_widget_impl::create, nullptr,
-    option_selector_widget_impl::destroy, option_selector_widget_impl::tick, nullptr, true,
+static const WidgetType option_selector_widget_type = [] {
+    WidgetType type{};
+    type.name = "option_selector";
+    type.createUI = option_selector_widget_impl::create;
+    type.destroyUI = option_selector_widget_impl::destroy;
+    type.tick = option_selector_widget_impl::tick;
+    type.resolveInTick = true;
 #if HAS_MCP
-    option_selector_widget_impl::describe,
-#else
-    nullptr,
+    type.describeSchema = option_selector_widget_impl::describe;
 #endif
-    option_selector_widget_impl::show, option_selector_widget_impl::hide, option_selector_widget_impl::validate,
-    &option_selector_widget_impl::preview, option_selector_widget_impl::cancel_input, option_selector_parse_config,
-    option_selector_retain_config, option_selector_release_config, option_selector_visit_resources,
-    nullptr, nullptr, true, option_selector_widget_impl::visit_icon_metadata,
-    pad_option_icon_render_key, nullptr, false, nullptr
-};
+    type.onShow = option_selector_widget_impl::show;
+    type.onHide = option_selector_widget_impl::hide;
+    type.validateConfig = option_selector_widget_impl::validate;
+    type.preview = &option_selector_widget_impl::preview;
+    type.cancelInput = option_selector_widget_impl::cancel_input;
+    type.parseOwnedConfig = option_selector_parse_config;
+    type.retainConfig = option_selector_retain_config;
+    type.releaseConfig = option_selector_release_config;
+    type.visitResources = option_selector_visit_resources;
+    type.collectionBinding = true;
+    type.visitIconMetadata = option_selector_widget_impl::visit_icon_metadata;
+    type.iconRenderKey = pad_option_icon_render_key;
+    return type;
+}();
 static struct OptionSelectorRegistration {
     OptionSelectorRegistration() { widget_register(&option_selector_widget_type); }
 } option_selector_registration;

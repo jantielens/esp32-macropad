@@ -238,82 +238,49 @@ inline void widget_describe_fill_fields(JsonArray fields, bool bar_patterns) {
 // prefix_tick from the given prefix.  stream_fn is passed verbatim
 // (use nullptr when the widget has no data-stream support).
 // ----------------------------------------------------------------------------
+#define REGISTER_WIDGET_IMPL(prefix, stream_fn, resolve_in_tick_flag, describe_fn, show_fn, hide_fn, validate_fn, cancel_fn) \
+    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
+                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
+    static const WidgetType prefix##_widget_type = [] {                        \
+        WidgetType type{};                                                     \
+        type.name = #prefix;                                                   \
+        type.parseConfig = prefix##_parse;                                     \
+        type.createUI = prefix##_create;                                       \
+        type.update = prefix##_update;                                         \
+        type.destroyUI = prefix##_destroy;                                     \
+        type.tick = prefix##_tick;                                             \
+        type.getStreamParams = stream_fn;                                      \
+        type.resolveInTick = resolve_in_tick_flag;                             \
+        type.describeSchema = describe_fn;                                     \
+        type.onShow = show_fn;                                                 \
+        type.onHide = hide_fn;                                                 \
+        type.validateConfig = validate_fn;                                     \
+        type.preview = &prefix##_preview;                                      \
+        type.cancelInput = cancel_fn;                                          \
+        return type;                                                           \
+    }();                                                                       \
+    static struct prefix##AutoReg {                                            \
+        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
+    } _##prefix##_auto_reg
+
 #define REGISTER_WIDGET(prefix, stream_fn, resolve_in_tick_flag)               \
-    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
-                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
-    static const WidgetType prefix##_widget_type = {                           \
-        #prefix, prefix##_parse, prefix##_create, prefix##_update,             \
-        prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
-        nullptr, nullptr, nullptr, nullptr, &prefix##_preview, nullptr,        \
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr, false, nullptr                             \
-    };                                                                         \
-    static struct prefix##AutoReg {                                            \
-        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
-    } _##prefix##_auto_reg
+    REGISTER_WIDGET_IMPL(prefix, stream_fn, resolve_in_tick_flag,              \
+                         nullptr, nullptr, nullptr, nullptr, nullptr)
 
-// Variant that also wires a describeSchema hook (prefix##_describe).
-// When MCP is compiled out there is no manifest consumer, so this collapses to
-// plain REGISTER_WIDGET — the prefix##_describe function (and its string
-// literals) must be guarded with #if HAS_MCP in the widget .cpp so nothing
-// bleeds into non-MCP firmware.
+// Schema functions and their string literals must be guarded by HAS_MCP.
 #if HAS_MCP
-#define REGISTER_WIDGET_SCHEMA(prefix, stream_fn, resolve_in_tick_flag)        \
-    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
-                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
-    static const WidgetType prefix##_widget_type = {                           \
-        #prefix, prefix##_parse, prefix##_create, prefix##_update,             \
-        prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
-        prefix##_describe, nullptr, nullptr, nullptr, &prefix##_preview, nullptr, \
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr, false, nullptr                             \
-    };                                                                         \
-    static struct prefix##AutoReg {                                            \
-        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
-    } _##prefix##_auto_reg
-
-#define REGISTER_WIDGET_SCHEMA_INPUT_LIFECYCLE(prefix, stream_fn, resolve_in_tick_flag, validate_fn, cancel_fn) \
-    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
-                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
-    static const WidgetType prefix##_widget_type = {                           \
-        #prefix, prefix##_parse, prefix##_create, prefix##_update,             \
-        prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
-        prefix##_describe, prefix##_show, prefix##_hide, validate_fn, &prefix##_preview, cancel_fn, \
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr, false, nullptr                             \
-    };                                                                         \
-    static struct prefix##AutoReg {                                            \
-        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
-    } _##prefix##_auto_reg
+#define WIDGET_SCHEMA_HOOK(prefix) prefix##_describe
 #else
+#define WIDGET_SCHEMA_HOOK(prefix) nullptr
+#endif
+
 #define REGISTER_WIDGET_SCHEMA(prefix, stream_fn, resolve_in_tick_flag)        \
-    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
-                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
-    static const WidgetType prefix##_widget_type = {                           \
-        #prefix, prefix##_parse, prefix##_create, prefix##_update,             \
-        prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,     \
-        nullptr, nullptr, nullptr, nullptr, &prefix##_preview, nullptr,        \
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr, false, nullptr                             \
-    };                                                                         \
-    static struct prefix##AutoReg {                                            \
-        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
-    } _##prefix##_auto_reg
+    REGISTER_WIDGET_IMPL(prefix, stream_fn, resolve_in_tick_flag,              \
+                         WIDGET_SCHEMA_HOOK(prefix), nullptr, nullptr, nullptr, nullptr)
 
 #define REGISTER_WIDGET_SCHEMA_INPUT_LIFECYCLE(prefix, stream_fn, resolve_in_tick_flag, validate_fn, cancel_fn) \
-    static_assert(sizeof(#prefix) <= CONFIG_WIDGET_TYPE_MAX_LEN,               \
-                  "Widget identifier exceeds CONFIG_WIDGET_TYPE_MAX_LEN; shorten the prefix"); \
-    static const WidgetType prefix##_widget_type = {                           \
-        #prefix, prefix##_parse, prefix##_create, prefix##_update,             \
-        prefix##_destroy, prefix##_tick, stream_fn, resolve_in_tick_flag,      \
-        nullptr, prefix##_show, prefix##_hide, validate_fn, &prefix##_preview, cancel_fn, \
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false,           \
-        nullptr, nullptr, nullptr, false, nullptr                             \
-    };                                                                         \
-    static struct prefix##AutoReg {                                            \
-        prefix##AutoReg() { widget_register(&prefix##_widget_type); }          \
-    } _##prefix##_auto_reg
-#endif
+    REGISTER_WIDGET_IMPL(prefix, stream_fn, resolve_in_tick_flag,              \
+                         WIDGET_SCHEMA_HOOK(prefix), prefix##_show, prefix##_hide, validate_fn, cancel_fn)
 
 #define REGISTER_WIDGET_SCHEMA_VALIDATED_LIFECYCLE(prefix, stream_fn, resolve_in_tick_flag, validate_fn) \
     REGISTER_WIDGET_SCHEMA_INPUT_LIFECYCLE(prefix, stream_fn, resolve_in_tick_flag, validate_fn, nullptr)
