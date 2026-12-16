@@ -324,8 +324,6 @@ build_board() {
     fi
     echo ""
 
-    EXTRA_FLAGS+=(--build-property "compiler.c.elf.extra_flags=-Wl,--wrap=vApplicationGetIdleTaskMemory")
-
     # Print active compile-time flags for this board (for build logs)
     python3 "$SCRIPT_DIR/tools/compile_flags_report.py" build --board "$board_name"
     echo ""
@@ -335,6 +333,8 @@ build_board() {
 
     local library_flags=(--libraries "$SCRIPT_DIR/libraries")
     if [[ "$(get_chip_type_from_fqbn "$fqbn")" == "esp32p4" ]]; then
+        # The enlarged idle stack addresses the ESP32-P4 CrowPanel overflow.
+        EXTRA_FLAGS+=(--build-property "compiler.c.elf.extra_flags=-Wl,--wrap=vApplicationGetIdleTaskMemory")
         if [[ ! "$P4_LVGL_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
             echo -e "${RED}Error: P4_LVGL_REVISION must be a full commit SHA${NC}"
             return 1
