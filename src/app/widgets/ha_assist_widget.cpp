@@ -17,6 +17,15 @@ constexpr unsigned phase_count = 7;
 constexpr size_t label_max = 64;
 constexpr uint16_t font_size_max = 512;
 constexpr uint8_t icon_pct_min = 10, icon_pct_max = 100;
+enum class IconPosition : uint8_t { Auto, Top, Left };
+constexpr const char* icon_positions[] = {"auto", "top", "left"};
+
+static int icon_position_index(const char* value) {
+    if (!value) return -1;
+    for (unsigned i = 0; i < sizeof(icon_positions) / sizeof(icon_positions[0]); ++i)
+        if (!strcmp(value, icon_positions[i])) return static_cast<int>(i);
+    return -1;
+}
 
 struct Appearance {
     const char* title;
@@ -52,6 +61,7 @@ struct Config {
     HaAssistOptions options;
     uint16_t font_size = 0;
     uint8_t icon_pct = 0;
+    IconPosition icon_position = IconPosition::Auto;
     char labels[phase_count][label_max + 1]{};
 };
 static_assert(sizeof(Config) <= WIDGET_CONFIG_MAX_BYTES);
@@ -319,11 +329,12 @@ static void render(View& view, const HaAssistSnapshot& snapshot, uint32_t now) {
     view.revision = snapshot.revision;
     view.phase = phase;
     view.prefix = prefix;
-    const bool stacked = width < 190;
+    const IconPosition position = view.config ? view.config->icon_position : IconPosition::Auto;
+    const bool stacked = position == IconPosition::Top || (position == IconPosition::Auto && width < 190);
     constexpr int pad = 8, gap = 8, stacked_gap = 3;
     const auto* font = lv_obj_get_style_text_font(view.root, LV_PART_MAIN);
     const int line = LV_MAX(1, font->line_height);
-    const int available = LV_MIN(width - 2 * pad - (!stacked && animated ? gap + line : 0),
+    const int available = LV_MIN(width - 2 * pad - (!stacked && (animated || position == IconPosition::Left) ? gap + line : 0),
                                  height - 2 * pad - (stacked ? stacked_gap + line : 0));
     const int disc = disc_size(view, width, height, available);
     const int inset = animation_inset(disc);
@@ -389,6 +400,8 @@ static void ha_assist_parse(const JsonObject& btn, uint8_t* data) {
     config->font_size = LV_MIN(btn["widget_ha_assist_font_size"] | 0u, font_size_max);
     const unsigned pct = btn["widget_ha_assist_icon_size_pct"] | 0u;
     config->icon_pct = pct ? LV_MAX(icon_pct_min, LV_MIN(pct, icon_pct_max)) : 0;
+    const int position = icon_position_index(btn["widget_ha_assist_icon_position"] | "auto");
+    config->icon_position = position < 0 ? IconPosition::Auto : static_cast<IconPosition>(position);
     for (unsigned i = 0; i < phase_count; ++i)
         strlcpy(config->labels[i], btn[label_keys[i]] | "", sizeof(config->labels[i]));
 }
@@ -437,6 +450,10 @@ static const char* ha_assist_validate(JsonObjectConst btn) {
     if (!icon.isNull() && (!icon.is<unsigned>() ||
         (icon.as<unsigned>() && (icon.as<unsigned>() < icon_pct_min || icon.as<unsigned>() > icon_pct_max))))
         return "HA Assist icon size must be 0 or 10 to 100";
+    if (btn.containsKey("widget_ha_assist_icon_position") &&
+        (!btn["widget_ha_assist_icon_position"].is<const char*>() ||
+         icon_position_index(btn["widget_ha_assist_icon_position"].as<const char*>()) < 0))
+        return "HA Assist icon position must be auto, top, or left";
     for (const auto* key : {"actions", "lp_actions"})
         if (btn[key].size()) return "HA Assist does not support button actions";
     return nullptr;
@@ -467,6 +484,13 @@ static void ha_assist_describe(JsonObject& out) {
         "Text size in px; 0 inherits the button font. Bitmap fonts snap to the nearest size.");
     add_integer("widget_ha_assist_icon_size_pct", 0, ha_assist_view::icon_pct_max,
         "Icon diameter as a percentage of the shorter button side, 10-100; 0 is automatic.");
+    JsonObject position = fields.createNestedObject();
+    position["name"] = "widget_ha_assist_icon_position";
+    position["type"] = "string";
+    position["default"] = "auto";
+    JsonArray positions = position.createNestedArray("enum");
+    for (const char* value : ha_assist_view::icon_positions) positions.add(value);
+    position["description"] = "Icon above or left of the text; auto selects by button width.";
     for (unsigned i = 0; i < ha_assist_view::phase_count; ++i) {
         JsonObject field = fields.createNestedObject();
         field["name"] = ha_assist_view::label_keys[i];

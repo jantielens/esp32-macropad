@@ -91,7 +91,7 @@ try {
 
     const controls = new Map();
     const assistLabels = ['idle', 'connecting', 'listening', 'thinking', 'answering', 'reply', 'error'];
-    for (const id of ['listen-sound', 'thinking-sound', 'speak', 'speak-help', 'font-size', 'icon-size',
+    for (const id of ['listen-sound', 'thinking-sound', 'speak', 'speak-help', 'font-size', 'icon-size', 'icon-position',
                       ...assistLabels.map(name => 'label-' + name)])
         controls.set('pad-edit-ha-assist-' + id, {id: 'pad-edit-ha-assist-' + id, checked: false, value: '', disabled: false});
     const lcd4bInfo = {has_audio: true, has_sound_player: true, widget_catalog: [{type: 'ha_assist'}]};
@@ -113,19 +113,25 @@ try {
     vm.runInContext('padWidgetEditorsLoad({widget_type: "ha_assist"})', editorContext);
     assert.equal(controls.get('pad-edit-ha-assist-speak').checked, false);
     assert.equal(controls.get('pad-edit-ha-assist-listen-sound').checked, true);
+    assert.equal(controls.get('pad-edit-ha-assist-icon-position').value, 'auto');
     vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_popup: false,
-            widget_ha_assist_font_size: 24, widget_ha_assist_label_idle: "Ask me"});
+            widget_ha_assist_font_size: 24, widget_ha_assist_icon_position: "left", widget_ha_assist_label_idle: "Ask me"});
         var styledAssist = {};
         padWidgetEditorBuild(styledAssist, padWidgetEditor("ha_assist"));`, editorContext);
     assert.equal(editorContext.styledAssist.widget_ha_assist_popup, undefined);
     assert.equal(editorContext.styledAssist.widget_ha_assist_font_size, 24);
     assert.equal(editorContext.styledAssist.widget_ha_assist_icon_size_pct, 0);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_icon_position, 'left');
     assert.equal(editorContext.styledAssist.widget_ha_assist_label_idle, 'Ask me');
     assert.equal(editorContext.styledAssist.widget_ha_assist_label_reply, undefined);
     controls.get('pad-edit-ha-assist-icon-size').value = '5';
     assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
         error => error.fieldIds[0] === 'pad-edit-ha-assist-icon-size');
     controls.get('pad-edit-ha-assist-icon-size').value = '0';
+    controls.get('pad-edit-ha-assist-icon-position').value = 'right';
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-icon-position');
+    controls.get('pad-edit-ha-assist-icon-position').value = 'top';
     controls.get('pad-edit-ha-assist-label-error').value = 'é'.repeat(33);
     assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
         error => error.fieldIds[0] === 'pad-edit-ha-assist-label-error');

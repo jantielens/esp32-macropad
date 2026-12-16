@@ -111,6 +111,11 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     btn["widget_ha_assist_icon_size_pct"] = 5;
     EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
     btn["widget_ha_assist_icon_size_pct"] = 60;
+    btn["widget_ha_assist_icon_position"] = "right";
+    EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
+    btn["widget_ha_assist_icon_position"] = true;
+    EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
+    btn["widget_ha_assist_icon_position"] = "top";
     btn["widget_ha_assist_label_idle"] = std::string(65, 'x');
     EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
     btn["widget_ha_assist_label_idle"] = "Ask the house";
@@ -118,10 +123,51 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     const Config config = parse(btn);
     EXPECT_EQ(config.font_size, 28);
     EXPECT_EQ(config.icon_pct, 60);
+    EXPECT_EQ(config.icon_position, IconPosition::Top);
     EXPECT_STREQ(config.labels[0], "Ask the house");
     EXPECT_STREQ(config.labels[1], "");
     btn["lp_actions"].to<JsonArray>().add("not supported");
     EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
+}
+
+TEST_F(HaAssistView, IconPositionOverridesAutomaticLayout) {
+    JsonDocument doc;
+    auto btn = doc.to<JsonObject>();
+    btn["widget_ha_assist_icon_size_pct"] = 100;
+    HaAssistSnapshot state;
+    state.phase = Phase::Listening;
+
+    auto check = [&](const char* position, int width, bool stacked) {
+        if (position) btn["widget_ha_assist_icon_position"] = position;
+        else btn.remove("widget_ha_assist_icon_position");
+        ASSERT_EQ(registered_widget->validateConfig(btn), nullptr);
+        const Config config = parse(btn);
+        View view{};
+        create(view, panel(0, 0, width, 115), &config);
+        lv_obj_update_layout(lv_screen_active());
+        render(view, state, 1000);
+        render(view, state, 2570);
+        lv_obj_update_layout(lv_screen_active());
+        lv_area_t root, icon, title;
+        lv_obj_get_coords(view.root, &root);
+        lv_obj_get_coords(animated ? view.disc.ripples[0] : view.disc.fill, &icon);
+        lv_obj_get_coords(view.title, &title);
+        EXPECT_FALSE(lv_obj_has_flag(view.title, LV_OBJ_FLAG_HIDDEN));
+        EXPECT_GE(icon.x1, root.x1);
+        EXPECT_GE(icon.y1, root.y1);
+        EXPECT_LE(icon.x2, root.x2);
+        EXPECT_LE(icon.y2, root.y2);
+        EXPECT_LE(title.x2, root.x2);
+        EXPECT_LE(title.y2, root.y2);
+        if (stacked) EXPECT_LT(icon.y2, title.y1);
+        else EXPECT_LT(icon.x2, title.x1);
+        lv_obj_delete(view.root);
+    };
+
+    check(nullptr, 189, true);
+    check(nullptr, 190, false);
+    check("top", 300, true);
+    check("left", 132, false);
 }
 
 TEST_F(HaAssistView, CustomLabelsIconSizeAndWrapping) {

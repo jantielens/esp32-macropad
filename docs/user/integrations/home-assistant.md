@@ -199,8 +199,10 @@ For the stock widget, **Text size (px)** accepts `0` to `512` and defaults to
 size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
 `0` for automatic sizing; `10` to `100` scales the icon disc against the
 button's shorter side. The widget caps the size as needed to leave room for
-animations and status text. **Status labels** customize idle
-(`Ask Home Assistant`), connecting (`Connecting...`), listening
+animations and status text. **Icon position** places the icon at the top or
+left of the text. The default, **Automatic**, places it at the top on buttons
+narrower than 190 pixels and to the left on wider buttons. **Status labels**
+customize idle (`Ask Home Assistant`), connecting (`Connecting...`), listening
 (`Listening...`), thinking (`Thinking...`), answering (`Answering...`),
 reply (`Reply`), and error (`Couldn't help`) text. Leave a field empty to use
 its default. Each label accepts up to 64 UTF-8 bytes.

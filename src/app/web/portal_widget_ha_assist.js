@@ -27,6 +27,7 @@
             { id: prefix + 'speak', key: 'widget_ha_assist_speak', kind: 'checkbox', default: false },
             { id: prefix + 'font-size', key: 'widget_ha_assist_font_size', kind: 'number', default: 0 },
             { id: prefix + 'icon-size', key: 'widget_ha_assist_icon_size_pct', kind: 'number', default: 0 },
+            { id: prefix + 'icon-position', key: 'widget_ha_assist_icon_position', kind: 'text', default: 'auto' },
             ...labels.map(([name]) => ({
                 id: prefix + 'label-' + name, key: 'widget_ha_assist_label_' + name, kind: 'text', default: ''
             }))
@@ -39,6 +40,8 @@
             const icon = button.widget_ha_assist_icon_size_pct;
             if (!Number.isInteger(icon) || icon < 0 || icon > 100 || (icon > 0 && icon < 10))
                 fail('icon-size', 'Icon size must be 0 or a whole number from 10 to 100');
+            if (!['auto', 'top', 'left'].includes(button.widget_ha_assist_icon_position))
+                fail('icon-position', 'Choose Automatic, Top, or Left');
             labels.forEach(([name]) => {
                 const value = button['widget_ha_assist_label_' + name];
                 if (value !== undefined && new TextEncoder().encode(value).length > 64)
