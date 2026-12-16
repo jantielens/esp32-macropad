@@ -135,13 +135,13 @@ An empty URL disables direct HA access.
 > REST actions and history retain their existing HTTPS behavior (server
 > certificates are not verified). Do not expose this path as an internet endpoint.
 
-## Talk to Home Assistant Assist
+## Home Assistant Voice Assistant
 
-The **HA Assist** widget sends a spoken request to your Home Assistant
-Assist pipeline and shows the transcript and reply. It does not need MQTT
-and does not support wake words, satellite timers, or room context.
+The **Home Assistant Voice Assistant** widget sends a spoken request to your
+Home Assistant Assist pipeline and shows the transcript and reply. It does not
+need MQTT and does not support wake words, satellite timers, or room context.
 
-HA Assist is included in the
+The Home Assistant Voice Assistant is included in the
 [standard and SD-primary LCD4B firmware](../../../src/boards/esp32-p4-lcd4b/README.md#firmware-support-and-storage).
 For other boards, a custom build can enable [`HAS_HA_ASSIST`](../../compile-time-flags.md)
 if the board has a touch display, PSRAM, microphone input, and HA Live support.
@@ -156,9 +156,9 @@ Sound output is optional.
    in Home Assistant. Test that the pipeline can answer a spoken request.
 2. [Configure direct HA access](#configure-direct-ha-access) with the local
    HTTP URL and token, then select **Save**.
-3. In **Pads > Pad Editor**, choose **HA Assist** in a button's **Content**.
-   The listening and thinking cues are on by default. **Speak replies** is off
-   by default. Select **Save Pad**.
+3. In **Pads > Pad Editor**, choose **Home Assistant Voice Assistant** in a
+   button's **Content**. The listening and thinking cues are on by default.
+   **Speak replies** is off by default. Select **Save Pad**.
 4. Tap the widget and wait for **Listening** before speaking. Pause at the
    end of your request so Home Assistant can detect that you have finished.
 
@@ -170,11 +170,11 @@ after the last successful turn.
 
 ### Customize an Assist control
 
-The HA Assist widget is the ready-made tap-to-talk control. For a custom layout,
-use the Assist bindings in button labels or other binding-enabled fields. Add
-them with the [binding editor](../pads/bindings.md), then use the
-[button action editor](../pads/editing.md) to place HA Assist actions on
-separate buttons:
+The Home Assistant Voice Assistant widget is the ready-made tap-to-talk control.
+For a custom layout, use the Assist bindings in button labels or other
+binding-enabled fields. Add them with the [binding editor](../pads/bindings.md), then use the
+[button action editor](../pads/editing.md) to place Home Assistant Voice
+Assistant actions on separate buttons:
 
 * `[assist:phase]` returns `idle`, `connecting`, `listening`, `thinking`,
   `answering`, `reply`, or `error`.
@@ -186,23 +186,24 @@ separate buttons:
   error message. Use a Text reader for full long replies. Text values are empty
   when unavailable and remain available for the widget's 20-second result period.
 
-Use the **HA Assist** actions on separate buttons to create controls for
-**Start conversation**, **Cancel conversation**, or **Start or cancel
-conversation**. The toggle operation matches the widget's tap behavior.
-Starting while a conversation is active does not restart it. Cancelling
-abandons the current turn but cannot undo an action Home Assistant already
-performed. Each start/toggle action can independently enable spoken replies
-and the listening and thinking cues.
+Use the **Home Assistant Voice Assistant** actions on separate buttons to
+create controls for **Start conversation**, **Cancel conversation**, or
+**Start or cancel conversation**. The toggle operation matches the widget's
+tap behavior. Starting while a conversation is active does not restart it.
+Cancelling abandons the current turn but cannot undo an action Home Assistant
+already performed. Each start/toggle action can independently enable spoken
+replies and the listening and thinking cues.
 
 For the stock widget, **Text size (px)** accepts `0` to `512` and defaults to
 `0`, which inherits the button's font. Bitmap fonts use the nearest available
 size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
 `0` for automatic sizing; `10` to `100` scales the icon disc against the
 button's shorter side. The widget caps the size as needed to leave room for
-animations and status text. **Status labels** customize idle (`HA Assist`), connecting
-(`Connecting...`), listening (`Listening...`), thinking (`Thinking...`),
-answering (`Answering...`), reply (`Reply`), and error (`Couldn't help`) text.
-Leave a field empty to use its default. Each label accepts up to 64 UTF-8 bytes.
+animations and status text. **Status labels** customize idle
+(`Ask Home Assistant`), connecting (`Connecting...`), listening
+(`Listening...`), thinking (`Thinking...`), answering (`Answering...`),
+reply (`Reply`), and error (`Couldn't help`) text. Leave a field empty to use
+its default. Each label accepts up to 64 UTF-8 bytes.
 
 Treat transcript and reply text as private. If you use either binding in an
 outgoing action, that action may send the conversation text to another service.

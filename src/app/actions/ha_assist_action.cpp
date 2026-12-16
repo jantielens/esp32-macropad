@@ -70,9 +70,9 @@ const ActionOperationDef kHaAssistOperations[] = {
 
 bool ha_assist_action_available() { return true; }
 void describe_ha_assist(JsonObject& action) {
-    action["group"] = "Connectivity";
-    action["label"] = "HA Assist";
-    action["note"] = "Talk to Home Assistant Assist. Starting while a conversation runs does nothing.";
+    action["group"] = "Home Assistant Voice Assistant";
+    action["label"] = "Home Assistant Voice Assistant";
+    action["note"] = "Talk to your Home Assistant Assist pipeline. Starting while a conversation runs does nothing.";
 }
 DEFINE_AND_REGISTER_ACTION_TYPE(kHaAssistActionType, ACTION_TYPE_HA_ASSIST, describe_ha_assist,
     ha_assist_action_available, ACTION_EXECUTION_SYNC, true, false, kHaAssistOperations,

@@ -216,7 +216,7 @@ TEST_F(HaAssistView, ShowsPreparingConversationAndFailure) {
         }
     };
     show(Phase::Idle, 1, "idle");
-    EXPECT_STREQ(lv_label_get_text(small.title), "HA Assist");
+    EXPECT_STREQ(lv_label_get_text(small.title), "Ask Home Assistant");
     show(Phase::Preparing, 2, "preparing");
     EXPECT_STREQ(lv_label_get_text(large.title), "Connecting...");
     show(Phase::Listening, 1000, "listening-0");

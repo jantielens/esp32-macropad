@@ -1,7 +1,7 @@
 (() => {
     const prefix = 'pad-edit-ha-assist-';
     const labels = [
-        ['idle', 'HA Assist'], ['connecting', 'Connecting...'], ['listening', 'Listening...'],
+        ['idle', 'Ask Home Assistant'], ['connecting', 'Connecting...'], ['listening', 'Listening...'],
         ['thinking', 'Thinking...'], ['answering', 'Answering...'], ['reply', 'Reply'], ['error', "Couldn't help"]
     ];
     const fail = (name, message) => {

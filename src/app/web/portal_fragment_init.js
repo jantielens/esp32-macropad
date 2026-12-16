@@ -934,7 +934,7 @@ window.init_ha_discovery_fragment = function () {
     // @portal-if HAS_HA_ASSIST
     var assistHelp = document.createElement('p');
     assistHelp.className = 'text-muted small';
-    assistHelp.textContent = 'The HA Assist widget also uses this URL and token. It requires local HTTP and sends microphone audio and conversation text in plaintext. Use it only on a trusted local network.';
+    assistHelp.textContent = 'The Home Assistant Voice Assistant widget also uses this URL and token. It requires local HTTP and sends microphone audio and conversation text in plaintext. Use it only on a trusted local network.';
     document.getElementById('ha_url').closest('.mb-3').appendChild(assistHelp);
     // @portal-endif
     // @portal-if HAS_HA_LIVE

@@ -26,7 +26,7 @@ struct Appearance {
 };
 
 constexpr Appearance appearances[] = {
-    {"HA Assist", nullptr, 0xcee6ff, 0x183758},
+    {"Ask Home Assistant", nullptr, 0xcee6ff, 0x183758},
     {"Connecting...", LV_SYMBOL_REFRESH, 0xcee6ff, 0x183758},
     {"Listening...", nullptr, 0x176ddd, 0xffffff},
     {"Thinking...", "...", 0xffc861, 0x382300},
@@ -474,12 +474,12 @@ static void ha_assist_describe(JsonObject& out) {
         field["max_length"] = ha_assist_view::label_max;
         field["default"] = ha_assist_view::appearances[i].title;
     }
-    out["note"] = "Tap to talk to Home Assistant Assist. Button actions are not supported. "
-        "Use [assist:...] bindings and ha_assist actions to build a custom UI.";
+    out["note"] = "Tap to talk to your Home Assistant Assist pipeline. Button actions are not supported. "
+        "Use [assist:...] bindings and Home Assistant Voice Assistant actions to build a custom UI.";
 }
 #endif
 
-static const WidgetPreview ha_assist_preview = {"HA Assist", "mic"};
+static const WidgetPreview ha_assist_preview = {"Home Assistant Voice Assistant", "mic"};
 static const WidgetType ha_assist_widget_type = [] {
     WidgetType value{};
     value.name = "ha_assist";
