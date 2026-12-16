@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-15
+ms.date: 2026-12-16
 ms.topic: reference
 ---
 
@@ -13,6 +13,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.54.0] - 2026-12-16
+
+### Added
+
+* Add a tap-to-talk Home Assistant Assist widget, enabled by default on the
+  standard and SD-primary LCD4B firmware. See the transcript and reply inline,
+  customize status labels and icon and text sizes, and optionally play MP3
+  replies on supported hardware.
+* Add `[assist:...]` bindings and Start, Cancel, and Toggle actions so custom
+  pad controls can share the same Assist conversation.
+  See the [Home Assistant Assist guide](docs/user/integrations/home-assistant.md#talk-to-home-assistant-assist).
 
 ## [1.53.0] - 2026-12-15
 

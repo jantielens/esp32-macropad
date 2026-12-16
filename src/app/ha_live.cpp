@@ -2,6 +2,7 @@
 #if HAS_HA_LIVE
 
 #include "ha_live_state.h"
+#include "ha_http_origin.h"
 #include "ha_lookup.h"
 #include "binding_template.h"
 #include "binding_sources.h"
@@ -94,38 +95,13 @@ bool ha_live_valid_entity(const char* entity) {
     return true;
 }
 
-static const char* parse_url(const char* url, char* host, uint16_t& port) {
-    if (strncmp(url, "http://", 7)) return "Live HA requires local HTTP; HTTPS is not downgraded";
-    if (strlen(url) >= CONFIG_HA_URL_MAX_LEN) return "HA URL too long";
-    strlcpy(host, url + 7, CONFIG_HA_URL_MAX_LEN);
-    size_t length = strlen(host);
-    if (length && host[length - 1] == '/') host[length - 1] = '\0';
-    uint32_t value = 80;
-    if (char* colon = strchr(host, ':')) {
-        *colon++ = '\0';
-        value = 0;
-        if (!*colon) return "Empty HA port";
-        for (const char* p = colon; *p; ++p) {
-            if (*p < '0' || *p > '9' || value > 6553) return "Invalid HA port";
-            value = value * 10 + unsigned(*p - '0');
-        }
-    }
-    if (!host[0] || !value || value > 65535) return "Invalid HA host/port";
-    for (const char* p = host; *p; ++p)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-              (*p >= '0' && *p <= '9') || *p == '-' || *p == '.'))
-            return "Use a hostname/IPv4 URL without path, credentials or query";
-    port = uint16_t(value);
-    return nullptr;
-}
-
 void ha_live_configure(const char* url, const char* token) {
     if (!g_ready.load(std::memory_order_acquire)) return;
     ha_lookup_configure(url, token);
     char host[CONFIG_HA_URL_MAX_LEN] = {};
     uint16_t port = 80;
     const bool configured = url && url[0] && token && token[0];
-    const char* error = configured ? parse_url(url, host, port) : nullptr;
+    const char* error = configured ? ha_parse_http_origin(url, host, port) : nullptr;
     if (configured && strlen(token) >= CONFIG_HA_TOKEN_MAX_LEN) error = "HA token too long";
     {
         HaLock lock;

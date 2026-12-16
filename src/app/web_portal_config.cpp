@@ -40,6 +40,7 @@
 #include "web_portal_json.h"
 #include "web_mcp.h"
 #include "ha_live.h"
+#include "ha_assist.h"
 #if HAS_EXTERNAL_DATA
 #include "external_data.h"
 #include "pad_config.h"
@@ -1287,6 +1288,10 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 #if HAS_HA_LIVE
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
 						ha_live_configure(current_config->ha_url, current_config->ha_token);
+#endif
+#if HAS_HA_ASSIST
+				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
+						ha_assist_configure(current_config->ha_url, current_config->ha_token);
 #endif
 #if HAS_HA_HISTORY
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))

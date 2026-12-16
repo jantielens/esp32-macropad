@@ -22,6 +22,7 @@
 #include "music_binding.h"
 #include "mqtt_binding.h"
 #include "ha_binding.h"
+#include "ha_assist_binding.h"
 #include "net_binding.h"
 #include "pad_binding.h"
 #include "time_binding.h"
@@ -64,6 +65,9 @@ void binding_builtin_schemes_init() {
     alarm_binding_init();
 #endif
     music_binding_init();
+#if HAS_HA_ASSIST
+    ha_assist_binding_init();
+#endif
 #if HAS_AUDIO_INPUT && HAS_DISPLAY
     audio_input_binding_init();
 #endif

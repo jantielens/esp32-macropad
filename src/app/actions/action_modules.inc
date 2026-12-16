@@ -20,6 +20,9 @@
 #include "mqtt_action.cpp"
 #include "bthome_action.cpp"
 #include "ha_service_action.cpp"
+#if HAS_HA_ASSIST
+#include "ha_assist_action.cpp"
+#endif
 #include "sound_alert_action.cpp"
 #include "notify_action.cpp"
 #include "confirm_action.cpp"

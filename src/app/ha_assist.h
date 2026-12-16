@@ -1,0 +1,52 @@
+#pragma once
+
+#include "board_config.h"
+
+#if HAS_HA_ASSIST
+#include <stdint.h>
+
+enum class HaAssistPhase : uint8_t {
+    Idle, Preparing, Listening, Thinking, Answering, Complete, Error
+};
+
+struct HaAssistOptions {
+    bool listen_sound = true;
+    bool thinking_sound = true;
+    bool speak = false;
+};
+
+struct HaAssistSnapshot {
+    uint32_t session = 0;
+    uint32_t revision = 0;
+    uint32_t completed_at = 0;
+    uint32_t playback_started_at = 0;
+    HaAssistPhase phase = HaAssistPhase::Idle;
+    bool awaiting_speech = false;
+    bool playing = false;
+    bool transcript_truncated = false;
+    bool response_truncated = false;
+    HaAssistOptions options;
+    char transcript[1025]{};
+    char response[1025]{};
+    char message[128]{};
+};
+
+// Finished results stay visible for this long, then the service returns to Idle.
+constexpr uint32_t HA_ASSIST_RESULT_RETENTION_MS = 20000;
+
+constexpr bool ha_assist_active(HaAssistPhase phase) {
+    return phase >= HaAssistPhase::Preparing && phase <= HaAssistPhase::Answering;
+}
+
+void ha_assist_configure(const char* url, const char* token);
+void ha_assist_service_loop();
+bool ha_assist_start(HaAssistOptions options);
+void ha_assist_cancel();
+bool ha_assist_is_active();
+// Cancels an active session, otherwise starts one. Returns false when a start is refused.
+bool ha_assist_toggle(HaAssistOptions options);
+void ha_assist_snapshot(HaAssistSnapshot& out);
+// LVGL task only: refresh once per display loop, then share with widgets and bindings.
+void ha_assist_display_refresh();
+const HaAssistSnapshot& ha_assist_display_state();
+#endif

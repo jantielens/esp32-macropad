@@ -135,6 +135,93 @@ An empty URL disables direct HA access.
 > REST actions and history retain their existing HTTPS behavior (server
 > certificates are not verified). Do not expose this path as an internet endpoint.
 
+## Talk to Home Assistant Assist
+
+The **HA Assist** widget sends a spoken request to your Home Assistant
+Assist pipeline and shows the transcript and reply. It does not need MQTT
+and does not support wake words, satellite timers, or room context.
+
+HA Assist is included in the
+[standard and SD-primary LCD4B firmware](../../../src/boards/esp32-p4-lcd4b/README.md#firmware-support-and-storage).
+For other boards, a custom build can enable [`HAS_HA_ASSIST`](../../compile-time-flags.md)
+if the board has a touch display, PSRAM, microphone input, and HA Live support.
+Sound output is optional.
+
+> [!WARNING]
+> Use this widget only on a trusted local network. The HA token,
+> microphone audio, and conversation text travel in plaintext.
+> The widget accepts local HTTP only and never downgrades HTTPS.
+
+1. Set up an Assist pipeline with speech-to-text and a conversation agent
+   in Home Assistant. Test that the pipeline can answer a spoken request.
+2. [Configure direct HA access](#configure-direct-ha-access) with the local
+   HTTP URL and token, then select **Save**.
+3. In **Pads > Pad Editor**, choose **HA Assist** in a button's **Content**.
+   The listening and thinking cues are on by default. **Speak replies** is off
+   by default. Select **Save Pad**.
+4. Tap the widget and wait for **Listening** before speaking. Pause at the
+   end of your request so Home Assistant can detect that you have finished.
+
+Tap the widget again while a session is active to cancel. Cancel does not undo
+an action that Home Assistant already performed. You can leave the originating
+pad without ending the conversation. The widget keeps the result for 20 seconds.
+Assist widgets share one conversation, with context for up to five minutes
+after the last successful turn.
+
+### Customize an Assist control
+
+The HA Assist widget is the ready-made tap-to-talk control. For a custom layout,
+use the Assist bindings in button labels or other binding-enabled fields. Add
+them with the [binding editor](../pads/bindings.md), then use the
+[button action editor](../pads/editing.md) to place HA Assist actions on
+separate buttons:
+
+* `[assist:phase]` returns `idle`, `connecting`, `listening`, `thinking`,
+  `answering`, `reply`, or `error`.
+* `[assist:active]` returns `true` while Assist is connecting, listening,
+  thinking, or answering. `[assist:speaking]` returns `true` while a spoken
+  reply is playing. These values are the text `true` or `false`.
+* `[assist:transcript]` shows the recognized request,
+  `[assist:reply]` shows the response, and `[assist:message]` shows a busy or
+  error message. Use a Text reader for full long replies. Text values are empty
+  when unavailable and remain available for the widget's 20-second result period.
+
+Use the **HA Assist** actions on separate buttons to create controls for
+**Start conversation**, **Cancel conversation**, or **Start or cancel
+conversation**. The toggle operation matches the widget's tap behavior.
+Starting while a conversation is active does not restart it. Cancelling
+abandons the current turn but cannot undo an action Home Assistant already
+performed. Each start/toggle action can independently enable spoken replies
+and the listening and thinking cues.
+
+For the stock widget, **Text size (px)** accepts `0` to `512` and defaults to
+`0`, which inherits the button's font. Bitmap fonts use the nearest available
+size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
+`0` for automatic sizing; `10` to `100` scales the icon disc against the
+button's shorter side. The widget caps the size as needed to leave room for
+animations and status text. **Status labels** customize idle (`HA Assist`), connecting
+(`Connecting...`), listening (`Listening...`), thinking (`Thinking...`),
+answering (`Answering...`), reply (`Reply`), and error (`Couldn't help`) text.
+Leave a field empty to use its default. Each label accepts up to 64 UTF-8 bytes.
+
+Treat transcript and reply text as private. If you use either binding in an
+outgoing action, that action may send the conversation text to another service.
+
+Assist needs exclusive use of the microphone. Stop any recording or live
+microphone stream before retrying if it is busy. If Music is playing, Assist
+pauses it and does not resume it automatically. On tone-only devices, the
+widget still shows the reply and can play the listening and thinking cues.
+For spoken replies, select a TTS provider that returns MP3, enable
+**Speak replies**, and use a device with MP3 playback. Playback starts after
+the full download (up to 1 MiB) from the configured HA origin. Unavailable
+speech leaves the text reply intact. If the request fails, check the URL,
+token, and the pipeline's speech-to-text configuration, then start a new
+session.
+
+The visual design follows the
+[Tessera Voice Assist plugin](https://github.com/MaxGramser/tessera-plugins/tree/83952baaee92dc5d828d866fb8577b7f3e93c653/plugins/voice_assist)
+by Max Gramser (MIT), using this project's own rendering and audio.
+
 ## Display live entity state
 
 On firmware with live HA support, **Connectivity > Home Assistant** shows a

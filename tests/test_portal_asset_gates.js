@@ -53,6 +53,7 @@ try {
             'voice_notes_processing.cpp', 'voice_notes_transcription_request.cpp',
             'voice_notes_enrichment.cpp', 'voice_notes_enrichment_request.cpp']],
         ['HAS_AUTO_SHUTDOWN', ['auto_shutdown.cpp']],
+        ['HAS_HA_ASSIST', ['ha_assist.cpp', 'ha_assist_pipeline.cpp', 'widgets/ha_assist_widget.cpp']],
         ['HAS_AUDIO_INPUT', ['audio_input.cpp', 'web_portal_live_microphone.cpp']]
     ]) {
         for (const module of modules) {
@@ -88,23 +89,78 @@ try {
     assert.equal(modules.length, new Set(modules).size, 'Shared widget modules must execute once');
     assert.equal(modules.length, new Set(widgets.map(widget => widget.portal.js)).size);
 
+    const controls = new Map();
+    const assistLabels = ['idle', 'connecting', 'listening', 'thinking', 'answering', 'reply', 'error'];
+    for (const id of ['listen-sound', 'thinking-sound', 'speak', 'speak-help', 'font-size', 'icon-size',
+                      ...assistLabels.map(name => 'label-' + name)])
+        controls.set('pad-edit-ha-assist-' + id, {id: 'pad-edit-ha-assist-' + id, checked: false, value: '', disabled: false});
+    const lcd4bInfo = {has_audio: true, has_sound_player: true, widget_catalog: [{type: 'ha_assist'}]};
+    const stickyInfo = {...lcd4bInfo, has_sound_player: false};
+    const editorContext = vm.createContext({
+        document: {getElementById: id => controls.get(id)},
+        deviceInfoCache: lcd4bInfo,
+        TextEncoder
+    });
+    for (const file of ['portal_widget_editor.js', 'portal_widget_ha_assist.js'])
+        vm.runInContext(fs.readFileSync(path.join(root, 'src/app/web', file), 'utf8'), editorContext);
+    const assistEditor = vm.runInContext('padWidgetEditor("ha_assist")', editorContext);
+    assert.equal(assistEditor.available(lcd4bInfo), true);
+    assert.equal(assistEditor.available({...lcd4bInfo, widget_catalog: []}), false);
+    assert.equal(assistEditor.actions.tap, false);
+    assert.equal(assistEditor.actions.longPress, false);
+    // Generic disclosure groups are not needed to exercise loading/saving the controls.
+    assistEditor.groups = [];
+    vm.runInContext('padWidgetEditorsLoad({widget_type: "ha_assist"})', editorContext);
+    assert.equal(controls.get('pad-edit-ha-assist-speak').checked, false);
+    assert.equal(controls.get('pad-edit-ha-assist-listen-sound').checked, true);
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_popup: false,
+            widget_ha_assist_font_size: 24, widget_ha_assist_label_idle: "Ask me"});
+        var styledAssist = {};
+        padWidgetEditorBuild(styledAssist, padWidgetEditor("ha_assist"));`, editorContext);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_popup, undefined);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_font_size, 24);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_icon_size_pct, 0);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_label_idle, 'Ask me');
+    assert.equal(editorContext.styledAssist.widget_ha_assist_label_reply, undefined);
+    controls.get('pad-edit-ha-assist-icon-size').value = '5';
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-icon-size');
+    controls.get('pad-edit-ha-assist-icon-size').value = '0';
+    controls.get('pad-edit-ha-assist-label-error').value = 'é'.repeat(33);
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-label-error');
+    controls.get('pad-edit-ha-assist-label-error').value = '';
+    editorContext.deviceInfoCache = stickyInfo;
+    assistEditor.init();
+    const speechControl = controls.get('pad-edit-ha-assist-speak');
+    assert.equal(speechControl.disabled, true);
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_speak: true});
+        var savedAssist = {};
+        padWidgetEditorBuild(savedAssist, padWidgetEditor("ha_assist"));`, editorContext);
+    assert.equal(editorContext.savedAssist.widget_ha_assist_speak, true);
+
     const profiles = [
         ['esp32c3-withsensors', 'ESP32C3', false],
         ['esp32c3-withsensors', 'ESP32C3', false, ['HAS_BUTTON=1', 'HAS_MQTT=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_ASSIST=0']],
+        ['esp32-p4-lcd4b-sd', 'ESP32P4', true],
+        ['esp32-p4-lcd4b-voice', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_PROGRESS_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_STATE_ICON_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_FACE_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_EXTERNAL_DATA=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_BLE=0', 'HAS_BLE_HID=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MICROPHONE_STREAMING=0']],
-        ['esp32-p4-lcd4b', 'ESP32P4', false],
-        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_MQTT=0', 'HAS_HA_LIVE=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_ASSIST=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_ASSIST=0', 'HAS_MQTT=0', 'HAS_HA_LIVE=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MQTT=0', 'HAS_HA_LIVE=1']],
-        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_ASSIST=0', 'HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
         ['reterminal-e1003-frame', 'ESP32S3', true],
         ['reterminal-sticky-interactive', 'ESP32S3', true],
+        ['reterminal-sticky-interactive', 'ESP32S3', true, ['HAS_HA_ASSIST=1']],
         ['reterminal-sticky-interactive-sd', 'ESP32S3', true],
+        ['reterminal-sticky-interactive-sd', 'ESP32S3', true, ['HAS_HA_ASSIST=1']],
         ['m5stack-stopwatch', 'ESP32S3', true],
         ['jc3248w535', 'ESP32S3', true],
         ['jc4880p433-shutter', 'ESP32P4', true],
@@ -183,6 +239,13 @@ try {
         const stateEnabled = conditions['HAS_DISPLAY && HAS_STATE_ICON_WIDGET'];
         assert.equal(pad.includes('id="pad-edit-state-icon-section"'), stateEnabled, board + '/state icon editor');
         assert.equal(js.includes('PAD_STATE_ICON_MAX_MAPPINGS'), stateEnabled, board + '/state icon script');
+        const assistEnabled = overrides.includes('HAS_HA_ASSIST=1') ||
+            (['esp32-p4-lcd4b', 'esp32-p4-lcd4b-sd'].includes(board) && !overrides.includes('HAS_HA_ASSIST=0'));
+        assert.equal(conditions.HAS_HA_ASSIST, assistEnabled, board + '/HA Assist flag');
+        assert.equal(pad.includes('id="pad-edit-ha-assist-section"'), assistEnabled, board + '/HA Assist editor');
+        assert.equal(js.includes('widget_ha_assist_speak'), assistEnabled, board + '/HA Assist script');
+        assert.equal(js.includes('sends microphone audio and conversation text in plaintext'),
+            assistEnabled, board + '/HA Assist privacy warning');
         for (const [gate, symbol] of [
             ['ALARM_ENABLED', 'portal_alarms_js_gz'],
             ['HAS_EXTERNAL_DATA', 'portal_external_data_js_gz'],

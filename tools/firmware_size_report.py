@@ -55,6 +55,7 @@ FEATURES = {
         ("remote_log*.cpp.o", "web_portal_log*.cpp.o"),
         ("logs_fragment_html_gz", "portal_logs_js_gz"),
     ),
+    "HA Assist (HAS_HA_ASSIST)": (("ha_assist*.cpp.o",), ()),
     "Home Assistant": (("ha_*.cpp.o",), ()),
     "External JSON data (HAS_EXTERNAL_DATA)": (
         ("external_data*.cpp.o", "ext_binding.cpp.o"),

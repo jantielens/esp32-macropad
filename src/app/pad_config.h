@@ -189,6 +189,9 @@ void label_style_parse(const char* dsl, LabelStyle* out,
 #define ACTION_TYPE_BUTTON_NAVIGATION "button_nav"
 #define ACTION_TYPE_LIST_NAVIGATION "list_nav"
 #define ACTION_TYPE_SET_VAR "set_var"
+#if HAS_HA_ASSIST
+#define ACTION_TYPE_HA_ASSIST "ha_assist"
+#endif
 #if HAS_VOICE_NOTES
 #define ACTION_TYPE_VOICE_NOTE_RECORD "vnote_record"
 #define ACTION_TYPE_VOICE_NOTE_PROCESS "vnote_process"

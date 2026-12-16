@@ -1,0 +1,674 @@
+#include "ha_assist.h"
+
+#if HAS_HA_ASSIST
+#include "ha_assist_pipeline.h"
+#include "ha_http_origin.h"
+#include "ha_live_state.h"
+#include "audio.h"
+#include "audio_input.h"
+#include "bounded_psram_json_allocator.h"
+#include "config_manager.h"
+#include "log_manager.h"
+#include "ota_activity.h"
+#include "rtos_task_utils.h"
+
+#include <WebSocketsClient.h>
+#include <WiFi.h>
+#include <esp_heap_caps.h>
+#include <new>
+#if HAS_AUDIO && HAS_SOUND_PLAYER
+#include "mp3_metadata.h"
+#include <HTTPClient.h>
+#endif
+
+namespace {
+using namespace ha_assist_pipeline;
+using Phase = HaAssistPhase;
+constexpr const char* TAG = "HA Assist";
+constexpr size_t message_limit = 15 * 1024;
+constexpr size_t frames_per_read = 480;
+static_assert(WEBSOCKETS_MAX_DATA_SIZE == message_limit, "Review Assist frame budget");
+
+struct Settings {
+    char host[CONFIG_HA_URL_MAX_LEN]{};
+    char token[CONFIG_HA_TOKEN_MAX_LEN]{};
+    uint16_t port = 80;
+    uint32_t revision = 0;
+    const char* error = "Set the Home Assistant URL and access token first.";
+};
+
+struct Session {
+    Run run;
+    Settings settings;
+    AudioInputFormat format{};
+    uint32_t queued_at = 0;
+    uint32_t epoch = 0;
+    char conversation[sizeof(Context::id)]{};
+    bool abandoned = false;
+    bool mic_owned = false;
+    uint32_t capture_started = 0;
+    uint32_t last_thinking_cue = 0;
+    char message[message_limit + 1];
+    HaLiveMessage frame{message, message_limit};
+    BoundedPsramJsonAllocator json{64 * 1024};
+    int16_t pcm[frames_per_read * 2];
+    uint8_t packet[1 + frames_per_read * 2];
+};
+
+portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+class Lock {
+public:
+    Lock() { portENTER_CRITICAL(&mux); }
+    ~Lock() { portEXIT_CRITICAL(&mux); }
+};
+
+HaAssistSnapshot snapshot;
+Settings settings;
+Context context;
+bool pending = false;
+bool occupied = false;
+uint32_t next_session = 0, queued_at = 0, queued_epoch = 0;
+TaskHandle_t task = nullptr; // Arduino loop owns task creation and notification.
+RtosTaskPsramAlloc task_storage{};
+
+void set_phase_locked(Phase phase, const char* message, uint32_t now) {
+    snapshot.phase = phase;
+    snapshot.completed_at = now;
+    snapshot.playing = false;
+    snapshot.awaiting_speech = false;
+    snapshot.transcript[0] = snapshot.response[0] = '\0';
+    snapshot.transcript_truncated = snapshot.response_truncated = false;
+    strlcpy(snapshot.message, message, sizeof(snapshot.message));
+    ++snapshot.revision;
+}
+
+bool session_current_locked(const Session& session) {
+    return session.run.view.session == snapshot.session && ha_assist_active(snapshot.phase) &&
+        session.settings.revision == settings.revision;
+}
+
+bool checkpoint(Session& session) {
+    const auto epoch = ota_activity_epoch();
+    const bool busy = ota_activity_is_busy();
+    const bool online = WiFi.status() == WL_CONNECTED;
+    {
+        Lock lock;
+        if (!session_current_locked(session) || !current(session.epoch, epoch, busy, online))
+            session.abandoned = true;
+    }
+    if (!session.abandoned && !session.run.error && millis() - session.queued_at >= session_timeout) {
+        if (session.run.speak && session.run.intent_finished && session.run.view.response[0])
+            session.run.speech_warning = "Speech reply timed out.";
+        else
+            session.run.error = "Home Assistant Assist timed out.";
+        return false;
+    }
+    return !session.abandoned && !session.run.error;
+}
+
+void publish(const Session& session) {
+    Lock lock;
+    if (session_current_locked(session)) snapshot = session.run.view;
+}
+
+class AssistSocket : public WebSocketsClient {
+public:
+    explicit AssistSocket(Session& session) : session_(session) { _client.cWsHeaderDecode = {}; }
+    ~AssistSocket() override {
+        onEvent(nullptr);
+        WebSocketsClient::clientDisconnect(&_client);
+    }
+
+    bool open() {
+        onEvent([this](WStype_t type, uint8_t* bytes, size_t size) { receive(type, bytes, size); });
+        begin(session_.settings.host, session_.settings.port, "/api/websocket", "");
+        setReconnectInterval(0);
+        loop();
+        setReconnectInterval(session_timeout + 1000);
+        return _client.status != WSC_NOT_CONNECTED;
+    }
+
+protected:
+    void clientDisconnect(WSclient_t* client) override {
+        if (client->cWsHeaderDecode.payloadLen > message_limit)
+            session_.run.error = "Home Assistant Assist message is too large.";
+        WebSocketsClient::clientDisconnect(client);
+    }
+
+private:
+    void receive(WStype_t type, uint8_t* bytes, size_t size) {
+        if (!checkpoint(session_) || session_.run.speech_warning ||
+            type == WStype_CONNECTED || type == WStype_PING || type == WStype_PONG) return;
+        if (type == WStype_DISCONNECTED) {
+            session_.run.error = "Home Assistant disconnected.";
+            return;
+        }
+        const bool start = type == WStype_TEXT || type == WStype_FRAGMENT_TEXT_START;
+        const bool more = type == WStype_FRAGMENT_TEXT_START || type == WStype_FRAGMENT;
+        if ((!start && !more && type != WStype_FRAGMENT_FIN) ||
+            session_.frame.append(bytes, size, start, more)) {
+            session_.run.error = "Invalid Home Assistant Assist message.";
+            return;
+        }
+        if (more) return;
+        JsonDocument doc(&session_.json);
+        if (deserializeJson(doc, session_.frame.data, session_.frame.size,
+                            DeserializationOption::NestingLimit(16)) || !doc.is<JsonObject>()) {
+            session_.run.error = "Could not read the Home Assistant Assist message.";
+            return;
+        }
+        const auto revision = session_.run.view.revision;
+        const auto send = session_.run.receive(doc.as<JsonObjectConst>(), millis());
+        if (session_.run.view.revision != revision) publish(session_);
+        if (send == Send::Nothing) return;
+        doc.clear();
+        if (send == Send::Auth && !auth_sent_) {
+            doc["type"] = "auth";
+            doc["access_token"] = session_.settings.token;
+            auth_sent_ = true;
+        } else if (send == Send::Run && auth_sent_ && !run_sent_) {
+            build_request(doc, session_.run.view.session, session_.run.speak, session_.format.sample_rate,
+                          session_.conversation[0] ? session_.conversation : nullptr);
+            run_sent_ = true;
+        } else {
+            session_.run.error = "Unexpected Home Assistant authentication response.";
+            return;
+        }
+        char request[384];
+        size_t length = 0;
+        if (doc.overflowed() || measureJson(doc) >= sizeof(request) ||
+            !(length = serializeJson(doc, request)) || !sendTXT(request, length))
+            session_.run.error = "Could not send the Home Assistant Assist request.";
+    }
+
+    Session& session_;
+    bool auth_sent_ = false;
+    bool run_sent_ = false;
+};
+
+void release_mic(Session& session) {
+    if (!session.mic_owned) return;
+    session.mic_owned = false;
+    if (!audio_input_stop_capture()) session.run.error = "Microphone could not stop. Restart the device.";
+}
+
+#if HAS_AUDIO
+bool audio_phase(uint32_t id, Phase phase) {
+    Lock lock;
+    return snapshot.session == id && snapshot.phase == phase;
+}
+
+bool preparing_audio(uint32_t id) { return audio_phase(id, Phase::Preparing); }
+bool thinking_audio(uint32_t id) { return audio_phase(id, Phase::Thinking); }
+
+bool cue_done = false;
+void listening_cue_finished(uint32_t id) {
+    Lock lock;
+    if (snapshot.session == id && snapshot.phase == Phase::Preparing) cue_done = true;
+}
+
+bool wait_prepare(Session& session, AssistSocket& socket, bool (*waiting)(), uint32_t timeout) {
+    const uint32_t started = millis();
+    while (waiting() && millis() - started < timeout) {
+        if (!checkpoint(session)) return false;
+        socket.loop();
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return checkpoint(session);
+}
+
+bool prepare_audio(Session& session, AssistSocket& socket) {
+    const auto id = session.run.view.session;
+#if HAS_SOUND_PLAYER
+    const bool playing_music = audio_music_playing_or_interrupted();
+#else
+    constexpr bool playing_music = false;
+#endif
+    const bool listen_cue = session.run.view.options.listen_sound && audio_get_volume();
+    if (!playing_music && !listen_cue) return true;
+    // Keep the reservation, but stop sampling while the speaker is active.
+    if (!audio_input_pause_capture()) {
+        session.run.error = "Microphone could not pause. Restart the device.";
+        return false;
+    }
+#if HAS_SOUND_PLAYER
+    if (playing_music) {
+        if (!audio_pause_music(preparing_audio, id)) {
+            session.run.error = "Could not pause Music. Pause it before using HA Assist.";
+            return false;
+        }
+        if (!wait_prepare(session, socket, audio_music_playing_or_interrupted, 1800)) return false;
+        if (audio_music_playing_or_interrupted()) {
+            session.run.error = "Music is still playing. Pause it before using HA Assist.";
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(140)); // Let queued PCM clear even with listening cues disabled.
+    }
+#endif
+    if (!checkpoint(session)) return false;
+    if (listen_cue) {
+        {
+            Lock lock;
+            cue_done = false;
+        }
+        if (audio_submit_tone("880:70 120", 0, false, preparing_audio, id, false, listening_cue_finished)) {
+            auto waiting = [] {
+                Lock lock;
+                return !cue_done;
+            };
+            if (!wait_prepare(session, socket, waiting, 1600)) return false;
+            if (waiting()) LOGW(TAG, "Listening cue did not finish in time");
+        } else LOGW(TAG, "Listening cue was not queued");
+    }
+    if (!checkpoint(session) || session.run.end_audio) return false;
+    if (audio_input_start_capture()) return true;
+    session.run.error = "Microphone could not resume.";
+    return false;
+}
+
+void update_thinking_cue(Session& session) {
+    if (session.run.view.phase != Phase::Thinking || !session.run.view.options.thinking_sound ||
+        session.run.ended || !audio_get_volume() || audio_is_playing()) return;
+    const uint32_t now = millis();
+    if (session.last_thinking_cue && now - session.last_thinking_cue < 1600) return;
+    session.last_thinking_cue = now;
+    const unsigned quiet = audio_get_volume() / 3;
+    if (!audio_submit_tone("520:50", quiet ? quiet : 1, false, thinking_audio, session.run.view.session))
+        LOGW(TAG, "Thinking cue was not queued");
+}
+#endif
+
+#if HAS_AUDIO && HAS_SOUND_PLAYER
+// HTTPClient can wait indefinitely for a close-delimited body or a slow peer.
+class ReplyClient : public WiFiClient {
+public:
+    explicit ReplyClient(Session& session) : session_(session) {}
+    uint8_t connected() override { return checkpoint(session_) && WiFiClient::connected(); }
+    int available() override { return checkpoint(session_) ? WiFiClient::available() : 0; }
+    int read() override { return checkpoint(session_) ? WiFiClient::read() : -1; }
+    int read(uint8_t* data, size_t size) override {
+        return checkpoint(session_) ? WiFiClient::read(data, size) : -1;
+    }
+private:
+    Session& session_;
+};
+
+class ReplySink : public Stream {
+public:
+    ReplySink(Session& session, uint8_t* buffer, size_t capacity)
+        : session_(session), buffer_(buffer), capacity_(capacity) {}
+    size_t used = 0;
+    bool overflow = false;
+    size_t write(uint8_t value) override { return write(&value, 1); }
+    size_t write(const uint8_t* data, size_t size) override {
+        if (!checkpoint(session_)) return 0;
+        if (size > capacity_ - used) { overflow = true; return 0; }
+        memcpy(buffer_ + used, data, size);
+        used += size;
+        return size;
+    }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+private:
+    Session& session_;
+    uint8_t* buffer_;
+    size_t capacity_;
+};
+
+bool reply_audio(uint32_t id) { return audio_phase(id, Phase::Answering); }
+
+struct Playback {
+    uint32_t started_at = 0;
+    bool started = false;
+    bool finished = false;
+    bool complete = false;
+};
+Playback playback;
+
+void playback_event(uint32_t id, AudioMp3Event event) {
+    const uint32_t now = millis();
+    Lock lock;
+    if (snapshot.session != id || snapshot.phase != Phase::Answering) return;
+    if (event == AudioMp3Event::Started) {
+        playback.started = true;
+        playback.started_at = now;
+    } else {
+        playback.finished = true;
+        playback.complete = event == AudioMp3Event::Complete;
+    }
+}
+
+const char* download_reply(Session& session, uint8_t*& buffer, size_t& size) {
+    auto& run = session.run;
+    const char* path = tts_path(run.tts_url, session.settings.host, session.settings.port);
+    if (!path) return "Home Assistant returned a missing or unsafe speech URL.";
+    if (run.tts_mime[0] && !mp3_mime(run.tts_mime)) return "Speech reply is not MP3.";
+
+    ReplyClient client(session);
+    HTTPClient http;
+    http.setConnectTimeout(2500);
+    http.setTimeout(1500);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setReuse(false);
+    // Explicit host + path avoids logging the token-bearing URL in HTTPClient::beginInternal.
+    if (!http.begin(client, session.settings.host, session.settings.port, path, false))
+        return "Could not open the speech download.";
+    const char* keys[] = {"Content-Type", "Content-Encoding"};
+    http.collectHeaders(keys, 2);
+    const int result = http.GET();
+    if (!checkpoint(session)) return nullptr;
+    if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
+    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
+    const String encoding = http.header("Content-Encoding");
+    if (encoding.length() && !encoding.equalsIgnoreCase("identity"))
+        return "Unsupported speech download encoding.";
+    const int expected = http.getSize();
+    if (expected > static_cast<int>(tts_limit)) return "Speech reply exceeds 1 MiB.";
+    if (expected == 0) return "Speech reply is empty.";
+    const size_t capacity = expected > 0 ? static_cast<size_t>(expected) : tts_limit;
+    buffer = static_cast<uint8_t*>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buffer) return "Not enough memory for the speech reply.";
+    ReplySink sink(session, buffer, capacity);
+    const int received = http.writeToStream(&sink);
+    http.end();
+    if (!checkpoint(session)) return nullptr;
+    if (sink.overflow) return "Speech reply exceeds its download limit.";
+    if (received <= 0 || static_cast<size_t>(received) != sink.used || (expected > 0 && received != expected))
+        return "Speech download ended early.";
+    Mp3Metadata metadata;
+    const size_t prefix = sink.used < 64 * 1024 ? sink.used : 64 * 1024;
+    if (!mp3_metadata_parse(buffer, prefix, sink.used, &metadata)) return "Invalid MP3 speech reply.";
+    size = sink.used;
+    return nullptr;
+}
+
+void speak_reply(Session& session) {
+    auto& run = session.run;
+    if (!run.view.response[0] || !run.speak || run.speech_warning || !checkpoint(session)) return;
+    if (!run.tts_finished) {
+        run.speech_warning = "Home Assistant did not finish speech synthesis.";
+        return;
+    }
+    run.view.phase = Phase::Answering;
+    ++run.view.revision;
+    publish(session);
+    uint8_t* buffer = nullptr;
+    size_t size = 0;
+    run.speech_warning = download_reply(session, buffer, size);
+    if (run.speech_warning || !size || !checkpoint(session)) {
+        if (buffer) heap_caps_free(buffer);
+        return;
+    }
+    {
+        Lock lock;
+        playback = {};
+    }
+    if (!audio_submit_mp3_buffer(buffer, size, reply_audio, run.view.session, playback_event)) {
+        run.speech_warning = "Could not queue the speech reply.";
+        return;
+    }
+    while (checkpoint(session)) {
+        Playback notice;
+        {
+            Lock lock;
+            notice = playback;
+        }
+        if (notice.started && !run.view.playing) {
+            run.view.awaiting_speech = false;
+            run.view.playing = true;
+            run.view.playback_started_at = notice.started_at;
+            ++run.view.revision;
+            publish(session);
+        }
+        if (notice.finished) {
+            if (!notice.complete) run.speech_warning = "Speech playback failed or was interrupted.";
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+#endif
+
+void pipeline(Session& session) {
+    auto& run = session.run;
+    if (session.settings.error) { run.error = session.settings.error; return; }
+    if (WiFi.status() != WL_CONNECTED) { run.error = "Connect to Wi-Fi to use HA Assist."; return; }
+    if (!checkpoint(session)) return;
+    session.format = audio_input_format();
+    if (!session.format.sample_rate || session.format.bits_per_sample != 16 ||
+        (session.format.channels != 1 && session.format.channels != 2)) {
+        run.error = "Microphone unavailable.";
+        return;
+    }
+    AssistSocket socket(session);
+    if (!socket.open()) {
+        if (!run.error) run.error = "Could not connect to Home Assistant. Check its URL and Wi-Fi.";
+        return;
+    }
+    bool started = false;
+    while (checkpoint(session) && !run.finished(millis())) {
+        socket.loop();
+        if (!checkpoint(session) || run.speech_warning) break;
+        if (session.mic_owned && run.end_audio) {
+            release_mic(session);
+            if (!run.error && !run.ended && !socket.sendBIN(&run.handler, 1))
+                run.error = "Could not end the Home Assistant audio stream.";
+        }
+        if (run.handler && !run.end_audio && !started) {
+            started = true;
+            if (!audio_input_start_capture()) {
+                run.error = audio_input_available() ? "Microphone busy or unavailable. Stop other capture and try again." :
+                    "Microphone unavailable.";
+                session.mic_owned = audio_input_capture_owned();
+                break;
+            }
+            session.mic_owned = true;
+#if HAS_AUDIO
+            if (!prepare_audio(session, socket)) {
+                if (run.end_audio && checkpoint(session)) continue;
+                break;
+            }
+#endif
+            session.capture_started = millis();
+            run.view.phase = Phase::Listening;
+            ++run.view.revision;
+            publish(session);
+        }
+        if (session.mic_owned && !run.error) {
+            if (millis() - session.capture_started >= capture_timeout) {
+                run.error = "Listening timed out. Check speech detection in Home Assistant.";
+                break;
+            }
+            const auto read = audio_input_read_frames(session.pcm, frames_per_read, 40);
+            if (!checkpoint(session)) break;
+            if (read.status == AudioInputReadStatus::Error || read.status == AudioInputReadStatus::Overrun) {
+                run.error = "Microphone capture failed.";
+                break;
+            }
+            if (read.frames) {
+                session.packet[0] = run.handler;
+                pack_mono(session.packet + 1, session.pcm, read.frames, session.format.channels);
+                if (!socket.sendBIN(session.packet, 1 + read.frames * 2))
+                    run.error = "Could not send microphone audio to Home Assistant.";
+            }
+        } else {
+#if HAS_AUDIO
+            update_thinking_cue(session);
+#endif
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    release_mic(session);
+    if (!run.error && !session.abandoned && !run.intent_finished)
+        run.error = "Home Assistant ended the run without a conversation result.";
+}
+
+void finish(Session& session) {
+    auto& run = session.run;
+    const uint32_t now = millis();
+    if (ota_activity_is_busy() || ota_activity_epoch() != session.epoch) session.abandoned = true;
+    if (!session.abandoned && run.error) LOGW(TAG, "%s", run.error);
+    if (!session.abandoned && run.speech_warning) LOGW(TAG, "%s", run.speech_warning);
+    Lock lock;
+    if (session_current_locked(session)) {
+        if (session.abandoned) set_phase_locked(Phase::Idle, "", now);
+        else {
+            if (run.intent_finished && !run.error)
+                context.remember(run.conversation_id, now);
+            run.view.phase = run.error ? Phase::Error : run.view.response[0] ? Phase::Complete : Phase::Idle;
+            run.view.completed_at = now;
+            run.view.awaiting_speech = run.view.playing = false;
+            ++run.view.revision;
+            if (const char* message = run.error ? run.error : run.speech_warning)
+                strlcpy(run.view.message, message, sizeof(run.view.message));
+            snapshot = run.view;
+        }
+    }
+    occupied = false;
+}
+
+void worker(void*) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        {
+            Lock lock;
+            if (!pending) continue;
+        }
+        void* memory = heap_caps_malloc(sizeof(Session), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) {
+            LOGE(TAG, "Could not allocate Assist session");
+            const uint32_t now = millis();
+            Lock lock;
+            if (pending) set_phase_locked(Phase::Error, "Not enough memory for HA Assist.", now);
+            pending = occupied = false;
+            continue;
+        }
+        auto* session = new (memory) Session;
+        bool admitted = false;
+        const uint32_t now = millis();
+        {
+            Lock lock;
+            if (pending) {
+                pending = false;
+                admitted = true;
+                session->run.view = snapshot;
+#if HAS_AUDIO && HAS_SOUND_PLAYER
+                session->run.speak = snapshot.options.speak;
+#endif
+                session->settings = settings;
+                session->epoch = queued_epoch;
+                session->queued_at = queued_at;
+                if (const char* prior = context.recent(now)) strcpy(session->conversation, prior);
+            }
+        }
+        if (admitted) {
+            LOGI(TAG, "Session started");
+            pipeline(*session);
+#if HAS_AUDIO && HAS_SOUND_PLAYER
+            if (!session->run.error && !session->abandoned) speak_reply(*session);
+#endif
+            if (!session->run.error && !session->abandoned) checkpoint(*session);
+            finish(*session);
+        }
+        session->~Session();
+        heap_caps_free(session);
+    }
+}
+} // namespace
+
+void ha_assist_configure(const char* url, const char* token) {
+    Settings next;
+    if (url && url[0] && token && token[0]) {
+        next.error = strncmp(url, "http://", 7)
+            ? "HA Assist requires local HTTP. HTTPS is not downgraded."
+            : ha_parse_http_origin(url, next.host, next.port);
+        if (!next.error) strlcpy(next.token, token, sizeof(next.token));
+    }
+    const uint32_t now = millis();
+    Lock lock;
+    if (settings.error == next.error && !strcmp(settings.host, next.host) &&
+        !strcmp(settings.token, next.token) && settings.port == next.port) return;
+    next.revision = settings.revision + 1;
+    settings = next;
+    context = {};
+    if (pending) pending = occupied = false;
+    set_phase_locked(Phase::Idle, "", now);
+}
+
+bool ha_assist_start(HaAssistOptions options) {
+    const uint32_t epoch = ota_activity_epoch();
+    const bool busy = ota_activity_is_busy();
+    const uint32_t now = millis();
+    Lock lock;
+    if (occupied) {
+        if (!ha_assist_active(snapshot.phase))
+            set_phase_locked(Phase::Error, "Previous session is still stopping. Try again.", now);
+        return false;
+    }
+    if (!++next_session) ++next_session;
+    snapshot.session = next_session;
+    snapshot.options = options;
+    if (busy) {
+        set_phase_locked(Phase::Error, "Device busy. Try again after the update or restart.", now);
+        return false;
+    }
+    queued_at = now;
+    queued_epoch = epoch;
+    pending = occupied = true;
+    set_phase_locked(Phase::Preparing, "", now);
+    return true;
+}
+
+void ha_assist_cancel() {
+    const uint32_t now = millis();
+    Lock lock;
+    if (!ha_assist_active(snapshot.phase)) return;
+    if (pending) pending = occupied = false;
+    set_phase_locked(Phase::Idle, "", now);
+}
+
+bool ha_assist_is_active() {
+    Lock lock;
+    return ha_assist_active(snapshot.phase);
+}
+
+bool ha_assist_toggle(HaAssistOptions options) {
+    if (!ha_assist_is_active()) return ha_assist_start(options);
+    ha_assist_cancel();
+    return true;
+}
+
+void ha_assist_snapshot(HaAssistSnapshot& out) {
+    const uint32_t now = millis();
+    Lock lock;
+    if ((snapshot.phase == Phase::Complete || snapshot.phase == Phase::Error) &&
+        now - snapshot.completed_at >= HA_ASSIST_RESULT_RETENTION_MS)
+        set_phase_locked(Phase::Idle, "", now);
+    out = snapshot;
+}
+
+namespace {
+HaAssistSnapshot display_state;
+}
+
+void ha_assist_display_refresh() { ha_assist_snapshot(display_state); }
+const HaAssistSnapshot& ha_assist_display_state() { return display_state; }
+
+void ha_assist_service_loop() {
+    {
+        Lock lock;
+        if (!pending) return;
+    }
+    if (!task && !rtos_create_task_psram_stack(worker, "ha_assist", 8192, nullptr, 1, &task, &task_storage)) {
+        LOGE(TAG, "Could not start Assist worker");
+        const uint32_t now = millis();
+        Lock lock;
+        if (pending) set_phase_locked(Phase::Error, "Could not start HA Assist.", now);
+        pending = occupied = false;
+        return;
+    }
+    xTaskNotifyGive(task);
+}
+#endif

@@ -3933,6 +3933,160 @@
       }
     },
     {
+      "name": "assist",
+      "min_params": 1,
+      "max_params": 1,
+      "widget_max_params": 1,
+      "format_param": -1,
+      "validation_mode": 0,
+      "free_form": false,
+      "keys": [
+        "phase",
+        "active",
+        "speaking",
+        "transcript",
+        "reply",
+        "message"
+      ],
+      "category": "Device",
+      "summary": "Live state and text of the current Home Assistant Assist conversation.",
+      "params": [
+        {
+          "name": "key",
+          "desc": "Assist state key, see below.",
+          "required": true
+        }
+      ],
+      "key_docs": [
+        {
+          "key": "phase",
+          "desc": "idle, connecting, listening, thinking, answering, reply, or error",
+          "group": "State"
+        },
+        {
+          "key": "active",
+          "desc": "true while a conversation runs, from connecting through answering",
+          "group": "State"
+        },
+        {
+          "key": "speaking",
+          "desc": "true while the spoken reply plays",
+          "group": "State"
+        },
+        {
+          "key": "transcript",
+          "desc": "What Assist heard; empty when idle",
+          "group": "Text"
+        },
+        {
+          "key": "reply",
+          "desc": "Assist's full reply; empty until it answers",
+          "group": "Text"
+        },
+        {
+          "key": "message",
+          "desc": "Error or busy message; empty when there is none",
+          "group": "Text"
+        }
+      ],
+      "examples": [
+        {
+          "code": "[assist:phase]",
+          "desc": "Current conversation phase."
+        },
+        {
+          "code": "[assist:reply]",
+          "desc": "Reply text; use a Text reader to show long replies in full."
+        },
+        {
+          "code": "[expr:[assist:active]==\"true\"?\"#176ddd\":\"#64748b\"]",
+          "desc": "Blue while a conversation runs."
+        }
+      ],
+      "authoring": {
+        "keys": [
+          {
+            "key": "phase",
+            "kind": "text",
+            "unit": "",
+            "example_value": "listening",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "active",
+            "kind": "text",
+            "unit": "",
+            "example_value": "true",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "speaking",
+            "kind": "text",
+            "unit": "",
+            "example_value": "false",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "transcript",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Turn on the kitchen lights",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "reply",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Turned on the kitchen lights.",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "message",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Assist is busy.",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          }
+        ]
+      }
+    },
+    {
       "name": "audio",
       "min_params": 1,
       "max_params": 1,

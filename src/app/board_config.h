@@ -1720,6 +1720,15 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define HAS_TOUCH false
 #endif
 
+// Enable the tap-to-talk Home Assistant Assist widget.
+#ifndef HAS_HA_ASSIST
+#define HAS_HA_ASSIST false
+#endif
+
+#if HAS_HA_ASSIST && (!HAS_DISPLAY || !HAS_TOUCH || !HAS_AUDIO_INPUT || !HAS_PSRAM || !HAS_HA_LIVE)
+#error "HAS_HA_ASSIST requires HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, HAS_PSRAM, and HAS_HA_LIVE."
+#endif
+
 // Touch driver selection
 // Available drivers:
 //   TOUCH_DRIVER_XPT2046 (1) - XPT2046 resistive touch (via TFT_eSPI)

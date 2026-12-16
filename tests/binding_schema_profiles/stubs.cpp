@@ -10,6 +10,14 @@ bool named_color_get(const char* name, char* out, size_t size) {
     return true;
 }
 
+#if HAS_HA_ASSIST
+#include "ha_assist.h"
+const HaAssistSnapshot& ha_assist_display_state() {
+    static HaAssistSnapshot state;
+    return state;
+}
+#endif
+
 #include <WiFi.h>
 #include "audio.h"
 #include "audio_input.h"

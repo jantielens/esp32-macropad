@@ -97,6 +97,17 @@ bool audio_submit_sound(const char* filename, uint8_t volume_override,
 void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
                            AudioPlaybackGuard guard, uint32_t generation);
 
+#if HAS_HA_ASSIST
+enum class AudioMp3Event : uint8_t { Started, Complete, Failed };
+using AudioMp3Observer = void (*)(uint32_t generation, AudioMp3Event event);
+// Takes buffer ownership even on rejection; callbacks are on the audio task
+// only for queued work, including cancellation before the first PCM block.
+bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, AudioPlaybackGuard guard,
+                             uint32_t generation, AudioMp3Observer observer);
+bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation);
+bool audio_music_playing_or_interrupted();
+#endif
+
 enum AudioMusicStatus : uint8_t {
     AUDIO_MUSIC_STOPPED,
     AUDIO_MUSIC_PLAYING,

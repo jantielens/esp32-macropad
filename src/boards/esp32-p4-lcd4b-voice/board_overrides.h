@@ -3,6 +3,9 @@
 
 #define HAS_USB_HID false
 #define HAS_VOICE_NOTES false
+#ifndef HAS_HA_ASSIST
+#define HAS_HA_ASSIST false
+#endif
 #define DEBUG_CRASH_API_ENABLED 0
 #include "../esp32-p4-lcd4b/board_overrides.h"
 

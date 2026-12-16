@@ -20,6 +20,7 @@ collapsing a section does not disable it.
 * [Option selector](option-selector.md) for choosing one of several named values
 * [Rocker and Numeric Rocker](rockers.md) for adjustments
 * [List](list.md) for browsing collection items and running item actions
+* [HA Assist](../integrations/home-assistant.md#talk-to-home-assistant-assist) for tap-to-talk voice conversations
 * [Toggle switch](#toggle-switch) for local state or a reported on/off category
 
 ## Visualize

@@ -27,6 +27,19 @@ assert resolve_conditions(compiler, ["HAS_PROGRESS_WIDGET"])["HAS_PROGRESS_WIDGE
 assert resolve_conditions(compiler, ["HAS_STATE_ICON_WIDGET"])["HAS_STATE_ICON_WIDGET"]
 assert not resolve_conditions(compiler + ["-DHAS_STATE_ICON_WIDGET=0"],
                               ["HAS_STATE_ICON_WIDGET"])["HAS_STATE_ICON_WIDGET"]
+assert not resolve_conditions(compiler, ["HAS_HA_ASSIST"])["HAS_HA_ASSIST"]
+assist = ["c++", "-Isrc/app", "-DCONFIG_IDF_TARGET_ESP32S3", "-DBOARD_HAS_PSRAM",
+          "-DHAS_DISPLAY=1", "-DHAS_TOUCH=1", "-DHAS_AUDIO_INPUT=1", "-DHAS_HA_ASSIST=1",
+          "-DAUDIO_INPUT_DRIVER=1", "-DHAS_AUDIO=0"]
+assert resolve_conditions(assist, ["HAS_HA_ASSIST"])["HAS_HA_ASSIST"]
+for prerequisite in ["HAS_DISPLAY", "HAS_TOUCH", "HAS_AUDIO_INPUT", "HAS_PSRAM", "HAS_HA_LIVE"]:
+    try:
+        resolve_conditions([arg for arg in assist if not arg.startswith(f"-D{prerequisite}=")]
+                           + [f"-D{prerequisite}=0"], ["HAS_HA_ASSIST"])
+    except subprocess.CalledProcessError as error:
+        assert "HAS_HA_ASSIST requires" in error.stderr
+    else:
+        raise AssertionError(f"HA Assist accepted without {prerequisite}")
 assert source_blocks("shared\n// @portal-if HAS_TOUCH\ntouch\n// @portal-endif\n",
                      resolved.__getitem__) == "shared\n"
 for text in ("// @portal-endif\n", "// @portal-if HAS_TOUCH\n", "// @portal-iff HAS_TOUCH\n"):

@@ -243,6 +243,55 @@ static void reset() {
 #endif
 }
 
+#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+static void* owned_buffer = nullptr;
+static unsigned released = 0;
+static std::vector<AudioMp3Event> mp3_events;
+void* heap_caps_malloc(size_t size, uint32_t) { return malloc(size); }
+void heap_caps_free(void* ptr) {
+    assert(ptr == owned_buffer);
+    owned_buffer = nullptr;
+    ++released;
+    free(ptr);
+}
+static void observe_mp3(uint32_t, AudioMp3Event event) { mp3_events.push_back(event); }
+
+static void test_owned_mp3() {
+    for (const bool stale : {false, true}) {
+        reset();
+        mp3_events.clear();
+        owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
+        assert(owned_buffer);
+        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+                                       owner_guard, owner_generation, observe_mp3));
+        if (stale) ++owner_generation;
+        const unsigned before = released;
+        run_worker();
+        assert(!owned_buffer && released == before + 1 && decoder_count == 0);
+        if (stale) {
+            assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+            assert(output.writes == 0);
+        } else {
+            assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+            assert(output.writes == 3);
+        }
+    }
+    reset();
+    mp3_events.clear();
+    const AudioCommand filler{};
+    for (size_t i = 0; i < audio_queue->capacity; ++i)
+        assert(xQueueSend(audio_queue, &filler, 0) == pdTRUE);
+    owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
+    assert(owned_buffer);
+    const unsigned before = released;
+    assert(!audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+                                    owner_guard, owner_generation, observe_mp3));
+    assert(!owned_buffer && released == before + 1 && mp3_events.empty());
+    AudioCommand discarded;
+    while (xQueueReceive(audio_queue, &discarded, 0) == pdTRUE) {}
+}
+#endif
+
 static ActionResult dispatch_sound_operation(const char* id, const ActionResolvedArgument* args) {
     const ActionTypeDef* owners[] = {&kSoundAlertActionType, &kAlarmToneActionType, &kAlarmMp3ActionType};
     for (const auto* owner : owners) {
@@ -317,6 +366,9 @@ int main() {
     test_sound_operations();
     run_worker();
     assert(output.writes == 0 && output.muted);
+#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+    test_owned_mp3();
+#endif
     reset();
     audio_set_amplifier_policy(false, 35);
     run_worker();

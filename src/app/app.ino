@@ -133,6 +133,7 @@
 #include "ota_activity.h"
 #include "reboot_service.h"
 #include "ha_live.h"
+#include "ha_assist.h"
 #include "ha_stats.h"
 
 #if HAS_NATIVE_EXTENSIONS
@@ -363,6 +364,9 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 
 	#if HAS_HA_LIVE
 	ha_live_init(device_config.ha_url, device_config.ha_token);
+	#endif
+	#if HAS_HA_ASSIST
+	ha_assist_configure(device_config.ha_url, device_config.ha_token);
 	#endif
 
 	#if HAS_MQTT
@@ -900,6 +904,9 @@ void setup()
 void loop()
 {
 	reboot_service_loop();
+	#if HAS_HA_ASSIST
+	ha_assist_service_loop();
+	#endif
 #ifdef BOARD_HARDWARE_LOOP
 	BOARD_HARDWARE_LOOP();
 #endif

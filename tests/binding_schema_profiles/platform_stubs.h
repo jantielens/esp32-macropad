@@ -49,6 +49,8 @@ class String {};
 #define HAS_AUDIO_INPUT 1
 #define HAS_BLE_HID 1
 #define IS_VOICE_ASSISTANT 0
+#define HAS_TOUCH 1
+#define HAS_HA_ASSIST HAS_PSRAM
 #elif defined(BINDING_SCHEMA_PROFILE_CAMERA)
 #undef HAS_CAMERA
 #define HAS_CAMERA 1
