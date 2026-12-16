@@ -124,6 +124,7 @@ jobs:
 
   # Run host-native unit and integration tests
   tests:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
@@ -170,6 +171,7 @@ jobs:
         path: test-results/host-tests.xml
 
   compile-flags-doc:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
@@ -196,6 +198,7 @@ jobs:
         fi
 
   build:
+    if: github.event_name == 'pull_request'
     needs: [prepare-matrix, compile-flags-doc, tests]
     runs-on: ubuntu-latest
     strategy:
@@ -304,7 +307,7 @@ jobs:
 
   firmware-footprint:
     needs: [prepare-matrix, build]
-    if: ${{ !cancelled() && needs.prepare-matrix.result == 'success' }}
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.prepare-matrix.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
@@ -332,6 +335,87 @@ jobs:
           build/firmware-footprint.json
         if-no-files-found: error
         retention-days: 30
+
+  spike-batched-build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: prepare-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: [0, 1, 2, 3]
+    env:
+      USE_CCACHE: '1'
+      CCACHE_MAXSIZE: 1G
+      BOARD_MATRIX: ${{ needs.prepare-matrix.outputs.matrix }}
+      BATCH: ${{ matrix.batch }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+    - name: Install build dependencies
+      run: |
+        python3 -m pip install --upgrade pip
+        python3 -m pip install pyserial
+        if ! command -v ccache >/dev/null 2>&1; then
+          sudo -A apt-get update
+          sudo -A apt-get install -y ccache
+        fi
+    - name: Cache arduino-cli
+      uses: actions/cache@v4
+      with:
+        path: |
+          bin/arduino-cli
+          ~/.arduino15
+        key: ${{ runner.os }}-arduino-cli-${{ hashFiles('setup.sh', 'arduino-libraries.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-arduino-cli-
+    - name: Prepare build environment
+      run: |
+        ./setup.sh
+        ./tools/install-custom-partitions.sh
+        ccache --zero-stats
+        ccache --show-config
+        df -h .
+    - name: Build assigned boards
+      run: |
+        set -uo pipefail
+        mkdir -p spike-results
+        report="spike-results/batch-$BATCH.txt"
+        mapfile -t boards < <(jq -r --argjson batch "$BATCH" \
+          '.board | sort_by(.name) | to_entries[] | select(.key % 4 == $batch) | .value.name' <<< "$BOARD_MATRIX")
+        printf 'Batch %s: %s boards\n' "$BATCH" "${#boards[@]}" | tee "$report"
+        if [ "${#boards[@]}" -eq 0 ]; then
+          echo "No boards assigned" | tee -a "$report"
+          exit 1
+        fi
+        failures=0
+        for board in "${boards[@]}"; do
+          echo "::group::Build $board"
+          SECONDS=0
+          if ./build.sh "$board" && [ -s "build/$board/app.ino.bin" ]; then
+            result=PASS
+          else
+            result=FAIL
+            failures=$((failures + 1))
+          fi
+          printf '%s %s %ss\n' "$result" "$board" "$SECONDS" | tee -a "$report"
+          ccache --show-stats | tee -a "$report"
+          df -h . | tee -a "$report"
+          echo "::endgroup::"
+        done
+        cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        [ "$failures" -eq 0 ]
+    - name: Upload benchmark results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: spike-batch-${{ matrix.batch }}
+        path: spike-results/
+        if-no-files-found: warn
+        retention-days: 7
 
   # Post PR comment with release instructions
   pr-comment:
