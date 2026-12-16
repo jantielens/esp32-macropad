@@ -187,11 +187,11 @@ struct SoundPlayer {
     AudioStarvationStats starvation;
 };
 
-static void* sound_player_ps_alloc(size_t size) {
-    void* allocation = nullptr;
-    if (psramFound()) allocation = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!allocation) allocation = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    return allocation;
+// Boards with PSRAM keep playback state out of scarce internal RAM; a failed
+// PSRAM allocation fails playback rather than falling back.
+static void* sound_player_alloc(size_t size) {
+    const uint32_t region = psramFound() ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL;
+    return heap_caps_calloc(1, size, region | MALLOC_CAP_8BIT);
 }
 
 static void sound_player_refill(SoundPlayer* player) {
@@ -288,8 +288,7 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver, const cha
 
     const size_t file_size = file.size();
     LOGI(TAG, "Playing %s (%u bytes)", path, (unsigned)file_size);
-    SoundPlayer* player = (SoundPlayer*)heap_caps_calloc(1, sizeof(SoundPlayer),
-                                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    SoundPlayer* player = (SoundPlayer*)sound_player_alloc(sizeof(SoundPlayer));
     if (!player) {
         file.close();
         return nullptr;
@@ -298,10 +297,10 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver, const cha
     player->transform = transform;
     player->transform_context = transform_context;
     player->file = file;
-    player->read_buf = (uint8_t*)sound_player_ps_alloc(MP3_READ_BUF_SIZE);
-    player->out_buf = (int16_t*)sound_player_ps_alloc(SOUND_PLAYER_MAX_OUTPUT_FRAMES * 2 * sizeof(int16_t));
-    player->decoder = (mp3dec_t*)sound_player_ps_alloc(sizeof(mp3dec_t));
-    player->pcm = (int16_t*)sound_player_ps_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
+    player->read_buf = (uint8_t*)sound_player_alloc(MP3_READ_BUF_SIZE);
+    player->out_buf = (int16_t*)sound_player_alloc(SOUND_PLAYER_MAX_OUTPUT_FRAMES * 2 * sizeof(int16_t));
+    player->decoder = (mp3dec_t*)sound_player_alloc(sizeof(mp3dec_t));
+    player->pcm = (int16_t*)sound_player_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
     if (!player->read_buf || !player->out_buf || !player->decoder || !player->pcm) {
         LOGE(TAG, "Failed to allocate MP3 playback buffers");
         sound_player_close(player);
@@ -329,16 +328,15 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver, const cha
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver, const uint8_t* data,
                                        size_t size) {
     if (!output_driver || !data || !size) return nullptr;
-    SoundPlayer* player = (SoundPlayer*)heap_caps_calloc(1, sizeof(SoundPlayer),
-                                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    SoundPlayer* player = (SoundPlayer*)sound_player_alloc(sizeof(SoundPlayer));
     if (!player) return nullptr;
     player->output_driver = output_driver;
     player->memory = data;
     player->memory_size = size;
-    player->read_buf = (uint8_t*)sound_player_ps_alloc(MP3_READ_BUF_SIZE);
-    player->out_buf = (int16_t*)sound_player_ps_alloc(SOUND_PLAYER_MAX_OUTPUT_FRAMES * 2 * sizeof(int16_t));
-    player->decoder = (mp3dec_t*)sound_player_ps_alloc(sizeof(mp3dec_t));
-    player->pcm = (int16_t*)sound_player_ps_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
+    player->read_buf = (uint8_t*)sound_player_alloc(MP3_READ_BUF_SIZE);
+    player->out_buf = (int16_t*)sound_player_alloc(SOUND_PLAYER_MAX_OUTPUT_FRAMES * 2 * sizeof(int16_t));
+    player->decoder = (mp3dec_t*)sound_player_alloc(sizeof(mp3dec_t));
+    player->pcm = (int16_t*)sound_player_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
     if (!player->read_buf || !player->out_buf || !player->decoder || !player->pcm) {
         LOGE(TAG, "Failed to allocate memory MP3 playback buffers");
         sound_player_close(player);

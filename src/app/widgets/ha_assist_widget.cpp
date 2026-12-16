@@ -3,8 +3,8 @@
 #if HAS_HA_ASSIST
 
 #include "widget.h"
-#include "ha_assist_widget.h"
 #include "../pad_layout.h"
+#include "../utf8_fit.h"
 #include <new>
 
 // Visual behavior informed by Tessera Voice Assist 0.6.0 (Max Gramser, MIT),
@@ -48,7 +48,6 @@ struct Disc {
     bool initialized = false;
 };
 
-// HaAssistOptions must stay first: the pad tap reads it from WidgetConfig::data.
 struct Config {
     HaAssistOptions options;
     uint16_t font_size = 0;
@@ -271,7 +270,7 @@ static size_t spoken_prefix(const HaAssistSnapshot& snapshot, uint32_t now) {
     while (text[offset] && chars) {
         if (text[offset] == ' ' || text[offset] == '\n') word_end = offset;
         ++offset;
-        while ((static_cast<unsigned char>(text[offset]) & 0xc0) == 0x80) ++offset;
+        while (utf8_continuation(text[offset])) ++offset;
         --chars;
     }
     return !text[offset] || text[offset] == ' ' || text[offset] == '\n' ? offset : word_end;
@@ -378,8 +377,8 @@ static void render(View& view, const HaAssistSnapshot& snapshot, uint32_t now) {
 
 } // namespace ha_assist_view
 
-void ha_assist_widget_tap(const WidgetConfig& config) {
-    ha_assist_toggle(*reinterpret_cast<const HaAssistOptions*>(config.data));
+static void ha_assist_tap(const WidgetConfig* config) {
+    ha_assist_toggle(reinterpret_cast<const ha_assist_view::Config*>(config->data)->options);
 }
 
 static void ha_assist_parse(const JsonObject& btn, uint8_t* data) {
@@ -417,10 +416,6 @@ static void ha_assist_destroy(WidgetState* runtime) {
 }
 
 static void ha_assist_update(lv_obj_t*, const WidgetConfig*, WidgetState*, const char*) {}
-static void ha_assist_show(WidgetState*) {}
-static void ha_assist_hide(WidgetState*) {}
-// The pad owns press tracking; cancelling a touch must not cancel an Assist run.
-static void ha_assist_cancel_input(WidgetState*) {}
 
 static void ha_assist_tick(lv_obj_t*, const WidgetConfig*, WidgetState* runtime) {
     auto* view = reinterpret_cast<ha_assist_view::View*>(runtime->data);
@@ -485,6 +480,24 @@ static void ha_assist_describe(JsonObject& out) {
 #endif
 
 static const WidgetPreview ha_assist_preview = {"HA Assist", "mic"};
-REGISTER_WIDGET_SCHEMA_INPUT_LIFECYCLE(ha_assist, nullptr, false, ha_assist_validate, ha_assist_cancel_input);
+static const WidgetType ha_assist_widget_type = [] {
+    WidgetType value{};
+    value.name = "ha_assist";
+    value.parseConfig = ha_assist_parse;
+    value.createUI = ha_assist_create;
+    value.update = ha_assist_update;
+    value.destroyUI = ha_assist_destroy;
+    value.tick = ha_assist_tick;
+#if HAS_MCP
+    value.describeSchema = ha_assist_describe;
+#endif
+    value.validateConfig = ha_assist_validate;
+    value.preview = &ha_assist_preview;
+    value.tap = ha_assist_tap;
+    return value;
+}();
+static struct ha_assistAutoReg {
+    ha_assistAutoReg() { widget_register(&ha_assist_widget_type); }
+} _ha_assist_auto_reg;
 
 #endif

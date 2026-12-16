@@ -1,7 +1,7 @@
 #include "ha_assist_pipeline.h"
 
 #if HAS_HA_ASSIST
-#include "ha_http_origin.h"
+#include "utf8_fit.h"
 #include <string.h>
 #include <strings.h>
 
@@ -20,8 +20,7 @@ bool copy_field(char (&destination)[N], const char* value) {
 template<size_t N>
 bool copy_text(char (&destination)[N], const char* value) {
     const size_t length = strlen(value);
-    size_t bytes = length < N ? length : N - 1;
-    while (bytes && (static_cast<unsigned char>(value[bytes]) & 0xc0) == 0x80) --bytes;
+    const size_t bytes = utf8_fit(value, length, N - 1);
     memcpy(destination, value, bytes);
     destination[bytes] = '\0';
     return bytes != length;
@@ -159,19 +158,18 @@ void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t cha
     }
 }
 
-const char* tts_path(const char* url, const char* host, uint16_t port) {
+const char* tts_path(const char* url) {
     if (!url || !url[0]) return nullptr;
     const char* path = url;
-    if (!strncmp(url, "http://", 7)) {
-        path = strchr(url + 7, '/');
-        char origin[64];
-        if (!path || static_cast<size_t>(path - url) >= sizeof(origin)) return nullptr;
-        memcpy(origin, url, path - url);
-        origin[path - url] = '\0';
-        char actual_host[sizeof(origin)];
-        uint16_t actual_port = 0;
-        if (ha_parse_http_origin(origin, actual_host, actual_port) ||
-            strcasecmp(actual_host, host) || actual_port != port) return nullptr;
+    // HA builds absolute URLs from its own internal_url, which may name a
+    // different host or scheme than the configured origin. Only the path is
+    // used; the token-free download always targets the configured origin.
+    for (const char* scheme : {"http://", "https://"}) {
+        const size_t length = strlen(scheme);
+        if (strncasecmp(url, scheme, length)) continue;
+        path = strchr(url + length, '/');
+        if (!path) return nullptr;
+        break;
     }
     if (path[0] != '/' || path[1] == '/' || !path[1]) return nullptr;
     for (const unsigned char* p = reinterpret_cast<const unsigned char*>(path); *p; ++p)

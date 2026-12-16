@@ -1198,6 +1198,10 @@ A widget with a `WidgetType.cancelInput` hook owns native input unless it sets
 widget; `widget_cancel_input()` routes press loss, input reset, blocked overlays,
 and gesture cancellation to its hook. Slider registers this hook to discard an
 unfinished drag without dispatch. Toggle retains parent-button short clicks.
+A widget with a `WidgetType.tap` hook keeps ordinary parent input and must not
+own input. After the usual input, dialog, and swipe guards, `PadScreen::tapAt()`
+calls the hook instead of the button's tap actions. HA Assist uses it to start
+or cancel a conversation.
 Template sets `preservesParentInput`: its button nodes have guarded,
 non-bubbling hit surfaces. It caches whether the selected authored view contains
 buttons; the pad input guard suppresses background pointer activation in those

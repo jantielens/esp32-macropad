@@ -457,7 +457,10 @@ PSRAM is not DMA-capable for this transfer path. At 48 kHz, the current TX DMA
 payload is $6 \times 240 \times 4 = 5760$ bytes, excluding descriptors and
 driver metadata.
 
-MP3 decode and resampling buffers are transient and PSRAM-first. Boards that
+MP3 decode and resampling buffers are transient. When PSRAM is present, the
+player and all of its buffers are PSRAM-only: an allocation failure fails
+playback rather than consuming roughly 40 KB of internal RAM. Boards without
+PSRAM use internal RAM. Boards that
 enable `AUDIO_MP3_SCRATCH_PSRAM` require PSRAM for decoder scratch space. Keep
 large decode buffers out of task stacks, check allocations, and keep output
 driver operations limited to I2S and hardware control.

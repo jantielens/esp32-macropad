@@ -1587,7 +1587,7 @@ static const WidgetType progress_widget_type{
     &progress_widget::preview, nullptr, progress_widget::parse_owned,
     progress_widget::retain, progress_widget::release,
     progress_widget::visit, nullptr, nullptr, false, progress_widget::visit_metadata,
-    progress_widget::render_key, progress_widget::attach, false
+    progress_widget::render_key, progress_widget::attach, false, nullptr
 };
 static struct ProgressRegistration {
     ProgressRegistration() { widget_register(&progress_widget_type); }

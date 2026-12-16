@@ -110,20 +110,22 @@ TEST(HaAssistPipeline, SpeechUsesEarlyOrFinalUrlAndKeepsAnswerOnFailure) {
     receive(run, R"({"type":"event","id":27,"event":{"type":"tts-end","data":{"tts_output":{"mime_type":"audio/mpeg"}}}})");
     EXPECT_STREQ(run.tts_url, "/api/tts_proxy/early");
     receive(run, R"({"type":"event","id":27,"event":{"type":"tts-end","data":{"tts_output":{"url":"http://ha.local:8123/api/tts_proxy/final","mime_type":"audio/mpeg"}}}})");
-    EXPECT_STREQ(tts_path(run.tts_url, "ha.local", 8123), "/api/tts_proxy/final");
+    EXPECT_STREQ(tts_path(run.tts_url), "/api/tts_proxy/final");
     receive(run, R"({"type":"event","id":27,"event":{"type":"error","data":{"code":"tts-not-supported"}}})");
     EXPECT_NE(run.speech_warning, nullptr);
     EXPECT_EQ(run.error, nullptr);
     EXPECT_STREQ(run.view.response, "It's closed.");
 }
 
-TEST(HaAssistPipeline, TtsUrlAndMimeStayOnConfiguredPlainHttpOrigin) {
-    EXPECT_STREQ(tts_path("/api/tts_proxy/short?token=abc", "ha", 8123), "/api/tts_proxy/short?token=abc");
-    EXPECT_STREQ(tts_path("http://HA:8123/api/tts_proxy/short", "ha", 8123), "/api/tts_proxy/short");
-    for (const auto* url : {"", "//else/api/tts_proxy/x", "http://ha/api/tts_proxy/x",
-                            "http://ha@else:8123/api/tts_proxy/x", "http://else:8123/api/tts_proxy/x",
-                            "https://ha:8123/api/tts_proxy/x", "/api/tts_proxy/x\r\nHost: elsewhere"})
-        EXPECT_EQ(tts_path(url, "ha", 8123), nullptr) << url;
+TEST(HaAssistPipeline, TtsUrlUsesOnlyASafePathAndMimeIsMp3) {
+    EXPECT_STREQ(tts_path("/api/tts_proxy/short?token=abc"), "/api/tts_proxy/short?token=abc");
+    // HA's internal_url may differ from the configured origin; only the path is kept.
+    EXPECT_STREQ(tts_path("http://homeassistant.local:8123/api/tts_proxy/x"), "/api/tts_proxy/x");
+    EXPECT_STREQ(tts_path("HTTPS://ha.example/api/tts_proxy/x"), "/api/tts_proxy/x");
+    for (const auto* url : {"", "//else/api/tts_proxy/x", "http://ha", "http://ha//else/x",
+                            "ftp://ha/api/tts_proxy/x", "/api/tts_proxy/x#frag",
+                            "/api/tts_proxy/x\r\nHost: elsewhere"})
+        EXPECT_EQ(tts_path(url), nullptr) << url;
     EXPECT_TRUE(mp3_mime("audio/mpeg"));
     EXPECT_TRUE(mp3_mime("audio/mp3; charset=binary"));
     EXPECT_FALSE(mp3_mime("audio/wav"));

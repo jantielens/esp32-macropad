@@ -758,7 +758,7 @@ static const WidgetType option_selector_widget_type{
     &option_selector_widget_impl::preview, option_selector_widget_impl::cancel_input, option_selector_parse_config,
     option_selector_retain_config, option_selector_release_config, option_selector_visit_resources,
     nullptr, nullptr, true, option_selector_widget_impl::visit_icon_metadata,
-    pad_option_icon_render_key, nullptr, false
+    pad_option_icon_render_key, nullptr, false, nullptr
 };
 static struct OptionSelectorRegistration {
     OptionSelectorRegistration() { widget_register(&option_selector_widget_type); }

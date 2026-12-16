@@ -1417,7 +1417,7 @@ static const WidgetType gauge_widget_type{
     nullptr,
 #endif
     nullptr, nullptr, gauge_validate, &gauge_preview, nullptr,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, nullptr, nullptr, nullptr, false
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, nullptr, nullptr, nullptr, false, nullptr
 };
 static struct GaugeRegistration {
     GaugeRegistration() { widget_register(&gauge_widget_type); }

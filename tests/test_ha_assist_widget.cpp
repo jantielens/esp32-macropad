@@ -92,11 +92,12 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     auto btn = doc.to<JsonObject>();
     btn["widget_ha_assist_speak"] = true;
     btn["widget_ha_assist_popup"] = false;
-    EXPECT_TRUE(widget_owns_input(registered_widget));
+    EXPECT_FALSE(widget_owns_input(registered_widget));
+    ASSERT_NE(registered_widget->tap, nullptr);
     EXPECT_EQ(registered_widget->validateConfig(btn), nullptr);
     WidgetConfig storage{};
     registered_widget->parseConfig(btn, storage.data);
-    ha_assist_widget_tap(storage);
+    registered_widget->tap(&storage);
     EXPECT_EQ(toggles, 1u);
     EXPECT_TRUE(service_state.options.speak);
     EXPECT_TRUE(service_state.options.listen_sound);

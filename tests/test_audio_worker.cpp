@@ -212,9 +212,10 @@ bool sound_player_restart(SoundPlayer* player) {
     player->frames = 0;
     return true;
 }
+static bool timing_stalled = false;
 bool sound_player_get_timing(const SoundPlayer* player, uint64_t* total, uint64_t* elapsed) {
     *total = 0;
-    *elapsed = player->frames * 1000000;
+    *elapsed = timing_stalled ? 0 : player->frames * 1000000;
     return true;
 }
 void sound_player_close(SoundPlayer* player) { --decoder_count; delete player; }
@@ -248,6 +249,9 @@ static void* owned_buffer = nullptr;
 static unsigned released = 0;
 static std::vector<AudioMp3Event> mp3_events;
 void* heap_caps_malloc(size_t size, uint32_t) { return malloc(size); }
+size_t heap_caps_get_free_size(uint32_t) { return 0; }
+size_t heap_caps_get_minimum_free_size(uint32_t) { return 0; }
+size_t heap_caps_get_largest_free_block(uint32_t) { return 0; }
 void heap_caps_free(void* ptr) {
     assert(ptr == owned_buffer);
     owned_buffer = nullptr;
@@ -276,6 +280,18 @@ static void test_owned_mp3() {
             assert(output.writes == 3);
         }
     }
+    reset();
+    mp3_events.clear();
+    // A reply shorter than the timing resolution still completes successfully.
+    timing_stalled = true;
+    owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
+    assert(owned_buffer);
+    assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+                                   owner_guard, owner_generation, observe_mp3));
+    run_worker();
+    timing_stalled = false;
+    assert(!owned_buffer && decoder_count == 0);
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
     reset();
     mp3_events.clear();
     const AudioCommand filler{};

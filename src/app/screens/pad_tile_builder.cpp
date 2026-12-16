@@ -491,10 +491,6 @@ void PadScreen::buildTiles() {
                         lv_obj_add_event_cb(widget_parent, onPress,
                             static_cast<lv_event_code_t>(LV_EVENT_ALL | LV_EVENT_PREPROCESS), &tile);
                     }
-#if HAS_HA_ASSIST
-                    if (strcmp(wt->name, "ha_assist") == 0)
-                        lv_obj_add_event_cb(widget_parent, onTap, LV_EVENT_SHORT_CLICKED, &tile);
-#endif
                     wt->createUI(widget_parent, &tile.widget_cfg, &bcfg, &r, &scale, &tile.widget_state);
                     if (wt->attachIcons)
                         wt->attachIcons(&tile.widget_state, pageIndex,

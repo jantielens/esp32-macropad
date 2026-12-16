@@ -626,6 +626,14 @@ static void audio_task(void* param) {
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
                 alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+                // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
+                if (cmd.mp3_observer) {
+                    LOGI(TAG, "Memory playback open (%s): internal free=%u min=%u largest=%u",
+                         alert_player ? "ok" : "failed",
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+                }
             } else if (cmd.is_sound) {
                 if (music_storage_playback_claim()) {
                     char path[48];
@@ -718,9 +726,11 @@ static void audio_task(void* param) {
             if (alert_player) {
                 const SoundPlayerStepResult step = sound_player_step(alert_player);
 #if HAS_HA_ASSIST
-                if (active.mp3_observer && !active.mp3_started && step == SOUND_PLAYER_STEP_PLAYING) {
+                if (active.mp3_observer && !active.mp3_started && step != SOUND_PLAYER_STEP_ERROR) {
                     uint64_t total = 0, elapsed = 0;
-                    if (sound_player_get_timing(alert_player, &total, &elapsed) && elapsed) {
+                    // A very short reply can reach the end before elapsed time advances.
+                    if (step == SOUND_PLAYER_STEP_COMPLETE ||
+                        (sound_player_get_timing(alert_player, &total, &elapsed) && elapsed)) {
                         active.mp3_started = true;
                         active.mp3_observer(active.generation, AudioMp3Event::Started);
                     }

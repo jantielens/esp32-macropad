@@ -38,6 +38,8 @@ constexpr bool ha_assist_active(HaAssistPhase phase) {
     return phase >= HaAssistPhase::Preparing && phase <= HaAssistPhase::Answering;
 }
 
+// Call once at boot before Assist is used; later URL or token changes use ha_assist_configure().
+void ha_assist_init(const char* url, const char* token);
 void ha_assist_configure(const char* url, const char* token);
 void ha_assist_service_loop();
 bool ha_assist_start(HaAssistOptions options);
@@ -45,7 +47,6 @@ void ha_assist_cancel();
 bool ha_assist_is_active();
 // Cancels an active session, otherwise starts one. Returns false when a start is refused.
 bool ha_assist_toggle(HaAssistOptions options);
-void ha_assist_snapshot(HaAssistSnapshot& out);
 // LVGL task only: refresh once per display loop, then share with widgets and bindings.
 void ha_assist_display_refresh();
 const HaAssistSnapshot& ha_assist_display_state();

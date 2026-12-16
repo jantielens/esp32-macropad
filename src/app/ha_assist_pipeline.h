@@ -47,7 +47,7 @@ void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_r
 void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels);
 
 constexpr size_t tts_limit = 1024 * 1024;
-const char* tts_path(const char* url, const char* host, uint16_t port);
+const char* tts_path(const char* url);
 bool mp3_mime(const char* mime);
 
 inline bool current(uint32_t epoch, uint32_t current_epoch, bool busy, bool connected) {

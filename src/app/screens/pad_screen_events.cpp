@@ -5,7 +5,6 @@
 #include "../touch_manager.h"
 #include "../widgets/numericrocker_zones.h"
 #include "../widgets/toggle_widget.h"
-#include "../widgets/ha_assist_widget.h"
 #if HAS_PSRAM
 #include "../widgets/list_config.h"
 #include "../widgets/list_widget.h"
@@ -557,11 +556,7 @@ void PadScreen::onPress(lv_event_t* e) {
         return;
     }
     if (code != LV_EVENT_PRESSED && tile->touch_start_valid && allowed) {
-        if (code == LV_EVENT_RELEASED && widget_owns_input(tile->widget_type)
-#if HAS_HA_ASSIST
-            && strcmp(tile->widget_type->name, "ha_assist") != 0
-#endif
-        )
+        if (code == LV_EVENT_RELEASED && widget_owns_input(tile->widget_type))
             tile->touch_start_valid = false;
         return;
     }
@@ -583,12 +578,6 @@ void PadScreen::onPress(lv_event_t* e) {
 void PadScreen::onTap(lv_event_t* e) {
     ButtonTile* tile = (ButtonTile*)lv_event_get_user_data(e);
     if (!tile || !tile->obj) return;
-#if HAS_HA_ASSIST
-    if (tile->widget_type && strcmp(tile->widget_type->name, "ha_assist") == 0) {
-        lv_event_stop_bubbling(e);
-        if (!tile->touch_start_valid) return;
-    }
-#endif
     lv_point_t point = {};
     if (tile->widget_type && strcmp(tile->widget_type->name, "numericrocker") == 0 &&
         tile->touch_start_valid) point = tile->touch_start;
@@ -607,12 +596,10 @@ void PadScreen::tapAt(ButtonTile* tile, const lv_point_t& point) {
     // Suppress taps that LVGL fires as part of a swipe gesture
     if (lv_tick_get() - swipe_actions_last_swipe_time() < 300) return;
 
-#if HAS_HA_ASSIST
-    if (tile->widget_type && strcmp(tile->widget_type->name, "ha_assist") == 0) {
-        ha_assist_widget_tap(tile->widget_cfg);
+    if (tile->widget_type && tile->widget_type->tap) {
+        tile->widget_type->tap(&tile->widget_cfg);
         return;
     }
-#endif
     if (widget_owns_input(tile->widget_type)) return;
 
     if (tile->widget_type &&

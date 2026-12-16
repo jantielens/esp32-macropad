@@ -92,6 +92,8 @@ struct WidgetType {
     void (*attachIcons)(WidgetState* state, uint8_t page, bool overlay,
                         uint8_t col, uint8_t row);
     bool preservesParentInput;
+    // Replaces the button's tap actions; the widget must not own input.
+    void (*tap)(const WidgetConfig* cfg);
 };
 
 inline bool widget_owns_input(const WidgetType* type) {

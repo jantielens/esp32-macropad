@@ -14,7 +14,9 @@
 
 #include <WebSocketsClient.h>
 #include <WiFi.h>
+#include <atomic>
 #include <esp_heap_caps.h>
+#include <freertos/semphr.h>
 #include <new>
 #if HAS_AUDIO && HAS_SOUND_PLAYER
 #include "mp3_metadata.h"
@@ -55,23 +57,42 @@ struct Session {
     uint8_t packet[1 + frames_per_read * 2];
 };
 
-portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+// A mutex, not a spinlock: snapshot copies are ~2 KB and must not run with
+// interrupts disabled.
+StaticSemaphore_t mutex_storage;
+SemaphoreHandle_t mutex = nullptr;
 class Lock {
 public:
-    Lock() { portENTER_CRITICAL(&mux); }
-    ~Lock() { portEXIT_CRITICAL(&mux); }
+    Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
+    ~Lock() { xSemaphoreGive(mutex); }
 };
 
-HaAssistSnapshot snapshot;
-Settings settings;
-Context context;
+// Shared service state lives in PSRAM to keep it out of internal RAM.
+struct State {
+    HaAssistSnapshot snapshot;
+    HaAssistSnapshot display; // LVGL task copy, refreshed only on change.
+    Settings settings;
+    Context context;
+};
+constexpr HaAssistSnapshot idle_snapshot{};
+std::atomic<bool> ready{false};
+State* state = nullptr; // Published by ha_assist_init() before ready; never freed.
 bool pending = false;
 bool occupied = false;
 uint32_t next_session = 0, queued_at = 0, queued_epoch = 0;
 TaskHandle_t task = nullptr; // Arduino loop owns task creation and notification.
 RtosTaskPsramAlloc task_storage{};
 
+void log_memory(const char* stage) {
+    LOGI(TAG, "Memory %s: internal free=%u min=%u largest=%u, PSRAM free=%u", stage,
+         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
 void set_phase_locked(Phase phase, const char* message, uint32_t now) {
+    auto& snapshot = state->snapshot;
     snapshot.phase = phase;
     snapshot.completed_at = now;
     snapshot.playing = false;
@@ -83,8 +104,8 @@ void set_phase_locked(Phase phase, const char* message, uint32_t now) {
 }
 
 bool session_current_locked(const Session& session) {
-    return session.run.view.session == snapshot.session && ha_assist_active(snapshot.phase) &&
-        session.settings.revision == settings.revision;
+    return session.run.view.session == state->snapshot.session && ha_assist_active(state->snapshot.phase) &&
+        session.settings.revision == state->settings.revision;
 }
 
 bool checkpoint(Session& session) {
@@ -108,7 +129,7 @@ bool checkpoint(Session& session) {
 
 void publish(const Session& session) {
     Lock lock;
-    if (session_current_locked(session)) snapshot = session.run.view;
+    if (session_current_locked(session)) state->snapshot = session.run.view;
 }
 
 class AssistSocket : public WebSocketsClient {
@@ -158,8 +179,11 @@ private:
             return;
         }
         const auto revision = session_.run.view.revision;
+        const auto phase = session_.run.view.phase;
         const auto send = session_.run.receive(doc.as<JsonObjectConst>(), millis());
         if (session_.run.view.revision != revision) publish(session_);
+        if (session_.run.view.phase != phase)
+            log_memory(session_.run.view.phase == Phase::Thinking ? "thinking" : "answering");
         if (send == Send::Nothing) return;
         doc.clear();
         if (send == Send::Auth && !auth_sent_) {
@@ -195,7 +219,7 @@ void release_mic(Session& session) {
 #if HAS_AUDIO
 bool audio_phase(uint32_t id, Phase phase) {
     Lock lock;
-    return snapshot.session == id && snapshot.phase == phase;
+    return state->snapshot.session == id && state->snapshot.phase == phase;
 }
 
 bool preparing_audio(uint32_t id) { return audio_phase(id, Phase::Preparing); }
@@ -204,7 +228,7 @@ bool thinking_audio(uint32_t id) { return audio_phase(id, Phase::Thinking); }
 bool cue_done = false;
 void listening_cue_finished(uint32_t id) {
     Lock lock;
-    if (snapshot.session == id && snapshot.phase == Phase::Preparing) cue_done = true;
+    if (state->snapshot.session == id && state->snapshot.phase == Phase::Preparing) cue_done = true;
 }
 
 bool wait_prepare(Session& session, AssistSocket& socket, bool (*waiting)(), uint32_t timeout) {
@@ -330,7 +354,7 @@ Playback playback;
 void playback_event(uint32_t id, AudioMp3Event event) {
     const uint32_t now = millis();
     Lock lock;
-    if (snapshot.session != id || snapshot.phase != Phase::Answering) return;
+    if (state->snapshot.session != id || state->snapshot.phase != Phase::Answering) return;
     if (event == AudioMp3Event::Started) {
         playback.started = true;
         playback.started_at = now;
@@ -340,12 +364,25 @@ void playback_event(uint32_t id, AudioMp3Event event) {
     }
 }
 
+// Network receive buffers live in internal RAM; draining them quickly while the
+// LVGL task animates keeps the TCP receive window from filling.
+class DownloadPriority {
+public:
+    DownloadPriority() : previous_(uxTaskPriorityGet(nullptr)) {
+        if (previous_ <= LVGL_TASK_PRIORITY) vTaskPrioritySet(nullptr, LVGL_TASK_PRIORITY + 1);
+    }
+    ~DownloadPriority() { vTaskPrioritySet(nullptr, previous_); }
+private:
+    const UBaseType_t previous_;
+};
+
 const char* download_reply(Session& session, uint8_t*& buffer, size_t& size) {
     auto& run = session.run;
-    const char* path = tts_path(run.tts_url, session.settings.host, session.settings.port);
+    const char* path = tts_path(run.tts_url);
     if (!path) return "Home Assistant returned a missing or unsafe speech URL.";
     if (run.tts_mime[0] && !mp3_mime(run.tts_mime)) return "Speech reply is not MP3.";
 
+    DownloadPriority priority;
     ReplyClient client(session);
     HTTPClient http;
     http.setConnectTimeout(2500);
@@ -396,7 +433,9 @@ void speak_reply(Session& session) {
     publish(session);
     uint8_t* buffer = nullptr;
     size_t size = 0;
+    log_memory("download start");
     run.speech_warning = download_reply(session, buffer, size);
+    log_memory("download end");
     if (run.speech_warning || !size || !checkpoint(session)) {
         if (buffer) heap_caps_free(buffer);
         return;
@@ -421,6 +460,7 @@ void speak_reply(Session& session) {
             run.view.playback_started_at = notice.started_at;
             ++run.view.revision;
             publish(session);
+            log_memory("playback started");
         }
         if (notice.finished) {
             if (!notice.complete) run.speech_warning = "Speech playback failed or was interrupted.";
@@ -475,6 +515,7 @@ void pipeline(Session& session) {
             run.view.phase = Phase::Listening;
             ++run.view.revision;
             publish(session);
+            log_memory("listening");
         }
         if (session.mic_owned && !run.error) {
             if (millis() - session.capture_started >= capture_timeout) {
@@ -511,19 +552,20 @@ void finish(Session& session) {
     if (ota_activity_is_busy() || ota_activity_epoch() != session.epoch) session.abandoned = true;
     if (!session.abandoned && run.error) LOGW(TAG, "%s", run.error);
     if (!session.abandoned && run.speech_warning) LOGW(TAG, "%s", run.speech_warning);
+    log_memory("finished");
     Lock lock;
     if (session_current_locked(session)) {
         if (session.abandoned) set_phase_locked(Phase::Idle, "", now);
         else {
             if (run.intent_finished && !run.error)
-                context.remember(run.conversation_id, now);
+                state->context.remember(run.conversation_id, now);
             run.view.phase = run.error ? Phase::Error : run.view.response[0] ? Phase::Complete : Phase::Idle;
             run.view.completed_at = now;
             run.view.awaiting_speech = run.view.playing = false;
             ++run.view.revision;
             if (const char* message = run.error ? run.error : run.speech_warning)
                 strlcpy(run.view.message, message, sizeof(run.view.message));
-            snapshot = run.view;
+            state->snapshot = run.view;
         }
     }
     occupied = false;
@@ -553,18 +595,19 @@ void worker(void*) {
             if (pending) {
                 pending = false;
                 admitted = true;
-                session->run.view = snapshot;
+                session->run.view = state->snapshot;
 #if HAS_AUDIO && HAS_SOUND_PLAYER
-                session->run.speak = snapshot.options.speak;
+                session->run.speak = state->snapshot.options.speak;
 #endif
-                session->settings = settings;
+                session->settings = state->settings;
                 session->epoch = queued_epoch;
                 session->queued_at = queued_at;
-                if (const char* prior = context.recent(now)) strcpy(session->conversation, prior);
+                if (const char* prior = state->context.recent(now)) strcpy(session->conversation, prior);
             }
         }
         if (admitted) {
             LOGI(TAG, "Session started");
+            log_memory("session start");
             pipeline(*session);
 #if HAS_AUDIO && HAS_SOUND_PLAYER
             if (!session->run.error && !session->abandoned) speak_reply(*session);
@@ -579,6 +622,7 @@ void worker(void*) {
 } // namespace
 
 void ha_assist_configure(const char* url, const char* token) {
+    if (!ready.load(std::memory_order_acquire)) return;
     Settings next;
     if (url && url[0] && token && token[0]) {
         next.error = strncmp(url, "http://", 7)
@@ -588,20 +632,37 @@ void ha_assist_configure(const char* url, const char* token) {
     }
     const uint32_t now = millis();
     Lock lock;
+    auto& settings = state->settings;
     if (settings.error == next.error && !strcmp(settings.host, next.host) &&
         !strcmp(settings.token, next.token) && settings.port == next.port) return;
     next.revision = settings.revision + 1;
     settings = next;
-    context = {};
+    state->context = {};
     if (pending) pending = occupied = false;
     set_phase_locked(Phase::Idle, "", now);
 }
 
+void ha_assist_init(const char* url, const char* token) {
+    if (ready.load(std::memory_order_acquire)) return;
+    mutex = xSemaphoreCreateMutexStatic(&mutex_storage);
+    void* memory = heap_caps_malloc(sizeof(State), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!mutex || !memory) {
+        LOGE(TAG, "Initialization failed");
+        heap_caps_free(memory);
+        return;
+    }
+    state = new (memory) State;
+    ready.store(true, std::memory_order_release);
+    ha_assist_configure(url, token);
+}
+
 bool ha_assist_start(HaAssistOptions options) {
+    if (!ready.load(std::memory_order_acquire)) return false;
     const uint32_t epoch = ota_activity_epoch();
     const bool busy = ota_activity_is_busy();
     const uint32_t now = millis();
     Lock lock;
+    auto& snapshot = state->snapshot;
     if (occupied) {
         if (!ha_assist_active(snapshot.phase))
             set_phase_locked(Phase::Error, "Previous session is still stopping. Try again.", now);
@@ -622,16 +683,18 @@ bool ha_assist_start(HaAssistOptions options) {
 }
 
 void ha_assist_cancel() {
+    if (!ready.load(std::memory_order_acquire)) return;
     const uint32_t now = millis();
     Lock lock;
-    if (!ha_assist_active(snapshot.phase)) return;
+    if (!ha_assist_active(state->snapshot.phase)) return;
     if (pending) pending = occupied = false;
     set_phase_locked(Phase::Idle, "", now);
 }
 
 bool ha_assist_is_active() {
+    if (!ready.load(std::memory_order_acquire)) return false;
     Lock lock;
-    return ha_assist_active(snapshot.phase);
+    return ha_assist_active(state->snapshot.phase);
 }
 
 bool ha_assist_toggle(HaAssistOptions options) {
@@ -640,23 +703,25 @@ bool ha_assist_toggle(HaAssistOptions options) {
     return true;
 }
 
-void ha_assist_snapshot(HaAssistSnapshot& out) {
+void ha_assist_display_refresh() {
+    if (!ready.load(std::memory_order_acquire)) return;
     const uint32_t now = millis();
     Lock lock;
-    if ((snapshot.phase == Phase::Complete || snapshot.phase == Phase::Error) &&
-        now - snapshot.completed_at >= HA_ASSIST_RESULT_RETENTION_MS)
+    const auto& shared = state->snapshot;
+    if ((shared.phase == Phase::Complete || shared.phase == Phase::Error) &&
+        now - shared.completed_at >= HA_ASSIST_RESULT_RETENTION_MS)
         set_phase_locked(Phase::Idle, "", now);
-    out = snapshot;
+    // Every published change bumps the revision, so unchanged frames skip the copy.
+    auto& display = state->display;
+    if (display.session != shared.session || display.revision != shared.revision) display = shared;
 }
 
-namespace {
-HaAssistSnapshot display_state;
+const HaAssistSnapshot& ha_assist_display_state() {
+    return ready.load(std::memory_order_acquire) ? state->display : idle_snapshot;
 }
-
-void ha_assist_display_refresh() { ha_assist_snapshot(display_state); }
-const HaAssistSnapshot& ha_assist_display_state() { return display_state; }
 
 void ha_assist_service_loop() {
+    if (!ready.load(std::memory_order_acquire)) return;
     {
         Lock lock;
         if (!pending) return;

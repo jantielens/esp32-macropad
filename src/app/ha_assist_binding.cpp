@@ -7,6 +7,7 @@
 #include "binding_template.h"
 #include "ha_assist.h"
 #include "log_manager.h"
+#include "utf8_fit.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,12 +40,6 @@ const char* text_for(const HaAssistSnapshot& state, const char* key, bool* trunc
     if (!strcmp(key, "reply")) { *truncated = state.response_truncated; return state.response; }
     if (!strcmp(key, "message")) return state.message;
     return nullptr;
-}
-
-size_t utf8_fit(const char* text, size_t length, size_t limit) {
-    if (length <= limit) return length;
-    while (limit && (static_cast<unsigned char>(text[limit]) & 0xc0) == 0x80) --limit;
-    return limit;
 }
 
 BindingResolverStatus write_text(const char* text, bool truncated, char* out, size_t out_len) {

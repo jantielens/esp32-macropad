@@ -366,7 +366,7 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	ha_live_init(device_config.ha_url, device_config.ha_token);
 	#endif
 	#if HAS_HA_ASSIST
-	ha_assist_configure(device_config.ha_url, device_config.ha_token);
+	ha_assist_init(device_config.ha_url, device_config.ha_token);
 	#endif
 
 	#if HAS_MQTT
