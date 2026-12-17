@@ -134,6 +134,8 @@
 #include "reboot_service.h"
 #include "ha_live.h"
 #include "ha_assist.h"
+#include "wake_word.h"
+#include "wake_word_config.h"
 #include "ha_stats.h"
 
 #if HAS_NATIVE_EXTENSIONS
@@ -367,6 +369,10 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	#endif
 	#if HAS_HA_ASSIST
 	ha_assist_init(device_config.ha_url, device_config.ha_token);
+	#endif
+	#if HAS_WAKE_WORD
+	wake_word_config_init();
+	wake_word_init();
 	#endif
 
 	#if HAS_MQTT
@@ -906,6 +912,9 @@ void loop()
 	reboot_service_loop();
 	#if HAS_HA_ASSIST
 	ha_assist_service_loop();
+	#endif
+	#if HAS_WAKE_WORD
+	wake_word_service_loop();
 	#endif
 #ifdef BOARD_HARDWARE_LOOP
 	BOARD_HARDWARE_LOOP();

@@ -21,7 +21,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 ## Flags (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:FLAGS -->
-Total flags: 410
+Total flags: 412
 
 ### Features (HAS_*)
 
@@ -81,6 +81,7 @@ Total flags: 410
 - **HAS_USB_HID** default: `false` — Enable native USB HID keyboard, consumer-control, mouse, and gamepad output.
 - **HAS_USB_SERIAL_JTAG_LOG** default: `false` — Enable board-connected USB Serial/JTAG logs; reuse an existing primary CDC.
 - **HAS_VOICE_NOTES** default: `false` — Enable local Voice Notes recording and management with SD-primary storage.
+- **HAS_WAKE_WORD** default: `false` — Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
 
 ### Selectors (*_DRIVER)
 
@@ -445,6 +446,7 @@ Total flags: 410
 - **TSL2591_I2C_BUS** default: `0` — reads off the touch controller's bus so metering never blocks touch polling.
 - **UI_SCALE_TIER** default: `UI_SCALE_MEDIUM` — Default UI scale tier (boards override in board_overrides.h)
 - **USE_SD_STORAGE** default: `false` — flash cache-disable starving the framebuffer DMA.
+- **WAKE_WORD_ARENA_IN_PSRAM** default: `(no default)` — Keep the wake-word tensor arena in internal RAM: faster, with fewer microphone overruns.
 - **WIFI_CACHED_RSSI_FLOOR_DBM** default: `-78` — installation that always sits at the edge of one AP.
 - **WIFI_REBOOT_AFTER_MS** default: `300000` — Total outage before controlled device reboot.
 - **WIFI_TIER1_DURATION_MS** default: `5000` — Tier 1: SDK auto-reconnect window — device takes no active reconnect action.
@@ -457,42 +459,42 @@ Total flags: 410
 Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 
 <!-- BEGIN COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
-| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_ASSIST | HAS_HA_HISTORY | HAS_HA_LIVE | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MQTT | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_PROGRESS_WIDGET | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STATE_ICON_WIDGET | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_USB_SERIAL_JTAG_LOG | HAS_VOICE_NOTES |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| m5stack-stopwatch | ✅ | ? | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ |
-| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| m5stack-tab5 | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| m5stack-tab5-sd | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? |  | ? | ? | ? | ? |  |  | ? |  |  |  | ? |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? | ? |  |  | ? |  |  |  |
-| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |  |
-| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  |  | ? |  |  | ✅ |  | ? |  |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
+| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_ASSIST | HAS_HA_HISTORY | HAS_HA_LIVE | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MQTT | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_PROGRESS_WIDGET | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STATE_ICON_WIDGET | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_USB_SERIAL_JTAG_LOG | HAS_VOICE_NOTES | HAS_WAKE_WORD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| m5stack-stopwatch | ✅ | ? | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ | ✅ |
+| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| m5stack-tab5 | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| m5stack-tab5-sd | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? |  | ? | ? | ? | ? |  |  | ? |  |  |  | ? |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? | ? |  |  | ? |  |  |  |  |
+| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |  |  |
+| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  |  | ? |  |  | ✅ |  | ? |  |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
 <!-- END COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
 
 ## Board Matrix: Selectors (generated)
@@ -1766,6 +1768,20 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive/sticky_hardware.cpp
+- **HAS_WAKE_WORD**
+  - src/app/actions/wake_word_action.cpp
+  - src/app/app.ino
+  - src/app/binding_builtin_schemes.cpp
+  - src/app/board_config.h
+  - src/app/ha_assist.cpp
+  - src/app/pad_config.h
+  - src/app/portal_components.cpp
+  - src/app/wake_word.cpp
+  - src/app/wake_word.h
+  - src/app/wake_word_binding.cpp
+  - src/app/wake_word_config.cpp
+  - src/app/wake_word_config.h
+  - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
 - **APPEARANCE_PROFILE**
   - src/app/appearance_profile.h
   - src/app/board_config.h
@@ -2631,6 +2647,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/reterminal-sticky-interactive/drivers/display/sticky_epaper/panel.h
   - src/boards/reterminal-sticky-interactive/sticky_hardware.cpp
   - src/boards/reterminal-sticky-interactive/sticky_hardware.h
+- **WAKE_WORD_ARENA_IN_PSRAM**
+  - src/app/board_config.h
+  - src/app/wake_word.cpp
+  - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
 - **WEB_PORTAL_CONFIG_BODY_TIMEOUT_MS**
   - src/app/board_config.h
 - **WEB_PORTAL_CONFIG_MAX_JSON_BYTES**

@@ -1738,6 +1738,23 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #error "HAS_HA_ASSIST requires HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, HAS_PSRAM, and HAS_HA_LIVE."
 #endif
 
+// Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
+#ifndef HAS_WAKE_WORD
+#define HAS_WAKE_WORD false
+#endif
+
+// Boards enabling HAS_WAKE_WORD must set WAKE_WORD_ARENA_IN_PSRAM in
+// board_overrides.h. true places the ~21 KB tensor arena in PSRAM, saving
+// internal RAM; false keeps it internal, which runs faster with fewer
+// microphone overruns.
+#if HAS_WAKE_WORD && !defined(WAKE_WORD_ARENA_IN_PSRAM)
+#error "Set WAKE_WORD_ARENA_IN_PSRAM (true saves ~21 KB internal RAM; false is faster) in board_overrides.h."
+#endif
+
+#if HAS_WAKE_WORD && !HAS_HA_ASSIST
+#error "HAS_WAKE_WORD requires HAS_HA_ASSIST."
+#endif
+
 // Touch driver selection
 // Available drivers:
 //   TOUCH_DRIVER_XPT2046 (1) - XPT2046 resistive touch (via TFT_eSPI)

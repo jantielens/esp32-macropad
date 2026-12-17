@@ -22,6 +22,9 @@
 #include "mp3_metadata.h"
 #include <HTTPClient.h>
 #endif
+#if HAS_WAKE_WORD
+#include "wake_word.h"
+#endif
 
 namespace {
 using namespace ha_assist_pipeline;
@@ -520,6 +523,10 @@ void pipeline(Session& session) {
         }
         if (run.handler && !run.end_audio && !started) {
             started = true;
+#if HAS_WAKE_WORD
+            // A widget or button start can beat the detector's release of the microphone.
+            wake_word_release_microphone(500);
+#endif
             if (!audio_input_start_capture()) {
                 run.error = audio_input_available() ? "Microphone busy or unavailable. Stop other capture and try again." :
                     "Microphone unavailable.";

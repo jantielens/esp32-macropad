@@ -139,7 +139,8 @@ An empty URL disables direct HA access.
 
 The **Home Assistant Voice Assistant** widget sends a spoken request to your
 Home Assistant Assist pipeline and shows the transcript and reply. It does not
-need MQTT and does not support wake words, satellite timers, or room context.
+need MQTT and does not support satellite timers or room context. Boards with
+wake word support can start it hands-free; see [Wake word](#wake-word).
 
 The widget requires firmware with a touch display, PSRAM, microphone input,
 and HA Live support. Check your board's firmware support in the
@@ -206,6 +207,12 @@ Voice Assistant Labels**. The Volume group has the same three volume settings.
 Replies volume is disabled when the firmware cannot play speech; text replies
 remain available.
 
+Volumes belong to whatever starts the conversation: the widget uses its own
+Volume settings, and a start or toggle action uses the volumes set on that
+action. A widget on screen only displays a conversation started elsewhere; it
+does not change that conversation's volumes. To get the same sound levels from
+every starting point, set the same values on the widget and on each action.
+
 Under Appearance, **Text size (px)** accepts `0` to `512` and defaults to
 `0`, which inherits the button's font. Bitmap fonts use the nearest available
 size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
@@ -236,6 +243,41 @@ session.
 The visual design follows the
 [Tessera Voice Assist plugin](https://github.com/MaxGramser/tessera-plugins/tree/83952baaee92dc5d828d866fb8577b7f3e93c653/plugins/voice_assist)
 by Max Gramser (MIT), using this project's own rendering and audio.
+
+
+### Wake word
+
+Firmware with wake word support (currently the ESP32-P4 LCD 4B SD board) can
+listen locally for "Okay Nabu" using the microWakeWord model, and run up to
+three actions when it hears it. Add a Home Assistant Assist **start** action to
+start a voice request hands-free.
+
+1. Open **Wake word** in the portal's Actions group.
+2. Turn on **Listen for the wake word**.
+3. Add an Assist start action under **Actions on Wake Word Detected** and save.
+
+The conversation uses the cue and reply volumes set on that action, not the
+widget's. Match them if you want hands-free and tap-started conversations to
+sound the same.
+
+Detection runs on the device; no audio leaves it until Assist starts. While
+listening, the device holds the microphone, so voice notes and live microphone
+streaming are unavailable until you turn wake word off. Detection pauses during
+Assist and firmware updates. Only the bundled model is supported.
+
+To turn wake word on or off from a button, use the **Wake word** action with
+**Enable**, **Disable**, or **Toggle**. By default the change lasts until the
+next restart; turn on **Save as default** to also save it as the portal setting.
+Saving the Wake word page in the portal also sets the live state. Disabling
+releases the microphone immediately.
+
+Show the state with the `[wakeword:key]` binding. Keys: `state` (disabled,
+listening, paused, microphone busy, or error), `enabled` (true or false),
+`detections`, `last_detection` (seconds), and `load` (detector CPU percent):
+
+```text
+[wakeword:state]
+```
 
 ## Display live entity state
 

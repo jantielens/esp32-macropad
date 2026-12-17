@@ -58,3 +58,6 @@ GFX Library for Arduino@1.6.5
 # setup.sh (see the reTerminal block there). These two are its registry deps.
 Adafruit GFX Library
 JPEGDEC
+
+# Wake word (microWakeWord streaming models on TFLite Micro, Apache-2.0)
+Chirale_TensorFLowLite@2.0.0

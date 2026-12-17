@@ -66,6 +66,9 @@
 #include "components/fonts_component.cpp"
 #include "components/dialog_appearance_component.cpp"
 #include "components/timers_component.cpp"
+#if HAS_WAKE_WORD
+#include "components/wake_word_component.cpp"
+#endif
 #if HAS_LVGL_EPAPER
 #include "components/epaper_refresh_component.cpp"
 #endif

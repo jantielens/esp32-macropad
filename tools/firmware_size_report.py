@@ -56,6 +56,7 @@ FEATURES = {
         ("logs_fragment_html_gz", "portal_logs_js_gz"),
     ),
     "HA Assist (HAS_HA_ASSIST)": (("ha_assist*.cpp.o",), ()),
+    "Wake word (HAS_WAKE_WORD)": (("wake_word*.cpp.o",), ("wake_word_fragment_html_gz",)),
     "Home Assistant": (("ha_*.cpp.o",), ()),
     "External JSON data (HAS_EXTERNAL_DATA)": (
         ("external_data*.cpp.o", "ext_binding.cpp.o"),
@@ -157,6 +158,7 @@ LIBRARIES = {
         "libesp_driver_sdspi.a", "libesp_partition.a", "libspi_flash.a",
     ),
     "OTA / firmware updates": ("Update", "libapp_update.a", "libesp_https_ota.a"),
+    "Wake word (HAS_WAKE_WORD)": ("Chirale_TensorFLowLite",),
     "Sound player (HAS_SOUND_PLAYER)": ("libchmorgan__esp-libhelix-mp3.a",),
     "Audio (HAS_AUDIO)": ("libesp_driver_i2s.a",),
     "Camera (HAS_CAMERA)": (

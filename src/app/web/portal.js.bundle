@@ -50,6 +50,8 @@ portal_action_editor_screen.js
 portal_action_editor_gamepad.js
 # [chunk:config_actions HAS_DISPLAY || HAS_BUTTON || HAS_SOUND_PLAYER]
 portal_config_actions.js
+# [chunk:wake_word HAS_WAKE_WORD]
+portal_wake_word.js
 
 # [chunk:shutter_pages IS_SHUTTER_TESTER]
 # Shutter Tester portal pages: Sensor Configuration, Session Save Actions,

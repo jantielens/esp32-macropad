@@ -23,6 +23,9 @@
 #if HAS_HA_ASSIST
 #include "ha_assist_action.cpp"
 #endif
+#if HAS_WAKE_WORD
+#include "wake_word_action.cpp"
+#endif
 #include "sound_alert_action.cpp"
 #include "notify_action.cpp"
 #include "confirm_action.cpp"

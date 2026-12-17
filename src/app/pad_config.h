@@ -192,6 +192,9 @@ void label_style_parse(const char* dsl, LabelStyle* out,
 #if HAS_HA_ASSIST
 #define ACTION_TYPE_HA_ASSIST "ha_assist"
 #endif
+#if HAS_WAKE_WORD
+#define ACTION_TYPE_WAKE_WORD "wake_word"
+#endif
 #if HAS_VOICE_NOTES
 #define ACTION_TYPE_VOICE_NOTE_RECORD "vnote_record"
 #define ACTION_TYPE_VOICE_NOTE_PROCESS "vnote_process"

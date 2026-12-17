@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add a Wake word enable, disable, and toggle action and a `[wakeword:key]`
+  binding for runtime control and status.
+* Add on-device wake word detection (microWakeWord, "Okay Nabu") with up to
+  three configurable actions, such as starting Home Assistant Voice Assistant,
+  on the ESP32-P4 LCD 4B SD board.
 * Add Dial Mosaic Clock, a native Extension that displays time with 24
   animated dials. Configure transitions, ambient effects, colors, and shadows;
   animation-disabled displays show a stationary clock. See the

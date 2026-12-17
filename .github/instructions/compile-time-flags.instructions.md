@@ -28,6 +28,8 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 - **Per-board overrides**: `src/boards/[board-name]/board_overrides.h` overrides specific flags. Included before `board_config.h` so that `#ifndef` guards in `board_config.h` pick up the override.
 - **Derived flags**: Some flags derive from others (e.g., `HAS_CUSTOM_FONTS` defaults to `HAS_DISPLAY`, `HAS_SOUND_PLAYER` defaults to `HAS_AUDIO`).
 
+- **Required tuning flags**: When a feature's best setting depends on the board and a wrong default silently costs RAM or CPU, leave the flag undefined and fail the build with `#error` only when the feature is enabled. `WAKE_WORD_ARENA_IN_PSRAM` is the example: a board enabling `HAS_WAKE_WORD` must set it in `board_overrides.h` (`true` saves ~21 KB internal RAM; `false` runs faster with fewer microphone overruns).
+
 ## Conditional Compilation Patterns
 
 Use `#if HAS_xxx` (not `#ifdef`) for feature gates — all `HAS_*` flags are defined as `true` or `false`:

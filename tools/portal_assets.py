@@ -49,6 +49,7 @@ OWNERS = {
     "HAS_SOUND_PLAYER": "sounds music",
     "HAS_VOICE_NOTES": "voice_notes voice_notes_settings portal_voice_notes",
     "HAS_AUDIO_INPUT": "microphone portal_microphone",
+    "HAS_WAKE_WORD": "wake_word",
     "HAS_MICROPHONE_STREAMING": "portal_live_microphone",
     "HAS_TTF_FONTS": "portal_fonts",
     "HAS_STORAGE_BROWSER": "storage",
