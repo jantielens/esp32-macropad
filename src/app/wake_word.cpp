@@ -23,8 +23,9 @@
 #include <tensorflow/lite/micro/micro_mutable_op_resolver.h>
 #include <tensorflow/lite/micro/micro_resource_variable.h>
 
-// Streaming "okay nabu" model from the microWakeWord project (Apache-2.0).
+// Streaming models from the ESPHome microWakeWord collection (Apache-2.0).
 // See wake_word_models/NOTICE.txt.
+#include "wake_word_models/okay_computer.inc"
 #include "wake_word_models/okay_nabu.inc"
 
 namespace {
@@ -40,6 +41,7 @@ struct ModelDescriptor {
 };
 
 const ModelDescriptor kModels[] = {
+    {{"okay_computer", "Okay Computer"}, kOkayComputerModel, 247, 5, 30000},
     {{"okay_nabu", "Okay Nabu"}, kOkayNabuModel, 247, 5, 21 * 1024},
 };
 
@@ -348,7 +350,16 @@ void detector_task(void*) {
         }
         char wanted[24] = {};
         wake_word_config_model(wanted, sizeof(wanted));
-        if (s_engine && strcmp(wanted, model_id)) unload_engine();
+        if (s_engine && strcmp(wanted, model_id)) {
+            if (capturing) {
+                release_capture();
+                if (capturing) {
+                    retry_at = deadline_after(1000);
+                    continue;
+                }
+            }
+            unload_engine();
+        }
         if (!s_engine) {
             const ModelDescriptor* model = find_model(wanted);
             if (!model || !load_engine(*model)) {

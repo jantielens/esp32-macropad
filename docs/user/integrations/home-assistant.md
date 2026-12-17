@@ -247,14 +247,17 @@ by Max Gramser (MIT), using this project's own rendering and audio.
 
 ### Wake word
 
-Firmware with wake word support (currently the ESP32-P4 LCD 4B SD board) can
-listen locally for "Okay Nabu" using the microWakeWord model, and run up to
-three actions when it hears it. Add a Home Assistant Assist **start** action to
-start a voice request hands-free.
+Firmware with wake word support can listen locally for "Okay Computer" or
+"Okay Nabu" using microWakeWord models, and run up to three actions when it
+hears the selected phrase. "Okay Computer" is the default for new settings;
+the experimental model may miss phrases or activate unexpectedly.
+Existing saved selections remain unchanged. Add a Home Assistant Assist
+**start** action to start a voice request hands-free.
 
 1. Open **Wake word** in the portal's Actions group.
 2. Turn on **Listen for the wake word**.
-3. Add an Assist start action under **Actions on Wake Word Detected** and save.
+3. Choose a phrase under **Wake word**.
+4. Add an Assist start action under **Actions on Wake Word Detected** and save.
 
 The conversation uses the cue and reply volumes set on that action, not the
 widget's. Match them if you want hands-free and tap-started conversations to
@@ -263,7 +266,7 @@ sound the same.
 Detection runs on the device; no audio leaves it until Assist starts. While
 listening, the device holds the microphone, so voice notes and live microphone
 streaming are unavailable until you turn wake word off. Detection pauses during
-Assist and firmware updates. Only the bundled model is supported.
+Assist and firmware updates. Only the bundled models are supported.
 
 To turn wake word on or off from a button, use the **Wake word** action with
 **Enable**, **Disable**, or **Toggle**. By default the change lasts until the
