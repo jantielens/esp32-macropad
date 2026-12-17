@@ -54,6 +54,15 @@ Button action lists can run when the Extension passes through tap/hold input;
 an Extension that consumes the event can handle it itself.
 Check the package's interaction behavior before relying on an action.
 
+## Use Dial Mosaic Clock
+
+Install Dial Mosaic Clock and place it in an Extension button to show the time
+with 24 two-handed dials. Configure its time binding, shadows, transition speed,
+and optional ambient effects in the button's Configuration field. Displays that
+disable animations show a stationary clock instead. See the
+[Dial Mosaic Clock guide](../../../extensions/dial-mosaic-clock/README.md) for
+settings and examples.
+
 ## Use Calculator
 
 Install the Calculator package and place its Extension widget on a button

@@ -12,7 +12,7 @@ require() {
     }
 }
 
-for extension in block-drop-clock brick-breaker-clock nixie-clock word-clock; do
+for extension in block-drop-clock brick-breaker-clock dial-mosaic-clock nixie-clock word-clock; do
     require '"time"' "extensions/$extension/${extension//-/_}.cpp"
     jq -er '.usage | contains("\"time\"")' "extensions/$extension/metadata.json" >/dev/null
 done

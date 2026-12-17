@@ -474,6 +474,8 @@ clock digits.
 `extensions/brick-breaker-clock` demonstrates a self-playing canvas game with
 embedded RGB565 arcade sprites, a timezone-aware `time` binding, and a
 responsive time-brick layout that scales to the owning button.
+`extensions/dial-mosaic-clock` demonstrates animated canvas dials, time bindings,
+and stationary rendering on displays that disable animations.
 `extensions/word-clock` demonstrates a responsive letter-matrix clock with
 rounded, minute-dots, and accurate phrase modes, bundled font selection, and
 button-color integration.

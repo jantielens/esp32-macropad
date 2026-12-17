@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add Dial Mosaic Clock, a native Extension that displays time with 24
+  animated dials. Configure transitions, ambient effects, colors, and shadows;
+  animation-disabled displays show a stationary clock. See the
+  [Dial Mosaic Clock guide](extensions/dial-mosaic-clock/README.md).
 * Enable microphone capture and the Home Assistant Voice Assistant on the
   M5Stack StopWatch.
 
