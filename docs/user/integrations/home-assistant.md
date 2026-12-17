@@ -141,11 +141,9 @@ The **Home Assistant Voice Assistant** widget sends a spoken request to your
 Home Assistant Assist pipeline and shows the transcript and reply. It does not
 need MQTT and does not support wake words, satellite timers, or room context.
 
-The Home Assistant Voice Assistant is included in the
-[standard and SD-primary LCD4B firmware](../../../src/boards/esp32-p4-lcd4b/README.md#firmware-support-and-storage).
-For other boards, a custom build can enable [`HAS_HA_ASSIST`](../../compile-time-flags.md)
-if the board has a touch display, PSRAM, microphone input, and HA Live support.
-Sound output is optional.
+The widget requires firmware with a touch display, PSRAM, microphone input,
+and HA Live support. Check your board's firmware support in the
+[hardware index](../hardware.md). Sound output is optional.
 
 > [!WARNING]
 > Use this widget only on a trusted local network. The HA token,

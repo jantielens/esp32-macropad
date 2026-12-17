@@ -170,6 +170,21 @@ for overrides, expected_error in (
         assert result.returncode == 0, result.stderr
 print("PASS: Voice clips feature prerequisites and Voice Assistant exclusion")
 
+for audio in (0, 1):
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards/m5stack-stopwatch"),
+         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32S3=1",
+         f"-DHAS_AUDIO={audio}"],
+        input=f'''#include "src/app/board_config.h"
+static_assert(HAS_AUDIO_INPUT == {audio} && HAS_HA_ASSIST == {audio}, "StopWatch audio profile");
+static_assert(AUDIO_I2S_DIN == 16 && !HAS_ES7210_MIC &&
+              HA_ASSIST_STEREO_CHANNEL == 0, "StopWatch microphone wiring");
+''',
+        text=True, check=True,
+    )
+print("PASS: StopWatch microphone and HA Assist follow the audio profile")
+
 for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1),
                             ("esp32-p4-lcd4b-voice", 0, 0)):
     subprocess.run(
@@ -178,6 +193,7 @@ for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1
          "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32P4=1"],
         input=f'''#include "src/app/board_config.h"
 static_assert(HAS_VOICE_NOTES == {expected}, "Voice Notes profile");
+static_assert(HA_ASSIST_STEREO_CHANNEL == 1, "LCD4B Assist microphone channel");
 static_assert(HAS_SD_CARD == {sd} && USE_SD_STORAGE == {sd}, "LCD4B storage selection");
 static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "LCD4B variants preserve internal DMA headroom");
 ''' + ('''static_assert(SDMMC_BUS_WIDTH == 4 && SDMMC_POWER_PIN == 45 &&

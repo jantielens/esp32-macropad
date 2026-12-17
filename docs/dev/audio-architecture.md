@@ -384,13 +384,14 @@ rather than scaling each PCM sample in software.
 ### StopWatch Speaker Bring-Up
 
 The StopWatch board enables `HAS_AUDIO` and derived MP3 playback support for
-hardware validation; installer audio capabilities remain unadvertised until
+hardware validation; installer speaker capabilities remain unadvertised until
 combined-load memory and speaker behavior have been validated. Its output path
 reuses ES8311 at 48 kHz, with MCLK GPIO18, BCLK GPIO17, LRCK GPIO15, and TX
 GPIO21. `AUDIO_PA_PIN=-1`: amplifier enable and codec power are **M5IOE1 IO10
 and IO3**, respectively, not ESP32 GPIOs. Board initialization keeps both off;
 the ES8311 hardware path owns enabling and muting them through the shared I2C
-bus. The unused microphone input stays disabled.
+bus. Microphone capture uses the ES8311 ADC output on RX GPIO16, and Home
+Assistant Voice Assistant selects the left input channel.
 
 StopWatch startup keeps the amplifier muted through codec initialization,
 initial volume programming, and a short silence write. Playback unmutes it;

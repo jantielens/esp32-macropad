@@ -21,7 +21,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 ## Flags (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:FLAGS -->
-Total flags: 409
+Total flags: 410
 
 ### Features (HAS_*)
 
@@ -331,6 +331,7 @@ Total flags: 409
 - **EPAPER_FRAME_BATTERY_DIVIDER** default: `(no default)` — Voltage divider ratio applied to the raw ADC millivolt reading.
 - **EPAPER_FRAME_FAST_REFRESH** default: `false` — button wakes skip straight to the image fetch to avoid the second waveform.
 - **EPAPER_REFRESH_SETTLE_MS** default: `(no default)` — Resettable quiet period that coalesces final layout and binding updates before display().
+- **HA_ASSIST_STEREO_CHANNEL** default: `1` — Stereo input channel sent to Home Assistant Assist (0 = left, 1 = right).
 - **HEALTH_HISTORY_ENABLED** default: `1` — Enable device-side health history ring buffer for charting in the web portal
 - **HEALTH_HISTORY_SAMPLES** default: `((HEALTH_HISTORY_SECONDS * 1000) / HEALTH_HISTORY_PERIOD_MS)` — Derived number of samples.
 - **HEALTH_HISTORY_SECONDS** default: `300` — How much client-side history (sparklines) to keep.
@@ -466,7 +467,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
 | jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
 | jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| m5stack-stopwatch | ✅ |  | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
+| m5stack-stopwatch | ✅ | ? | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
 | jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  |  | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
 | esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
 | esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ✅ | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ |
@@ -594,6 +595,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
+  - src/boards/m5stack-stopwatch/board_overrides.h
 - **HAS_AUTO_SHUTDOWN**
   - src/app/action_continuation.cpp
   - src/app/action_continuation.h
@@ -1235,6 +1237,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/ha_assist_widget.cpp
   - src/boards/esp32-p4-lcd4b-voice/board_overrides.h
   - src/boards/esp32-p4-lcd4b/board_overrides.h
+  - src/boards/m5stack-stopwatch/board_overrides.h
 - **HAS_HA_HISTORY**
   - src/app/app.ino
   - src/app/board_config.h
@@ -2070,6 +2073,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 - **EPAPER_REFRESH_INTERVAL_MAX_MS**
   - src/app/board_config.h
 - **EPAPER_REFRESH_INTERVAL_MIN_MS**
+  - src/app/board_config.h
+- **HA_ASSIST_STEREO_CHANNEL**
   - src/app/board_config.h
 - **HEALTH_HISTORY_ENABLED**
   - src/app/app.ino

@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Enable microphone capture and the Home Assistant Voice Assistant on the
+  M5Stack StopWatch.
+
 ## [1.54.0] - 2026-12-16
 
 ### Added

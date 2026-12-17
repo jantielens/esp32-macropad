@@ -149,10 +149,11 @@ void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_r
     if (conversation_id) doc["conversation_id"] = conversation_id;
 }
 
-void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels) {
-    // ES8311's existing capture path uses the last slot; Sticky is already mono.
+void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels,
+               uint8_t stereo_channel) {
+    const uint8_t channel = channels == 1 ? 0 : stereo_channel;
     for (size_t frame = 0; frame < frames; ++frame) {
-        const auto sample = static_cast<uint16_t>(input[frame * channels + channels - 1]);
+        const auto sample = static_cast<uint16_t>(input[frame * channels + channel]);
         *output++ = sample & 0xff;
         *output++ = sample >> 8;
     }

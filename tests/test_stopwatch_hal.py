@@ -551,6 +551,10 @@ int main() {
             audio_init(30);
         }
         assert(audio_initialized && output_driver->isAvailable());
+#if AUDIO_OUTPUT_DRIVER == AUDIO_OUTPUT_DRIVER_ES8311
+        assert(bool(Wire.regs[AUDIO_CODEC_ADDR][ES8311_SDPOUT_REG0A] & 0x40) ==
+               (!HAS_AUDIO_INPUT || HAS_ES7210_MIC));
+#endif
         assert(output_driver->needsContinuousIdleOutput() == testingEs8388);
         assert(liveChannels == (HAS_AUDIO_INPUT ? 2 : 1) && liveQueues == 2);
         const auto enabled = std::find(audioEvents.begin(), audioEvents.end(), "enableTX");
@@ -1607,11 +1611,12 @@ int main() {
         result = subprocess.run([str(executable)])
         assert result.returncode == (1 if unlocked else 0)
     print("PASS: screensaver brightness holds display lock; unlocked regression rejected", flush=True)
-    for profile in ("es8311-gpio", "es8311-microphone", "es8311-voice-notes",
+    for profile in ("es8311-gpio", "es8311-stopwatch-microphone", "es8311-microphone", "es8311-voice-notes",
                     "pcm510xa-gpio", "es8388-gpio"):
         prelude = PRELUDE
-        if profile in ("es8311-microphone", "es8311-voice-notes"):
+        if profile in ("es8311-stopwatch-microphone", "es8311-microphone", "es8311-voice-notes"):
             prelude = prelude.replace("#define HAS_AUDIO_INPUT false", "#define HAS_AUDIO_INPUT true")
+        if profile in ("es8311-microphone", "es8311-voice-notes"):
             prelude = prelude.replace("#define HAS_ES7210_MIC false", "#define HAS_ES7210_MIC true")
         if profile == "es8311-voice-notes":
             prelude = prelude.replace("#define HAS_VOICE_NOTES false", "#define HAS_VOICE_NOTES true")

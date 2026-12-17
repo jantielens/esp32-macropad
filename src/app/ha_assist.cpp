@@ -530,7 +530,8 @@ void pipeline(Session& session) {
             }
             if (read.frames) {
                 session.packet[0] = run.handler;
-                pack_mono(session.packet + 1, session.pcm, read.frames, session.format.channels);
+                pack_mono(session.packet + 1, session.pcm, read.frames, session.format.channels,
+                          HA_ASSIST_STEREO_CHANNEL);
                 if (!socket.sendBIN(session.packet, 1 + read.frames * 2))
                     run.error = "Could not send microphone audio to Home Assistant.";
             }

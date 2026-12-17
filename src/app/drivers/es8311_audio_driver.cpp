@@ -250,7 +250,9 @@ bool ES8311AudioDriver::initCodec(uint32_t sample_rate) {
     es8311_write(ES8311_SDPIN_REG09, dac_iface);
 
     uint8_t adc_iface = es8311_read(ES8311_SDPOUT_REG0A) & 0xBF;
+#if !HAS_AUDIO_INPUT || AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_ES8311 || HAS_ES7210_MIC
     adc_iface |= (1 << 6);
+#endif
     es8311_write(ES8311_SDPOUT_REG0A, adc_iface);
 
     es8311_write(ES8311_ADC_REG17, 0xBF);

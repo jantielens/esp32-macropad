@@ -77,10 +77,13 @@ TEST(HaAssistPipeline, NativePcmAndFiveMinuteConversationContext) {
     const int16_t mono[]{0x2710, -2};
     const uint8_t expected[]{0x10, 0x27, 0xfe, 0xff};
     uint8_t bytes[4];
-    pack_mono(bytes, stereo, 2, 2);
+    pack_mono(bytes, stereo, 2, 2, 1);
     EXPECT_EQ(memcmp(bytes, expected, sizeof(bytes)), 0);
-    pack_mono(bytes, mono, 2, 1);
+    pack_mono(bytes, mono, 2, 1, 1);
     EXPECT_EQ(memcmp(bytes, expected, sizeof(bytes)), 0);
+    const uint8_t expected_left[]{0x7b, 0x00, 0xc8, 0x01};
+    pack_mono(bytes, stereo, 2, 2, 0);
+    EXPECT_EQ(memcmp(bytes, expected_left, sizeof(bytes)), 0);
 }
 
 TEST(HaAssistPipeline, TruncatesWithoutSplittingUtf8AndRejectsInterruptedEpoch) {

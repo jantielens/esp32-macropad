@@ -567,6 +567,15 @@ struct HwButtonDef {
 #define AUDIO_I2S_DIN -1
 #endif
 
+// Stereo input channel sent to Home Assistant Assist (0 = left, 1 = right).
+#ifndef HA_ASSIST_STEREO_CHANNEL
+#define HA_ASSIST_STEREO_CHANNEL 1
+#endif
+
+#if HA_ASSIST_STEREO_CHANNEL != 0 && HA_ASSIST_STEREO_CHANNEL != 1
+#error "HA_ASSIST_STEREO_CHANNEL must be 0 or 1."
+#endif
+
 // Sound file player (MP3 playback from LittleFS).
 // Defaults to HAS_AUDIO — enable audio to get sound player support.
 #ifndef HAS_SOUND_PLAYER
