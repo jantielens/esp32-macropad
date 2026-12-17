@@ -49,6 +49,13 @@ struct Session {
     bool abandoned = false;
     bool mic_owned = false;
     uint32_t capture_started = 0;
+    uint32_t frames_sent = 0;
+    uint32_t read_timeouts = 0;
+    uint32_t last_read_at = 0;
+    uint32_t max_read_gap_ms = 0;
+    uint32_t max_read_ms = 0;
+    uint32_t max_socket_ms = 0;
+    uint32_t max_send_ms = 0;
     uint32_t last_thinking_cue = 0;
     char message[message_limit + 1];
     HaLiveMessage frame{message, message_limit};
@@ -214,6 +221,15 @@ void release_mic(Session& session) {
     if (!session.mic_owned) return;
     session.mic_owned = false;
     if (!audio_input_stop_capture()) session.run.error = "Microphone could not stop. Restart the device.";
+    if (session.capture_started) {
+        LOGI(TAG, "Capture: rate=%u Hz channels=%u duration=%u ms frames_sent=%u timeouts=%u",
+             (unsigned)session.format.sample_rate, (unsigned)session.format.channels,
+             (unsigned)(millis() - session.capture_started), (unsigned)session.frames_sent,
+             (unsigned)session.read_timeouts);
+        LOGI(TAG, "Capture timing: read_gap_max=%u ms read_max=%u ms socket_max=%u ms send_max=%u ms",
+             (unsigned)session.max_read_gap_ms, (unsigned)session.max_read_ms,
+             (unsigned)session.max_socket_ms, (unsigned)session.max_send_ms);
+    }
 }
 
 #if HAS_AUDIO
@@ -248,7 +264,7 @@ bool prepare_audio(Session& session, AssistSocket& socket) {
 #else
     constexpr bool playing_music = false;
 #endif
-    const bool listen_cue = session.run.view.options.listen_sound && audio_get_volume();
+    const bool listen_cue = session.run.view.options.listen_volume && audio_get_volume();
     if (!playing_music && !listen_cue) return true;
     // Keep the reservation, but stop sampling while the speaker is active.
     if (!audio_input_pause_capture()) {
@@ -275,7 +291,8 @@ bool prepare_audio(Session& session, AssistSocket& socket) {
             Lock lock;
             cue_done = false;
         }
-        if (audio_submit_tone("880:70 120", 0, false, preparing_audio, id, false, listening_cue_finished)) {
+        if (audio_submit_tone("880:70 120", session.run.view.options.listen_volume, false,
+                              preparing_audio, id, false, listening_cue_finished, AudioVolumeMode::RelativeToMaster)) {
             auto waiting = [] {
                 Lock lock;
                 return !cue_done;
@@ -291,13 +308,13 @@ bool prepare_audio(Session& session, AssistSocket& socket) {
 }
 
 void update_thinking_cue(Session& session) {
-    if (session.run.view.phase != Phase::Thinking || !session.run.view.options.thinking_sound ||
+    if (session.run.view.phase != Phase::Thinking || !session.run.view.options.thinking_volume ||
         session.run.ended || !audio_get_volume() || audio_is_playing()) return;
     const uint32_t now = millis();
     if (session.last_thinking_cue && now - session.last_thinking_cue < 1600) return;
     session.last_thinking_cue = now;
-    const unsigned quiet = audio_get_volume() / 3;
-    if (!audio_submit_tone("520:50", quiet ? quiet : 1, false, thinking_audio, session.run.view.session))
+    if (!audio_submit_tone("520:50", session.run.view.options.thinking_volume, false,
+                           thinking_audio, session.run.view.session, false, nullptr, AudioVolumeMode::RelativeToMaster))
         LOGW(TAG, "Thinking cue was not queued");
 }
 #endif
@@ -444,7 +461,8 @@ void speak_reply(Session& session) {
         Lock lock;
         playback = {};
     }
-    if (!audio_submit_mp3_buffer(buffer, size, reply_audio, run.view.session, playback_event)) {
+    if (!audio_submit_mp3_buffer(buffer, size, run.view.options.reply_volume,
+                                 reply_audio, run.view.session, playback_event)) {
         run.speech_warning = "Could not queue the speech reply.";
         return;
     }
@@ -489,7 +507,11 @@ void pipeline(Session& session) {
     }
     bool started = false;
     while (checkpoint(session) && !run.finished(millis())) {
+        const uint32_t socket_started = millis();
         socket.loop();
+        const uint32_t socket_ms = millis() - socket_started;
+        if (session.mic_owned && session.capture_started && socket_ms > session.max_socket_ms)
+            session.max_socket_ms = socket_ms;
         if (!checkpoint(session) || run.speech_warning) break;
         if (session.mic_owned && run.end_audio) {
             release_mic(session);
@@ -512,6 +534,7 @@ void pipeline(Session& session) {
             }
 #endif
             session.capture_started = millis();
+            session.last_read_at = session.capture_started;
             run.view.phase = Phase::Listening;
             ++run.view.revision;
             publish(session);
@@ -522,9 +545,18 @@ void pipeline(Session& session) {
                 run.error = "Listening timed out. Check speech detection in Home Assistant.";
                 break;
             }
+            const uint32_t read_started = millis();
+            const uint32_t read_gap_ms = read_started - session.last_read_at;
+            session.last_read_at = read_started;
+            if (read_gap_ms > session.max_read_gap_ms) session.max_read_gap_ms = read_gap_ms;
             const auto read = audio_input_read_frames(session.pcm, frames_per_read, 40);
+            const uint32_t read_ms = millis() - read_started;
+            if (read_ms > session.max_read_ms) session.max_read_ms = read_ms;
+            if (read.status == AudioInputReadStatus::Timeout) ++session.read_timeouts;
             if (!checkpoint(session)) break;
             if (read.status == AudioInputReadStatus::Error || read.status == AudioInputReadStatus::Overrun) {
+                LOGW(TAG, "Microphone capture read failed: status=%s",
+                     read.status == AudioInputReadStatus::Overrun ? "overrun" : "driver-error");
                 run.error = "Microphone capture failed.";
                 break;
             }
@@ -532,7 +564,12 @@ void pipeline(Session& session) {
                 session.packet[0] = run.handler;
                 pack_mono(session.packet + 1, session.pcm, read.frames, session.format.channels,
                           HA_ASSIST_STEREO_CHANNEL);
-                if (!socket.sendBIN(session.packet, 1 + read.frames * 2))
+                const uint32_t send_started = millis();
+                const bool sent = socket.sendBIN(session.packet, 1 + read.frames * 2);
+                const uint32_t send_ms = millis() - send_started;
+                if (send_ms > session.max_send_ms) session.max_send_ms = send_ms;
+                if (sent) session.frames_sent += read.frames;
+                else
                     run.error = "Could not send microphone audio to Home Assistant.";
             }
         } else {
@@ -598,7 +635,7 @@ void worker(void*) {
                 admitted = true;
                 session->run.view = state->snapshot;
 #if HAS_AUDIO && HAS_SOUND_PLAYER
-                session->run.speak = state->snapshot.options.speak;
+                session->run.speak = state->snapshot.options.reply_volume > 0;
 #endif
                 session->settings = state->settings;
                 session->epoch = queued_epoch;
@@ -658,6 +695,11 @@ void ha_assist_init(const char* url, const char* token) {
 }
 
 bool ha_assist_start(HaAssistOptions options) {
+    if (options.listen_volume > HA_ASSIST_MAX_VOLUME || options.thinking_volume > HA_ASSIST_MAX_VOLUME ||
+        options.reply_volume > HA_ASSIST_MAX_VOLUME) {
+        LOGW(TAG, "Assist volumes must be 0 to %u", static_cast<unsigned>(HA_ASSIST_MAX_VOLUME));
+        return false;
+    }
     if (!ready.load(std::memory_order_acquire)) return false;
     const uint32_t epoch = ota_activity_epoch();
     const bool busy = ota_activity_is_busy();

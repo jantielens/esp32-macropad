@@ -137,6 +137,30 @@ by the [microphone API](web-portal.md#microphone-api).
 on the same 48 kHz I2S clock. The ES8311 driver owns both channels and exposes
 the existing RX channel through `AudioInputDriver`; input capture neither
 reconfigures the shared I2S transport nor interrupts playback.
+RX DMA overrun detection is enabled for all ES8311 input builds, independently
+of Voice Notes. An overrun remains latched until capture restarts.
+
+HA Assist logs `overrun` separately from `driver-error` when a capture read
+fails. On capture release, it logs the native sample rate and channel count,
+elapsed capture time, successfully sent frames, and read timeout count
+(including timeouts that returned partial audio). A second summary reports
+maximum read-start-to-read-start spacing, read duration, WebSocket servicing
+duration, and audio-send duration in milliseconds during listening. Compare
+these timings with the DMA buffering budget when investigating stalls.
+Summaries contain no audio, transcript, credentials, or speech URLs; nothing
+is logged per frame. Capture failures still end the session without an
+automatic mid-utterance restart.
+
+HA Assist's listening cue, thinking cue, and reply volumes each default to
+100% of master volume and accept 0-500%. Zero disables that item. Relative
+percentages use 16-bit storage; the audio worker scales before narrowing and
+caps the resulting output at 100%, without amplification above unity.
+Tone and MP3 commands apply relative volume in the audio worker, so master
+changes and mute remain effective during playback without modifying the saved
+master volume.
+Other audio commands retain their absolute volume override semantics.
+Builds without MP3 output run Assist only through the conversation stage,
+regardless of the configured reply volume.
 
 The reTerminal Sticky selects an independent PDM input driver on I2S0. It
 targets 16 kHz, mono, 16-bit PCM and powers the microphone only for capture.

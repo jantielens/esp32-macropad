@@ -105,6 +105,15 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertIn('aria-live="polite"', template_fragment)
         self.assertIn("Download Saved Catalog", template_fragment)
 
+    def test_ha_assist_editor(self):
+        for profile, enabled in (("esp32-p4-lcd4b", True), ("esp32-p4-lcd4b-sd", True),
+                                 ("reterminal-sticky-interactive", False)):
+            fragment = self.request("/api/section/pad-editor", profile=profile, raw=True)[1]
+            self.assertEqual('id="pad-edit-ha-assist-volume-section"' in fragment, enabled)
+            info = self.request("/api/info?catalog=1", profile=profile)[1]
+            self.assertEqual(any(widget["type"] == "ha_assist" for widget in info["widget_catalog"]), enabled)
+            self.assertEqual(any(action["type"] == "ha_assist" for action in info["catalog"]), enabled)
+
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
                      "/portal-live-microphone.js?v=dev-mock", "/api/section/welcome"):
@@ -617,7 +626,7 @@ class PortalDevServerTest(unittest.TestCase):
         widgets = portal_widgets(load_widgets(), {
             "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FILESYSTEM",
             "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
-            "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID"
+            "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID", "HAS_HA_ASSIST"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "Duplicate mounted control IDs")

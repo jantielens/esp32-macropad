@@ -1727,8 +1727,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
-  - src/app/drivers/es8311_audio_driver.cpp
-  - src/app/drivers/es8311_audio_driver.h
   - src/app/fs_indexed_store.cpp
   - src/app/list_source_voice_notes.cpp
   - src/app/list_source_voice_notes.h

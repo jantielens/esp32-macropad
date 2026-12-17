@@ -9,10 +9,13 @@ enum class HaAssistPhase : uint8_t {
     Idle, Preparing, Listening, Thinking, Answering, Complete, Error
 };
 
+constexpr uint16_t HA_ASSIST_DEFAULT_VOLUME = 100;
+constexpr uint16_t HA_ASSIST_MAX_VOLUME = 500;
+
 struct HaAssistOptions {
-    bool listen_sound = true;
-    bool thinking_sound = true;
-    bool speak = false;
+    uint16_t listen_volume = HA_ASSIST_DEFAULT_VOLUME;
+    uint16_t thinking_volume = HA_ASSIST_DEFAULT_VOLUME;
+    uint16_t reply_volume = HA_ASSIST_DEFAULT_VOLUME;
 };
 
 struct HaAssistSnapshot {

@@ -1857,7 +1857,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def _portal_flags(self):
         flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS", "HAS_MQTT"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME", "HAS_MQTT"}
         if self._profile() == "esp32-p4-lcd4b":
-            flags.add("HAS_HA_LIVE")
+            flags.update(("HAS_HA_LIVE", "HAS_HA_ASSIST"))
         if self._profile() == "crowpanel-4.2-interactive":
             flags = {"HAS_DISPLAY", "HAS_MQTT"}
         if self._profile() == "reterminal-sticky-interactive":
@@ -2056,6 +2056,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                             display_coord_width=384, display_coord_height=472)
             if include_catalog:
                 enabled = {
+                    "ha_assist": self._profile() == "esp32-p4-lcd4b",
                     "alarm": info["has_alarm"], "alarm_tone": info["has_alarm"] and info["has_audio"],
                     "alarm_mp3": info["has_alarm"] and info["has_sound_player"],
                     "volume": info["has_audio"], "save_volume": info["has_audio"],
@@ -2086,6 +2087,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 info["widget_catalog"] = [
                     widget for widget in self.server.pad_fixture["widget_catalog"]
                     if widget.get("type") != "slider" or info["has_touch"]
+                    if widget.get("type") != "ha_assist" or self._profile() == "esp32-p4-lcd4b"
                 ]
                 if self._template_catalog_available():
                     info["widget_catalog"].append({"type": "template", "name": "Template", "icon": "widgets"})

@@ -90,8 +90,6 @@ protected:
 TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     JsonDocument doc;
     auto btn = doc.to<JsonObject>();
-    btn["widget_ha_assist_speak"] = true;
-    btn["widget_ha_assist_popup"] = false;
     EXPECT_FALSE(widget_owns_input(registered_widget));
     ASSERT_NE(registered_widget->tap, nullptr);
     EXPECT_EQ(registered_widget->validateConfig(btn), nullptr);
@@ -99,12 +97,27 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     registered_widget->parseConfig(btn, storage.data);
     registered_widget->tap(&storage);
     EXPECT_EQ(toggles, 1u);
-    EXPECT_TRUE(service_state.options.speak);
-    EXPECT_TRUE(service_state.options.listen_sound);
-
-    btn["widget_ha_assist_speak"] = "true";
-    EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
-    btn["widget_ha_assist_speak"] = true;
+    EXPECT_EQ(service_state.options.reply_volume, 100);
+    EXPECT_EQ(service_state.options.listen_volume, 100);
+    EXPECT_EQ(service_state.options.thinking_volume, 100);
+    btn["widget_ha_assist_listen_volume"] = 0;
+    btn["widget_ha_assist_thinking_volume"] = 140;
+    btn["widget_ha_assist_reply_volume"] = 500;
+    ASSERT_EQ(registered_widget->validateConfig(btn), nullptr);
+    registered_widget->parseConfig(btn, storage.data);
+    registered_widget->tap(&storage);
+    EXPECT_EQ(service_state.options.listen_volume, 0);
+    EXPECT_EQ(service_state.options.thinking_volume, 140);
+    EXPECT_EQ(service_state.options.reply_volume, 500);
+    for (const char* key : {"widget_ha_assist_listen_volume", "widget_ha_assist_thinking_volume", "widget_ha_assist_reply_volume"}) {
+        for (const char* invalid : {"-1", "501", "65536", "true", "0.5", "\"500\"", "null"}) {
+            JsonDocument value;
+            ASSERT_FALSE(deserializeJson(value, invalid));
+            btn[key] = value.as<JsonVariantConst>();
+            EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
+        }
+        btn[key] = 100;
+    }
     btn["widget_ha_assist_font_size"] = 513;
     EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
     btn["widget_ha_assist_font_size"] = 28;

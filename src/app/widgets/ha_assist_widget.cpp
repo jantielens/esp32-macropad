@@ -395,8 +395,9 @@ static void ha_assist_tap(const WidgetConfig* config) {
 static void ha_assist_parse(const JsonObject& btn, uint8_t* data) {
     using namespace ha_assist_view;
     auto* config = new (data) Config{};
-    config->options = {btn["widget_ha_assist_listen_sound"] | true, btn["widget_ha_assist_thinking_sound"] | true,
-        btn["widget_ha_assist_speak"] | false};
+    config->options.listen_volume = btn["widget_ha_assist_listen_volume"] | HA_ASSIST_DEFAULT_VOLUME;
+    config->options.thinking_volume = btn["widget_ha_assist_thinking_volume"] | HA_ASSIST_DEFAULT_VOLUME;
+    config->options.reply_volume = btn["widget_ha_assist_reply_volume"] | HA_ASSIST_DEFAULT_VOLUME;
     config->font_size = LV_MIN(btn["widget_ha_assist_font_size"] | 0u, font_size_max);
     const unsigned pct = btn["widget_ha_assist_icon_size_pct"] | 0u;
     config->icon_pct = pct ? LV_MAX(icon_pct_min, LV_MIN(pct, icon_pct_max)) : 0;
@@ -437,9 +438,9 @@ static void ha_assist_tick(lv_obj_t*, const WidgetConfig*, WidgetState* runtime)
 
 static const char* ha_assist_validate(JsonObjectConst btn) {
     using namespace ha_assist_view;
-    // widget_ha_assist_popup is a retired option; saved pads may still carry it.
-    for (const auto* key : {"widget_ha_assist_listen_sound", "widget_ha_assist_thinking_sound", "widget_ha_assist_speak"})
-        if (btn.containsKey(key) && !btn[key].is<bool>()) return "HA Assist options must be booleans";
+    for (const auto* key : {"widget_ha_assist_listen_volume", "widget_ha_assist_thinking_volume", "widget_ha_assist_reply_volume"})
+        if (btn.containsKey(key) && (!btn[key].is<unsigned>() || btn[key].as<unsigned>() > HA_ASSIST_MAX_VOLUME))
+            return "HA Assist volumes must be whole numbers from 0 to 500";
     for (const auto* key : label_keys)
         if (btn.containsKey(key) && (!btn[key].is<const char*>() || strlen(btn[key].as<const char*>()) > label_max))
             return "HA Assist labels must be text of at most 64 bytes";
@@ -462,27 +463,22 @@ static const char* ha_assist_validate(JsonObjectConst btn) {
 #if HAS_MCP
 static void ha_assist_describe(JsonObject& out) {
     JsonArray fields = out.createNestedArray("config_fields");
-    const auto add = [&](const char* name, bool default_value) {
-        JsonObject field = fields.createNestedObject();
-        field["name"] = name;
-        field["type"] = "boolean";
-        field["default"] = default_value;
-    };
-    add("widget_ha_assist_listen_sound", true);
-    add("widget_ha_assist_thinking_sound", true);
-    add("widget_ha_assist_speak", false);
-    const auto add_integer = [&](const char* name, unsigned minimum, unsigned maximum, const char* description) {
+    const auto add_integer = [&](const char* name, unsigned minimum, unsigned maximum,
+                                  unsigned default_value, const char* description) {
         JsonObject field = fields.createNestedObject();
         field["name"] = name;
         field["type"] = "integer";
         field["minimum"] = minimum;
         field["maximum"] = maximum;
-        field["default"] = 0;
+        field["default"] = default_value;
         field["description"] = description;
     };
-    add_integer("widget_ha_assist_font_size", 0, ha_assist_view::font_size_max,
+    for (const auto* key : {"widget_ha_assist_listen_volume", "widget_ha_assist_thinking_volume", "widget_ha_assist_reply_volume"})
+        add_integer(key, 0, HA_ASSIST_MAX_VOLUME, HA_ASSIST_DEFAULT_VOLUME,
+            "Percentage of master volume; output capped at 100%. 0 disables playback. Spoken replies require MP3 playback support.");
+    add_integer("widget_ha_assist_font_size", 0, ha_assist_view::font_size_max, 0,
         "Text size in px; 0 inherits the button font. Bitmap fonts snap to the nearest size.");
-    add_integer("widget_ha_assist_icon_size_pct", 0, ha_assist_view::icon_pct_max,
+    add_integer("widget_ha_assist_icon_size_pct", 0, ha_assist_view::icon_pct_max, 0,
         "Icon diameter as a percentage of the shorter button side, 10-100; 0 is automatic.");
     JsonObject position = fields.createNestedObject();
     position["name"] = "widget_ha_assist_icon_position";

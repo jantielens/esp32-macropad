@@ -621,9 +621,9 @@ static void capture_alert(const char* source, uint8_t volume, bool loop,
     alert_generation = generation;
     alert_alarm = alarm;
 }
-bool audio_submit_tone(const char* pattern, uint8_t volume, bool loop,
+bool audio_submit_tone(const char* pattern, uint16_t volume, bool loop,
                        AudioPlaybackGuard guard, uint32_t generation, bool alarm,
-                       AudioPlaybackFinished) {
+                       AudioPlaybackFinished, AudioVolumeMode) {
     ++tone_requests;
     capture_alert(pattern, volume, loop, guard, generation, alarm);
     return alert_accepted;

@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Enable microphone capture and the Home Assistant Voice Assistant on the
   M5Stack StopWatch.
 
+### Changed
+
+* Replace Home Assistant Voice Assistant cue and reply toggles with independent
+  volumes from 0-500% of master, each defaulting to 100%. Final output is capped
+  at 100%; zero disables an item. Supported devices now speak replies by default.
+  Split the widget editor into sibling Volume, Appearance, and Labels groups.
+
 ## [1.54.0] - 2026-12-16
 
 ### Added

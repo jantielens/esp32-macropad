@@ -91,7 +91,7 @@ try {
 
     const controls = new Map();
     const assistLabels = ['idle', 'connecting', 'listening', 'thinking', 'answering', 'reply', 'error'];
-    for (const id of ['listen-sound', 'thinking-sound', 'speak', 'speak-help', 'font-size', 'icon-size', 'icon-position',
+    for (const id of ['listen-volume', 'thinking-volume', 'reply-volume', 'reply-volume-help', 'font-size', 'icon-size', 'icon-position',
                       ...assistLabels.map(name => 'label-' + name)])
         controls.set('pad-edit-ha-assist-' + id, {id: 'pad-edit-ha-assist-' + id, checked: false, value: '', disabled: false});
     const lcd4bInfo = {has_audio: true, has_sound_player: true, widget_catalog: [{type: 'ha_assist'}]};
@@ -111,14 +111,26 @@ try {
     // Generic disclosure groups are not needed to exercise loading/saving the controls.
     assistEditor.groups = [];
     vm.runInContext('padWidgetEditorsLoad({widget_type: "ha_assist"})', editorContext);
-    assert.equal(controls.get('pad-edit-ha-assist-speak').checked, false);
-    assert.equal(controls.get('pad-edit-ha-assist-listen-sound').checked, true);
+    for (const name of ['listen', 'thinking', 'reply'])
+        assert.equal(controls.get('pad-edit-ha-assist-' + name + '-volume').value, '100');
     assert.equal(controls.get('pad-edit-ha-assist-icon-position').value, 'auto');
-    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_popup: false,
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist",
+            widget_ha_assist_listen_volume: 0, widget_ha_assist_thinking_volume: 140, widget_ha_assist_reply_volume: 500,
             widget_ha_assist_font_size: 24, widget_ha_assist_icon_position: "left", widget_ha_assist_label_idle: "Ask me"});
         var styledAssist = {};
         padWidgetEditorBuild(styledAssist, padWidgetEditor("ha_assist"));`, editorContext);
-    assert.equal(editorContext.styledAssist.widget_ha_assist_popup, undefined);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_listen_volume, 0);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_thinking_volume, 140);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_reply_volume, 500);
+    for (const name of ['listen', 'thinking', 'reply']) {
+        const id = 'pad-edit-ha-assist-' + name + '-volume';
+        for (const value of ['-1', '501', '65536', '0.5', 'not a number']) {
+            controls.get(id).value = value;
+            assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+                error => error.fieldIds[0] === id);
+        }
+        controls.get(id).value = '100';
+    }
     assert.equal(editorContext.styledAssist.widget_ha_assist_font_size, 24);
     assert.equal(editorContext.styledAssist.widget_ha_assist_icon_size_pct, 0);
     assert.equal(editorContext.styledAssist.widget_ha_assist_icon_position, 'left');
@@ -138,12 +150,15 @@ try {
     controls.get('pad-edit-ha-assist-label-error').value = '';
     editorContext.deviceInfoCache = stickyInfo;
     assistEditor.init();
-    const speechControl = controls.get('pad-edit-ha-assist-speak');
+    const speechControl = controls.get('pad-edit-ha-assist-reply-volume');
     assert.equal(speechControl.disabled, true);
-    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_speak: true});
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_reply_volume: 500});
         var savedAssist = {};
         padWidgetEditorBuild(savedAssist, padWidgetEditor("ha_assist"));`, editorContext);
-    assert.equal(editorContext.savedAssist.widget_ha_assist_speak, true);
+    assert.equal(editorContext.savedAssist.widget_ha_assist_reply_volume, 500);
+    editorContext.deviceInfoCache = lcd4bInfo;
+    assistEditor.init();
+    assert.equal(speechControl.disabled, false);
 
     const profiles = [
         ['esp32c3-withsensors', 'ESP32C3', false],
@@ -250,8 +265,8 @@ try {
             (['esp32-p4-lcd4b', 'esp32-p4-lcd4b-sd', 'm5stack-stopwatch'].includes(board) &&
                 !overrides.includes('HAS_HA_ASSIST=0'));
         assert.equal(conditions.HAS_HA_ASSIST, assistEnabled, board + '/HA Assist flag');
-        assert.equal(pad.includes('id="pad-edit-ha-assist-section"'), assistEnabled, board + '/HA Assist editor');
-        assert.equal(js.includes('widget_ha_assist_speak'), assistEnabled, board + '/HA Assist script');
+        assert.equal(pad.includes('id="pad-edit-ha-assist-volume-section"'), assistEnabled, board + '/HA Assist editor');
+        assert.equal(js.includes('widget_ha_assist_font_size'), assistEnabled, board + '/HA Assist script');
         assert.equal(js.includes('sends microphone audio and conversation text in plaintext'),
             assistEnabled, board + '/HA Assist privacy warning');
         for (const [gate, symbol] of [

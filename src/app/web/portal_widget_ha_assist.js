@@ -11,20 +11,23 @@
     padRegisterWidgetEditor({
         type: 'ha_assist',
         available: info => !!(info && info.widget_catalog && info.widget_catalog.some(widget => widget.type === 'ha_assist')),
-        sections: [{ id: 'pad-edit-ha-assist-section', tab: 'Content' }],
+        sections: [
+            { id: 'pad-edit-ha-assist-volume-section', tab: 'Content' },
+            { id: 'pad-edit-ha-assist-appearance-section', tab: 'Content' },
+            { id: 'pad-edit-ha-assist-labels-section', tab: 'Content' }
+        ],
         actions: { tap: false, longPress: false },
         init: () => {
             const speechAvailable = deviceInfoCache?.has_audio === true && deviceInfoCache.has_sound_player === true;
-            if (!speechAvailable) {
-                document.getElementById(prefix + 'speak').disabled = true;
-                document.getElementById(prefix + 'speak-help').textContent =
-                    'This firmware cannot play MP3 replies. Replies appear as text; your saved speech preference is kept.';
-            }
+            document.getElementById(prefix + 'reply-volume').disabled = !speechAvailable;
+            document.getElementById(prefix + 'reply-volume-help').textContent = speechAvailable
+                ? 'Replies always appear as text. Speaking requires an MP3 reply from Home Assistant.'
+                : 'Speech playback unavailable on this board. Replies appear as text.';
         },
         fields: [
-            { id: prefix + 'listen-sound', key: 'widget_ha_assist_listen_sound', kind: 'checkbox', default: true },
-            { id: prefix + 'thinking-sound', key: 'widget_ha_assist_thinking_sound', kind: 'checkbox', default: true },
-            { id: prefix + 'speak', key: 'widget_ha_assist_speak', kind: 'checkbox', default: false },
+            ...['listen', 'thinking', 'reply'].map(name => ({
+                id: prefix + name + '-volume', key: 'widget_ha_assist_' + name + '_volume', kind: 'number', default: 100
+            })),
             { id: prefix + 'font-size', key: 'widget_ha_assist_font_size', kind: 'number', default: 0 },
             { id: prefix + 'icon-size', key: 'widget_ha_assist_icon_size_pct', kind: 'number', default: 0 },
             { id: prefix + 'icon-position', key: 'widget_ha_assist_icon_position', kind: 'text', default: 'auto' },
@@ -33,7 +36,11 @@
             }))
         ],
         build(button) {
-            delete button.widget_ha_assist_popup;
+            for (const name of ['listen', 'thinking', 'reply']) {
+                const volume = button['widget_ha_assist_' + name + '_volume'];
+                if (!Number.isInteger(volume) || volume < 0 || volume > 500)
+                    fail(name + '-volume', 'Volume must be a whole number from 0 to 500');
+            }
             const font = button.widget_ha_assist_font_size;
             if (!Number.isInteger(font) || font < 0 || font > 512)
                 fail('font-size', 'Text size must be a whole number from 0 to 512');

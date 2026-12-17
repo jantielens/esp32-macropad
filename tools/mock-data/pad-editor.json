@@ -119,6 +119,23 @@
     {"name": "image", "min_params": 1, "max_params": 1, "widget_max_params": 1, "format_param": 1, "validation_mode": 0, "free_form": false, "keys": ["current", "error"]}
   ]},
   "catalog": [
+    {"type": "ha_assist", "alarm_hook_allowed": true, "pausable": false, "group": "Home Assistant Voice Assistant", "label": "Home Assistant Voice Assistant",
+      "note": "Talk to your Home Assistant Assist pipeline. Starting while a conversation runs does nothing.",
+      "operations": [
+        {"id": "ha_assist.start", "label": "Start conversation", "execution": "sync", "pausable": false, "alarm_hook_allowed": true,
+          "arguments": [
+            {"name": "listen_volume", "label": "Listening cue volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; 0 disables the listening cue. Output capped at 100%.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"},
+            {"name": "thinking_volume", "label": "Thinking cue volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; 0 disables the thinking cue. Output capped at 100%.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"},
+            {"name": "reply_volume", "label": "Replies volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"}
+          ]},
+        {"id": "ha_assist.cancel", "label": "Cancel conversation", "execution": "sync", "pausable": false, "alarm_hook_allowed": true, "arguments": []},
+        {"id": "ha_assist.toggle", "label": "Start or cancel conversation", "execution": "sync", "pausable": false, "alarm_hook_allowed": true,
+          "arguments": [
+            {"name": "listen_volume", "label": "Listening cue volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; 0 disables the listening cue. Output capped at 100%.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"},
+            {"name": "thinking_volume", "label": "Thinking cue volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; 0 disables the thinking cue. Output capped at 100%.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"},
+            {"name": "reply_volume", "label": "Replies volume (%)", "type": "integer", "dynamic": false, "optional": true, "example": null, "description": "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", "control": "number", "min": 0, "max": 500, "default": 100, "zero_label": "Off"}
+          ]}
+      ]},
     {"type": "delay", "alarm_hook_allowed": false, "pausable": true, "operations": [{"id": "delay.wait", "label": "Delay", "execution": "pausable", "pausable": true, "alarm_hook_allowed": false, "arguments": [{"name": "duration_ms", "label": "Duration (ms)", "type": "integer", "dynamic": true, "example": "[expr:[event:step]*1000]", "control": "number", "min": 1, "max": 55000}]}], "group": "Timer", "label": "Delay", "max_pending_actions": 3},
     {"type": "set_var", "alarm_hook_allowed": true, "pausable": false, "operations": [{"id": "variable.set", "label": "Set variable", "execution": "sync", "pausable": false, "alarm_hook_allowed": true, "arguments": [{"name": "name", "label": "Name", "type": "string", "dynamic": true, "example": "[item:name]", "control": "variable", "max_length": 32}, {"name": "value", "label": "Value", "type": "string", "dynamic": true, "example": "[expr:[var:counter|0]+1]", "control": "text", "max_length": 127, "allow_empty": true}]}], "group": "Variables", "label": "Set variable", "note": "Stores a volatile device-global value. The Value is resolved when the action runs."},
     {"type": "back", "alarm_hook_allowed": true, "pausable": false, "operations": [{"id": "screen.back", "label": "Navigate back", "execution": "sync", "pausable": false, "alarm_hook_allowed": true, "arguments": []}], "group": "Navigation", "label": "Navigate back"},
@@ -173,6 +190,7 @@
     {"token": "[voice_note:recent_notes]", "title": "Recent voice notes", "fields": [{"name": "id", "description": "Stable note ID", "type": "string", "optional": false}, {"name": "title", "description": "Saved title when available", "type": "string", "optional": true}, {"name": "created_at", "description": "Creation timestamp when available", "type": "number", "optional": true}, {"name": "duration_ms", "description": "Recording duration in milliseconds", "type": "number", "optional": false}, {"name": "has_transcript", "description": "Whether a transcript exists", "type": "boolean", "optional": false}, {"name": "has_enrichment", "description": "Whether title and summary data exists", "type": "boolean", "optional": false}]}
   ],
   "widget_catalog": [
+    {"type": "ha_assist", "name": "Home Assistant Voice Assistant", "icon": "mic"},
     {"type": "face", "name": "Face", "icon": "face"},
     {"type": "progress", "name": "Progress", "icon": "more_horiz"},
     {"type": "state_icon", "name": "State icon", "icon": "image"},

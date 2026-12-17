@@ -266,9 +266,15 @@ static void test_owned_mp3() {
         mp3_events.clear();
         owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
         assert(owned_buffer);
-        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
                                        owner_guard, owner_generation, observe_mp3));
         if (stale) ++owner_generation;
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(100);
+        };
         const unsigned before = released;
         run_worker();
         assert(!owned_buffer && released == before + 1 && decoder_count == 0);
@@ -278,7 +284,27 @@ static void test_owned_mp3() {
         } else {
             assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
             assert(output.writes == 3);
+            assert((volumes == std::vector<uint8_t>{49, 0, 70}));
         }
+    }
+    for (const uint16_t volume_percent : {140, 500}) {
+        reset();
+        owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
+        assert(owned_buffer);
+        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, volume_percent,
+                                       owner_guard, owner_generation, observe_mp3));
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(10);
+        };
+        run_worker();
+        if (volume_percent == 140)
+            assert((volumes == std::vector<uint8_t>{98, 0, 14}));
+        else
+            assert((volumes == std::vector<uint8_t>{100, 0, 50}));
+        assert(!owned_buffer && decoder_count == 0 && audio_get_volume() == 10);
     }
     reset();
     mp3_events.clear();
@@ -286,7 +312,7 @@ static void test_owned_mp3() {
     timing_stalled = true;
     owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
     assert(owned_buffer);
-    assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+    assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
                                    owner_guard, owner_generation, observe_mp3));
     run_worker();
     timing_stalled = false;
@@ -300,7 +326,7 @@ static void test_owned_mp3() {
     owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
     assert(owned_buffer);
     const unsigned before = released;
-    assert(!audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32,
+    assert(!audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
                                     owner_guard, owner_generation, observe_mp3));
     assert(!owned_buffer && released == before + 1 && mp3_events.empty());
     AudioCommand discarded;
@@ -385,6 +411,44 @@ int main() {
 #if HAS_HA_ASSIST && HAS_SOUND_PLAYER
     test_owned_mp3();
 #endif
+    reset();
+    audio_set_volume(65);
+    std::vector<uint8_t> relative_volumes;
+    output.on_write = [&] {
+        relative_volumes.push_back(output.volume);
+        if (output.writes == 1) audio_set_volume(0);
+        if (output.writes == 2) audio_set_volume(100);
+    };
+    assert(audio_submit_tone("400:80", 70, false, owner_guard, owner_generation,
+                             false, nullptr, AudioVolumeMode::RelativeToMaster));
+    run_worker();
+    assert(relative_volumes.size() >= 3);
+    assert(relative_volumes[0] == 45 && relative_volumes[1] == 0 && relative_volumes[2] == 70);
+    assert(audio_get_volume() == 100 && output.volume == 100);
+    reset();
+    audio_set_volume(1);
+    output.on_write = [] { assert(output.volume == 0); };
+    assert(audio_submit_tone("400:20", 70, false, owner_guard, owner_generation,
+                             false, nullptr, AudioVolumeMode::RelativeToMaster));
+    run_worker();
+    assert(output.writes > 0 && audio_get_volume() == 1);
+    for (const uint16_t volume_percent : {140, 500}) {
+        reset();
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(10);
+            if (output.writes == 3) audio_set_volume(100);
+        };
+        assert(audio_submit_tone("400:100", volume_percent, false, owner_guard, owner_generation,
+                                 false, nullptr, AudioVolumeMode::RelativeToMaster));
+        run_worker();
+        assert(volumes.size() >= 4);
+        assert(volumes[0] == (volume_percent == 140 ? 98 : 100));
+        assert(volumes[1] == 0 && volumes[2] == (volume_percent == 140 ? 14 : 50) && volumes[3] == 100);
+        assert(audio_get_volume() == 100 && output.volume == 100);
+    }
     reset();
     audio_set_amplifier_policy(false, 35);
     run_worker();

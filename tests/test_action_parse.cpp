@@ -164,6 +164,50 @@ TEST(cycle_pad_operation_defaults_and_validation) {
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
 }
 
+TEST(ha_assist_volume_options) {
+#if HAS_HA_ASSIST
+    for (const char* op : {"ha_assist.start", "ha_assist.toggle"}) {
+        JsonDocument input;
+        input["op"] = op;
+        JsonObject args = input["args"].to<JsonObject>();
+        ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) == nullptr);
+        ActionStorage storage = {};
+        ButtonAction action = {};
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(input.as<JsonObject>(), action);
+        }
+        ASSERT_TRUE(!storage.failed && action.payload.operation.arguments);
+        JsonDocument output;
+        action_to_json(action, output.to<JsonObject>());
+        for (const char* key : {"listen_volume", "thinking_volume", "reply_volume"})
+            ASSERT_EQ(output["args"][key].as<int>(), 100);
+        action_storage_clear(storage);
+
+        args["listen_volume"] = 0;
+        args["thinking_volume"] = 140;
+        args["reply_volume"] = 500;
+        ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) == nullptr);
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(input.as<JsonObject>(), action);
+        }
+        ASSERT_TRUE(!storage.failed && action.payload.operation.arguments);
+        action_to_json(action, output.to<JsonObject>());
+        ASSERT_EQ(output["args"]["listen_volume"].as<int>(), 0);
+        ASSERT_EQ(output["args"]["thinking_volume"].as<int>(), 140);
+        ASSERT_EQ(output["args"]["reply_volume"].as<int>(), 500);
+        action_storage_clear(storage);
+        for (const char* invalid : {"-1", "501", "65536", "true", "0.5"}) {
+            JsonDocument value;
+            ASSERT_TRUE(!deserializeJson(value, invalid));
+            args["reply_volume"] = value.as<JsonVariantConst>();
+            ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) != nullptr);
+        }
+    }
+#endif
+}
+
 TEST(registered_identifiers_survive_storage) {
     ASSERT_TRUE(action_type_count() > 0);
     for (uint8_t index = 0; index < action_type_count(); ++index) {
@@ -725,6 +769,7 @@ int main(int argc, char** argv) {
     RUN(empty_to_json_produces_empty_object);
     RUN(typed_audio_actions_suppress_feedback);
     RUN(cycle_pad_operation_defaults_and_validation);
+    RUN(ha_assist_volume_options);
     RUN(registered_identifiers_survive_storage);
     RUN(catalog_feature_gates_and_metadata_parity);
     RUN(typed_operation_descriptors_and_arguments);

@@ -7,6 +7,7 @@
 #if HAS_AUDIO
 typedef bool (*AudioPlaybackGuard)(uint32_t generation);
 typedef void (*AudioPlaybackFinished)(uint32_t generation);
+enum class AudioVolumeMode : uint8_t { Absolute, RelativeToMaster };
 
 // Initialize the board-selected audio output driver, I2S TX channel, and background audio task.
 // I2C-attached codec boards must call this after Wire.begin() (e.g. after
@@ -39,9 +40,11 @@ uint8_t audio_get_volume();
 //                  0 = use current device volume.
 void audio_beep(const char* pattern, uint8_t volume_override);
 void audio_feedback(const char* pattern);
-bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
+// RelativeToMaster scales the current master volume, capped at 100, including mute.
+bool audio_submit_tone(const char* pattern, uint16_t volume_override, bool loop,
                        AudioPlaybackGuard guard = nullptr, uint32_t generation = 0,
-                       bool alarm = false, AudioPlaybackFinished finished = nullptr);
+                       bool alarm = false, AudioPlaybackFinished finished = nullptr,
+                       AudioVolumeMode volume_mode = AudioVolumeMode::Absolute);
 
 // Start looping a beep pattern until audio_stop() is called.
 // The pattern should include a trailing silence gap to control repeat cadence.
@@ -102,7 +105,8 @@ enum class AudioMp3Event : uint8_t { Started, Complete, Failed };
 using AudioMp3Observer = void (*)(uint32_t generation, AudioMp3Event event);
 // Takes buffer ownership even on rejection; callbacks are on the audio task
 // only for queued work, including cancellation before the first PCM block.
-bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, AudioPlaybackGuard guard,
+// volume_percent scales the current master volume, capped at 100, including live changes.
+bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer);
 bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation);
 bool audio_music_playing_or_interrupted();

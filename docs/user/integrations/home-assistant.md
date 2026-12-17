@@ -155,8 +155,8 @@ and HA Live support. Check your board's firmware support in the
 2. [Configure direct HA access](#configure-direct-ha-access) with the local
    HTTP URL and token, then select **Save**.
 3. In **Pads > Pad Editor**, choose **Home Assistant Voice Assistant** in a
-   button's **Content**. The listening and thinking cues are on by default.
-   **Speak replies** is off by default. Select **Save Pad**.
+   button's **Content**. Listening cues, thinking cues, and spoken replies
+   each default to 100% of master volume. Select **Save Pad**.
 4. Tap the widget and wait for **Listening** before speaking. Pause at the
    end of your request so Home Assistant can detect that you have finished.
 
@@ -189,18 +189,29 @@ create controls for **Start conversation**, **Cancel conversation**, or
 **Start or cancel conversation**. The toggle operation matches the widget's
 tap behavior. Starting while a conversation is active does not restart it.
 Cancelling abandons the current turn but cannot undo an action Home Assistant
-already performed. Each start/toggle action can independently enable spoken
-replies and the listening and thinking cues.
+already performed. Each start/toggle action has independent **Listening cue
+volume (%)**, **Thinking cue volume (%)**, and **Replies volume (%)** settings,
+all defaulting to `100` and accepting whole numbers from `0` to `500`.
+These are percentages of master volume, not absolute output volumes.
+`100` matches master; higher values can make an item louder, with final output
+capped at 100%. For example, master at 70% and replies at 140% gives 98% output.
+`0` disables the item; master mute applies to all three, including during playback.
 
-For the stock widget, **Text size (px)** accepts `0` to `512` and defaults to
+The stock widget has three sibling groups: **Home Assistant Voice Assistant
+Volume**, **Home Assistant Voice Assistant Appearance**, and **Home Assistant
+Voice Assistant Labels**. The Volume group has the same three volume settings.
+Replies volume is disabled when the firmware cannot play speech; text replies
+remain available.
+
+Under Appearance, **Text size (px)** accepts `0` to `512` and defaults to
 `0`, which inherits the button's font. Bitmap fonts use the nearest available
 size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
 `0` for automatic sizing; `10` to `100` scales the icon disc against the
 button's shorter side. The widget caps the size as needed to leave room for
 animations and status text. **Icon position** places the icon at the top or
 left of the text. The default, **Automatic**, places it at the top on buttons
-narrower than 190 pixels and to the left on wider buttons. **Status labels**
-customize idle (`Ask Home Assistant`), connecting (`Connecting...`), listening
+narrower than 190 pixels and to the left on wider buttons. The Labels group
+customizes idle (`Ask Home Assistant`), connecting (`Connecting...`), listening
 (`Listening...`), thinking (`Thinking...`), answering (`Answering...`),
 reply (`Reply`), and error (`Couldn't help`) text. Leave a field empty to use
 its default. Each label accepts up to 64 UTF-8 bytes.
@@ -212,9 +223,9 @@ Assist needs exclusive use of the microphone. Stop any recording or live
 microphone stream before retrying if it is busy. If Music is playing, Assist
 pauses it and does not resume it automatically. On tone-only devices, the
 widget still shows the reply and can play the listening and thinking cues.
-For spoken replies, select a TTS provider that returns MP3, enable
-**Speak replies**, and use a device with MP3 playback. Playback starts after
-the full download (up to 1 MiB) from the configured HA origin. Unavailable
+For spoken replies, select a TTS provider that returns MP3, set
+**Replies volume (%)** above `0`, and use a device with MP3 playback. Playback
+starts after the full download (up to 1 MiB) from the configured HA origin. Unavailable
 speech leaves the text reply intact. If the request fails, check the URL,
 token, and the pipeline's speech-to-text configuration, then start a new
 session.

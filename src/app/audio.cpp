@@ -50,7 +50,8 @@ enum AudioCommandKind : uint8_t { AUDIO_COMMAND_PLAY, AUDIO_COMMAND_SESSION, AUD
 struct AudioCommand {
     AudioCommandKind kind;
     char pattern[AUDIO_PATTERN_MAX_LEN];
-    uint8_t volume_override; // 0 = use current
+    uint16_t volume_override; // Absolute mode: 0 = use current
+    AudioVolumeMode volume_mode;
     bool loop;               // true = repeat until stop
     AudioPlaybackGuard guard;
     uint32_t generation;
@@ -655,8 +656,13 @@ static void audio_task(void* param) {
         if (native_tone && (native_output_failed || ota_activity_is_active() || ota_activity_epoch() != native_ota_epoch))
             continue;
         const uint8_t device_volume = current_volume.load();
-        const bool volume_overridden = g_playing.load() && active.volume_override != 0;
-        const uint8_t requested_volume = volume_overridden ? active.volume_override : device_volume;
+        const bool volume_overridden = g_playing.load() &&
+            (active.volume_override != 0 || active.volume_mode == AudioVolumeMode::RelativeToMaster);
+        uint16_t requested_volume = volume_overridden ? active.volume_override : device_volume;
+        if (volume_overridden && active.volume_mode == AudioVolumeMode::RelativeToMaster) {
+            const uint32_t scaled_volume = uint32_t(device_volume) * active.volume_override / 100;
+            requested_volume = scaled_volume > 100 ? 100 : scaled_volume;
+        }
         if (output_volume != requested_volume) {
             if (!native_tone && (output_volume_overridden || volume_overridden) && output_last_write_us != 0 &&
                 esp_timer_get_time() - output_last_write_us < kOutputBufferedUs) {
@@ -974,8 +980,9 @@ uint8_t audio_get_volume() {
     return current_volume;
 }
 
-bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
-                       AudioPlaybackGuard guard, uint32_t generation, bool alarm, AudioPlaybackFinished finished) {
+bool audio_submit_tone(const char* pattern, uint16_t volume_override, bool loop,
+                       AudioPlaybackGuard guard, uint32_t generation, bool alarm, AudioPlaybackFinished finished,
+                       AudioVolumeMode volume_mode) {
     if (ota_activity_is_active()) return false;
     ToneAlertOverlay parsed = {};
     if (!tone_alert_overlay_start(&parsed, pattern, loop, AUDIO_SAMPLE_RATE)) return false;
@@ -989,7 +996,9 @@ bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
     if (pattern && pattern[0]) {
         strlcpy(cmd.pattern, pattern, AUDIO_PATTERN_MAX_LEN);
     }
-    cmd.volume_override = volume_override <= 100 ? volume_override : 0;
+    cmd.volume_override = volume_mode == AudioVolumeMode::RelativeToMaster || volume_override <= 100
+        ? volume_override : 0;
+    cmd.volume_mode = volume_mode;
     cmd.loop = loop;
     cmd.alarm = alarm || loop;
     cmd.finished = finished;
@@ -1223,10 +1232,10 @@ bool audio_submit_sound(const char* filename, uint8_t volume_override, AudioPlay
     return xQueueSend(audio_queue, &cmd, 0) == pdTRUE;
 }
 
-static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
-                             AudioPlaybackGuard guard, uint32_t generation
+static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint16_t volume_override,
+                             AudioPlaybackGuard guard, uint32_t generation, AudioVolumeMode volume_mode
 #if HAS_HA_ASSIST
-                             , AudioMp3Observer observer
+                             , AudioMp3Observer observer = nullptr
 #endif
                              ) {
     if (!mp3 || !mp3_size || !audio_initialized || ota_activity_is_active()) {
@@ -1234,7 +1243,9 @@ static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overr
         return false;
     }
     AudioCommand cmd = {};
-    cmd.volume_override = volume_override <= 100 ? volume_override : 0;
+    cmd.volume_override = volume_mode == AudioVolumeMode::RelativeToMaster || volume_override <= 100
+        ? volume_override : 0;
+    cmd.volume_mode = volume_mode;
     cmd.is_memory_sound = true;
     cmd.mp3 = mp3;
     cmd.mp3_size = mp3_size;
@@ -1252,16 +1263,12 @@ static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overr
 
 void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
                            AudioPlaybackGuard guard, uint32_t generation) {
-    queue_mp3_buffer(mp3, mp3_size, volume_override, guard, generation
-#if HAS_HA_ASSIST
-                     , nullptr
-#endif
-                     );
+    queue_mp3_buffer(mp3, mp3_size, volume_override, guard, generation, AudioVolumeMode::Absolute);
 }
 #if HAS_HA_ASSIST
-bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, AudioPlaybackGuard guard,
+bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer) {
-    return queue_mp3_buffer(mp3, size, 0, guard, generation, observer);
+    return queue_mp3_buffer(mp3, size, volume_percent, guard, generation, AudioVolumeMode::RelativeToMaster, observer);
 }
 #endif
 #endif // HAS_SOUND_PLAYER

@@ -1,67 +1,77 @@
-<details class="editor-group" id="pad-edit-ha-assist-section" style="display:none;" open>
-    <summary>Home Assistant Voice Assistant</summary>
+<details class="editor-group" id="pad-edit-ha-assist-volume-section" style="display:none;" open>
+    <summary>Home Assistant Voice Assistant Volume</summary>
     <div class="editor-group-body">
-        <label><input type="checkbox" id="pad-edit-ha-assist-listen-sound" checked> Play listening cue</label>
-        <label><input type="checkbox" id="pad-edit-ha-assist-thinking-sound" checked> Play thinking cue</label>
-        <label><input type="checkbox" id="pad-edit-ha-assist-speak" aria-describedby="pad-edit-ha-assist-speak-help"> Speak replies</label>
-        <small id="pad-edit-ha-assist-speak-help">Replies always appear as text. Speaking requires supported audio output and an MP3 reply from Home Assistant.</small>
-        <details class="editor-group">
-            <summary>Appearance</summary>
-            <div class="editor-group-body">
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-font-size">Text size (px)</label>
-                <input type="number" id="pad-edit-ha-assist-font-size" min="0" max="512" step="1" value="0" aria-describedby="pad-edit-ha-assist-font-size-help">
-                <small id="pad-edit-ha-assist-font-size-help">0 = inherited. Built-in fonts use the nearest available size; uploaded TTF fonts use the exact size.</small>
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-icon-size">Icon size (%)</label>
-                <input type="number" id="pad-edit-ha-assist-icon-size" min="0" max="100" step="1" value="0" aria-describedby="pad-edit-ha-assist-icon-size-help">
-                <small id="pad-edit-ha-assist-icon-size-help">0 = automatic. Otherwise 10&ndash;100% of the button's shorter side, capped to leave room for animations and status text.</small>
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-icon-position">Icon position</label>
-                <select id="pad-edit-ha-assist-icon-position" aria-describedby="pad-edit-ha-assist-icon-position-help">
-                    <option value="auto">Automatic</option>
-                    <option value="top">Top</option>
-                    <option value="left">Left</option>
-                </select>
-                <small id="pad-edit-ha-assist-icon-position-help">Automatic places the icon above the text on narrow buttons and to its left on wider buttons.</small>
-            </div>
-            </div>
-        </details>
-        <details class="editor-group">
-            <summary>Status labels</summary>
-            <div class="editor-group-body">
-            <small>Leave a label empty to use the default shown.</small>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-idle">Idle</label>
-                <input type="text" id="pad-edit-ha-assist-label-idle" maxlength="64" placeholder="Ask Home Assistant">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-connecting">Connecting</label>
-                <input type="text" id="pad-edit-ha-assist-label-connecting" maxlength="64" placeholder="Connecting...">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-listening">Listening</label>
-                <input type="text" id="pad-edit-ha-assist-label-listening" maxlength="64" placeholder="Listening...">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-thinking">Thinking</label>
-                <input type="text" id="pad-edit-ha-assist-label-thinking" maxlength="64" placeholder="Thinking...">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-answering">Answering</label>
-                <input type="text" id="pad-edit-ha-assist-label-answering" maxlength="64" placeholder="Answering...">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-reply">Reply</label>
-                <input type="text" id="pad-edit-ha-assist-label-reply" maxlength="64" placeholder="Reply">
-            </div>
-            <div class="form-group">
-                <label for="pad-edit-ha-assist-label-error">Error</label>
-                <input type="text" id="pad-edit-ha-assist-label-error" maxlength="64" placeholder="Couldn&#39;t help">
-            </div>
-            </div>
-        </details>
+        <small>0&ndash;500% of master volume; 100% matches master. Output is capped at 100%. 0 disables the item; master mute applies to all three.</small>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-listen-volume">Listening cue volume (%)</label>
+            <input type="number" id="pad-edit-ha-assist-listen-volume" min="0" max="500" step="1" value="100">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-thinking-volume">Thinking cue volume (%)</label>
+            <input type="number" id="pad-edit-ha-assist-thinking-volume" min="0" max="500" step="1" value="100">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-reply-volume">Replies volume (%)</label>
+            <input type="number" id="pad-edit-ha-assist-reply-volume" min="0" max="500" step="1" value="100" aria-describedby="pad-edit-ha-assist-reply-volume-help">
+            <small id="pad-edit-ha-assist-reply-volume-help">Replies always appear as text. Speaking requires supported audio output and an MP3 reply from Home Assistant.</small>
+        </div>
+    </div>
+</details>
+<details class="editor-group" id="pad-edit-ha-assist-appearance-section" style="display:none;">
+    <summary>Home Assistant Voice Assistant Appearance</summary>
+    <div class="editor-group-body">
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-font-size">Text size (px)</label>
+            <input type="number" id="pad-edit-ha-assist-font-size" min="0" max="512" step="1" value="0" aria-describedby="pad-edit-ha-assist-font-size-help">
+            <small id="pad-edit-ha-assist-font-size-help">0 = inherited. Built-in fonts use the nearest available size; uploaded TTF fonts use the exact size.</small>
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-icon-size">Icon size (%)</label>
+            <input type="number" id="pad-edit-ha-assist-icon-size" min="0" max="100" step="1" value="0" aria-describedby="pad-edit-ha-assist-icon-size-help">
+            <small id="pad-edit-ha-assist-icon-size-help">0 = automatic. Otherwise 10&ndash;100% of the button's shorter side, capped to leave room for animations and status text.</small>
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-icon-position">Icon position</label>
+            <select id="pad-edit-ha-assist-icon-position" aria-describedby="pad-edit-ha-assist-icon-position-help">
+                <option value="auto">Automatic</option>
+                <option value="top">Top</option>
+                <option value="left">Left</option>
+            </select>
+            <small id="pad-edit-ha-assist-icon-position-help">Automatic places the icon above the text on narrow buttons and to its left on wider buttons.</small>
+        </div>
+    </div>
+</details>
+<details class="editor-group" id="pad-edit-ha-assist-labels-section" style="display:none;">
+    <summary>Home Assistant Voice Assistant Labels</summary>
+    <div class="editor-group-body">
+        <small>Leave a label empty to use the default shown.</small>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-idle">Idle</label>
+            <input type="text" id="pad-edit-ha-assist-label-idle" maxlength="64" placeholder="Ask Home Assistant">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-connecting">Connecting</label>
+            <input type="text" id="pad-edit-ha-assist-label-connecting" maxlength="64" placeholder="Connecting...">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-listening">Listening</label>
+            <input type="text" id="pad-edit-ha-assist-label-listening" maxlength="64" placeholder="Listening...">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-thinking">Thinking</label>
+            <input type="text" id="pad-edit-ha-assist-label-thinking" maxlength="64" placeholder="Thinking...">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-answering">Answering</label>
+            <input type="text" id="pad-edit-ha-assist-label-answering" maxlength="64" placeholder="Answering...">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-reply">Reply</label>
+            <input type="text" id="pad-edit-ha-assist-label-reply" maxlength="64" placeholder="Reply">
+        </div>
+        <div class="form-group">
+            <label for="pad-edit-ha-assist-label-error">Error</label>
+            <input type="text" id="pad-edit-ha-assist-label-error" maxlength="64" placeholder="Couldn&#39;t help">
+        </div>
     </div>
 </details>

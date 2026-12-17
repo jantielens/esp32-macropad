@@ -600,8 +600,8 @@ protected:
 
 #if HAS_AUDIO
 void audio_feedback(const char* pattern) { feedback_patterns.emplace_back(pattern); }
-bool audio_submit_tone(const char* pattern, uint8_t, bool, AudioPlaybackGuard,
-                       uint32_t, bool, AudioPlaybackFinished) {
+bool audio_submit_tone(const char* pattern, uint16_t, bool, AudioPlaybackGuard,
+                       uint32_t, bool, AudioPlaybackFinished, AudioVolumeMode) {
     alert_patterns.emplace_back(pattern);
     return true;
 }

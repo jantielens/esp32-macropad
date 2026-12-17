@@ -1,32 +1,30 @@
 #include "action_registry.h"
 #include "log_manager.h"
-#if defined(ARDUINO)
 #include "ha_assist.h"
-#endif
 
 #if HAS_HA_ASSIST
 namespace {
 constexpr const char* kHaAssistActionTag = "Action";
 
 const ActionArgumentDef kHaAssistArguments[] = {
-    {"speak", "Speak reply", ACTION_ARGUMENT_BOOLEAN, 0, 1, 0, false, nullptr, "checkbox",
-     nullptr, 0, false, nullptr, nullptr, 0, nullptr, 0, true, nullptr,
-     "Play Home Assistant's spoken MP3 reply.", true},
-    {"listen_sound", "Listening sound", ACTION_ARGUMENT_BOOLEAN, 0, 1, 0, false, nullptr, "checkbox",
-     nullptr, 0, false, nullptr, nullptr, 0, nullptr, 1, true, nullptr,
-     "Play a cue when the microphone opens.", true},
-    {"thinking_sound", "Thinking sound", ACTION_ARGUMENT_BOOLEAN, 0, 1, 0, false, nullptr, "checkbox",
-     nullptr, 0, false, nullptr, nullptr, 0, nullptr, 1, true, nullptr,
-     "Play a cue when listening ends.", true},
+    {"listen_volume", "Listening cue volume (%)", ACTION_ARGUMENT_INTEGER, 0, HA_ASSIST_MAX_VOLUME, 0, false, nullptr, "number",
+     nullptr, 0, false, nullptr, nullptr, 0, nullptr, HA_ASSIST_DEFAULT_VOLUME, true, "Off",
+     "Percentage of master volume; 0 disables the listening cue. Output capped at 100%.", true},
+    {"thinking_volume", "Thinking cue volume (%)", ACTION_ARGUMENT_INTEGER, 0, HA_ASSIST_MAX_VOLUME, 0, false, nullptr, "number",
+     nullptr, 0, false, nullptr, nullptr, 0, nullptr, HA_ASSIST_DEFAULT_VOLUME, true, "Off",
+     "Percentage of master volume; 0 disables the thinking cue. Output capped at 100%.", true},
+    {"reply_volume", "Replies volume (%)", ACTION_ARGUMENT_INTEGER, 0, HA_ASSIST_MAX_VOLUME, 0, false, nullptr, "number",
+     nullptr, 0, false, nullptr, nullptr, 0, nullptr, HA_ASSIST_DEFAULT_VOLUME, true, "Off",
+     "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", true},
 };
 constexpr uint8_t kHaAssistArgumentCount = sizeof(kHaAssistArguments) / sizeof(kHaAssistArguments[0]);
 
 #if defined(ARDUINO)
 HaAssistOptions options_from(const ActionResolvedArgument* arguments) {
     HaAssistOptions options;
-    options.speak = arguments[0].integer != 0;
-    options.listen_sound = arguments[1].integer != 0;
-    options.thinking_sound = arguments[2].integer != 0;
+    options.listen_volume = static_cast<uint16_t>(arguments[0].integer);
+    options.thinking_volume = static_cast<uint16_t>(arguments[1].integer);
+    options.reply_volume = static_cast<uint16_t>(arguments[2].integer);
     return options;
 }
 #endif
