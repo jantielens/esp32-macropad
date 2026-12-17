@@ -48,6 +48,9 @@
 #define HAS_AUDIO true
 #define HAS_SOUND_PLAYER false
 #define HAS_AUDIO_INPUT true
+#ifndef HAS_HA_ASSIST
+#define HAS_HA_ASSIST HAS_AUDIO_INPUT
+#endif
 #ifndef HAS_SD_CARD
 #define HAS_SD_CARD false
 #endif

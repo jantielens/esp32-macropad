@@ -179,9 +179,9 @@ try {
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_ASSIST=0', 'HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
         ['reterminal-e1003-frame', 'ESP32S3', true],
         ['reterminal-sticky-interactive', 'ESP32S3', true],
-        ['reterminal-sticky-interactive', 'ESP32S3', true, ['HAS_HA_ASSIST=1']],
+        ['reterminal-sticky-interactive', 'ESP32S3', true, ['HAS_HA_ASSIST=0']],
         ['reterminal-sticky-interactive-sd', 'ESP32S3', true],
-        ['reterminal-sticky-interactive-sd', 'ESP32S3', true, ['HAS_HA_ASSIST=1']],
+        ['reterminal-sticky-interactive-sd', 'ESP32S3', true, ['HAS_HA_ASSIST=0']],
         ['m5stack-stopwatch', 'ESP32S3', true],
         ['m5stack-stopwatch', 'ESP32S3', true, ['HAS_HA_ASSIST=0']],
         ['jc3248w535', 'ESP32S3', true],
@@ -262,7 +262,8 @@ try {
         assert.equal(pad.includes('id="pad-edit-state-icon-section"'), stateEnabled, board + '/state icon editor');
         assert.equal(js.includes('PAD_STATE_ICON_MAX_MAPPINGS'), stateEnabled, board + '/state icon script');
         const assistEnabled = overrides.includes('HAS_HA_ASSIST=1') ||
-            (['esp32-p4-lcd4b', 'esp32-p4-lcd4b-sd', 'm5stack-stopwatch'].includes(board) &&
+            (['esp32-p4-lcd4b', 'esp32-p4-lcd4b-sd', 'm5stack-stopwatch',
+                'reterminal-sticky-interactive', 'reterminal-sticky-interactive-sd'].includes(board) &&
                 !overrides.includes('HAS_HA_ASSIST=0'));
         assert.equal(conditions.HAS_HA_ASSIST, assistEnabled, board + '/HA Assist flag');
         assert.equal(pad.includes('id="pad-edit-ha-assist-volume-section"'), assistEnabled, board + '/HA Assist editor');

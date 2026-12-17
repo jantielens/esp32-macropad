@@ -491,8 +491,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  |  | ? |  |  | ✅ |  | ? |  |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
 | reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
 | reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? |  | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
+| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
+| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
 <!-- END COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
 
 ## Board Matrix: Selectors (generated)
@@ -1238,6 +1238,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b-voice/board_overrides.h
   - src/boards/esp32-p4-lcd4b/board_overrides.h
   - src/boards/m5stack-stopwatch/board_overrides.h
+  - src/boards/reterminal-sticky-interactive/board_overrides.h
 - **HAS_HA_HISTORY**
   - src/app/app.ino
   - src/app/board_config.h

@@ -95,9 +95,13 @@ The onboard microphone supports
 Local Voice Notes requires the
 [SD-primary variant](../reterminal-sticky-interactive-sd/README.md).
 
-A custom build can enable the [HA Assist widget](../../../docs/user/integrations/home-assistant.md#talk-to-home-assistant-assist)
-with `HAS_HA_ASSIST`. Sticky shows text replies and can play the cues, but
-cannot speak replies through its buzzer.
+Both Sticky variants include the
+[Home Assistant Voice Assistant widget](../../../docs/user/integrations/home-assistant.md#home-assistant-voice-assistant)
+for tap-to-talk requests. Sticky shows the transcript and text reply and can
+play the cues, but cannot speak replies through its buzzer. Assist shares the
+microphone with Voice Notes and other capture features; finish an active
+recording before starting a conversation. Assist has been user-tested on one
+unit; e-paper status timing still requires device validation.
 
 ### Turn off the device
 

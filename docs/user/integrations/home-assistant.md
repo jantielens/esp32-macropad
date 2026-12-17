@@ -144,6 +144,9 @@ need MQTT and does not support wake words, satellite timers, or room context.
 The widget requires firmware with a touch display, PSRAM, microphone input,
 and HA Live support. Check your board's firmware support in the
 [hardware index](../hardware.md). Sound output is optional.
+Firmware without speech playback shows the transcript and text reply without
+requesting a spoken response. Tone-capable output can still play listening
+and thinking cues.
 
 > [!WARNING]
 > Use this widget only on a trusted local network. The HA token,
