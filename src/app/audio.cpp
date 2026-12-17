@@ -627,6 +627,7 @@ static void audio_task(void* param) {
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
                 alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+#if HAS_HA_ASSIST
                 // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
                 if (cmd.mp3_observer) {
                     LOGI(TAG, "Memory playback open (%s): internal free=%u min=%u largest=%u",
@@ -635,6 +636,7 @@ static void audio_task(void* param) {
                          (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                          (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
                 }
+#endif
             } else if (cmd.is_sound) {
                 if (music_storage_playback_claim()) {
                     char path[48];
