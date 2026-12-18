@@ -217,14 +217,46 @@ Under Appearance, **Text size (px)** accepts `0` to `512` and defaults to
 `0`, which inherits the button's font. Bitmap fonts use the nearest available
 size; uploaded TTF fonts use the requested size. **Icon size (%)** defaults to
 `0` for automatic sizing; `10` to `100` scales the icon disc against the
-button's shorter side. The widget caps the size as needed to leave room for
-animations and status text. **Icon position** places the icon at the top or
-left of the text. The default, **Automatic**, places it at the top on buttons
-narrower than 190 pixels and to the left on wider buttons. The Labels group
-customizes idle (`Ask Home Assistant`), connecting (`Connecting...`), listening
+button's shorter side. The widget keeps the icon readable and caps its size
+to leave room for the status and conversation.
+
+**Header layout** offers two choices. **Centered stack** (the default) centers
+the icon above a centered, single-line status. **Left-aligned row** puts the
+icon and status beside each other at the left, leaving more height for replies.
+Both keep the icon fixed as the status changes, with the conversation anchored
+below the header.
+
+The Labels group customizes idle (`Ask Home Assistant`), connecting (`Connecting...`), listening
 (`Listening...`), thinking (`Thinking...`), answering (`Answering...`),
 reply (`Reply`), and error (`Couldn't help`) text. Leave a field empty to use
 its default. Each label accepts up to 64 UTF-8 bytes.
+
+Your recognized request appears in a left-aligned outlined chat bubble.
+Home Assistant's answer appears in a right-aligned filled bubble. Request
+bubbles have a minimum width of 50% of the available space, and answer bubbles
+have a minimum width of 65%.
+Longer messages can expand to 90%. Answers reserve two text lines when space
+allows. These minimum sizes remain when short text arrives, avoiding a sudden
+shrink from the placeholder. Bubbles leave padding around the text; smaller
+buttons reduce the padding and reserved answer height to preserve conversation
+space.
+
+The conversation starts at a fixed position below the header, so adding an
+answer does not move the request up or down. While listening, only the header
+indicates activity; no placeholder bubble appears. After speech ends, the
+request bubble shows centered `...` while waiting for the transcript. Once the
+request is recognized, the answer bubble shows centered `...` until the answer
+starts appearing.
+
+Long answers receive space before the request, which uses at most two lines
+and shortens to one when needed. Text that still does not fit ends in an
+ellipsis; very small buttons or large text may leave room only for the answer.
+Use a larger button, a smaller **Text size (px)**, or a Text reader with
+`[assist:reply]` for longer responses. On animated displays, the answer is
+revealed during speech without resizing the bubble. E-paper shows the full
+available text immediately, with black-and-white bubbles and no animation.
+On color displays, the widget uses the button's foreground and background colors.
+Busy messages and errors appear outside the conversation bubbles.
 
 Treat transcript and reply text as private. If you use either binding in an
 outgoing action, that action may send the conversation text to another service.

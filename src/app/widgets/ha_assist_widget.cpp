@@ -17,31 +17,22 @@ constexpr unsigned phase_count = 7;
 constexpr size_t label_max = 64;
 constexpr uint16_t font_size_max = 512;
 constexpr uint8_t icon_pct_min = 10, icon_pct_max = 100;
-enum class IconPosition : uint8_t { Auto, Top, Left };
-constexpr const char* icon_positions[] = {"auto", "top", "left"};
-
-static int icon_position_index(const char* value) {
-    if (!value) return -1;
-    for (unsigned i = 0; i < sizeof(icon_positions) / sizeof(icon_positions[0]); ++i)
-        if (!strcmp(value, icon_positions[i])) return static_cast<int>(i);
-    return -1;
-}
 
 struct Appearance {
     const char* title;
     const char* symbol;
-    uint32_t fill;
-    uint32_t ink;
 };
 
+enum class HeaderLayout : uint8_t { Left, Top };
+
 constexpr Appearance appearances[] = {
-    {"Ask Home Assistant", nullptr, 0xcee6ff, 0x183758},
-    {"Connecting...", LV_SYMBOL_REFRESH, 0xcee6ff, 0x183758},
-    {"Listening...", nullptr, 0x176ddd, 0xffffff},
-    {"Thinking...", "...", 0xffc861, 0x382300},
-    {"Answering...", LV_SYMBOL_VOLUME_MAX, 0x176ddd, 0xffffff},
-    {"Reply", LV_SYMBOL_OK, 0xcee6ff, 0x183758},
-    {"Couldn't help", LV_SYMBOL_WARNING, 0xb92c3d, 0xffffff},
+    {"Ask Home Assistant", nullptr},
+    {"Connecting...", LV_SYMBOL_REFRESH},
+    {"Listening...", nullptr},
+    {"Thinking...", "..."},
+    {"Answering...", LV_SYMBOL_VOLUME_MAX},
+    {"Reply", LV_SYMBOL_OK},
+    {"Couldn't help", LV_SYMBOL_WARNING},
 };
 
 struct Disc {
@@ -61,7 +52,7 @@ struct Config {
     HaAssistOptions options;
     uint16_t font_size = 0;
     uint8_t icon_pct = 0;
-    IconPosition icon_position = IconPosition::Auto;
+    HeaderLayout header_layout = HeaderLayout::Top;
     char labels[phase_count][label_max + 1]{};
 };
 static_assert(sizeof(Config) <= WIDGET_CONFIG_MAX_BYTES);
@@ -79,12 +70,12 @@ struct View {
     lv_obj_t* reply;
     lv_obj_t* warning;
     const Config* config;
-    const lv_font_t* icon_font;
     Disc disc;
     int width = 0;
     int height = 0;
     uint32_t session = 0, revision = 0;
     size_t prefix = 0;
+    uint8_t bubble_padding_y = 0;
     Phase phase = Phase::Idle;
 };
 static_assert(sizeof(View) <= WIDGET_STATE_MAX_BYTES);
@@ -116,6 +107,7 @@ static void box(lv_obj_t* obj, int x, int y, int w, int h) {
 
 static void draw_microphone(lv_event_t* event) {
     const auto& disc = *static_cast<const Disc*>(lv_event_get_user_data(event));
+    if (disc.size < 18) return;
     if (disc.phase != Phase::Idle && disc.phase != Phase::Listening) return;
     auto* layer = lv_event_get_layer(event);
     lv_area_t bounds;
@@ -188,10 +180,10 @@ static void place_disc(Disc& disc, int x, int y, int size) {
     box(disc.arc, x - offset, y - offset, size + 2 * offset, size + 2 * offset);
     lv_obj_set_style_arc_width(disc.arc, LV_MAX(2, size / 24), LV_PART_INDICATOR);
     for (auto* ripple : disc.ripples) lv_obj_set_style_border_width(ripple, LV_MAX(2, size / 24), 0);
-    const int dot = LV_MAX(4, size / 12);
+    const int dot = LV_MAX(2, size / 10);
     for (int i = 0; i < 3; ++i) {
         lv_obj_set_size(disc.dots[i], dot, dot);
-        lv_obj_align(disc.dots[i], LV_ALIGN_CENTER, LV_MAX(8, size / 6) * (i - 1), 0);
+        lv_obj_align(disc.dots[i], LV_ALIGN_CENTER, LV_MAX(1, size / 5) * (i - 1), 0);
     }
 }
 
@@ -228,23 +220,15 @@ static void paint_disc(Disc& disc, Phase phase, uint32_t now) {
         disc.since = now;
         disc.frame = now - 33;
         const auto& style = appearances[static_cast<unsigned>(phase)];
-        const auto color = HAS_LVGL_EPAPER ? lv_color_black() : lv_color_hex(style.fill);
-        const auto ink = HAS_LVGL_EPAPER ? lv_color_white() : lv_color_hex(style.ink);
-        lv_obj_set_style_bg_color(disc.fill, color, 0);
-        lv_obj_set_style_text_color(disc.icon, ink, 0);
         lv_label_set_text_static(disc.icon, style.symbol ? style.symbol : "");
+        hide(disc.icon, disc.size < 18 || (animated && phase == Phase::Thinking));
         if (animated) {
             const bool thinking = phase == Phase::Thinking;
-            hide(disc.icon, thinking);
-            hide(disc.arc, !thinking);
-            lv_obj_set_style_arc_color(disc.arc, color, LV_PART_INDICATOR);
-            for (auto* dot : disc.dots) {
-                hide(dot, !thinking);
-                lv_obj_set_style_bg_color(dot, ink, 0);
-            }
+            hide(disc.arc, !thinking || disc.size < 18);
+            for (auto* dot : disc.dots) hide(dot, !thinking || disc.size < 18);
             for (unsigned i = 0; i < 2; ++i) {
-                hide(disc.ripples[i], phase != Phase::Listening && (i || phase != Phase::Answering));
-                lv_obj_set_style_border_color(disc.ripples[i], color, 0);
+                hide(disc.ripples[i], disc.size < 18 ||
+                    (phase != Phase::Listening && (i || phase != Phase::Answering)));
             }
         }
     }
@@ -263,11 +247,35 @@ static void create(View& view, lv_obj_t* parent, const Config* config = nullptr,
     view.root = block(parent);
     lv_obj_set_size(view.root, lv_pct(100), lv_pct(100));
     if (font) lv_obj_set_style_text_font(view.root, font, 0);
+    lv_obj_set_style_text_letter_space(view.root, 0, 0);
+    lv_obj_set_style_text_line_space(view.root, 0, 0);
+    lv_obj_set_style_text_align(view.root, LV_TEXT_ALIGN_LEFT, 0);
+    const auto ink = HAS_LVGL_EPAPER ? lv_color_black() : lv_obj_get_style_text_color(parent, LV_PART_MAIN);
+    const auto surface = HAS_LVGL_EPAPER ? lv_color_white() : lv_obj_get_style_bg_color(parent, LV_PART_MAIN);
+    lv_obj_set_style_text_color(view.root, ink, 0);
     create_disc(view.disc, view.root);
+    lv_obj_set_style_bg_color(view.disc.fill, ink, 0);
+    lv_obj_set_style_text_color(view.disc.icon, surface, 0);
+    if (animated) {
+        lv_obj_set_style_arc_color(view.disc.arc, ink, LV_PART_INDICATOR);
+        for (auto* ripple : view.disc.ripples) lv_obj_set_style_border_color(ripple, ink, 0);
+        for (auto* dot : view.disc.dots) lv_obj_set_style_bg_color(dot, surface, 0);
+    }
     view.title = label(view.root);
-    view.heard = label(view.root);
-    view.reply = label(view.root);
+    for (auto** content : {&view.heard, &view.reply}) {
+        auto* bubble = block(view.root);
+        const bool answer = content == &view.reply;
+        lv_obj_set_style_radius(bubble, 12, 0);
+        lv_obj_set_style_border_width(bubble, answer ? 0 : 1, 0);
+        lv_obj_set_style_border_color(bubble, ink, 0);
+        lv_obj_set_style_bg_color(bubble, ink, 0);
+        lv_obj_set_style_bg_opa(bubble, answer ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        *content = label(bubble);
+        lv_obj_set_style_text_color(*content, answer ? surface : ink, 0);
+        hide(bubble, true);
+    }
     view.warning = label(view.root);
+    hide(view.warning, true);
 }
 
 static size_t spoken_prefix(const HaAssistSnapshot& snapshot, uint32_t now) {
@@ -304,12 +312,40 @@ static int line_count(const char* value, const lv_font_t* font, int width) {
 
 static int disc_size(const View& view, int width, int height, int available) {
     const uint8_t pct = view.config ? view.config->icon_pct : 0;
-    const int requested = pct ? LV_MIN(width, height) * pct / 100 : 48;
+    const int requested = pct ? LV_MAX(18, LV_MIN(width, height) * pct / 100) :
+        width < 190 || height < 140 ? 18 : 20;
     const int size = LV_MAX(1, LV_MIN(requested, available));
     if (size + 2 * animation_inset(size) <= available) return size;
     if (!animated) return size;
     // The ripple grows by up to a third of the disc diameter, rounded up per side.
     return LV_MAX(1, LV_MIN(available - 2 * spinner_offset(size), (available - 1) * 3 / 4));
+}
+
+static void place_bubble_text(lv_obj_t* label, int padding_y, int line, bool placeholder) {
+    // The bubble's coordinates may still reflect the previous layout.
+    const int available = LV_MAX(1, lv_obj_get_style_height(lv_obj_get_parent(label), LV_PART_MAIN) - 2 * padding_y);
+    const int height = placeholder ? LV_MIN(line, available) : available;
+    lv_obj_set_y(label, padding_y + (placeholder ? (available - height) / 2 : 0));
+    lv_obj_set_height(label, height);
+    lv_obj_set_style_text_align(label, placeholder ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+}
+
+static int place_bubble(lv_obj_t* label, const char* measured, const lv_font_t* font,
+                        int left, int right, int width, int lines, int padding_x, int padding_y,
+                        bool answer, bool placeholder) {
+    auto* bubble = lv_obj_get_parent(label);
+    hide(bubble, !lines);
+    if (!lines) return 0;
+    lv_point_t natural;
+    lv_text_get_size(&natural, measured, font, 0, 0, LV_MAX(1, width - 2 * padding_x), LV_TEXT_FLAG_NONE);
+    const int minimum_width = (right - left) * (answer ? 65 : 50) / 100;
+    const int used_width = LV_MIN(width, LV_MAX(minimum_width, natural.x + 2 * padding_x));
+    const int text_height = lines * font->line_height;
+    const int height = text_height + 2 * padding_y;
+    box(bubble, answer ? right - used_width : left, 0, used_width, height);
+    box(label, padding_x, padding_y, used_width - 2 * padding_x, text_height);
+    place_bubble_text(label, padding_y, font->line_height, placeholder);
+    return height;
 }
 
 static void render(View& view, const HaAssistSnapshot& snapshot, uint32_t now) {
@@ -320,8 +356,15 @@ static void render(View& view, const HaAssistSnapshot& snapshot, uint32_t now) {
     const bool present = phase != Phase::Idle;
     const size_t prefix = present ? spoken_prefix(snapshot, now) : 0;
     const bool resized = view.width != width || view.height != height;
-    if (!resized && view.session == snapshot.session && view.revision == snapshot.revision &&
-        view.phase == phase && view.prefix == prefix) {
+    if (!resized && view.session == snapshot.session && view.revision == snapshot.revision && view.phase == phase) {
+        if (view.prefix != prefix) {
+            if (!view.prefix || !prefix)
+                place_bubble_text(view.reply, view.bubble_padding_y,
+                                 lv_obj_get_style_text_font(view.reply, LV_PART_MAIN)->line_height, !prefix);
+            view.prefix = prefix;
+            text(view.reply, prefix ? snapshot.response : "...", prefix ? prefix : 3,
+                 prefix && snapshot.response_truncated && !snapshot.response[prefix]);
+        }
         animate(view.disc, now);
         return;
     }
@@ -329,60 +372,87 @@ static void render(View& view, const HaAssistSnapshot& snapshot, uint32_t now) {
     view.revision = snapshot.revision;
     view.phase = phase;
     view.prefix = prefix;
-    const IconPosition position = view.config ? view.config->icon_position : IconPosition::Auto;
-    const bool stacked = position == IconPosition::Top || (position == IconPosition::Auto && width < 190);
-    constexpr int pad = 8, gap = 8, stacked_gap = 3;
+    const bool dense = width < 190 || height < 140;
+    const int pad = dense ? 6 : 8, gap = dense ? 4 : 6;
+    int padding_y = dense ? 6 : 8;
     const auto* font = lv_obj_get_style_text_font(view.root, LV_PART_MAIN);
     const int line = LV_MAX(1, font->line_height);
-    const int available = LV_MIN(width - 2 * pad - (!stacked && (animated || position == IconPosition::Left) ? gap + line : 0),
-                                 height - 2 * pad - (stacked ? stacked_gap + line : 0));
+    const bool stacked = !view.config || view.config->header_layout == HeaderLayout::Top;
+    const int header_gap = gap / 2;
+    const int available = LV_MIN(stacked ? width - 2 * pad : (width - 2 * pad - gap) * 2 / 5,
+        LV_MAX(18 + 2 * animation_inset(18),
+               height - 2 * pad - 2 * gap - 2 * (line + 2 * padding_y) - (stacked ? line + header_gap : 0)));
     const int disc = disc_size(view, width, height, available);
     const int inset = animation_inset(disc);
-    const int x = stacked ? (width - disc) / 2 : pad + inset;
-    const int y = stacked ? pad + inset : (height - disc) / 2;
-    const int label_x = stacked ? pad : x + disc + inset + gap;
-    const int label_w = width - label_x - pad;
-    const int top = stacked ? y + disc + inset + stacked_gap : pad;
+    const int header_height = LV_MIN(LV_MAX(1, height - 2 * pad),
+        stacked ? disc + 2 * inset + header_gap + line : LV_MAX(line, disc + 2 * inset));
+    const int title_height = LV_MIN(line, header_height);
+    const int title_x = stacked ? pad : pad + disc + 2 * inset + gap;
+    const int top = pad + header_height + gap;
+    box(view.title, title_x, pad + (stacked ? header_height - title_height : (header_height - title_height) / 2),
+        width - pad - title_x, title_height);
     if (resized) {
         view.width = width;
         view.height = height;
-        place_disc(view.disc, x, y, disc);
-        view.disc.frame = now - 33;
-        const lv_font_t* icon = view.icon_font ? view.icon_font : font;
-        if (view.config && view.config->icon_pct) icon = pad_nearest_bitmap_font(disc / 2);
+        lv_obj_set_style_text_align(view.title, stacked ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+        auto* icon = pad_nearest_bitmap_font(disc / 2);
+        if (icon->line_height > disc - 2) icon = pad_nearest_bitmap_font(12);
         lv_obj_set_style_text_font(view.disc.icon, icon, 0);
-        for (auto* label : {view.title, view.heard, view.reply, view.warning})
-            lv_obj_set_style_text_align(label, stacked ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+        view.disc.initialized = false;
+        view.disc.frame = now - 33;
     }
-
-    // Display order is title, heard, reply, warning. Every visible label gets one
-    // line by priority, then the remaining budget expands labels to their natural height.
+    place_disc(view.disc, stacked ? (width - disc) / 2 : pad + inset,
+               stacked ? pad + inset : pad + (header_height - disc) / 2, disc);
     text(view.title, title_for(view, phase));
-    if (present && snapshot.transcript[0])
-        text(view.heard, snapshot.transcript, strlen(snapshot.transcript), snapshot.transcript_truncated);
-    if (prefix) text(view.reply, snapshot.response, prefix, snapshot.response_truncated && !snapshot.response[prefix]);
-    if (present && snapshot.message[0]) text(view.warning, snapshot.message);
-    lv_obj_t* labels[] = {view.title, view.heard, view.reply, view.warning};
-    const bool shown[] = {true, present && snapshot.transcript[0], prefix > 0, present && snapshot.message[0]};
-    // Measure the full reply so the layout does not grow while speech reveals it.
-    const char* measured[] = {lv_label_get_text(view.title), lv_label_get_text(view.heard),
-                              snapshot.response, lv_label_get_text(view.warning)};
-    int want[4]{}, lines[4]{};
-    for (int i = 0; i < 4; ++i) if (shown[i]) want[i] = line_count(measured[i], font, label_w);
-    int budget = LV_MAX(0, (height - top - pad) / line);
-    for (int i : {0, 2, 1, 3}) if (shown[i] && budget) { lines[i] = 1; --budget; }
-    for (int i : {2, 0, 1, 3}) {
-        const int extra = LV_MIN(budget, want[i] - lines[i]);
-        if (lines[i] && extra > 0) { lines[i] += extra; budget -= extra; }
+    const bool request_pending = !snapshot.transcript[0] && phase == Phase::Thinking;
+    const bool pending = present && !request_pending && !prefix &&
+        (phase == Phase::Thinking || phase == Phase::Answering);
+    const bool shown[] = {present && (snapshot.transcript[0] || request_pending),
+                         prefix > 0 || pending, present && snapshot.message[0]};
+    const char* measured[] = {request_pending ? "..." : snapshot.transcript,
+                             snapshot.response[0] ? snapshot.response : "...", snapshot.message};
+    if (shown[0])
+        text(view.heard, measured[0], strlen(measured[0]), !request_pending && snapshot.transcript_truncated);
+    if (shown[1]) text(view.reply, prefix ? snapshot.response : "...", prefix ? prefix : 3,
+                       prefix && snapshot.response_truncated && !snapshot.response[prefix]);
+    if (shown[2]) text(view.warning, snapshot.message);
+    const int area_width = LV_MAX(1, width - 2 * pad);
+    const int bubble_width = LV_MAX(1, area_width * 9 / 10);
+    const int padding_x = LV_MIN(dense ? 8 : 12, LV_MAX(0, (bubble_width - 1) / 2));
+    const int text_width = LV_MAX(1, bubble_width - 2 * padding_x);
+    const int body_height = LV_MAX(0, height - top - pad);
+    padding_y = LV_MAX(5, LV_MIN(padding_y, (body_height - gap - 2 * line) / 4));
+    view.bubble_padding_y = padding_y;
+    int want[3]{}, lines[3]{};
+    for (int i = 0; i < 3; ++i)
+        if (shown[i]) want[i] = line_count(measured[i], font, i == 2 ? area_width : text_width);
+    want[0] = LV_MIN(2, want[0]);
+    if (shown[1]) want[1] = LV_MAX(2, want[1]);
+    int remaining = body_height, visible = 0;
+    for (int i : {1, 0, 2}) {
+        const int overhead = (i < 2 ? 2 * padding_y : 0) + (visible ? gap : 0);
+        if (shown[i] && remaining >= line + overhead) {
+            lines[i] = 1;
+            remaining -= line + overhead;
+            ++visible;
+        }
     }
-    const int total = (lines[0] + lines[1] + lines[2] + lines[3]) * line;
-    int next_y = stacked ? top : LV_MAX(pad, (height - total) / 2);
-    for (int i = 0; i < 4; ++i) {
-        hide(labels[i], !lines[i]);
-        if (!lines[i]) continue;
-        box(labels[i], label_x, next_y, label_w, lines[i] * line);
-        next_y += lines[i] * line;
+    for (int i : {1, 0, 2}) if (lines[i]) {
+        const int extra = LV_MIN(remaining / line, want[i] - lines[i]);
+        lines[i] += extra;
+        remaining -= extra * line;
     }
+    // Measure the complete answer so word-by-word speech never moves the bubbles.
+    const int request_height = place_bubble(view.heard, measured[0], font, pad, width - pad,
+                                           bubble_width, lines[0], padding_x, padding_y, false, request_pending);
+    const int answer_height = place_bubble(view.reply, measured[1], font, pad, width - pad,
+                                          bubble_width, lines[1], padding_x, padding_y, true, !prefix);
+    const int warning_height = lines[2] * line;
+    int y = top;
+    if (lines[0]) { lv_obj_set_y(lv_obj_get_parent(view.heard), y); y += request_height + gap; }
+    if (lines[1]) { lv_obj_set_y(lv_obj_get_parent(view.reply), y); y += answer_height + gap; }
+    hide(view.warning, !lines[2]);
+    if (lines[2]) box(view.warning, pad, y, area_width, warning_height);
     paint_disc(view.disc, phase, now);
 }
 
@@ -401,8 +471,8 @@ static void ha_assist_parse(const JsonObject& btn, uint8_t* data) {
     config->font_size = LV_MIN(btn["widget_ha_assist_font_size"] | 0u, font_size_max);
     const unsigned pct = btn["widget_ha_assist_icon_size_pct"] | 0u;
     config->icon_pct = pct ? LV_MAX(icon_pct_min, LV_MIN(pct, icon_pct_max)) : 0;
-    const int position = icon_position_index(btn["widget_ha_assist_icon_position"] | "auto");
-    config->icon_position = position < 0 ? IconPosition::Auto : static_cast<IconPosition>(position);
+    config->header_layout = !strcmp(btn["widget_ha_assist_header_layout"] | "top", "left") ?
+        HeaderLayout::Left : HeaderLayout::Top;
     for (unsigned i = 0; i < phase_count; ++i)
         strlcpy(config->labels[i], btn[label_keys[i]] | "", sizeof(config->labels[i]));
 }
@@ -419,7 +489,6 @@ static void ha_assist_create(lv_obj_t* button, const WidgetConfig* widget, const
         style.font_size = config->font_size;
         font = pad_resolve_font(style, inherited, runtime->font_owner);
     }
-    view->icon_font = inherited;
     create(*view, button, config, font);
 }
 
@@ -451,10 +520,11 @@ static const char* ha_assist_validate(JsonObjectConst btn) {
     if (!icon.isNull() && (!icon.is<unsigned>() ||
         (icon.as<unsigned>() && (icon.as<unsigned>() < icon_pct_min || icon.as<unsigned>() > icon_pct_max))))
         return "HA Assist icon size must be 0 or 10 to 100";
-    if (btn.containsKey("widget_ha_assist_icon_position") &&
-        (!btn["widget_ha_assist_icon_position"].is<const char*>() ||
-         icon_position_index(btn["widget_ha_assist_icon_position"].as<const char*>()) < 0))
-        return "HA Assist icon position must be auto, top, or left";
+    if (btn.containsKey("widget_ha_assist_header_layout")) {
+        const auto layout = btn["widget_ha_assist_header_layout"];
+        if (!layout.is<const char*>() || (strcmp(layout.as<const char*>(), "left") && strcmp(layout.as<const char*>(), "top")))
+            return "HA Assist header layout must be left or top";
+    }
     for (const auto* key : {"actions", "lp_actions"})
         if (btn[key].size()) return "HA Assist does not support button actions";
     return nullptr;
@@ -479,14 +549,16 @@ static void ha_assist_describe(JsonObject& out) {
     add_integer("widget_ha_assist_font_size", 0, ha_assist_view::font_size_max, 0,
         "Text size in px; 0 inherits the button font. Bitmap fonts snap to the nearest size.");
     add_integer("widget_ha_assist_icon_size_pct", 0, ha_assist_view::icon_pct_max, 0,
-        "Icon diameter as a percentage of the shorter button side, 10-100; 0 is automatic.");
-    JsonObject position = fields.createNestedObject();
-    position["name"] = "widget_ha_assist_icon_position";
-    position["type"] = "string";
-    position["default"] = "auto";
-    JsonArray positions = position.createNestedArray("enum");
-    for (const char* value : ha_assist_view::icon_positions) positions.add(value);
-    position["description"] = "Icon above or left of the text; auto selects by button width.";
+        "Icon diameter as a percentage of the shorter button side, 10-100; 0 is automatic. "
+        "Kept readable and capped to leave room for the status and conversation.");
+    JsonObject layout = fields.createNestedObject();
+    layout["name"] = "widget_ha_assist_header_layout";
+    layout["type"] = "string";
+    layout["default"] = "top";
+    layout["description"] = "left: left-aligned icon and status row; top: centered icon above centered status.";
+    JsonArray layouts = layout.createNestedArray("enum");
+    layouts.add("left");
+    layouts.add("top");
     for (unsigned i = 0; i < ha_assist_view::phase_count; ++i) {
         JsonObject field = fields.createNestedObject();
         field["name"] = ha_assist_view::label_keys[i];

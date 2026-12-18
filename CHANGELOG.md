@@ -42,11 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   volumes from 0-500% of master, each defaulting to 100%. Final output is capped
   at 100%; zero disables an item. Supported devices now speak replies by default.
   Split the widget editor into sibling Volume, Appearance, and Labels groups.
+* Redesign the Home Assistant Voice Assistant widget with outlined request and
+  filled answer bubbles, roomier padding, responsive minimum sizes, and centered
+  pending-text placeholders. Replace automatic icon positioning with
+  **Header layout**: **Centered stack** (default) or **Left-aligned row**.
+  Color displays use the button's colors; e-paper uses black-and-white styling.
+  See the [Assist control guide](docs/user/integrations/home-assistant.md#customize-an-assist-control).
 
 ### Fixed
 
 * Select the MIPI-DSI PHY clock through ESP-IDF so older and production
   ESP32-P4 builds use the appropriate clock for their silicon revision.
+* Fit Home Assistant Voice Assistant widget status symbols inside small icon
+  discs and keep icons stationary across status changes. Anchor conversations
+  below the header and preserve answer bubble geometry during speech reveal.
+  Show request placeholders only after speech ends.
 
 ## [1.54.0] - 2026-12-16
 

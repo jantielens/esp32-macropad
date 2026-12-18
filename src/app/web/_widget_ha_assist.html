@@ -21,6 +21,14 @@
     <summary>Home Assistant Voice Assistant Appearance</summary>
     <div class="editor-group-body">
         <div class="form-group">
+            <label for="pad-edit-ha-assist-header-layout">Header layout</label>
+            <select id="pad-edit-ha-assist-header-layout" aria-describedby="pad-edit-ha-assist-header-layout-help">
+                <option value="top" selected>Centered stack</option>
+                <option value="left">Left-aligned row</option>
+            </select>
+            <small id="pad-edit-ha-assist-header-layout-help">Centered stack puts the icon above the status. Left-aligned row puts them side by side and leaves more room for replies.</small>
+        </div>
+        <div class="form-group">
             <label for="pad-edit-ha-assist-font-size">Text size (px)</label>
             <input type="number" id="pad-edit-ha-assist-font-size" min="0" max="512" step="1" value="0" aria-describedby="pad-edit-ha-assist-font-size-help">
             <small id="pad-edit-ha-assist-font-size-help">0 = inherited. Built-in fonts use the nearest available size; uploaded TTF fonts use the exact size.</small>
@@ -28,17 +36,9 @@
         <div class="form-group">
             <label for="pad-edit-ha-assist-icon-size">Icon size (%)</label>
             <input type="number" id="pad-edit-ha-assist-icon-size" min="0" max="100" step="1" value="0" aria-describedby="pad-edit-ha-assist-icon-size-help">
-            <small id="pad-edit-ha-assist-icon-size-help">0 = automatic. Otherwise 10&ndash;100% of the button's shorter side, capped to leave room for animations and status text.</small>
+            <small id="pad-edit-ha-assist-icon-size-help">0 = automatic. Otherwise 10&ndash;100% of the button's shorter side, kept readable and capped to leave room for the status and conversation.</small>
         </div>
-        <div class="form-group">
-            <label for="pad-edit-ha-assist-icon-position">Icon position</label>
-            <select id="pad-edit-ha-assist-icon-position" aria-describedby="pad-edit-ha-assist-icon-position-help">
-                <option value="auto">Automatic</option>
-                <option value="top">Top</option>
-                <option value="left">Left</option>
-            </select>
-            <small id="pad-edit-ha-assist-icon-position-help">Automatic places the icon above the text on narrow buttons and to its left on wider buttons.</small>
-        </div>
+        <small>The header stays fixed above the conversation. Your request is outlined; Home Assistant's answer is filled.</small>
     </div>
 </details>
 <details class="editor-group" id="pad-edit-ha-assist-labels-section" style="display:none;">
