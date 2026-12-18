@@ -1,9 +1,70 @@
 #include "ha_assist_pipeline.h"
+#include "ha_assist_audio_queue.h"
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
+#include <thread>
 
 namespace {
 using namespace ha_assist_pipeline;
+
+TEST(HaAssistPipeline, AudioQueueRetainsOrderedAudioAndRefusesOverflow) {
+    auto queue = std::unique_ptr<HaAssistAudioQueue>(new HaAssistAudioQueue);
+    constexpr uint32_t capacity = HaAssistAudioQueue::capacity;
+    EXPECT_EQ(capacity * HaAssistAudioQueue::frames_per_block * 1000 / 48000, 5120u);
+    uint8_t output[HaAssistAudioQueue::frames_per_block * 2];
+    EXPECT_EQ(queue->pop(output), 0);
+    for (uint32_t i = 0; i < capacity; ++i) {
+        uint8_t* block = queue->reserve();
+        ASSERT_NE(block, nullptr);
+        memset(block, i & 0xff, sizeof(output));
+        block[0] = i & 0xff;
+        block[1] = i >> 8;
+        queue->commit(HaAssistAudioQueue::frames_per_block);
+    }
+    EXPECT_EQ(queue->reserve(), nullptr);
+    for (uint32_t i = 0; i < 64; ++i) {
+        ASSERT_EQ(queue->pop(output), HaAssistAudioQueue::frames_per_block);
+        EXPECT_EQ(output[0] | (output[1] << 8), i);
+        EXPECT_EQ(output[sizeof(output) - 1], i & 0xff);
+    }
+    for (uint32_t i = capacity; i < capacity + 64; ++i) {
+        uint8_t* block = queue->reserve();
+        ASSERT_NE(block, nullptr);
+        memset(block, i & 0xff, sizeof(output));
+        block[0] = i & 0xff;
+        block[1] = i >> 8;
+        queue->commit(HaAssistAudioQueue::frames_per_block);
+    }
+    for (uint32_t i = 64; i < capacity + 64; ++i) {
+        ASSERT_EQ(queue->pop(output), HaAssistAudioQueue::frames_per_block);
+        EXPECT_EQ(output[0] | (output[1] << 8), i);
+        EXPECT_EQ(output[sizeof(output) - 1], i & 0xff);
+    }
+    EXPECT_EQ(queue->pop(output), 0);
+}
+
+TEST(HaAssistPipeline, AudioQueuePublishesBlocksAcrossTasks) {
+    auto queue = std::unique_ptr<HaAssistAudioQueue>(new HaAssistAudioQueue);
+    constexpr uint32_t count = 10000;
+    std::thread producer([&] {
+        for (uint32_t i = 0; i < count; ++i) {
+            uint8_t* block;
+            while (!(block = queue->reserve())) std::this_thread::yield();
+            block[0] = i & 0xff;
+            block[1] = (i >> 8) & 0xff;
+            queue->commit(1);
+        }
+    });
+    uint8_t output[2];
+    bool ordered = true;
+    for (uint32_t i = 0; i < count; ++i) {
+        while (!queue->pop(output)) std::this_thread::yield();
+        if ((output[0] | (output[1] << 8)) != static_cast<int>(i)) ordered = false;
+    }
+    producer.join();
+    EXPECT_TRUE(ordered);
+}
 
 Send receive(Run& run, const char* message, uint32_t now = 1) {
     JsonDocument doc;

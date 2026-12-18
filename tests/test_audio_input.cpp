@@ -72,6 +72,19 @@ bool another_task_can_start() {
     return started;
 }
 
+struct WorkerJobContext {
+    std::atomic<bool> started{false};
+    std::atomic<bool> stop{false};
+};
+
+void worker_job(void* argument) {
+    auto& context = *static_cast<WorkerJobContext*>(argument);
+    assert(audio_input_start_capture());
+    context.started = true;
+    while (!context.stop) vTaskDelay(pdMS_TO_TICKS(2));
+    assert(audio_input_stop_capture());
+}
+
 void test_processing() {
     AudioInputProcessing dsp;
     dsp.configure({0, false}, 16000, 2);
@@ -265,6 +278,26 @@ int main(int argc, char**) {
     stop_fails = false;
     assert(wait_until([] { return !running.load(); }));
     assert(another_task_can_start());
+
+    WorkerJobContext context;
+    AudioInputWorkerJob job{worker_job, &context};
+    assert(audio_input_start_capture());
+    assert(!audio_input_submit_worker_job(&job));
+    assert(audio_input_stop_capture());
+    assert(audio_input_submit_worker_job(&job));
+    assert(wait_until([&] { return context.started.load(); }));
+    assert(!another_task_can_start());
+    AudioInputWorkerJob duplicate{worker_job, &context};
+    assert(!audio_input_submit_worker_job(&duplicate));
+    assert(audio_input_diagnostics().in_use);
+    AudioInputMeterSnapshot job_snapshot;
+    assert(!audio_input_meter_get_snapshot(&job_snapshot));
+    context.stop = true;
+    assert(wait_until([&] { return job.done.load(); }));
+    assert(another_task_can_start());
+    ota_active = true;
+    assert(!audio_input_submit_worker_job(&job));
+    ota_active = false;
 
     audio_test_stopping = true;
     audio_test_cv.notify_one();

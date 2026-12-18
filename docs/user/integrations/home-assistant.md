@@ -233,6 +233,8 @@ Assist needs exclusive use of the microphone. Stop any recording or live
 microphone stream before retrying if it is busy. If Music is playing, Assist
 pauses it and does not resume it automatically. On tone-only devices, the
 widget still shows the reply and can play the listening and thinking cues.
+If the microphone audio buffer fills, the request stops rather than sending
+incomplete speech. Check the Wi-Fi and Home Assistant connection, then retry.
 For spoken replies, select a TTS provider that returns MP3, set
 **Replies volume (%)** above `0`, and use a device with MP3 playback. Playback
 starts after the full download (up to 1 MiB) from the configured HA origin. Unavailable
@@ -272,7 +274,8 @@ To turn wake word on or off from a button, use the **Wake word** action with
 **Enable**, **Disable**, or **Toggle**. By default the change lasts until the
 next restart; turn on **Save as default** to also save it as the portal setting.
 Saving the Wake word page in the portal also sets the live state. Disabling
-releases the microphone immediately.
+releases the microphone and unloads the model. Enabling it again reloads the
+model before listening resumes.
 
 Show the state with the `[wakeword:key]` binding. Keys: `state` (disabled,
 listening, paused, microphone busy, or error), `enabled` (true or false),

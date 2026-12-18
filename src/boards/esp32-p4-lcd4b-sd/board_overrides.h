@@ -13,8 +13,8 @@
 #define HAS_WAKE_WORD true
 #endif
 #ifndef WAKE_WORD_ARENA_IN_PSRAM
-// Keep the wake-word tensor arena in internal RAM: faster, with fewer microphone overruns.
-#define WAKE_WORD_ARENA_IN_PSRAM false
+// Select whether to prefer PSRAM for the wake-word tensor arena.
+#define WAKE_WORD_ARENA_IN_PSRAM true
 #endif
 #define SDMMC_BUS_WIDTH 4
 #define SDMMC_MAX_FREQUENCY_KHZ 20000

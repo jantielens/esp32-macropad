@@ -93,7 +93,14 @@ uint8_t* alloc_buffer(size_t size) {
 // CPU and microphone overruns; boards choose with WAKE_WORD_ARENA_IN_PSRAM.
 uint8_t* alloc_arena(size_t size) {
 #if WAKE_WORD_ARENA_IN_PSRAM
-    return alloc_buffer(size);
+    void* memory = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (memory) {
+        LOGI(TAG, "Tensor arena allocated in PSRAM");
+    } else {
+        LOGW(TAG, "PSRAM unavailable for tensor arena; falling back to internal RAM");
+        memory = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    return static_cast<uint8_t*>(memory);
 #else
     void* memory = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!memory) memory = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -340,7 +347,9 @@ void detector_task(void*) {
     for (;;) {
         if (!should_listen()) {
             if (capturing) release_capture();
-            s_state.store(s_enabled.load(std::memory_order_relaxed) ? "paused" : "disabled", std::memory_order_relaxed);
+            const bool enabled = s_enabled.load(std::memory_order_relaxed);
+            if (!enabled) unload_engine();
+            s_state.store(enabled ? "paused" : "disabled", std::memory_order_relaxed);
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }

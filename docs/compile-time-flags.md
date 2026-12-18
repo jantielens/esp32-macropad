@@ -446,7 +446,7 @@ Total flags: 412
 - **TSL2591_I2C_BUS** default: `0` — reads off the touch controller's bus so metering never blocks touch polling.
 - **UI_SCALE_TIER** default: `UI_SCALE_MEDIUM` — Default UI scale tier (boards override in board_overrides.h)
 - **USE_SD_STORAGE** default: `false` — flash cache-disable starving the framebuffer DMA.
-- **WAKE_WORD_ARENA_IN_PSRAM** default: `(no default)` — Keep the wake-word tensor arena in internal RAM: faster, with fewer microphone overruns.
+- **WAKE_WORD_ARENA_IN_PSRAM** default: `(no default)` — Select whether to prefer PSRAM for the wake-word tensor arena.
 - **WIFI_CACHED_RSSI_FLOOR_DBM** default: `-78` — installation that always sits at the edge of one AP.
 - **WIFI_REBOOT_AFTER_MS** default: `300000` — Total outage before controlled device reboot.
 - **WIFI_TIER1_DURATION_MS** default: `5000` — Tier 1: SDK auto-reconnect window — device takes no active reconnect action.

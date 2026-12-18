@@ -151,6 +151,13 @@ Summaries contain no audio, transcript, credentials, or speech URLs; nothing
 is logged per frame. Capture failures still end the session without an
 automatic mid-utterance restart.
 
+Assist reuses the microphone meter task as its capture owner and keeps
+WebSocket operations on the Assist worker. A bounded PSRAM queue holds up to
+512 blocks of 480 mono frames, or 5.12 seconds at 48 kHz when reads are full.
+If it fills, Assist stops capture and reports an error instead of sending
+discontinuous speech. The queue and its session state are allocated in PSRAM;
+no additional task or task stack is created for capture.
+
 HA Assist's listening cue, thinking cue, and reply volumes each default to
 100% of master volume and accept 0-500%. Zero disables that item. Relative
 percentages use 16-bit storage; the audio worker scales before narrowing and
