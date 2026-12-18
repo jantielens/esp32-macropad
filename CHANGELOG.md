@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add `jc4880p443-v3` and SD-primary `jc4880p443-v3-sd` targets for Guition
+  JC4880P443C_I_W boards with ESP32-P4 production silicon. The existing
+  `jc4880p433` targets remain for pre-v3 hardware.
 * Add a Wake word enable, disable, and toggle action and a `[wakeword:key]`
   binding for runtime control and status.
 * Add on-device wake word detection (microWakeWord, "Okay Computer" and
@@ -37,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   volumes from 0-500% of master, each defaulting to 100%. Final output is capped
   at 100%; zero disables an item. Supported devices now speak replies by default.
   Split the widget editor into sibling Volume, Appearance, and Labels groups.
+
+### Fixed
+
+* Select the MIPI-DSI PHY clock through ESP-IDF so older and production
+  ESP32-P4 builds use the appropriate clock for their silicon revision.
 
 ## [1.54.0] - 2026-12-16
 

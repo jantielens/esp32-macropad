@@ -664,7 +664,7 @@ for board in configured_boards:
     if metadata["psram_mb"]:
         flags.append("-DBOARD_HAS_PSRAM")
     expected_buffer = ""
-    if board.startswith("esp32-p4-lcd4b") or board.startswith("jc4880p433"):
+    if board.startswith(("esp32-p4-lcd4b", "jc4880p433", "jc4880p443-v3")):
         expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 80 && LVGL_DRAW_BUF_COUNT == 2, "P4 strip profile");'
     elif board.startswith("m5stack-tab5"):
         expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 160 && LVGL_DRAW_BUF_COUNT == 2 && LVGL_BUFFER_PSRAM_ONLY, "Tab5 strip profile");'
@@ -719,3 +719,31 @@ for board, chip in chips.items():
     metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
     assert (chip == "esp32p4") == (metadata["chip_family"] == "ESP32-P4"), board
 print("PASS: independent rollback and resolved P4 dependency selection")
+
+revision_targets = subprocess.check_output(
+    ["bash", "-c", '''source "$1"
+get_fqbn_for_board jc4880p433
+get_fqbn_for_board jc4880p443-v3
+get_fqbn_for_board jc4880p443-v3-sd''', "p4-revisions", str(root / "config.sh")],
+    text=True,
+).splitlines()
+assert "ChipVariant=postv3" not in revision_targets[0], "Keep the original board on pre-v3 silicon"
+assert "ChipVariant=postv3" in revision_targets[1], "Production P4 needs its own SDK build"
+assert revision_targets[2] == revision_targets[1], "P4 v3 SD must use the same SDK as the base target"
+print("PASS: original and production P4 targets select separate SDK builds")
+
+for board, sd in (("jc4880p443-v3", 0), ("jc4880p443-v3-sd", 1)):
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards" / board),
+         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32P4=1"],
+        input=f'''#include "src/app/board_config.h"
+static_assert(HAS_SD_CARD == {sd} && USE_SD_STORAGE == {sd}, "P4 v3 storage selection");
+''' + ('''static_assert(SDMMC_BUS_WIDTH == 4 && SDMMC_MAX_FREQUENCY_KHZ == 20000 &&
+              SDMMC_POWER_PIN == 45 && SDMMC_POWER_ACTIVE_LOW &&
+              SDMMC_LDO_CHANNEL == 4, "P4 v3 SD wiring");
+''' if sd else ""), text=True, check=True,
+    )
+    metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
+    assert ("sd_card" in metadata["capabilities"]) == bool(sd)
+print("PASS: production P4 storage profiles")

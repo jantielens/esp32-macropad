@@ -54,6 +54,14 @@ BUILD_DIR="$TMP_DIR/build" \
 ./tools/build-esp-web-tools-site.sh "$TMP_DIR/site"
 
 test -f "$TMP_DIR/site/manifests/esp32-p4-lcd4b-voice.json"
+for board in jc4880p443-v3 jc4880p443-v3-sd; do
+    test -f "$TMP_DIR/site/manifests/$board.json"
+    jq -e '.builds[0].chipFamily == "ESP32-P4"
+        and [.builds[0].parts[].offset] == [8192, 32768, 57344, 65536]
+        and (.name | ascii_downcase | contains("experimental") | not)' \
+        "$TMP_DIR/site/manifests/$board.json" >/dev/null
+    test -f "$TMP_DIR/site/ota/$board.json"
+done
 test -f "$TMP_DIR/site/manifests/m5stack-stopwatch.json"
 test -f "$TMP_DIR/site/manifests/waveshare-7.8-interactive.json"
 jq -e '.capabilities | index("extensions") != null' \

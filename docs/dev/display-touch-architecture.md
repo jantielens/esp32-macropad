@@ -910,6 +910,14 @@ classDiagram
 - Backlight PWM with configurable duty mapping
 - Defines `MipiDsiTimingConfig` struct for per-panel timing parameters
 
+The DSI bus configuration leaves `phy_clk_src` zero-initialized so ESP-IDF
+selects the clock for the build's supported silicon revision: PLL_F20M before
+P4 v3 and XTAL for production P4. The deprecated
+`MIPI_DSI_PHY_CLK_SRC_DEFAULT` alias always selects the legacy clock.
+Old and production silicon require separate Arduino SDK builds; the
+`jc4880p443-v3` and `jc4880p443-v3-sd` targets select `ChipVariant=postv3`
+and inherit the existing JC4880 hardware configuration.
+
 `LVGL_DSI_FRAME_SWAP` enables coherent presentation in all configured P4
 MIPI-DSI families. At native rotation, LVGL renders dirty areas into the
 inactive of two panel-owned PSRAM framebuffers and copies previously changed

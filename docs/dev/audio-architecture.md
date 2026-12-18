@@ -376,6 +376,8 @@ Audio-capable boards select their driver and pin mapping in
 | --- | --- | --- |
 | `esp32-p4-lcd4b` | ES8311 codec | `ES8311Driver` |
 | `jc4880p433` | ES8311 codec | `ES8311Driver` |
+| `jc4880p443-v3` (playback validation pending) | ES8311 codec | `ES8311Driver` |
+| `jc4880p443-v3-sd` (playback validation pending) | ES8311 codec | `ES8311Driver` |
 | `jc1060p470c` | ES8311 codec | `ES8311Driver` |
 | `jc3636w518` | PCM510xA DAC | `PCM510xADriver` |
 | `m5stack-stopwatch` (hardware validation pending) | ES8311 + AW8737A, M5IOE1 power/mute | `ES8311Driver` |

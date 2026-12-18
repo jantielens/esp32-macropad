@@ -10,6 +10,10 @@ Use target `jc4880p433` for the standard Macropad on the 4.3-inch,
 This is the shared hardware reference for this family. Variant-specific
 connections and firmware differences are documented in each variant below.
 
+This target uses the pre-v3 ESP32-P4 SDK. For production P4 v3.x hardware,
+see the separate [JC4880P443 target](../jc4880p443-v3/README.md).
+The `JC-ESP32P4-M3` module marking alone does not identify the silicon revision.
+
 ## Power, USB, and recovery
 
 Use the native USB device connector for USB keyboard, mouse, and gamepad output.
