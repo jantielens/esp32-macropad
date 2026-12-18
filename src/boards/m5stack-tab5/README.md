@@ -34,8 +34,9 @@ the C6 wireless firmware without first confirming the recovery procedure.
 
 The firmware enables touch, Wi-Fi and BLE keyboard, mouse, and gamepad HID
 through the ESP32-C6, MQTT, MCP, remote images, native extensions, ES8388
-speaker playback, battery monitoring, and charging. Microphone capture,
-camera, BLE telemetry, and USB
+speaker playback, ES7210 microphone capture, Home Assistant Assist, wake word,
+battery monitoring, and charging. Microphone capture and voice features require
+physical validation on this board. Camera, BLE telemetry, and USB
 HID are not enabled. BLE HID pairing, input, and Wi-Fi coexistence require
 physical validation on this board.
 
@@ -56,6 +57,8 @@ regardless of this setting.
 
 See [Feedback, sound alerts, and Music](../../../docs/user/media/audio.md) for
 volume, wake delay, tone patterns, and MP3 playback controls.
+See [Home Assistant integration](../../../docs/user/integrations/home-assistant.md)
+for Assist configuration and microphone controls.
 
 ## Battery and charging
 
@@ -85,6 +88,7 @@ excluding observed OTA pauses. See
 | Display / touch reset | I2C expander `0x43`, bits 4 / 5 |
 | Speaker amplifier | I2C expander `0x43`, bit 1 |
 | ES8388 MCLK / BCLK / LRCK / data | 30 / 27 / 29 / 26 |
+| ES7210 microphone data | 28 (shared audio clocks) |
 | C6 SDIO CLK / CMD / D0-D3 / reset | 12 / 13 / 11, 10, 9, 8 / 15 |
 | C6 power | I2C expander `0x44`, bit 0 |
 | Charging enable / quick-charge disable | I2C expander `0x44`, bits 7 / 5 |

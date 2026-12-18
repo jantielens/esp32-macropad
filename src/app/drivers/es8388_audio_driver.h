@@ -2,6 +2,9 @@
 
 #include "audio_output_driver.h"
 #include "driver/i2s_std.h"
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+#include "drivers/i2s_shared_input.h"
+#endif
 
 class ES8388AudioDriver final : public AudioOutputDriver {
 public:
@@ -15,6 +18,9 @@ public:
     bool needsRebootShutdown() const override { return true; }
     bool isAvailable() const override { return initialized; }
     bool end() override;
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+    AudioInputDriver* input() { return &input_; }
+#endif
 
 private:
     AudioBoardControl control;
@@ -23,4 +29,7 @@ private:
     bool running = false;
     bool codecStarted = false;
     bool initialized = false;
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+    I2sSharedInput input_;
+#endif
 };

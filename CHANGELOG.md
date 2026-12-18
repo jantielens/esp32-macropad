@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-16
+ms.date: 2026-12-18
 ms.topic: reference
 ---
 
@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Dial Mosaic Clock guide](extensions/dial-mosaic-clock/README.md).
 * Enable microphone capture and the Home Assistant Voice Assistant on the
   M5Stack StopWatch.
+* Enable microphone capture, browser microphone monitoring, Home Assistant
+  Voice Assistant, and wake word support on the M5Stack Tab5 standard and
+  SD-primary firmware.
 
 ### Changed
 

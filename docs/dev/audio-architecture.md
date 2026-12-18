@@ -388,7 +388,9 @@ changing that rate.
 Tab5 uses 16-bit stereo at 48 kHz with 256x MCLK. Its board callback controls
 the amplifier through the shared I2C expander. The driver configures the codec
 before starting I2S and shuts it down while I2S clocks are still running.
-Microphone input is not enabled. Speaker playback and portal reboots have been
+The ES7210 microphone uses the shared I2S clocks and a separately managed
+receive channel. Its 48 kHz stereo input and the selected voice features require
+physical validation on Tab5. Speaker playback and portal reboots have been
 observed on Tab5; other restart paths and the SD variant remain unverified.
 
 The ES8388 driver opts into continuous idle output and replaces exact-zero

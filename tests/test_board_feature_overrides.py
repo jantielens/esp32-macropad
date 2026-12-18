@@ -214,6 +214,12 @@ for defines, expected_error in (
     (["-DHAS_AUDIO_INPUT=1", "-DAUDIO_INPUT_DRIVER=99"], "Unknown audio input driver"),
     (["-DHAS_AUDIO_INPUT=1", "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_STICKY_PDM"],
      "Sticky PDM audio input requires ESP32-S3"),
+    (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1",
+      "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_I2S_SHARED",
+      "-DAUDIO_OUTPUT_DRIVER=AUDIO_OUTPUT_DRIVER_ES8388", "-DHAS_ES7210_MIC=1"], None),
+    (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1",
+      "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_I2S_SHARED",
+      "-DAUDIO_OUTPUT_DRIVER=AUDIO_OUTPUT_DRIVER_ES8388"], "Shared I2S input requires"),
 ):
     result = subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
@@ -460,12 +466,18 @@ for board in ("m5stack-tab5", "m5stack-tab5-sd"):
         input='''#include "src/app/board_config.h"
 static_assert(!HAS_USB_HID && HAS_NATIVE_EXTENSIONS, "USB HID disabled; extensions required");
 static_assert(HAS_BLE_HID && !HAS_BLE, "BLE HID enabled; BLE telemetry disabled");
+static_assert(HAS_AUDIO_INPUT && HAS_ES7210_MIC && HAS_HA_ASSIST && HAS_WAKE_WORD,
+              "Tab5 microphone and voice support");
+static_assert(AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED && AUDIO_I2S_DIN == 28 &&
+              AUDIO_MIC_ADC_ADDR == 0x40 && WAKE_WORD_ARENA_IN_PSRAM,
+              "Tab5 microphone wiring and memory profile");
 ''', text=True, check=True,
     )
     metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
     assert "usb_hid" not in metadata["capabilities"]
     assert "extensions" in metadata["capabilities"]
     assert "ble_hid" in metadata["capabilities"]
+    assert "microphone" in metadata["capabilities"]
     assert metadata["wireless"]["ble"] is True
     fqbn_line = next(line for line in (root / "config.sh").read_text().splitlines()
                      if f'["{board}"]=' in line)

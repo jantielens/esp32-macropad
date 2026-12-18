@@ -636,6 +636,7 @@ struct HwButtonDef {
 // Audio input selection is independent of the output driver.
 #define AUDIO_INPUT_DRIVER_ES8311 0
 #define AUDIO_INPUT_DRIVER_STICKY_PDM 1
+#define AUDIO_INPUT_DRIVER_I2S_SHARED 2
 
 // Select the audio input HAL backend.
 #ifndef AUDIO_INPUT_DRIVER
@@ -648,8 +649,14 @@ struct HwButtonDef {
 #endif
 
 #if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_ES8311 && \
-    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_STICKY_PDM
+    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_STICKY_PDM && \
+    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_I2S_SHARED
 #error "Unknown audio input driver."
+#endif
+
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED && \
+    (!HAS_AUDIO || AUDIO_OUTPUT_DRIVER != AUDIO_OUTPUT_DRIVER_ES8388 || !HAS_ES7210_MIC)
+#error "Shared I2S input requires the ES8388 output and ES7210 microphone."
 #endif
 
 #if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_STICKY_PDM && \
