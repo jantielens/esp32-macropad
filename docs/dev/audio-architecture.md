@@ -158,6 +158,18 @@ If it fills, Assist stops capture and reports an error instead of sending
 discontinuous speech. The queue and its session state are allocated in PSRAM;
 no additional task or task stack is created for capture.
 
+Wake-word detection also uses the meter task for capture while inference runs
+on the detector task. A PSRAM queue holds 14,400 mono frames (300 ms at 48 kHz);
+partial reads retain their order. A microphone overrun or full queue stops the
+capture and resets the detector before retrying. Timing summaries include
+capture read gaps and durations, detector processing and inference maxima,
+queue high-water frames, overruns, and queue overflows. The queue and detector
+scratch require PSRAM; wake-word detection reports an error and retries if
+allocation fails. They are allocated on first enable and retained until reboot.
+On a microphone overrun, the preceding read-start gap is broken down into the
+previous read, queue push, and other elapsed time. These are wall-clock times,
+including task preemption. Periodic timing summaries use debug logging.
+
 HA Assist's listening cue, thinking cue, and reply volumes each default to
 100% of master volume and accept 0-500%. Zero disables that item. Relative
 percentages use 16-bit storage; the audio worker scales before narrowing and

@@ -7,6 +7,7 @@
 #include "log_manager.h"
 #include "ota_activity.h"
 #include "rtos_task_utils.h"
+#include "wake_word_audio_queue.h"
 #include "wake_word_config.h"
 
 #include <Arduino.h>
@@ -209,7 +210,7 @@ void reset_stream(Engine& e) {
 }
 
 // Returns true when the sliding-window average crosses the model cutoff.
-bool feed_features(Engine& e, const int8_t* features, uint8_t* average) {
+bool feed_features(Engine& e, const int8_t* features, uint8_t* average, uint32_t& max_inference_us) {
     TfLiteTensor* input = e.interpreter->input(0);
     const uint8_t stride = input->dims->data[1];
     e.stride_step %= stride;
@@ -217,11 +218,14 @@ bool feed_features(Engine& e, const int8_t* features, uint8_t* average) {
     if (++e.stride_step < stride) return false;
 
     const uint32_t started = micros();
-    if (e.interpreter->Invoke() != kTfLiteOk) {
+    const TfLiteStatus status = e.interpreter->Invoke();
+    const uint32_t elapsed = micros() - started;
+    if (elapsed > max_inference_us) max_inference_us = elapsed;
+    s_inference_us.store(elapsed, std::memory_order_relaxed);
+    if (status != kTfLiteOk) {
         LOGW(TAG, "Invoke failed");
         return false;
     }
-    s_inference_us.store(micros() - started, std::memory_order_relaxed);
     e.probability_index = (e.probability_index + 1) % e.model->window;
     e.probabilities[e.probability_index] = e.interpreter->output(0)->data.uint8[0];
     if (e.warmup) {
@@ -310,36 +314,165 @@ bool should_listen() {
            !cooldown_pending();
 }
 
-void detector_task(void*) {
-    struct Scratch {
-        int16_t pcm[kBlockFrames * 2];
-        int16_t mono[kBlockFrames];
-        Decimator decimator;
-    };
-    void* scratch_memory = alloc_buffer(sizeof(Scratch));
-    if (!scratch_memory) {
-        LOGE(TAG, "Failed to allocate detector buffers");
-        s_state.store("error", std::memory_order_relaxed);
-        vTaskDelete(nullptr);
-        return;
+enum class CaptureFailure : uint8_t { None, Busy, Driver, Overrun, QueueFull };
+
+struct Scratch {
+    int16_t pcm[kBlockFrames * 2];
+    int16_t input[kBlockFrames];
+    int16_t mono[kBlockFrames];
+    Decimator decimator;
+    WakeWordAudioQueue* queue = nullptr;
+    AudioInputWorkerJob job{};
+    AudioInputFormat format{};
+    std::atomic<bool> stop{false};
+    std::atomic<bool> started{false};
+    std::atomic<CaptureFailure> failure{CaptureFailure::None};
+    std::atomic<uint32_t> max_read_gap_us{0};
+    std::atomic<uint32_t> max_read_us{0};
+    uint32_t max_processing_us = 0;
+    uint32_t max_inference_us = 0;
+    std::atomic<uint32_t> overruns{0};
+    std::atomic<uint32_t> queue_overflows{0};
+    uint32_t overrun_gap_us = 0;
+    uint32_t overrun_previous_read_us = 0;
+    uint32_t overrun_previous_push_us = 0;
+    uint32_t overrun_read_us = 0;
+    uint32_t queue_high_water = 0;
+};
+
+void update_max(std::atomic<uint32_t>& maximum, uint32_t value) {
+    uint32_t current = maximum.load(std::memory_order_relaxed);
+    while (value > current &&
+           !maximum.compare_exchange_weak(current, value, std::memory_order_relaxed)) {}
+}
+
+void capture_task(void* context) {
+    auto& scratch = *static_cast<Scratch*>(context);
+    if (!scratch.stop.load(std::memory_order_acquire) && should_listen()) {
+        if (!audio_input_start_capture()) {
+            scratch.failure.store(CaptureFailure::Busy, std::memory_order_release);
+        } else {
+            uint32_t last_read_us = 0;
+            uint32_t previous_read_duration_us = 0;
+            uint32_t previous_push_duration_us = 0;
+            const AudioInputFormat format = audio_input_format();
+            if (format.sample_rate != scratch.format.sample_rate ||
+                format.channels != scratch.format.channels ||
+                format.bits_per_sample != scratch.format.bits_per_sample) {
+                scratch.failure.store(CaptureFailure::Driver, std::memory_order_release);
+            } else {
+                scratch.started.store(true, std::memory_order_release);
+                const uint8_t channel = format.channels == 2 ? HA_ASSIST_STEREO_CHANNEL : 0;
+                while (!scratch.stop.load(std::memory_order_acquire) && should_listen()) {
+                    const uint32_t read_started = micros();
+                    const uint32_t read_gap = last_read_us ? read_started - last_read_us : 0;
+                    if (last_read_us) update_max(scratch.max_read_gap_us, read_gap);
+                    last_read_us = read_started;
+                    const AudioInputReadResult read = audio_input_read_frames(scratch.pcm, kBlockFrames, 100);
+                    const uint32_t read_duration = micros() - read_started;
+                    update_max(scratch.max_read_us, read_duration);
+                    if (read.status == AudioInputReadStatus::Overrun) {
+                        scratch.overrun_gap_us = read_gap;
+                        scratch.overrun_previous_read_us = previous_read_duration_us;
+                        scratch.overrun_previous_push_us = previous_push_duration_us;
+                        scratch.overrun_read_us = read_duration;
+                        scratch.overruns.fetch_add(1, std::memory_order_relaxed);
+                        scratch.failure.store(CaptureFailure::Overrun, std::memory_order_release);
+                        break;
+                    }
+                    if (read.status == AudioInputReadStatus::Error || read.frames > kBlockFrames) {
+                        scratch.failure.store(CaptureFailure::Driver, std::memory_order_release);
+                        break;
+                    }
+                    previous_read_duration_us = read_duration;
+                    previous_push_duration_us = 0;
+                    if (read.frames) {
+                        const uint32_t push_started = micros();
+                        const bool pushed = scratch.queue->push(scratch.pcm, read.frames, format.channels, channel);
+                        previous_push_duration_us = micros() - push_started;
+                        if (!pushed) {
+                            scratch.queue_overflows.fetch_add(1, std::memory_order_relaxed);
+                            scratch.failure.store(CaptureFailure::QueueFull, std::memory_order_release);
+                            break;
+                        }
+                    }
+                    if (!read.frames) vTaskDelay(1);
+                }
+            }
+        }
     }
-    Scratch* scratch = new (scratch_memory) Scratch();
-    int16_t* pcm = scratch->pcm;
+    while (audio_input_capture_owned() && !audio_input_stop_capture())
+        vTaskDelay(pdMS_TO_TICKS(10));
+}
+
+void detector_task(void*) {
+    Scratch* scratch = nullptr;
+    uint32_t allocation_retry_at = 0;
+    while (!scratch) {
+        const bool enabled = s_enabled.load(std::memory_order_relaxed);
+        if (!enabled) {
+            allocation_retry_at = 0;
+            s_state.store("disabled", std::memory_order_relaxed);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        if (ota_activity_is_active()) {
+            s_state.store("paused", std::memory_order_relaxed);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        if (deadline_pending(allocation_retry_at)) {
+            s_state.store("error", std::memory_order_relaxed);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        void* scratch_memory = heap_caps_malloc(sizeof(Scratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (scratch_memory) {
+            scratch = new (scratch_memory) Scratch();
+            void* queue_memory = heap_caps_malloc(sizeof(WakeWordAudioQueue), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (queue_memory) {
+                scratch->queue = new (queue_memory) WakeWordAudioQueue;
+                break;
+            }
+            scratch->~Scratch();
+            heap_caps_free(scratch);
+            scratch = nullptr;
+        }
+        LOGE(TAG, "Failed to allocate wake-word buffers in PSRAM; retrying");
+        s_state.store("error", std::memory_order_relaxed);
+        allocation_retry_at = deadline_after(10000);
+    }
     int16_t* mono = scratch->mono;
     Decimator& decimator = scratch->decimator;
     bool capturing = false;
     char model_id[24] = {};
     uint32_t retry_at = 0;  // 0 means no retry delay is active
-    // Keeps ownership state accurate: a failed stop leaves the microphone held, so retry later.
     auto release_capture = [&] {
-        if (audio_input_stop_capture()) {
-            capturing = false;
-            s_mic_held.store(false, std::memory_order_release);
-            return;
+        scratch->stop.store(true, std::memory_order_release);
+        while (!scratch->job.done.load(std::memory_order_acquire)) vTaskDelay(pdMS_TO_TICKS(5));
+        capturing = false;
+        s_mic_held.store(false, std::memory_order_release);
+        const uint32_t high_water = scratch->queue->high_water();
+        if (high_water > scratch->queue_high_water) scratch->queue_high_water = high_water;
+    };
+    auto report_failure = [&](CaptureFailure failure) {
+        LOGW(TAG, "Capture %s; restarting (overruns=%u queue_overflows=%u gap_max=%u read_max=%u processing_max=%u inference_max=%u us)",
+             failure == CaptureFailure::Overrun ? "overrun" :
+             failure == CaptureFailure::QueueFull ? "queue full" :
+             failure == CaptureFailure::Busy ? "busy" : "stopped",
+             (unsigned)scratch->overruns.load(std::memory_order_relaxed),
+             (unsigned)scratch->queue_overflows.load(std::memory_order_relaxed),
+             (unsigned)scratch->max_read_gap_us.load(std::memory_order_relaxed),
+             (unsigned)scratch->max_read_us.load(std::memory_order_relaxed), (unsigned)scratch->max_processing_us,
+             (unsigned)scratch->max_inference_us);
+        if (failure == CaptureFailure::Overrun) {
+            const uint32_t known = scratch->overrun_previous_read_us + scratch->overrun_previous_push_us;
+            const uint32_t other = scratch->overrun_gap_us >= known ? scratch->overrun_gap_us - known : 0;
+            LOGW(TAG, "Overrun timing: prior_gap=%u prior_read=%u push=%u other=%u failing_read=%u us (wall time)",
+                 (unsigned)scratch->overrun_gap_us, (unsigned)scratch->overrun_previous_read_us,
+                 (unsigned)scratch->overrun_previous_push_us, (unsigned)other, (unsigned)scratch->overrun_read_us);
         }
-        capturing = true;
-        LOGE(TAG, "Microphone release failed; will retry");
-        s_state.store("error", std::memory_order_relaxed);
+        retry_at = deadline_after(failure == CaptureFailure::Overrun || failure == CaptureFailure::QueueFull ? 100 : 1000);
     };
     uint32_t busy_us = 0;
     uint32_t report_ms = millis();
@@ -360,13 +493,7 @@ void detector_task(void*) {
         char wanted[24] = {};
         wake_word_config_model(wanted, sizeof(wanted));
         if (s_engine && strcmp(wanted, model_id)) {
-            if (capturing) {
-                release_capture();
-                if (capturing) {
-                    retry_at = deadline_after(1000);
-                    continue;
-                }
-            }
+            if (capturing) release_capture();
             unload_engine();
         }
         if (!s_engine) {
@@ -380,47 +507,63 @@ void detector_task(void*) {
             strlcpy(model_id, wanted, sizeof(model_id));
         }
         if (!capturing) {
-            if (!audio_input_start_capture()) {
-                s_state.store("microphone busy", std::memory_order_relaxed);
-                retry_at = deadline_after(1000);
-                continue;
-            }
-            s_mic_held.store(true, std::memory_order_release);
             const AudioInputFormat format = audio_input_format();
             if (format.bits_per_sample != 16 || (format.channels != 1 && format.channels != 2) ||
                 !decimator.init(format.sample_rate)) {
                 LOGE(TAG, "Unsupported microphone format: %u Hz, %u ch", (unsigned)format.sample_rate,
                      (unsigned)format.channels);
-                release_capture();
                 s_state.store("error", std::memory_order_relaxed);
                 retry_at = deadline_after(10000);
                 continue;
             }
             reset_stream(*s_engine);
+            scratch->queue->reset();
+            scratch->stop.store(false, std::memory_order_relaxed);
+            scratch->started.store(false, std::memory_order_relaxed);
+            scratch->failure.store(CaptureFailure::None, std::memory_order_relaxed);
+            scratch->format = format;
+            scratch->job.run = capture_task;
+            scratch->job.context = scratch;
+            s_mic_held.store(true, std::memory_order_release);
+            if (!audio_input_submit_worker_job(&scratch->job)) {
+                s_mic_held.store(false, std::memory_order_release);
+                s_state.store("microphone busy", std::memory_order_relaxed);
+                retry_at = deadline_after(1000);
+                continue;
+            }
             capturing = true;
+            while (!scratch->started.load(std::memory_order_acquire) &&
+                   !scratch->job.done.load(std::memory_order_acquire) && should_listen())
+                vTaskDelay(pdMS_TO_TICKS(5));
+            if (!should_listen() || scratch->job.done.load(std::memory_order_acquire)) {
+                release_capture();
+                if (should_listen()) {
+                    const CaptureFailure failure = scratch->failure.load(std::memory_order_acquire);
+                    s_state.store(failure == CaptureFailure::Busy ? "microphone busy" : "error",
+                                  std::memory_order_relaxed);
+                    report_failure(failure);
+                }
+                continue;
+            }
             LOGI(TAG, "Listening at %u Hz", (unsigned)format.sample_rate);
         }
 
-        const AudioInputFormat format = audio_input_format();
-        const uint8_t channel = format.channels == 2 ? HA_ASSIST_STEREO_CHANNEL : 0;
-        const size_t want = kBlockFrames - (kBlockFrames % decimator.ratio);
-        const AudioInputReadResult read = audio_input_read_frames(pcm, want, 100);
         s_state.store("listening", std::memory_order_relaxed);
-        if (read.status == AudioInputReadStatus::Error || read.status == AudioInputReadStatus::Overrun) {
-            LOGW(TAG, "Microphone %s; restarting capture",
-                 read.status == AudioInputReadStatus::Overrun ? "overrun" : "read error");
+        if (scratch->failure.load(std::memory_order_acquire) != CaptureFailure::None ||
+            scratch->job.done.load(std::memory_order_acquire)) {
             release_capture();
-            retry_at = deadline_after(read.status == AudioInputReadStatus::Overrun ? 100 : 1000);
+            const CaptureFailure failure = scratch->failure.load(std::memory_order_acquire);
+            if (failure != CaptureFailure::None || should_listen()) report_failure(failure);
             continue;
         }
-        const size_t frames = read.frames - (read.frames % decimator.ratio);
+        const size_t frames = scratch->queue->pop(scratch->input, kBlockFrames, decimator.ratio);
         if (!frames) {
             vTaskDelay(1);
             continue;
         }
 
         const uint32_t block_started = micros();
-        const size_t samples = decimator.process(pcm, frames, format.channels, channel, mono);
+        const size_t samples = decimator.process(scratch->input, frames, 1, 0, mono);
         size_t offset = 0;
         bool detected = false;
         uint8_t average = 0;
@@ -432,27 +575,46 @@ void detector_task(void*) {
             if (out.size == kFeatureSize) {
                 int8_t features[kFeatureSize];
                 for (size_t i = 0; i < kFeatureSize; ++i) features[i] = scale_feature(out.values[i]);
-                detected = feed_features(*s_engine, features, &average);
+                detected = feed_features(*s_engine, features, &average, scratch->max_inference_us);
             }
         }
-        busy_us += micros() - block_started;
+        const uint32_t processing_us = micros() - block_started;
+        if (processing_us > scratch->max_processing_us) scratch->max_processing_us = processing_us;
+        busy_us += processing_us;
         if (millis() - report_ms >= 10000) {
             s_load_percent.store((uint8_t)(busy_us / ((millis() - report_ms) * 10UL)), std::memory_order_relaxed);
-            LOGI(TAG, "Load %u%% of real time, last inference %u us, window %u ms",
+            LOGD(TAG, "Load %u%% of real time, last inference %u us, window %u ms",
                  (unsigned)(busy_us / ((millis() - report_ms) * 10UL)),
                  (unsigned)s_inference_us.load(std::memory_order_relaxed), (unsigned)(millis() - report_ms));
+            const uint32_t queue_high_water = scratch->queue->high_water();
+            if (queue_high_water > scratch->queue_high_water) scratch->queue_high_water = queue_high_water;
+            const uint32_t max_read_gap = scratch->max_read_gap_us.exchange(0, std::memory_order_relaxed);
+            const uint32_t max_read = scratch->max_read_us.exchange(0, std::memory_order_relaxed);
+            LOGD(TAG, "Timing: gap_max=%u read_max=%u processing_max=%u inference_max=%u us, overruns=%u queue_max=%u/%u queue_overflows=%u",
+                 (unsigned)max_read_gap, (unsigned)max_read,
+                 (unsigned)scratch->max_processing_us, (unsigned)scratch->max_inference_us,
+                 (unsigned)scratch->overruns.load(std::memory_order_relaxed), (unsigned)scratch->queue_high_water,
+                 (unsigned)WakeWordAudioQueue::capacity,
+                 (unsigned)scratch->queue_overflows.load(std::memory_order_relaxed));
+            scratch->max_processing_us = scratch->max_inference_us = 0;
             busy_us = 0;
             report_ms = millis();
         }
         if (!detected) continue;
 
+        release_capture();
+        const CaptureFailure failure = scratch->failure.load(std::memory_order_acquire);
+        if (failure != CaptureFailure::None) {
+            report_failure(failure);
+            continue;
+        }
+        if (!should_listen())
+            continue;
         s_detections.fetch_add(1, std::memory_order_relaxed);
         s_last_probability.store(average, std::memory_order_relaxed);
         s_last_detection_ms.store(millis(), std::memory_order_relaxed);
         LOGI(TAG, "Wake word detected (avg probability %u/255, invoke %u us)", average,
              (unsigned)s_inference_us.load(std::memory_order_relaxed));
-        // Release the microphone before the loop starts Assist so it can claim capture.
-        release_capture();
         s_pending.store(true, std::memory_order_release);
     }
 }
