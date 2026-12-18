@@ -706,19 +706,16 @@ for board, target in (("esp32-p4-lcd4b-sd", "ESP32P4"), ("m5stack-tab5", "ESP32P
 
 resolved = subprocess.check_output(
     ["bash", "-c", '''source "$1"
-printf 'revision %s\\n' "$P4_LVGL_REVISION"
 for board in "${!FQBN_TARGETS[@]}"; do
     printf '%s %s\\n' "$board" "$(get_chip_type_from_fqbn "${FQBN_TARGETS[$board]}")"
 done''', "board-profiles", str(root / "config.sh")], text=True,
 )
-lines = resolved.splitlines()
-assert lines[0] == "revision cf22a42f1dc552160a2e48fde738cc8f31821827"
-chips = dict(line.split() for line in lines[1:])
+chips = dict(line.split() for line in resolved.splitlines())
 assert set(chips) == set(configured_boards)
 for board, chip in chips.items():
     metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
     assert (chip == "esp32p4") == (metadata["chip_family"] == "ESP32-P4"), board
-print("PASS: independent rollback and resolved P4 dependency selection")
+print("PASS: independent rollback and resolved board chip families")
 
 revision_targets = subprocess.check_output(
     ["bash", "-c", '''source "$1"

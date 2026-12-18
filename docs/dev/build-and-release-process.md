@@ -214,9 +214,8 @@ preserving its other compiler flags. Shared action descriptors use default
 member initializers with aggregate initialization, and execution context uses
 C++17 inline variables. C compilation and other platforms retain their defaults.
 
-P4 builds use the isolated LVGL revision described in
-[library management](library-management.md#installed-libraries). The resolved
-FQBN selects this dependency for every P4 target.
+All board builds use the LVGL release described in
+[library management](library-management.md#installed-libraries).
 
 All board builds link with `--wrap=vApplicationGetIdleTaskMemory`.
 The sketch-root allocator in `src/app/rtos_idle_stack.cpp` gives each core's

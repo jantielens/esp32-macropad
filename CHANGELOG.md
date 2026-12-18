@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Upgrade LVGL to 9.6.1 for all boards. ESP32-P4 builds now use the released
+  library instead of a development commit while retaining ESP-IDF 5.x PPA support.
 * Replace Home Assistant Voice Assistant cue and reply toggles with independent
   volumes from 0-500% of master, each defaulting to 100%. Final output is capped
   at 100%; zero disables an item. Supported devices now speak replies by default.

@@ -84,7 +84,8 @@ int main() {
                 LVGL_VERSION_MINOR == 5 && LVGL_VERSION_PATCH == 0 &&
                 WIFEXITED(status) && WEXITSTATUS(status) == 124;
             const bool known_crash = LVGL_VERSION_MAJOR == 9 &&
-                LVGL_VERSION_MINOR == 6 && LVGL_VERSION_PATCH == 0 &&
+                LVGL_VERSION_MINOR == 6 &&
+                (LVGL_VERSION_PATCH == 0 || LVGL_VERSION_PATCH == 1) &&
                 WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV;
             if (failure_index == 3 && (known_timeout || known_crash)) {
                 std::fprintf(stderr,

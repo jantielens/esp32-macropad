@@ -30,15 +30,14 @@ The display and touch subsystem is built on four main pillars:
 4. **Manager Classes** - Centralized management of hardware, LVGL, and lifecycle
 
 **Key Technologies:**
-- **LVGL 9.6.0** - Embedded graphics library
+- **LVGL 9.6.1** - Embedded graphics library
 - **TFT_eSPI** - Default display driver (supports ILI9341, ST7789, ST7735, etc.)
 - **XPT2046_Touchscreen** - Resistive touch support
 - **FreeRTOS** - Task-based continuous rendering
 
-Non-P4 targets use LVGL 9.6.0; P4 builds select the upstream revision pinned in
-`config.sh`. The P4 LVGL PPA drawing backend is enabled independently of the
-MIPI-DSI driver's PPA rotation path. Set `LVGL_USE_PPA` to false in a board
-override to use software drawing instead. One software draw unit remains enabled
+All targets use LVGL 9.6.1. The P4 LVGL PPA drawing backend is enabled
+independently of the MIPI-DSI driver's PPA rotation path. Set `LVGL_USE_PPA`
+to false in a board override to use software drawing instead. One software draw unit remains enabled
 for operations the PPA backend does not support. The candidate requires
 patterned-button and bar-track checks, rounded clipping, partial redraws,
 repeated pad navigation, and a hardware soak test.
@@ -61,7 +60,7 @@ false in a board override to disable this cache independently of PPA drawing.
 LVGL still uses its existing PSRAM-first allocator for ordinary draw tasks and
 transient image-decoder state; that allocator can fall back to internal RAM.
 The cache budget does not measure those transient allocations or SDK control
-objects. The pinned LVGL A8 decoder also does not handle every transient
+objects. The LVGL A8 decoder also does not handle every transient
 allocation failure safely. Hardware memory-pressure checks are required before
 considering these profiles validated.
 
@@ -79,7 +78,7 @@ graph TD
     TD --> TImpl["XPT2046_Driver<br/>AXS15231B_Touch<br/>CST816S_Driver<br/>GT911_Driver<br/>ST7123TouchDriver"]
     DImpl --> Lib1["TFT_eSPI library<br/>Arduino_GFX lib"]
     TImpl --> Lib2["XPT2046 library<br/>Wire.h (I2C)<br/>Vendored drivers"]
-    Lib1 --> LVGL["**LVGL 9.6.0**<br/>Widget rendering<br/>Themes · Fonts · Animations"]
+    Lib1 --> LVGL["**LVGL 9.6.1**<br/>Widget rendering<br/>Themes · Fonts · Animations"]
     Lib2 --> LVGL
     LVGL --> HW["**Hardware**<br/>(SPI · Display Panel · Touch Controller)"]
 ```
@@ -1526,16 +1525,16 @@ remain available at their existing lower levels.
 
 #### Accepted Backend OOM Limitation
 
-The grayscale and flag-disabled paths use unpatched LVGL 9.6.0/STB. Allocation
+The grayscale and flag-disabled paths use unpatched LVGL 9.6.1/STB. Allocation
 failure inside font cache creation or rasterization can assert forever,
 crash, or reboot, even for a valid font. Watchdog recovery is not guaranteed;
 a saved font-heavy pad may fail again after reboot. There are no new font
 caps, budgets, global caches, allocator changes, or guarantees of graceful
 backend OOM fallback. Ordinary upload/storage errors still clean up their
 own transaction and report errors. `test_runtime_ttf_oom` characterizes the
-known cache-creation limitation rather than proving OOM recovery. With 9.6.0,
-the third injected allocation failure causes a segmentation fault instead of
-the 9.5.0 assertion timeout. Either known outcome at that allocation index
+known cache-creation limitation rather than proving OOM recovery. With 9.6.0
+and 9.6.1, the third injected allocation failure causes a segmentation fault
+instead of the 9.5.0 assertion timeout. Either known outcome at that allocation index
 prints a warning and returns 77, which CTest reports as skipped, not passed.
 Baseline rendering and the first two allocation-failure probes still run;
 remaining probes do not run after the known limitation. The exception is
