@@ -181,8 +181,8 @@ Other audio commands retain their absolute volume override semantics.
 Builds without MP3 output run Assist only through the conversation stage,
 regardless of the configured reply volume.
 
-With `HAS_HA_ASSIST_SATELLITE`, Satellite replies stream instead of downloading
-fully first. The Assist worker writes the HTTP body into a 64 KB PSRAM
+HA Assist replies stream in both Direct and Satellite mode instead of
+downloading fully first. The Assist worker writes the HTTP body into a 64 KB PSRAM
 single-producer, single-consumer `AudioByteStream`, and
 `audio_submit_mp3_stream()` gives the audio worker the consumer reference. The
 player waits for two MP3 frames plus a header, 8 KB, or end of stream before
@@ -190,11 +190,15 @@ decoding, skips a leading ID3v2 tag, and reports a waiting step when the ring
 is empty. The audio worker then sleeps 5 ms without ending playback. Streams
 cannot restart. Stopping playback closes the consumer, so the producer stops
 writing. A full ring applies backpressure to the download, during which the
-worker keeps servicing Satellite events.
+worker keeps servicing playback and, in Satellite mode, HA events. A body
+shorter than its `Content-Length` is reported as an incomplete download after
+the received audio plays.
 
 The Satellite server is a separate task with a 12 KB PSRAM stack. It holds one
-encrypted ESPHome native API connection, with its 32 KB receive and 2 KB send
-buffers allocated in PSRAM on accept. Its first connection logs the stack
+authenticated ESPHome native API connection plus at most one newer connection
+that must finish its encrypted handshake within 10 seconds before replacing it.
+Each connection's 32 KB receive and 2 KB send buffers are allocated in PSRAM on
+accept. Its first connection logs the stack
 high-water mark. Resampling microphone audio to 16 kHz uses the same
 `AudioDecimator` as wake-word detection.
 

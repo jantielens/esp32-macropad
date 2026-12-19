@@ -1,7 +1,7 @@
 #include "audio_byte_stream.h"
 #include "board_config.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
 #include <esp_heap_caps.h>
 #include <new>
 #include <string.h>

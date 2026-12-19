@@ -1,5 +1,5 @@
 #include "audio.h"
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_ASSIST
 #include "audio_byte_stream.h"
 #endif
 #include "ota_activity.h"
@@ -70,8 +70,6 @@ struct AudioCommand {
 #if HAS_HA_ASSIST
     AudioMp3Observer mp3_observer;
     bool mp3_started;
-#endif
-#if HAS_HA_ASSIST_SATELLITE
     AudioByteStream* mp3_stream; // One retained reference while queued or playing.
 #endif
 #endif
@@ -117,13 +115,11 @@ static void audio_command_dispose(AudioCommand* command) {
     if (command->finished) command->finished(command->generation);
 #if HAS_SOUND_PLAYER
     if (command->is_memory_sound && command->mp3) heap_caps_free(command->mp3);
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_ASSIST
     if (command->mp3_stream) {
         command->mp3_stream->close_consumer();
         command->mp3_stream->release();
     }
-#endif
-#if HAS_HA_ASSIST
     if (command->mp3_observer) command->mp3_observer(command->generation, AudioMp3Event::Failed);
 #endif
 #else
@@ -638,21 +634,19 @@ static void audio_task(void* param) {
             g_playback_generation = cmd.generation;
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_ASSIST
                 alert_player = cmd.mp3_stream ? sound_player_begin_stream(output_driver, cmd.mp3_stream) :
                     sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
-#else
-                alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
-#endif
-#if HAS_HA_ASSIST
                 // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
                 if (cmd.mp3_observer) {
-                    LOGI(TAG, "Memory playback open (%s): internal free=%u min=%u largest=%u",
+                    LOGI(TAG, "Stream playback open (%s): internal free=%u min=%u largest=%u",
                          alert_player ? "ok" : "failed",
                          (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                          (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                          (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
                 }
+#else
+                alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
 #endif
             } else if (cmd.is_sound) {
                 if (music_storage_playback_claim()) {
@@ -1248,20 +1242,15 @@ bool audio_submit_sound(const char* filename, uint8_t volume_override, AudioPlay
     return xQueueSend(audio_queue, &cmd, 0) == pdTRUE;
 }
 
-static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint16_t volume_override,
-                             AudioPlaybackGuard guard, uint32_t generation, AudioVolumeMode volume_mode
-#if HAS_HA_ASSIST
-                             , AudioMp3Observer observer = nullptr
-#endif
-                             ) {
+void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
+                           AudioPlaybackGuard guard, uint32_t generation) {
     if (!mp3 || !mp3_size || !audio_initialized || ota_activity_is_active()) {
         if (mp3) heap_caps_free(mp3);
-        return false;
+        return;
     }
     AudioCommand cmd = {};
-    cmd.volume_override = volume_mode == AudioVolumeMode::RelativeToMaster || volume_override <= 100
-        ? volume_override : 0;
-    cmd.volume_mode = volume_mode;
+    cmd.volume_override = volume_override <= 100 ? volume_override : 0;
+    cmd.volume_mode = AudioVolumeMode::Absolute;
     cmd.is_memory_sound = true;
     cmd.mp3 = mp3;
     cmd.mp3_size = mp3_size;
@@ -1269,19 +1258,9 @@ static bool queue_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint16_t volume_over
     cmd.generation = generation;
     cmd.ota_epoch = ota_activity_epoch();
     cmd.stop_epoch = g_alert_stop_epoch.load();
+    if (xQueueSend(audio_queue, &cmd, 0) != pdTRUE) heap_caps_free(mp3);
+}
 #if HAS_HA_ASSIST
-    cmd.mp3_observer = observer;
-#endif
-    if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
-    heap_caps_free(mp3);
-    return false;
-}
-
-void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
-                           AudioPlaybackGuard guard, uint32_t generation) {
-    queue_mp3_buffer(mp3, mp3_size, volume_override, guard, generation, AudioVolumeMode::Absolute);
-}
-#if HAS_HA_ASSIST_SATELLITE
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer) {
     if (!stream || !audio_initialized || ota_activity_is_active()) return false;
@@ -1299,12 +1278,6 @@ bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, A
     if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
     stream->release();
     return false;
-}
-#endif
-#if HAS_HA_ASSIST
-bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, uint16_t volume_percent, AudioPlaybackGuard guard,
-                             uint32_t generation, AudioMp3Observer observer) {
-    return queue_mp3_buffer(mp3, size, volume_percent, guard, generation, AudioVolumeMode::RelativeToMaster, observer);
 }
 #endif
 #endif // HAS_SOUND_PLAYER

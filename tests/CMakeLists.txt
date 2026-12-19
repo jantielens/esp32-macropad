@@ -1531,7 +1531,7 @@ add_host_legacy_test(test_timer_format SOURCES test_timer_format.cpp ${PROJECT_S
 add_host_legacy_test(test_sound_player_loop
     SOURCES test_sound_player_loop.cpp ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_ASSIST_SATELLITE=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_ASSIST=1 AUDIO_SAMPLE_RATE=48000
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES m)
 
@@ -1549,6 +1549,7 @@ foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_assist)
     endif()
     add_host_legacy_test(test_audio_worker_${audio_profile}
         SOURCES test_audio_worker.cpp ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/audio_worker_overrides ${HOST_ARDUINOJSON_DIR}
         DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_ASSIST=${profile_assist} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
             $<$<BOOL:${profile_assist}>:TEST_HEAP_CAPS_ALLOCATOR>

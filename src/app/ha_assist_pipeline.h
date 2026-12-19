@@ -48,7 +48,6 @@ void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_r
 void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels,
                uint8_t stereo_channel);
 
-constexpr size_t tts_limit = 1024 * 1024;
 const char* tts_path(const char* url);
 bool mp3_mime(const char* mime);
 

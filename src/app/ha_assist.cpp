@@ -20,14 +20,13 @@
 #include <freertos/semphr.h>
 #include <new>
 #if HAS_AUDIO && HAS_SOUND_PLAYER
-#include "mp3_metadata.h"
+#include "audio_byte_stream.h"
 #include <HTTPClient.h>
 #endif
 #if HAS_WAKE_WORD
 #include "wake_word.h"
 #endif
 #if HAS_HA_ASSIST_SATELLITE
-#include "audio_byte_stream.h"
 #include "audio_decimator.h"
 #include "ha_satellite.h"
 #endif
@@ -39,6 +38,8 @@ constexpr const char* TAG = "HA Assist";
 constexpr size_t message_limit = 15 * 1024;
 constexpr size_t frames_per_read = HaAssistAudioQueue::frames_per_block;
 static_assert(WEBSOCKETS_MAX_DATA_SIZE == message_limit, "Review Assist frame budget");
+// Keeps the active transport responsive while the worker waits.
+using Service = void (*)(void* context);
 
 struct Settings {
     char host[CONFIG_HA_URL_MAX_LEN]{};
@@ -78,6 +79,7 @@ struct Session {
     uint32_t max_send_ms = 0;
     uint32_t last_thinking_cue = 0;
     int16_t pcm[frames_per_read * 2];
+    uint8_t packet[1 + frames_per_read * 2]; // PCM starts at packet + 1; Direct sends its handler ID first.
 #if HAS_HA_ASSIST_SATELLITE
     struct SatelliteCapture* satellite = nullptr; // Set only for native API sessions.
 #endif
@@ -88,7 +90,6 @@ struct DirectSession : Session {
     char message[message_limit + 1];
     HaLiveMessage frame{message, message_limit};
     BoundedPsramJsonAllocator json{64 * 1024};
-    uint8_t packet[1 + frames_per_read * 2];
 };
 
 #if HAS_HA_ASSIST_SATELLITE
@@ -103,7 +104,6 @@ struct SatelliteSession : Session {
     SatelliteCapture capture;
     SatelliteRun progress;
     bool begun = false;
-    uint8_t packet[frames_per_read * 2];
 };
 #endif
 
@@ -449,9 +449,6 @@ void listening_cue_finished(uint32_t id) {
     if (state->snapshot.session == id && state->snapshot.phase == Phase::Preparing) cue_done = true;
 }
 
-// Keeps the active transport responsive while the worker waits.
-using Service = void (*)(void* context);
-
 bool wait_prepare(Session& session, Service service, void* context, bool (*waiting)(), uint32_t timeout) {
     const uint32_t started = millis();
     while (waiting() && millis() - started < timeout) {
@@ -531,30 +528,6 @@ private:
     Session& session_;
 };
 
-class ReplySink : public Stream {
-public:
-    ReplySink(Session& session, uint8_t* buffer, size_t capacity)
-        : session_(session), buffer_(buffer), capacity_(capacity) {}
-    size_t used = 0;
-    bool overflow = false;
-    size_t write(uint8_t value) override { return write(&value, 1); }
-    size_t write(const uint8_t* data, size_t size) override {
-        if (!checkpoint(session_)) return 0;
-        if (size > capacity_ - used) { overflow = true; return 0; }
-        memcpy(buffer_ + used, data, size);
-        used += size;
-        return size;
-    }
-    int available() override { return 0; }
-    int read() override { return -1; }
-    int peek() override { return -1; }
-    void flush() override {}
-private:
-    Session& session_;
-    uint8_t* buffer_;
-    size_t capacity_;
-};
-
 bool reply_audio(uint32_t id) { return audio_phase(id, Phase::Answering); }
 
 struct Playback {
@@ -590,51 +563,6 @@ private:
     const UBaseType_t previous_;
 };
 
-const char* download_reply(Session& session, uint8_t*& buffer, size_t& size) {
-    auto& run = session.run;
-    const char* path = tts_path(run.tts_url);
-    if (!path) return "Home Assistant returned a missing or unsafe speech URL.";
-    if (run.tts_mime[0] && !mp3_mime(run.tts_mime)) return "Speech reply is not MP3.";
-
-    DownloadPriority priority;
-    ReplyClient client(session);
-    HTTPClient http;
-    http.setConnectTimeout(2500);
-    http.setTimeout(1500);
-    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    http.setReuse(false);
-    // Explicit host + path avoids logging the token-bearing URL in HTTPClient::beginInternal.
-    if (!http.begin(client, session.settings.host, session.settings.port, path, false))
-        return "Could not open the speech download.";
-    const char* keys[] = {"Content-Type", "Content-Encoding"};
-    http.collectHeaders(keys, 2);
-    const int result = http.GET();
-    if (!checkpoint(session)) return nullptr;
-    if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
-    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
-    const String encoding = http.header("Content-Encoding");
-    if (encoding.length() && !encoding.equalsIgnoreCase("identity"))
-        return "Unsupported speech download encoding.";
-    const int expected = http.getSize();
-    if (expected > static_cast<int>(tts_limit)) return "Speech reply exceeds 1 MiB.";
-    if (expected == 0) return "Speech reply is empty.";
-    const size_t capacity = expected > 0 ? static_cast<size_t>(expected) : tts_limit;
-    buffer = static_cast<uint8_t*>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!buffer) return "Not enough memory for the speech reply.";
-    ReplySink sink(session, buffer, capacity);
-    const int received = http.writeToStream(&sink);
-    http.end();
-    if (!checkpoint(session)) return nullptr;
-    if (sink.overflow) return "Speech reply exceeds its download limit.";
-    if (received <= 0 || static_cast<size_t>(received) != sink.used || (expected > 0 && received != expected))
-        return "Speech download ended early.";
-    Mp3Metadata metadata;
-    const size_t prefix = sink.used < 64 * 1024 ? sink.used : 64 * 1024;
-    if (!mp3_metadata_parse(buffer, prefix, sink.used, &metadata)) return "Invalid MP3 speech reply.";
-    size = sink.used;
-    return nullptr;
-}
-
 // Publishes playback start; returns true once playback has finished.
 bool poll_playback(Session& session) {
     auto& run = session.run;
@@ -655,6 +583,114 @@ bool poll_playback(Session& session) {
     return notice.finished;
 }
 
+constexpr size_t reply_stream_size = 64 * 1024;
+
+// Writes the reply body into playback; a full ring waits while `service` keeps the connection current.
+class ReplySink : public Stream {
+public:
+    ReplySink(Session& session, AudioByteStream& stream, Service service, void* context)
+        : session_(session), stream_(stream), service_(service), context_(context) {}
+    bool closed = false;
+    size_t write(uint8_t value) override { return write(&value, 1); }
+    size_t write(const uint8_t* data, size_t size) override {
+        size_t written = 0;
+        while (written < size && checkpoint(session_)) {
+            const size_t count = stream_.write(data + written, size - written);
+            written += count;
+            if (count) continue;
+            if (stream_.consumer_closed()) {
+                closed = true;
+                break;
+            }
+            pump();
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        pump();
+        return written;
+    }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+
+private:
+    void pump() {
+        poll_playback(session_);
+        if (service_) service_(context_);
+    }
+    Session& session_;
+    AudioByteStream& stream_;
+    Service service_;
+    void* context_;
+};
+
+const char* download_reply(Session& session, AudioByteStream& stream, const char* path, Service service,
+                           void* context) {
+    DownloadPriority priority;
+    ReplyClient client(session);
+    HTTPClient http;
+    http.setConnectTimeout(2500);
+    http.setTimeout(1500);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setReuse(false);
+    // Explicit host + path avoids logging the token-bearing URL in HTTPClient::beginInternal.
+    if (!http.begin(client, session.settings.host, session.settings.port, path, false))
+        return "Could not open the speech download.";
+    const char* keys[] = {"Content-Type", "Content-Encoding"};
+    http.collectHeaders(keys, 2);
+    const int result = http.GET();
+    if (!checkpoint(session)) return nullptr;
+    if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
+    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
+    const String encoding = http.header("Content-Encoding");
+    if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return "Unsupported speech download encoding.";
+    const int expected = http.getSize();
+    if (expected == 0) return "Speech reply is empty.";
+    ReplySink sink(session, stream, service, context);
+    const int received = http.writeToStream(&sink);
+    http.end();
+    if (!checkpoint(session) || sink.closed) return nullptr; // Playback reports its own outcome.
+    if (received <= 0 || (expected > 0 && received != expected)) return "Speech download ended early.";
+    return nullptr;
+}
+
+// Plays a reply from the configured HA origin while it downloads. `service` may be null.
+void play_reply(Session& session, const char* path, Service service, void* context) {
+    auto& run = session.run;
+    if (run.view.phase != Phase::Answering) {
+        run.view.phase = Phase::Answering;
+        ++run.view.revision;
+        publish(session);
+    }
+    AudioByteStream* stream = AudioByteStream::create(reply_stream_size);
+    if (!stream) {
+        run.speech_warning = "Not enough memory for the speech reply.";
+        return;
+    }
+    {
+        Lock lock;
+        playback = {};
+    }
+    if (!audio_submit_mp3_stream(stream, run.view.options.reply_volume, reply_audio, run.view.session,
+                                 playback_event)) {
+        stream->release();
+        run.speech_warning = "Could not queue the speech reply.";
+        return;
+    }
+    log_memory("download start");
+    const char* warning = download_reply(session, *stream, path, service, context);
+    if (warning) stream->abort();
+    else stream->finish();
+    stream->release();
+    log_memory("download end");
+    while (checkpoint(session) && !poll_playback(session)) {
+        if (service) service(context);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    // A failed download aborts playback; its reason is more useful than the resulting playback failure.
+    if (warning) run.speech_warning = warning;
+}
+
 void speak_reply(Session& session) {
     auto& run = session.run;
     if (!run.view.response[0] || !run.speak || run.speech_warning || !checkpoint(session)) return;
@@ -662,32 +698,98 @@ void speak_reply(Session& session) {
         run.speech_warning = "Home Assistant did not finish speech synthesis.";
         return;
     }
-    run.view.phase = Phase::Answering;
-    ++run.view.revision;
-    publish(session);
-    uint8_t* buffer = nullptr;
-    size_t size = 0;
-    log_memory("download start");
-    run.speech_warning = download_reply(session, buffer, size);
-    log_memory("download end");
-    if (run.speech_warning || !size || !checkpoint(session)) {
-        if (buffer) heap_caps_free(buffer);
-        return;
-    }
-    {
-        Lock lock;
-        playback = {};
-    }
-    if (!audio_submit_mp3_buffer(buffer, size, run.view.options.reply_volume,
-                                 reply_audio, run.view.session, playback_event)) {
-        run.speech_warning = "Could not queue the speech reply.";
-        return;
-    }
-    while (checkpoint(session) && !poll_playback(session)) vTaskDelay(pdMS_TO_TICKS(20));
+    const char* path = tts_path(run.tts_url);
+    if (!path) run.speech_warning = "Home Assistant returned a missing or unsafe speech URL.";
+    else if (run.tts_mime[0] && !mp3_mime(run.tts_mime)) run.speech_warning = "Speech reply is not MP3.";
+    else play_reply(session, path, nullptr, nullptr);
 }
 #endif
 
+// Connection-specific steps of the shared capture loop.
+struct CaptureLink {
+    Service service;                                         // Advances the connection and run events.
+    bool (*send)(void* context, uint8_t* packet, uint16_t frames); // PCM starts at packet + 1.
+    bool (*end)(void* context);
+    bool (*done)(void* context);                             // Optional early exit; may be null.
+    void* context;
+};
+
+// Resumes capture and shows Listening; false when the microphone could not resume.
+bool start_listening(Session& session) {
+    auto& run = session.run;
+    if (!capture_command(session, CaptureCommand::Resume)) {
+        if (checkpoint(session)) run.error = "Microphone could not resume.";
+        return false;
+    }
+    if (run.view.phase == Phase::Preparing) {
+        run.view.phase = Phase::Listening;
+        ++run.view.revision;
+        publish(session);
+    }
+    log_memory("listening");
+    return true;
+}
+
+// Sends captured audio and services the connection until the run finishes; always releases the microphone.
+void stream_capture(Session& session, const CaptureLink& link) {
+    auto& run = session.run;
+    while (checkpoint(session) && !run.finished(millis())) {
+        const uint32_t service_started = millis();
+        link.service(link.context);
+        const uint32_t service_ms = millis() - service_started;
+        if (session.mic_owned && session.capture_started && service_ms > session.max_socket_ms)
+            session.max_socket_ms = service_ms;
+        if (!checkpoint(session) || run.speech_warning) break;
+        if (session.mic_owned && session.capture_job.done.load(std::memory_order_acquire)) {
+            if (session.capture_failure.load(std::memory_order_acquire) == CaptureFailure::None)
+                run.error = "Microphone capture stopped unexpectedly.";
+            break;
+        }
+        if (session.mic_owned && run.end_audio) {
+            release_mic(session);
+            if (!run.error && !run.ended && !link.end(link.context))
+                run.error = "Could not end the Home Assistant audio stream.";
+        }
+        if (link.done && link.done(link.context)) break;
+        if (session.mic_owned && !run.error) {
+            const uint16_t frames = session.audio_queue.pop(session.packet + 1);
+            if (frames) {
+                const uint32_t send_started = millis();
+                const bool sent = link.send(link.context, session.packet, frames);
+                const uint32_t send_ms = millis() - send_started;
+                if (send_ms > session.max_send_ms) session.max_send_ms = send_ms;
+                if (sent) session.frames_sent += frames;
+                else run.error = "Could not send microphone audio to Home Assistant.";
+            } else vTaskDelay(pdMS_TO_TICKS(1));
+        } else {
+#if HAS_AUDIO
+            update_thinking_cue(session);
+#endif
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    release_mic(session);
+}
+
+struct DirectLink {
+    AssistSocket& socket;
+    const Run& run;
+};
+
 void socket_service(void* context) { static_cast<AssistSocket*>(context)->loop(); }
+void direct_service(void* context) { static_cast<DirectLink*>(context)->socket.loop(); }
+
+bool direct_send(void* context, uint8_t* packet, uint16_t frames) {
+    auto& link = *static_cast<DirectLink*>(context);
+    packet[0] = link.run.handler;
+    return link.socket.sendBIN(packet, 1 + frames * 2);
+}
+
+bool direct_end(void* context) {
+    auto& link = *static_cast<DirectLink*>(context);
+    uint8_t handler = link.run.handler;
+    return link.socket.sendBIN(&handler, 1);
+}
 
 void pipeline(DirectSession& session) {
     auto& run = session.run;
@@ -705,61 +807,24 @@ void pipeline(DirectSession& session) {
         if (!run.error) run.error = "Could not connect to Home Assistant. Check its URL and Wi-Fi.";
         return;
     }
-    bool started = false;
-    while (checkpoint(session) && !run.finished(millis())) {
-        const uint32_t socket_started = millis();
+    // HA assigns the audio handler when its run starts; the microphone waits for it.
+    while (checkpoint(session) && !run.finished(millis()) && !run.speech_warning && !run.handler && !run.end_audio) {
         socket.loop();
-        const uint32_t socket_ms = millis() - socket_started;
-        if (session.mic_owned && session.capture_started && socket_ms > session.max_socket_ms)
-            session.max_socket_ms = socket_ms;
-        if (!checkpoint(session) || run.speech_warning) break;
-        if (session.mic_owned && session.capture_job.done.load(std::memory_order_acquire)) {
-            if (session.capture_failure.load(std::memory_order_acquire) == CaptureFailure::None)
-                run.error = "Microphone capture stopped unexpectedly.";
-            break;
-        }
-        if (session.mic_owned && run.end_audio) {
-            release_mic(session);
-            if (!run.error && !run.ended && !socket.sendBIN(&run.handler, 1))
-                run.error = "Could not end the Home Assistant audio stream.";
-        }
-        if (run.handler && !run.end_audio && !started) {
-            started = true;
-            if (!reserve_mic(session)) break;
-#if HAS_AUDIO
-            if (!prepare_audio(session, socket_service, &socket)) {
-                if (run.end_audio && checkpoint(session)) continue;
-                break;
-            }
-#endif
-            if (!capture_command(session, CaptureCommand::Resume)) {
-                if (checkpoint(session)) run.error = "Microphone could not resume.";
-                break;
-            }
-            run.view.phase = Phase::Listening;
-            ++run.view.revision;
-            publish(session);
-            log_memory("listening");
-        }
-        if (session.mic_owned && !run.error) {
-            const uint16_t frames = session.audio_queue.pop(session.packet + 1);
-            if (frames) {
-                session.packet[0] = run.handler;
-                const uint32_t send_started = millis();
-                const bool sent = socket.sendBIN(session.packet, 1 + frames * 2);
-                const uint32_t send_ms = millis() - send_started;
-                if (send_ms > session.max_send_ms) session.max_send_ms = send_ms;
-                if (sent) session.frames_sent += frames;
-                else
-                    run.error = "Could not send microphone audio to Home Assistant.";
-            } else vTaskDelay(pdMS_TO_TICKS(1));
-        } else {
-#if HAS_AUDIO
-            update_thinking_cue(session);
-#endif
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
+    bool stream = true;
+    if (run.handler && !run.end_audio && checkpoint(session) && !run.speech_warning) {
+        stream = reserve_mic(session);
+        bool cued = stream;
+#if HAS_AUDIO
+        cued = cued && prepare_audio(session, socket_service, &socket);
+#endif
+        if (cued) stream = start_listening(session);
+        // HA can end the audio during the cue; the loop still finishes the run.
+        else if (stream) stream = run.end_audio && checkpoint(session);
+    }
+    DirectLink direct{socket, run};
+    if (stream) stream_capture(session, {direct_service, direct_send, direct_end, nullptr, &direct});
     release_mic(session);
     if (!run.error && !session.abandoned && !run.intent_finished)
         run.error = "Home Assistant ended the run without a conversation result.";
@@ -767,7 +832,6 @@ void pipeline(DirectSession& session) {
 
 #if HAS_HA_ASSIST_SATELLITE
 constexpr uint32_t satellite_accept_timeout = 5000;
-constexpr size_t satellite_stream_size = 64 * 1024;
 
 void satellite_service(void* context) {
     auto& session = *static_cast<SatelliteSession*>(context);
@@ -779,6 +843,15 @@ void satellite_service(void* context) {
     if (run.view.revision != revision) publish(session);
     if (run.view.phase != phase)
         log_memory(run.view.phase == Phase::Thinking ? "thinking" : "answering");
+}
+
+bool satellite_send(void*, uint8_t* packet, uint16_t frames) { return ha_satellite_send_audio(packet + 1, frames * 2); }
+bool satellite_end(void*) { return ha_satellite_end_audio(); }
+
+// Stream the reply while HA finishes the run; early TTS URLs arrive before intent-end.
+bool satellite_reply_ready(void* context) {
+    auto& session = *static_cast<SatelliteSession*>(context);
+    return !session.mic_owned && session.run.speak && session.progress.reply_url();
 }
 
 void satellite_pipeline(SatelliteSession& session) {
@@ -811,110 +884,14 @@ void satellite_pipeline(SatelliteSession& session) {
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    if (!run.acknowledged || !checkpoint(session)) return;
-    if (!capture_command(session, CaptureCommand::Resume)) {
-        if (checkpoint(session)) run.error = "Microphone could not resume.";
-        return;
-    }
-    if (run.view.phase == Phase::Preparing) {
-        run.view.phase = Phase::Listening;
-        ++run.view.revision;
-        publish(session);
-    }
-    log_memory("listening");
-    while (checkpoint(session) && !run.finished(millis())) {
-        satellite_service(&session);
-        if (!checkpoint(session) || run.speech_warning) break;
-        if (session.mic_owned && session.capture_job.done.load(std::memory_order_acquire)) {
-            if (session.capture_failure.load(std::memory_order_acquire) == CaptureFailure::None)
-                run.error = "Microphone capture stopped unexpectedly.";
-            break;
-        }
-        if (session.mic_owned && run.end_audio) {
-            release_mic(session);
-            if (!run.error && !run.ended && !ha_satellite_end_audio())
-                run.error = "Could not end the Home Assistant audio stream.";
-        }
-        // Stream the reply while HA finishes the run; early TTS URLs arrive before intent-end.
-        if (!session.mic_owned && run.speak && session.progress.reply_url()) break;
-        if (session.mic_owned && !run.error) {
-            const uint16_t frames = session.audio_queue.pop(session.packet);
-            if (frames) {
-                const uint32_t send_started = millis();
-                const bool sent = ha_satellite_send_audio(session.packet, frames * 2);
-                const uint32_t send_ms = millis() - send_started;
-                if (send_ms > session.max_send_ms) session.max_send_ms = send_ms;
-                if (sent) session.frames_sent += frames;
-                else run.error = "Could not send microphone audio to Home Assistant.";
-            } else vTaskDelay(pdMS_TO_TICKS(1));
-        } else {
-            update_thinking_cue(session);
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
-    }
-    release_mic(session);
+    if (!run.acknowledged || !checkpoint(session) || !start_listening(session)) return;
+    stream_capture(session, {satellite_service, satellite_send, satellite_end, satellite_reply_ready, &session});
 }
 
-// Network-to-audio backpressure: waits for ring space while keeping HA events current.
-class SatelliteReplySink : public Stream {
-public:
-    SatelliteReplySink(SatelliteSession& session, AudioByteStream& stream) : session_(session), stream_(stream) {}
-    bool closed = false;
-    size_t write(uint8_t value) override { return write(&value, 1); }
-    size_t write(const uint8_t* data, size_t size) override {
-        size_t written = 0;
-        while (written < size && checkpoint(session_)) {
-            const size_t count = stream_.write(data + written, size - written);
-            written += count;
-            if (count) continue;
-            if (stream_.consumer_closed()) {
-                closed = true;
-                break;
-            }
-            pump();
-            vTaskDelay(pdMS_TO_TICKS(5));
-        }
-        pump();
-        return written;
-    }
-    int available() override { return 0; }
-    int read() override { return -1; }
-    int peek() override { return -1; }
-    void flush() override {}
-
-private:
-    void pump() {
-        satellite_service(&session_);
-        poll_playback(session_);
-        if (session_.run.view.playing) ha_satellite_set_playing(true);
-    }
-    SatelliteSession& session_;
-    AudioByteStream& stream_;
-};
-
-const char* stream_reply(SatelliteSession& session, AudioByteStream& stream, const char* path) {
-    DownloadPriority priority;
-    ReplyClient client(session);
-    HTTPClient http;
-    http.setConnectTimeout(2500);
-    http.setTimeout(1500);
-    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    http.setReuse(false);
-    if (!http.begin(client, session.settings.host, session.settings.port, path, false))
-        return "Could not open the speech download.";
-    const char* keys[] = {"Content-Type", "Content-Encoding"};
-    http.collectHeaders(keys, 2);
-    const int result = http.GET();
-    if (!checkpoint(session)) return nullptr;
-    if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
-    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
-    const String encoding = http.header("Content-Encoding");
-    if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return "Unsupported speech download encoding.";
-    SatelliteReplySink sink(session, stream);
-    const int received = http.writeToStream(&sink);
-    http.end();
-    if (!checkpoint(session) || sink.closed) return nullptr; // Playback reports its own outcome.
-    return received > 0 ? nullptr : "Speech download ended early.";
+void satellite_reply_service(void* context) {
+    auto& session = *static_cast<SatelliteSession*>(context);
+    satellite_service(&session);
+    if (session.run.view.playing) ha_satellite_set_playing(true);
 }
 
 void speak_satellite_reply(SatelliteSession& session) {
@@ -935,39 +912,7 @@ void speak_satellite_reply(SatelliteSession& session) {
         return;
     }
     strlcpy(path, media, sizeof(path));
-    if (run.view.phase != Phase::Answering) {
-        run.view.phase = Phase::Answering;
-        ++run.view.revision;
-        publish(session);
-    }
-    AudioByteStream* stream = AudioByteStream::create(satellite_stream_size);
-    if (!stream) {
-        run.speech_warning = "Not enough memory for the speech reply.";
-        return;
-    }
-    {
-        Lock lock;
-        playback = {};
-    }
-    if (!audio_submit_mp3_stream(stream, run.view.options.reply_volume, reply_audio, run.view.session,
-                                 playback_event)) {
-        stream->release();
-        run.speech_warning = "Could not queue the speech reply.";
-        return;
-    }
-    log_memory("stream start");
-    const char* warning = stream_reply(session, *stream, path);
-    if (warning) stream->abort();
-    else stream->finish();
-    stream->release();
-    log_memory("stream end");
-    while (checkpoint(session)) {
-        satellite_service(&session);
-        if (poll_playback(session)) break;
-        if (run.view.playing) ha_satellite_set_playing(true);
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-    if (warning && !run.speech_warning) run.speech_warning = warning;
+    play_reply(session, path, satellite_reply_service, &session);
     ha_satellite_set_playing(false);
 }
 

@@ -195,6 +195,11 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver*, const char* path,
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* driver, const uint8_t*, size_t) {
     return sound_player_begin_path(driver, "memory", nullptr, nullptr);
 }
+#if HAS_HA_ASSIST
+SoundPlayer* sound_player_begin_stream(AudioOutputDriver* driver, AudioByteStream*) {
+    return sound_player_begin_path(driver, "stream", nullptr, nullptr);
+}
+#endif
 SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
     if (strstr(player->path.c_str(), "corrupt")) return SOUND_PLAYER_STEP_ERROR;
     if (player->frames == 3) return SOUND_PLAYER_STEP_COMPLETE;
@@ -244,29 +249,38 @@ static void reset() {
 }
 
 #if HAS_HA_ASSIST && HAS_SOUND_PLAYER
-static void* owned_buffer = nullptr;
-static unsigned released = 0;
+static int live_blocks = 0;
 static std::vector<AudioMp3Event> mp3_events;
-void* heap_caps_malloc(size_t size, uint32_t) { return malloc(size); }
+void* heap_caps_malloc(size_t size, uint32_t) {
+    ++live_blocks;
+    return malloc(size);
+}
 size_t heap_caps_get_free_size(uint32_t) { return 0; }
 size_t heap_caps_get_minimum_free_size(uint32_t) { return 0; }
 size_t heap_caps_get_largest_free_block(uint32_t) { return 0; }
 void heap_caps_free(void* ptr) {
-    assert(ptr == owned_buffer);
-    owned_buffer = nullptr;
-    ++released;
+    if (ptr) --live_blocks;
     free(ptr);
 }
 static void observe_mp3(uint32_t, AudioMp3Event event) { mp3_events.push_back(event); }
 
-static void test_owned_mp3() {
+// Queues a finished 32-byte reply stream; the audio task holds the only reference afterwards.
+static bool submit_reply(uint16_t volume_percent) {
+    AudioByteStream* stream = AudioByteStream::create(64);
+    assert(stream);
+    const uint8_t data[32] = {};
+    assert(stream->write(data, sizeof(data)) == sizeof(data));
+    stream->finish();
+    const bool queued = audio_submit_mp3_stream(stream, volume_percent, owner_guard, owner_generation, observe_mp3);
+    stream->release();
+    return queued;
+}
+
+static void test_stream_mp3() {
     for (const bool stale : {false, true}) {
         reset();
         mp3_events.clear();
-        owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
-        assert(owned_buffer);
-        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
-                                       owner_guard, owner_generation, observe_mp3));
+        assert(submit_reply(70));
         if (stale) ++owner_generation;
         std::vector<uint8_t> volumes;
         output.on_write = [&] {
@@ -274,9 +288,8 @@ static void test_owned_mp3() {
             if (output.writes == 1) audio_set_volume(0);
             if (output.writes == 2) audio_set_volume(100);
         };
-        const unsigned before = released;
         run_worker();
-        assert(!owned_buffer && released == before + 1 && decoder_count == 0);
+        assert(live_blocks == 0 && decoder_count == 0);
         if (stale) {
             assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
             assert(output.writes == 0);
@@ -288,10 +301,7 @@ static void test_owned_mp3() {
     }
     for (const uint16_t volume_percent : {140, 500}) {
         reset();
-        owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
-        assert(owned_buffer);
-        assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, volume_percent,
-                                       owner_guard, owner_generation, observe_mp3));
+        assert(submit_reply(volume_percent));
         std::vector<uint8_t> volumes;
         output.on_write = [&] {
             volumes.push_back(output.volume);
@@ -303,31 +313,24 @@ static void test_owned_mp3() {
             assert((volumes == std::vector<uint8_t>{98, 0, 14}));
         else
             assert((volumes == std::vector<uint8_t>{100, 0, 50}));
-        assert(!owned_buffer && decoder_count == 0 && audio_get_volume() == 10);
+        assert(live_blocks == 0 && decoder_count == 0 && audio_get_volume() == 10);
     }
     reset();
     mp3_events.clear();
     // A reply shorter than the timing resolution still completes successfully.
     timing_stalled = true;
-    owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
-    assert(owned_buffer);
-    assert(audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
-                                   owner_guard, owner_generation, observe_mp3));
+    assert(submit_reply(70));
     run_worker();
     timing_stalled = false;
-    assert(!owned_buffer && decoder_count == 0);
+    assert(live_blocks == 0 && decoder_count == 0);
     assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
     reset();
     mp3_events.clear();
     const AudioCommand filler{};
     for (size_t i = 0; i < audio_queue->capacity; ++i)
         assert(xQueueSend(audio_queue, &filler, 0) == pdTRUE);
-    owned_buffer = heap_caps_malloc(32, MALLOC_CAP_SPIRAM);
-    assert(owned_buffer);
-    const unsigned before = released;
-    assert(!audio_submit_mp3_buffer(static_cast<uint8_t*>(owned_buffer), 32, 70,
-                                    owner_guard, owner_generation, observe_mp3));
-    assert(!owned_buffer && released == before + 1 && mp3_events.empty());
+    assert(!submit_reply(70));
+    assert(live_blocks == 0 && mp3_events.empty());
     AudioCommand discarded;
     while (xQueueReceive(audio_queue, &discarded, 0) == pdTRUE) {}
 }
@@ -408,7 +411,7 @@ int main() {
     run_worker();
     assert(output.writes == 0 && output.muted);
 #if HAS_HA_ASSIST && HAS_SOUND_PLAYER
-    test_owned_mp3();
+    test_stream_mp3();
 #endif
     reset();
     audio_set_volume(65);

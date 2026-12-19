@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Managed Music and Image uploads go to the library root and reject duplicate
   names; only Storage can create folders or upload into them. Raw Storage
   changes do not reload feature catalogs or repair indexes.
+* Home Assistant Voice Assistant replies now start playing while they download
+  instead of after the full reply, and no longer have a 1 MiB size limit.
 * Upgrade LVGL to 9.6.1 for all boards. ESP32-P4 builds now use the released
   library instead of a development commit while retaining ESP-IDF 5.x PPA support.
 * Replace Home Assistant Voice Assistant cue and reply toggles with independent

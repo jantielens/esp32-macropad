@@ -38,7 +38,7 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver,
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver,
                                                                              const uint8_t* data, size_t size);
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_ASSIST
 // Open an MP3 fed by a network producer. The caller keeps a stream reference
 // until after closing the returned session; restart is not supported.
 SoundPlayer* sound_player_begin_stream(AudioOutputDriver* output_driver, AudioByteStream* stream);

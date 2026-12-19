@@ -215,8 +215,7 @@ mode is a prototype; check your board's firmware support in the
    The device ignores **Pipeline ID** in satellite mode, so every Assist widget
    shows the conversation.
 
-Spoken replies start playing while they download, with no 1 MiB limit. Select a
-TTS provider that returns MP3. The status line under **Transport** reports
+Select a TTS provider that returns MP3. The status line under **Transport** reports
 whether Home Assistant is connected. If a request fails because Home Assistant
 is not connected, check the ESPHome integration and the key. To return to the
 token-based connection, select **Direct (URL and token)**, save, and restart.
@@ -325,7 +324,7 @@ If the microphone audio buffer fills, the request stops rather than sending
 incomplete speech. Check the Wi-Fi and Home Assistant connection, then retry.
 For spoken replies, select a TTS provider that returns MP3, set
 **Replies volume (%)** above `0`, and use a device with MP3 playback. Playback
-starts after the full download (up to 1 MiB) from the configured HA origin. Unavailable
+starts while the reply downloads from the configured HA origin. Unavailable
 speech leaves the text reply intact. If the request fails, check the URL,
 token, and the pipeline's speech-to-text configuration, then start a new
 session.
