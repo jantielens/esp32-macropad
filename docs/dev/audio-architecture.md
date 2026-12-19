@@ -194,6 +194,17 @@ worker keeps servicing playback and, in Satellite mode, HA events. A body
 shorter than its `Content-Length` is reported as an incomplete download after
 the received audio plays.
 
+Satellite announcements use the same stream for the optional chime and then
+the announcement, at 100% of master volume. They replace ordinary playback
+and active Assist sessions, but do not interrupt alarms. A replacement
+invalidates the previous announcement's playback owner and completion.
+The HA FFmpeg MP3 proxy uses `application/octet-stream`; that content type is
+accepted only for satellite announcements from its MP3 endpoint, and the
+stream must produce decoded audio.
+The microphone is not reserved for a plain announcement; a start-conversation
+request reserves it after playback and uses the existing capture pipeline.
+Cancellation, OTA, connection loss, and a busy microphone terminate the request.
+
 The Satellite server is a separate task with a 12 KB PSRAM stack. It holds one
 authenticated ESPHome native API connection plus at most one newer connection
 that must finish its encrypted handshake within 10 seconds before replacing it.

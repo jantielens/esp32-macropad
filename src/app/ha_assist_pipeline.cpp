@@ -356,5 +356,19 @@ bool mp3_mime(const char* mime) {
     return (len == 10 && !strncasecmp(mime, "audio/mpeg", len)) ||
         (len == 9 && !strncasecmp(mime, "audio/mp3", len));
 }
+
+bool mp3_http_mime(const char* mime, const char* path, bool satellite_announcement) {
+    if (mp3_mime(mime)) return true;
+    if (!satellite_announcement || !mime || !path) return false;
+    constexpr char proxy[] = "/api/esphome/ffmpeg_proxy/";
+    size_t mime_len = strcspn(mime, ";");
+    while (mime_len && mime[mime_len - 1] == ' ') --mime_len;
+    const size_t path_len = strcspn(path, "?");
+    return mime_len == sizeof("application/octet-stream") - 1 &&
+        !strncasecmp(mime, "application/octet-stream", mime_len) &&
+        path_len > sizeof(proxy) - 1 + 4 &&
+        !strncmp(path, proxy, sizeof(proxy) - 1) &&
+        !strncmp(path + path_len - 4, ".mp3", 4);
+}
 } // namespace ha_assist_pipeline
 #endif

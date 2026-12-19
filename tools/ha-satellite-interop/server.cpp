@@ -43,6 +43,7 @@ public:
     api::Connection* connection = nullptr;
     bool run_voice = false;
     bool started = false;
+    bool allow_start = true;
 
     void on_voice_subscription(bool subscribed, bool api_audio) override {
         printf("VOICE_SUBSCRIBED subscribe=%d api_audio=%d\n", subscribed, api_audio);
@@ -83,6 +84,25 @@ public:
         }
     }
 
+    void on_announcement(const uint8_t* payload, size_t size) override {
+        proto::Announcement request;
+        const bool valid = proto::decode_announcement(payload, size, request);
+        const bool success = valid && strcmp(request.media_id, "/fail.mp3") &&
+            (!request.start_conversation || allow_start);
+        printf("ANNOUNCEMENT valid=%d media=%s text=%s pre=%s start=%d success=%d\n",
+               valid, request.media_id, request.text, request.preannounce_media_id,
+               request.start_conversation, success);
+        size_t n = 0;
+        proto::encode_announce_finished(connection->payload_buffer(), connection->payload_capacity(), n, success);
+        connection->send(proto::VoiceAssistantAnnounceFinished, connection->payload_buffer(), n);
+        if (success && request.start_conversation) {
+            proto::encode_voice_start(connection->payload_buffer(), connection->payload_capacity(), n, "");
+            connection->send(proto::VoiceAssistantRequest, connection->payload_buffer(), n);
+        }
+    }
+
+    bool allow_start_conversation() const override { return allow_start; }
+
     uint32_t media_player_state() override { return proto::media_player_state_idle; }
     float media_player_volume() override { return 0.5f; }
 };
@@ -90,7 +110,7 @@ public:
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: %s PORT BASE64_KEY [--voice]\n", argv[0]);
+        fprintf(stderr, "usage: %s PORT BASE64_KEY [--voice|--no-start]\n", argv[0]);
         return 2;
     }
     if (sodium_init() < 0) return 1;
@@ -127,6 +147,7 @@ int main(int argc, char** argv) {
         transport.fd = fd;
         Harness harness;
         harness.run_voice = argc > 3 && !strcmp(argv[3], "--voice");
+        harness.allow_start = !(argc > 3 && !strcmp(argv[3], "--no-start"));
         api::Connection connection;
         harness.connection = &connection;
         connection.begin(psk, identity, harness, transport, rx, sizeof(rx), tx, sizeof(tx));

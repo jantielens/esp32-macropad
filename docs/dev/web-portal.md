@@ -2882,7 +2882,9 @@ timezone and alarm session.
 - With `HAS_HA_ASSIST_SATELLITE`, `GET /api/config` also returns
   `ha_assist_transport` (`direct` or `satellite`, saved),
   `ha_assist_transport_active` (this boot's transport), `ha_satellite_key_set`,
-  and an always-empty `ha_satellite_key`. `ha_satellite_status` is present only
+  saved `ha_satellite_allow_start_conversation` and boot-latched
+  `ha_satellite_allow_start_conversation_active` booleans, and an always-empty
+  `ha_satellite_key`. `ha_satellite_status` is present only
   while Satellite is active and holds a user-facing connection message. MCP
   `get_config` exposes only the saved transport and `ha_satellite_key_set`.
 - `ble_burst_count` and `ble_adv_interval_ms` are present only when `HAS_BLE`
@@ -3312,9 +3314,12 @@ Save new configuration. Device reboots after successful save.
   `ha_assist_transport` (`direct` or `satellite`), `ha_satellite_key` (exactly
   32 bytes as padded standard base64; empty keeps the saved key), and
   `ha_satellite_key_clear: true`, which removes the saved key before any new
-  key in the same request applies. Invalid values, or a result of Satellite
-  without a key, return HTTP 400 without changing settings. Transport and key
-  changes take effect after restart; the portal marks a reboot pending.
+  key in the same request applies, and the boolean
+  `ha_satellite_allow_start_conversation` (default `true`). Invalid values, or a
+  result of Satellite without a key, return HTTP 400 without changing settings.
+  Transport, key, and permission changes take effect after restart; the portal
+  marks a reboot pending.
+  Disabling the permission does not disable plain announcements.
 - Basic Auth password is never returned by `GET /api/config`.
 - `mcp_enabled` / `mcp_control_enabled` are applied live (no reboot needed). Sending `mcp_generate_token: true` mints a new bearer token server-side (hardware RNG); the plaintext token is returned **once** in this POST response as `mcp_token` and never again. Post with `?no_reboot=1` (the portal does) so toggling MCP does not reboot the device.
 - In Core Mode (AP mode), Basic Auth settings cannot be changed via `POST /api/config`.

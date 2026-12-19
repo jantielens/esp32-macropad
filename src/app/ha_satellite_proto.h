@@ -30,7 +30,10 @@ enum MessageType : uint16_t {
     VoiceAssistantResponse = 91,
     VoiceAssistantEventResponse = 92,
     VoiceAssistantAudio = 106,
+    VoiceAssistantAnnounceRequest = 119,
     VoiceAssistantAnnounceFinished = 120,
+    VoiceAssistantConfigurationRequest = 121,
+    VoiceAssistantConfigurationResponse = 122,
 };
 
 enum VoiceEvent : uint32_t {
@@ -54,6 +57,8 @@ constexpr uint32_t api_version_major = 1;
 constexpr uint32_t api_version_minor = 14;
 constexpr uint32_t voice_feature_voice_assistant = 1u << 0;
 constexpr uint32_t voice_feature_api_audio = 1u << 2;
+constexpr uint32_t voice_feature_announce = 1u << 4;
+constexpr uint32_t voice_feature_start_conversation = 1u << 5;
 // api.proto defines API audio as 1; aioesphomeapi (used by Home Assistant) sends 1 << 2.
 constexpr uint32_t subscribe_flag_api_audio = 1u | (1u << 2);
 constexpr uint32_t media_player_state_idle = 1;
@@ -119,9 +124,17 @@ struct VoiceResponse {
     bool error = false;
 };
 
+struct Announcement {
+    char media_id[512]{};
+    char text[1025]{};
+    char preannounce_media_id[512]{};
+    bool start_conversation = false;
+};
+
 bool decode_hello(const uint8_t* data, size_t size, Hello& out);
 bool decode_voice_subscription(const uint8_t* data, size_t size, VoiceSubscription& out);
 bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out);
+bool decode_announcement(const uint8_t* data, size_t size, Announcement& out);
 
 // Calls visit(name, name_size, value, value_size) for each data pair.
 using EventDataVisitor = void (*)(void* context, const char* name, size_t name_size,
@@ -142,7 +155,8 @@ struct DeviceInfo {
 // Encoders return false when the payload does not fit; size receives the payload length.
 bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const char* server_info,
                            const char* name);
-bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info);
+bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
+                        bool allow_start_conversation = false);
 bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
                               const char* object_id, const char* name);
 bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,

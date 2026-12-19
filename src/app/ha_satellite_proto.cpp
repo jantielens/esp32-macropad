@@ -164,6 +164,33 @@ bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out)
     return !reader.error();
 }
 
+bool decode_announcement(const uint8_t* data, size_t size, Announcement& out) {
+    Reader reader(data, size);
+    Field field;
+    while (reader.next(field)) {
+        if (field.number >= 1 && field.number <= 3) {
+            if (field.wire != wire_length || memchr(field.data, '\0', field.size)) return false;
+            const size_t capacity = field.number == 2 ? sizeof(out.text) : sizeof(out.media_id);
+            if (field.size >= capacity) return false;
+        } else if (field.number == 4 && field.wire != wire_varint) return false;
+    }
+    if (reader.error()) return false;
+    out.media_id[0] = out.text[0] = out.preannounce_media_id[0] = '\0';
+    out.start_conversation = false;
+    Reader fields(data, size);
+    while (fields.next(field)) {
+        if (field.number >= 1 && field.number <= 3) {
+            char* destination = field.number == 1 ? out.media_id :
+                field.number == 2 ? out.text : out.preannounce_media_id;
+            memcpy(destination, field.data, field.size);
+            destination[field.size] = '\0';
+        } else if (field.number == 4) {
+            out.start_conversation = field.value != 0;
+        }
+    }
+    return true;
+}
+
 bool decode_voice_event(const uint8_t* data, size_t size, uint32_t& type, EventDataVisitor visit,
                         void* context) {
     type = EventError;
@@ -213,7 +240,8 @@ bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const ch
     });
 }
 
-bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info) {
+bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
+                        bool allow_start_conversation) {
     return encode(out, capacity, size, [&](Writer& w) {
         w.string(2, info.name);
         w.string(3, info.mac_address);
@@ -222,7 +250,8 @@ bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const Devic
         w.string(6, info.model);
         w.string(12, info.manufacturer);
         w.string(13, info.friendly_name);
-        w.uint(17, voice_feature_voice_assistant | voice_feature_api_audio);
+        w.uint(17, voice_feature_voice_assistant | voice_feature_api_audio | voice_feature_announce |
+                       (allow_start_conversation ? voice_feature_start_conversation : 0));
         w.boolean(19, true);
     });
 }

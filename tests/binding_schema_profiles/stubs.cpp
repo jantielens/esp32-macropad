@@ -12,9 +12,9 @@ bool named_color_get(const char* name, char* out, size_t size) {
 
 #if HAS_HA_ASSIST
 #include "ha_assist.h"
+HaAssistSnapshot binding_test_assist_state;
 const HaAssistSnapshot& ha_assist_display_state() {
-    static HaAssistSnapshot state;
-    return state;
+    return binding_test_assist_state;
 }
 #endif
 

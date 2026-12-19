@@ -3,6 +3,7 @@
 #if HAS_HA_ASSIST_SATELLITE
 #include "audio.h"
 #include "config_manager.h"
+#include "ha_assist.h"
 #include "ha_satellite_api.h"
 #include "ha_satellite_proto.h"
 #include "log_manager.h"
@@ -42,6 +43,7 @@ constexpr uint32_t stack_bytes = 12288;
 struct Boot {
     bool selected = false;
     bool key_set = false;
+    bool allow_start_conversation = false;
     uint8_t key[CONFIG_HA_SATELLITE_KEY_LEN]{};
     char friendly_name[CONFIG_DEVICE_NAME_MAX_LEN]{};
 } boot;
@@ -93,6 +95,7 @@ Link* pending = nullptr;   // Newer connection still proving the key; promoted o
 Link* receiving = nullptr; // Link whose bytes are being processed; server task only.
 bool link_subscribed(Link* from);
 void set_link_subscribed(Link* from, bool subscribed);
+void receive_announcement(const uint8_t* payload, size_t size);
 
 class Handler : public api::Handler {
 public:
@@ -123,6 +126,12 @@ public:
         if (state->run_active) state->run.apply(event, now);
     }
 
+    void on_announcement(const uint8_t* payload, size_t size) override {
+        receive_announcement(payload, size);
+    }
+
+    bool allow_start_conversation() const override { return boot.allow_start_conversation; }
+
     uint32_t media_player_state() override {
         return playing.load(std::memory_order_acquire) ? proto::media_player_state_playing :
             proto::media_player_state_idle;
@@ -148,6 +157,7 @@ struct Link {
     uint32_t accepted = 0;
     uint32_t last_receive = 0;
     bool subscribed = false;
+    uint32_t announcement = 0;
     uint8_t rx[api::receive_buffer_size];
     uint8_t tx[tx_capacity];
 };
@@ -156,6 +166,46 @@ int listener = -1;
 bool link_subscribed(Link* from) { return from && from->subscribed; }
 void set_link_subscribed(Link* from, bool subscribed) {
     if (from) from->subscribed = subscribed;
+}
+Link* current_link() { return link; }
+
+uint32_t next_announcement = 0;
+
+bool send_announcement_result(Link& target, bool success) {
+    size_t size = 0;
+    const bool sent = proto::encode_announce_finished(target.connection.payload_buffer(), target.connection.payload_capacity(),
+                                                       size, success) &&
+        target.connection.send(proto::VoiceAssistantAnnounceFinished, target.connection.payload_buffer(), size);
+    if (!sent) LOGW(TAG, "Could not report announcement completion");
+    return sent;
+}
+
+// Called only by the server while connection_mutex protects the receiving link.
+void receive_announcement(const uint8_t* payload, size_t size) {
+    void* memory = heap_caps_malloc(sizeof(proto::Announcement), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!memory) {
+        LOGE(TAG, "Not enough memory for an announcement");
+        if (receiving) send_announcement_result(*receiving, false);
+        return;
+    }
+    auto* request = new (memory) proto::Announcement;
+    const bool valid = proto::decode_announcement(payload, size, *request) &&
+        (!request->start_conversation || boot.allow_start_conversation);
+    if (!valid || receiving != link || !link_subscribed(receiving)) {
+        if (receiving) send_announcement_result(*receiving, false);
+    } else {
+        if (!++next_announcement) ++next_announcement;
+        const uint32_t id = next_announcement;
+        if (ha_assist_announce(*request, id)) {
+            const bool replaced = receiving->announcement != 0;
+            receiving->announcement = id;
+            if (replaced) send_announcement_result(*receiving, false);
+        } else {
+            send_announcement_result(*receiving, false);
+        }
+    }
+    request->~Announcement();
+    heap_caps_free(request);
 }
 
 void destroy(Link* closing) {
@@ -406,6 +456,7 @@ extern "C" void noise_rand_bytes(void* bytes, size_t size) {
 void ha_satellite_init(const DeviceConfig& config) {
     boot.selected = config.ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE;
     boot.key_set = config.ha_satellite_key_set;
+    boot.allow_start_conversation = config.ha_satellite_allow_start_conversation;
     if (boot.key_set) memcpy(boot.key, config.ha_satellite_key, sizeof(boot.key));
     strlcpy(boot.friendly_name, config.device_name, sizeof(boot.friendly_name));
 }
@@ -435,6 +486,7 @@ void ha_satellite_start() {
 }
 
 bool ha_satellite_selected() { return boot.selected; }
+bool ha_satellite_allows_start_conversation() { return boot.allow_start_conversation; }
 
 const char* ha_satellite_unavailable_reason() {
     if (!boot.key_set) return "Set the satellite encryption key, then restart.";
@@ -518,10 +570,25 @@ void ha_satellite_run_end(bool abort) {
 
 void ha_satellite_announce_finished(bool success) {
     if (!started.load(std::memory_order_acquire)) return;
-    const auto encode = [](uint8_t* out, size_t capacity, size_t& size, const void* context) {
-        return proto::encode_announce_finished(out, capacity, size, *static_cast<const bool*>(context));
-    };
-    send_message(proto::VoiceAssistantAnnounceFinished, encode, &success);
+    Lock lock(connection_mutex);
+    auto* active = current_link();
+    if (active && !active->announcement && active->connection.ready()) send_announcement_result(*active, success);
+}
+
+bool ha_satellite_complete_announcement(uint32_t request, bool success) {
+    if (!started.load(std::memory_order_acquire)) return false;
+    Lock lock(connection_mutex);
+    auto* active = current_link();
+    if (!active || active->announcement != request || !active->connection.ready()) return false;
+    active->announcement = 0;
+    return send_announcement_result(*active, success);
+}
+
+bool ha_satellite_announcement_current(uint32_t request) {
+    if (!started.load(std::memory_order_acquire) || !request) return false;
+    Lock lock(connection_mutex);
+    auto* active = current_link();
+    return active && active->subscribed && active->announcement == request && active->connection.ready();
 }
 
 void ha_satellite_set_playing(bool value) {

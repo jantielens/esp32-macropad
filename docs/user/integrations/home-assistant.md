@@ -195,8 +195,9 @@ mode is a prototype; check your board's firmware support in the
 
 > [!WARNING]
 > The ESPHome connection is encrypted with your key, but the device downloads
-> spoken replies over plain local HTTP from the configured HA URL. Use satellite
-> mode only on a trusted local network.
+> spoken replies, announcements, and chimes over plain local HTTP from the
+> configured HA URL. Audio and conversation text can be observed on that
+> network. Use satellite mode only on a trusted local network.
 
 1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
    Satellite mode uses only the URL, to download spoken replies; it does not
@@ -206,8 +207,9 @@ mode is a prototype; check your board's firmware support in the
    base64, such as the output of `openssl rand -base64 32`. Copy it before you
    save, because the portal cannot show a saved key again.
 3. Set **Transport** to **Satellite (ESPHome integration)**, select **Save**,
-   and restart the device when prompted. Transport and key changes apply only
-   after a restart; the status line shows the active transport until then.
+   and restart the device when prompted. Transport, key, and the **Allow Home
+   Assistant to start conversations** option apply only after a restart; the
+   status line shows the active transport until then.
 4. In Home Assistant, add the discovered ESPHome device, or add the ESPHome
    integration manually with the device's IP address and port `6053`. Enter
    the same key when asked for the encryption key.
@@ -219,8 +221,36 @@ Select a TTS provider that returns MP3. The status line under **Transport** repo
 whether Home Assistant is connected. If a request fails because Home Assistant
 is not connected, check the ESPHome integration and the key. To return to the
 token-based connection, select **Direct (URL and token)**, save, and restart.
-Satellite mode does not support satellite timers, announcements started from
-Home Assistant, or room context.
+Satellite mode does not support satellite timers or room context.
+
+### Announce or start a conversation from Home Assistant
+
+Use the satellite entity with Home Assistant's **Announce** or **Start
+conversation** action. Announcements play the optional pre-announcement chime
+and then the MP3 announcement at master volume, including master mute. A
+start-conversation prompt plays before the microphone opens for one utterance.
+The usual Assist silence detection and timeouts apply.
+
+**Allow Home Assistant to start conversations** defaults to enabled. To prevent
+Home Assistant from opening the microphone this way, turn it off under
+**Connectivity > Home Assistant**, save, and restart. Announcements remain
+available. The device does not wake the screen or switch pads for either
+action. An Assist widget already on the current pad can display announcement
+text.
+
+Announcements interrupt Assist, Music, and ordinary alerts, but not active
+alarms. Music does not resume automatically. A newer announcement replaces the
+previous one when received, although Home Assistant normally rejects concurrent
+satellite actions and its protocol does not identify individual completion
+responses. Avoid overlapping actions; an unsuccessful completion is not
+necessarily surfaced by Home Assistant. Stop another microphone recording
+before retrying a start-conversation request. Announcements without a follow-up
+do not need the microphone.
+
+Both audio URLs must be relative paths or HTTP URLs on the configured HA host
+and port. HTTPS, other origins, embedded credentials, and non-MP3 audio are
+not supported. Check the HA URL, TTS provider, satellite connection, and master
+volume if an announcement fails or is silent.
 
 ### Customize an Assist control
 
@@ -239,6 +269,9 @@ Assistant actions on separate buttons:
   `[assist:reply]` shows the response, and `[assist:message]` shows a busy or
   error message. Use a Text reader for full long replies. Text values are empty
   when unavailable and remain available for the widget's 20-second result period.
+* `[assist:source]` returns `conversation` or `announcement`. It is unavailable
+  when idle, so a binding fallback applies. The source remains with a result
+  until the result expires or is cleared.
 
 Use the **Home Assistant Voice Assistant** actions on separate buttons to
 create controls for **Start conversation**, **Cancel conversation**, or

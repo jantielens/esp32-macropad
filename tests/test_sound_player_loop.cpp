@@ -134,6 +134,8 @@ int main() {
     assert(result.first == SOUND_PLAYER_STEP_ERROR);
     result = stream_frames(std::string(100, '\0') + clip, true, false);
     assert(result.first == SOUND_PLAYER_STEP_COMPLETE && result.second == clip_frames);
+    result = stream_frames(std::string(100, '\0'), true, false);
+    assert(result.first == SOUND_PLAYER_STEP_ERROR && result.second == 0);
 
     AudioByteStream* ring = AudioByteStream::create(8);
     const uint8_t bytes[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};

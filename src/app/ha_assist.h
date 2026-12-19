@@ -9,6 +9,7 @@
 enum class HaAssistPhase : uint8_t {
     Idle, Preparing, Listening, Thinking, Answering, Complete, Error
 };
+enum class HaAssistSource : uint8_t { None, Conversation, Announcement };
 
 constexpr uint16_t HA_ASSIST_DEFAULT_VOLUME = 100;
 constexpr uint16_t HA_ASSIST_MAX_VOLUME = 500;
@@ -27,6 +28,7 @@ struct HaAssistSnapshot {
     uint32_t completed_at = 0;
     uint32_t playback_started_at = 0;
     HaAssistPhase phase = HaAssistPhase::Idle;
+    HaAssistSource source = HaAssistSource::None;
     bool awaiting_speech = false;
     bool playing = false;
     bool transcript_truncated = false;
@@ -49,6 +51,10 @@ void ha_assist_init(const char* url, const char* token);
 void ha_assist_configure(const char* url, const char* token);
 void ha_assist_service_loop();
 bool ha_assist_start(HaAssistOptions options);
+#if HAS_HA_ASSIST_SATELLITE
+namespace ha_satellite_proto { struct Announcement; }
+bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id);
+#endif
 void ha_assist_cancel();
 bool ha_assist_is_active();
 // True when HA selects the pipeline (Satellite mode); saved Direct pipeline IDs are then ignored.

@@ -114,6 +114,23 @@ class PortalDevServerTest(unittest.TestCase):
             self.assertEqual(any(widget["type"] == "ha_assist" for widget in info["widget_catalog"]), enabled)
             self.assertEqual(any(action["type"] == "ha_assist" for action in info["catalog"]), enabled)
 
+    def test_satellite_start_conversation_permission(self):
+        profile = "esp32-p4-lcd4b-sd"
+        previous = copy.deepcopy(self.server.mock_config)
+        try:
+            config = self.request("/api/config", profile=profile)[1]
+            self.assertIs(config["ha_satellite_allow_start_conversation"], True)
+            self.assertIs(config["ha_satellite_allow_start_conversation_active"], True)
+            field = "ha_satellite_allow_start_conversation"
+            self.assertEqual(self.request("/api/config?no_reboot=1", "POST", {field: False}, profile=profile)[0], 200)
+            config = self.request("/api/config", profile=profile)[1]
+            self.assertIs(config[field], False)
+            self.assertIs(config[field + "_active"], True)
+            self.assertEqual(self.request("/api/config?no_reboot=1", "POST", {field: "false"}, profile=profile)[0], 400)
+            self.assertIs(self.request("/api/config", profile=profile)[1][field], False)
+        finally:
+            self.server.mock_config = previous
+
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
                      "/portal-live-microphone.js?v=dev-mock", "/api/section/welcome"):

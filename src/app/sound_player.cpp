@@ -452,7 +452,12 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
         if (!sound_player_stream_ready(player)) return SOUND_PLAYER_STEP_WAITING;
     }
 #endif
-    if (player->buf_filled == 0) return SOUND_PLAYER_STEP_COMPLETE;
+    if (player->buf_filled == 0) {
+#if HAS_HA_ASSIST
+        if (player->stream && !player->elapsed_output_frames) return SOUND_PLAYER_STEP_ERROR;
+#endif
+        return SOUND_PLAYER_STEP_COMPLETE;
+    }
 
     mp3dec_frame_info_t frame_info = {};
     const int samples = sound_player_decode(player, player->pcm, &frame_info);

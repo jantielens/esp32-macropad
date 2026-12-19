@@ -926,13 +926,16 @@ window.init_hid_fragment = function () {
 // ============================================================================
 
 // @portal-if HAS_HA_ASSIST_SATELLITE
-var HA_SATELLITE_FIELDS = ['ha_assist_transport', 'ha_satellite_key', 'ha_satellite_key_clear'];
+var HA_SATELLITE_FIELDS = ['ha_assist_transport', 'ha_satellite_key', 'ha_satellite_key_clear',
+    'ha_satellite_allow_start_conversation'];
 
 function updateHaSatelliteSettings(config) {
     var active = document.getElementById('ha-satellite-active');
     if (!active) return;
     var mode = document.getElementById('ha_assist_transport');
     if (mode) mode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
+    var allowStart = document.getElementById('ha_satellite_allow_start_conversation');
+    if (allowStart) allowStart.checked = config.ha_satellite_allow_start_conversation !== false;
     var clear = document.getElementById('ha_satellite_key_clear');
     if (clear) clear.checked = false;
     var key = document.getElementById('ha_satellite_key');
@@ -966,10 +969,12 @@ function haSatelliteSaved(config) {
     var saved = window.deviceConfig || {};
     var keyChanged = !!config.ha_satellite_key || config.ha_satellite_key_clear === true;
     saved.ha_assist_transport = config.ha_assist_transport;
+    saved.ha_satellite_allow_start_conversation = config.ha_satellite_allow_start_conversation;
     if (config.ha_satellite_key) saved.ha_satellite_key_set = true;
     else if (config.ha_satellite_key_clear) saved.ha_satellite_key_set = false;
     updateHaSatelliteSettings(saved);
     return config.ha_assist_transport !== saved.ha_assist_transport_active ||
+        config.ha_satellite_allow_start_conversation !== saved.ha_satellite_allow_start_conversation_active ||
         (keyChanged && config.ha_assist_transport === 'satellite');
 }
 
@@ -998,6 +1003,11 @@ function createHaSatelliteSection() {
         'Generate shows a new key so you can copy it.</div>' +
         '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ha_satellite_key_clear" ' +
         'name="ha_satellite_key_clear"><label class="form-check-label" for="ha_satellite_key_clear">Remove the saved key</label></div></div>' +
+        '<div class="form-check mb-3"><input class="form-check-input" type="checkbox" ' +
+        'id="ha_satellite_allow_start_conversation" name="ha_satellite_allow_start_conversation">' +
+        '<label class="form-check-label" for="ha_satellite_allow_start_conversation">Allow Home Assistant to start conversations</label>' +
+        '<div class="form-text">When enabled, Home Assistant can start the microphone after an announcement. ' +
+        'Plain announcements remain available when disabled. This setting applies after restart.</div></div>' +
         '<p class="text-muted small">Transport and key changes apply after restart. Satellite replies are fetched over local HTTP ' +
         'from the URL above. Use it only on a trusted local network.</p>' +
         '<div class="save-bar"><button type="button" class="btn btn-primary btn-sm" id="ha-satellite-save-btn">Save</button></div>' +

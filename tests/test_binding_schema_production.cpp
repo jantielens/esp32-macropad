@@ -16,6 +16,10 @@
 #include "alarm_manager.h"
 #include "psram_json_allocator.h"
 #include "wifi_manager.h"
+#if HAS_HA_ASSIST
+#include "ha_assist.h"
+extern HaAssistSnapshot binding_test_assist_state;
+#endif
 #if HAS_CAMERA
 #include "camera_motion.h"
 #endif
@@ -1102,6 +1106,21 @@ int main(int argc, char** argv) {
     expect(all_registered_finite_keys_are_recognized(),
            "every production finite key is not unknown to its real resolver");
     expect_structural_resolvers_are_invoked();
+#if HAS_HA_ASSIST
+    {
+        char value[64] = {};
+        binding_test_assist_state.source = HaAssistSource::None;
+        binding_template_resolve("[assist:source|none]", value, sizeof(value));
+        expect(!std::strcmp(value, "none"), "assist source fallback when unavailable");
+        binding_test_assist_state.source = HaAssistSource::Announcement;
+        binding_template_resolve("[assist:source]", value, sizeof(value));
+        expect(!std::strcmp(value, "announcement"), "assist announcement source");
+        binding_test_assist_state.source = HaAssistSource::Conversation;
+        binding_template_resolve("[assist:source]", value, sizeof(value));
+        expect(!std::strcmp(value, "conversation"), "assist conversation source");
+        binding_test_assist_state = {};
+    }
+#endif
 #if ALARM_ENABLED
     expect(scheme_is_registered("alarm"), "alarm registered when enabled");
     extern AlarmSnapshot binding_test_alarm;

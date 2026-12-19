@@ -873,8 +873,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 config["ha_assist_transport_active"] = "direct"
                 config["ha_satellite_key"] = ""
                 config.setdefault("ha_satellite_key_set", False)
+                config.setdefault("ha_satellite_allow_start_conversation", True)
+                config["ha_satellite_allow_start_conversation_active"] = True
             else:
-                for key in ("ha_assist_transport", "ha_satellite_key_set"):
+                for key in ("ha_assist_transport", "ha_satellite_key_set",
+                            "ha_satellite_allow_start_conversation"):
                     config.pop(key, None)
             display_available = self._profile() in (
                 "esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive")
@@ -2011,11 +2014,17 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         saved.append({"name": name, "url": url, "refresh_seconds": interval,
                                       "state": "healthy" if name == "weather" else "waiting"})
                     update["external_data"] = saved
-                satellite_keys = ("ha_assist_transport", "ha_satellite_key", "ha_satellite_key_clear")
+                satellite_keys = ("ha_assist_transport", "ha_satellite_key", "ha_satellite_key_clear",
+                                  "ha_satellite_allow_start_conversation")
                 if any(key in update for key in satellite_keys):
                     mode = update.pop("ha_assist_transport", self.server.mock_config.get("ha_assist_transport", "direct"))
                     key = update.pop("ha_satellite_key", "") or ""
                     key_set = self.server.mock_config.get("ha_satellite_key_set", False)
+                    allow_start = update.pop("ha_satellite_allow_start_conversation",
+                                             self.server.mock_config.get("ha_satellite_allow_start_conversation", True))
+                    if not isinstance(allow_start, bool):
+                        self._serve_json({"success": False, "message": "ha_satellite_allow_start_conversation must be a boolean"}, 400)
+                        return
                     if update.pop("ha_satellite_key_clear", False) is True:
                         key_set = False
                     if key:
@@ -2031,6 +2040,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         return
                     self.server.mock_config["ha_assist_transport"] = mode
                     self.server.mock_config["ha_satellite_key_set"] = key_set
+                    self.server.mock_config["ha_satellite_allow_start_conversation"] = allow_start
                 if update.pop("ha_token", ""):
                     self.server.mock_config["ha_token_set"] = True
                 if update.pop("save_current_volume", False):

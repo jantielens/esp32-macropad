@@ -53,7 +53,10 @@ async def check_identity():
     assert info.mac_address == "AA:BB:CC:DD:EE:FF", info
     assert info.api_encryption_supported, info
     flags = info.voice_assistant_feature_flags_compat(client.api_version)
-    assert flags == VoiceAssistantFeature.VOICE_ASSISTANT | VoiceAssistantFeature.API_AUDIO, flags
+    assert flags == (VoiceAssistantFeature.VOICE_ASSISTANT | VoiceAssistantFeature.API_AUDIO |
+                     VoiceAssistantFeature.ANNOUNCE | VoiceAssistantFeature.START_CONVERSATION), flags
+    config = await client.get_voice_assistant_configuration(5)
+    assert not config.available_wake_words and not config.active_wake_words, config
     assert (client.api_version.major, client.api_version.minor) == (1, 14)
     entities, services = await client.list_entities_services()
     assert not services
@@ -74,6 +77,54 @@ async def check_identity():
     assert states and states[0].key == player.key, states
     await client.disconnect()
     print("identity, entities, and media player state: ok")
+
+async def check_announcements():
+    client = await connect(KEY)
+    started = asyncio.Event()
+
+    async def handle_start(conversation_id, flags, audio_settings, wake_word_phrase):
+        assert not conversation_id
+        started.set()
+        return 0
+
+    async def handle_stop(abort):
+        pass
+
+    async def handle_audio(data, data2=None):
+        pass
+
+    client.subscribe_voice_assistant(
+        handle_start=handle_start, handle_stop=handle_stop, handle_audio=handle_audio
+    )
+    result = await client.send_voice_assistant_announcement_await_response(
+        "/speech.mp3", 5, "Hello", preannounce_media_id="/chime.mp3"
+    )
+    assert result.success, result
+    result = await client.send_voice_assistant_announcement_await_response("/fail.mp3", 5)
+    assert not result.success, result
+    result = await client.send_voice_assistant_announcement_await_response(
+        "/prompt.mp3", 5, "Listen", start_conversation=True
+    )
+    assert result.success, result
+    await asyncio.wait_for(started.wait(), 5)
+    await client.disconnect()
+    print("announcements, failure, and start-conversation request: ok")
+
+
+async def check_start_disabled():
+    client = await connect(KEY)
+    info = await client.device_info()
+    flags = info.voice_assistant_feature_flags_compat(client.api_version)
+    assert flags & VoiceAssistantFeature.ANNOUNCE
+    assert not flags & VoiceAssistantFeature.START_CONVERSATION
+    plain = await client.send_voice_assistant_announcement_await_response("/speech.mp3", 5)
+    assert plain.success
+    denied = await client.send_voice_assistant_announcement_await_response(
+        "/prompt.mp3", 5, "Listen", start_conversation=True
+    )
+    assert not denied.success
+    await client.disconnect()
+    print("disabled start-conversation and plain announcement: ok")
 
 
 async def check_voice():
@@ -136,12 +187,23 @@ async def main():
     server = start_server()
     try:
         await check_identity()
+        await check_announcements()
         await check_wrong_key()
         await check_plaintext()
     finally:
         output = stop_server(server)
     assert "reason=5" in output, output  # Close::WrongKey
     assert "reason=1" in output, output  # Close::Plaintext
+    assert "media=/speech.mp3 text=Hello pre=/chime.mp3 start=0 success=1" in output, output
+    assert "media=/prompt.mp3 text=Listen pre= start=1 success=1" in output, output
+
+    server = start_server("--no-start")
+    try:
+        await check_start_disabled()
+    finally:
+        output = stop_server(server)
+    assert "media=/speech.mp3 text= pre= start=0 success=1" in output, output
+    assert "media=/prompt.mp3 text=Listen pre= start=1 success=0" in output, output
 
     server = start_server("--voice")
     try:

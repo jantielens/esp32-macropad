@@ -244,7 +244,7 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
             const Identity& id = *c.identity_;
             const proto::DeviceInfo info{id.name, id.friendly_name, id.mac_pretty, id.version,
                                          id.compilation_time, id.model, id.manufacturer};
-            return proto::encode_device_info(out, capacity, n, info);
+            return proto::encode_device_info(out, capacity, n, info, c.handler_->allow_start_conversation());
         });
     case proto::ListEntitiesRequest:
         return reply(proto::ListEntitiesMediaPlayerResponse,
@@ -271,6 +271,16 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
     case proto::VoiceAssistantEventResponse:
         handler_->on_voice_event(payload, size);
         return true;
+    case proto::VoiceAssistantAnnounceRequest:
+        handler_->on_announcement(payload, size);
+        return true;
+    case proto::VoiceAssistantConfigurationRequest: {
+        proto::Reader reader(payload, size);
+        proto::Field field;
+        while (reader.next(field)) {}
+        if (reader.error()) return fail(Close::Protocol);
+        return send(proto::VoiceAssistantConfigurationResponse, nullptr, 0);
+    }
     default:
         // Requests for unadvertised features (logs, HA states/actions, media commands) are ignored.
         return true;

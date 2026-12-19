@@ -50,6 +50,7 @@ void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t cha
 
 const char* tts_path(const char* url);
 bool mp3_mime(const char* mime);
+bool mp3_http_mime(const char* mime, const char* path, bool satellite_announcement);
 
 inline bool current(uint32_t epoch, uint32_t current_epoch, bool busy, bool connected) {
     return !busy && connected && epoch == current_epoch;

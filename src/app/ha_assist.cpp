@@ -18,6 +18,7 @@
 #include <atomic>
 #include <esp_heap_caps.h>
 #include <freertos/semphr.h>
+#include <initializer_list>
 #include <new>
 #if HAS_AUDIO && HAS_SOUND_PLAYER
 #include "audio_byte_stream.h"
@@ -29,6 +30,7 @@
 #if HAS_HA_ASSIST_SATELLITE
 #include "audio_decimator.h"
 #include "ha_satellite.h"
+#include "ha_satellite_proto.h"
 #endif
 
 namespace {
@@ -82,6 +84,7 @@ struct Session {
     uint8_t packet[1 + frames_per_read * 2]; // PCM starts at packet + 1; Direct sends its handler ID first.
 #if HAS_HA_ASSIST_SATELLITE
     struct SatelliteCapture* satellite = nullptr; // Set only for native API sessions.
+    uint32_t announcement_id = 0;
 #endif
 };
 
@@ -104,6 +107,7 @@ struct SatelliteSession : Session {
     SatelliteCapture capture;
     SatelliteRun progress;
     bool begun = false;
+    ha_satellite_proto::Announcement announcement;
 };
 #endif
 
@@ -125,6 +129,8 @@ struct State {
     Context context;
 #if HAS_HA_ASSIST_SATELLITE
     Context satellite_context; // HA owns Satellite conversations; never mixed with Direct IDs.
+    ha_satellite_proto::Announcement pending_announcement;
+    uint32_t pending_announcement_id = 0;
 #endif
 };
 constexpr HaAssistSnapshot idle_snapshot{};
@@ -132,6 +138,7 @@ std::atomic<bool> ready{false};
 State* state = nullptr; // Published by ha_assist_init() before ready; never freed.
 bool pending = false;
 bool occupied = false;
+bool running = false;
 uint32_t next_session = 0, queued_at = 0, queued_epoch = 0;
 TaskHandle_t task = nullptr; // Arduino loop owns task creation and notification.
 RtosTaskPsramAlloc task_storage{};
@@ -152,6 +159,7 @@ void set_phase_locked(Phase phase, const char* message, uint32_t now) {
     snapshot.awaiting_speech = false;
     snapshot.transcript[0] = snapshot.response[0] = '\0';
     snapshot.transcript_truncated = snapshot.response_truncated = false;
+    if (phase == Phase::Idle) snapshot.source = HaAssistSource::None;
     strlcpy(snapshot.message, message, sizeof(snapshot.message));
     ++snapshot.revision;
 }
@@ -170,6 +178,10 @@ bool checkpoint(Session& session) {
         if (!session_current_locked(session) || !current(session.epoch, epoch, busy, online))
             session.abandoned = true;
     }
+#if HAS_HA_ASSIST_SATELLITE
+    if (!session.abandoned && session.announcement_id &&
+        !ha_satellite_announcement_current(session.announcement_id)) session.abandoned = true;
+#endif
     if (!session.abandoned && !session.run.error && millis() - session.queued_at >= session_timeout) {
         if (session.run.speak && session.run.intent_finished && session.run.view.response[0])
             session.run.speech_warning = "Speech reply timed out.";
@@ -577,6 +589,9 @@ bool poll_playback(Session& session) {
         run.view.playback_started_at = notice.started_at;
         ++run.view.revision;
         publish(session);
+#if HAS_HA_ASSIST_SATELLITE
+        if (run.view.source == HaAssistSource::Announcement) ha_satellite_set_playing(true);
+#endif
         log_memory("playback started");
     }
     if (notice.finished && !notice.complete) run.speech_warning = "Speech playback failed or was interrupted.";
@@ -641,7 +656,12 @@ const char* download_reply(Session& session, AudioByteStream& stream, const char
     const int result = http.GET();
     if (!checkpoint(session)) return nullptr;
     if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
-    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
+    bool satellite_announcement = false;
+#if HAS_HA_ASSIST_SATELLITE
+    satellite_announcement = session.announcement_id != 0;
+#endif
+    if (!mp3_http_mime(http.header("Content-Type").c_str(), path, satellite_announcement))
+        return "Speech reply is not MP3.";
     const String encoding = http.header("Content-Encoding");
     if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return "Unsupported speech download encoding.";
     const int expected = http.getSize();
@@ -689,6 +709,14 @@ void play_reply(Session& session, const char* path, Service service, void* conte
     }
     // A failed download aborts playback; its reason is more useful than the resulting playback failure.
     if (warning) run.speech_warning = warning;
+#if HAS_HA_ASSIST_SATELLITE
+    if (run.view.source == HaAssistSource::Announcement) ha_satellite_set_playing(false);
+#endif
+    if (run.view.playing) {
+        run.view.playing = false;
+        ++run.view.revision;
+        publish(session);
+    }
 }
 
 void speak_reply(Session& session) {
@@ -872,7 +900,7 @@ void satellite_pipeline(SatelliteSession& session) {
         return;
     }
     session.begun = true;
-    if (!reserve_mic(session) || !prepare_audio(session, satellite_service, &session)) return;
+    if ((!session.mic_owned && !reserve_mic(session)) || !prepare_audio(session, satellite_service, &session)) return;
     // HA clears its audio queue when it accepts the run, so audio waits for acceptance.
     const uint32_t requested = millis();
     while (checkpoint(session) && !run.acknowledged) {
@@ -937,6 +965,54 @@ void satellite_session(SatelliteSession& session) {
     if (!session.run.error && !session.abandoned) speak_satellite_reply(session);
     finish_satellite(session);
 }
+
+void announcement_session(SatelliteSession& session) {
+    auto& run = session.run;
+    const auto& request = session.announcement;
+    if (session.settings.error) run.error = session.settings.error;
+    else if (checkpoint(session)) {
+        for (const char* url : {request.preannounce_media_id, request.media_id}) {
+            if (!url[0] || !checkpoint(session) || run.speech_warning) continue;
+            const char* path = satellite_media_path(url, session.settings.host, session.settings.port);
+            if (!path) {
+                run.speech_warning = "Announcement URL is not on the configured Home Assistant URL.";
+                break;
+            }
+            play_reply(session, path, nullptr, nullptr);
+        }
+    }
+    const bool played = checkpoint(session) && !run.error && !run.speech_warning;
+    if (!played && !run.error && run.speech_warning) run.error = run.speech_warning;
+    if (!played || !request.start_conversation) {
+        ha_satellite_complete_announcement(session.announcement_id, played);
+        session.announcement_id = 0;
+        return;
+    }
+    session.queued_at = millis();
+    if (!reserve_mic(session) || !checkpoint(session)) {
+        release_mic(session);
+        ha_satellite_complete_announcement(session.announcement_id, false);
+        session.announcement_id = 0;
+        return;
+    }
+    if (!ha_satellite_complete_announcement(session.announcement_id, true)) {
+        if (checkpoint(session)) run.error = "Could not report announcement completion to Home Assistant.";
+        session.announcement_id = 0;
+        release_mic(session);
+        return;
+    }
+    session.announcement_id = 0;
+    session.conversation[0] = '\0';
+    run.view.phase = Phase::Preparing;
+    run.view.source = HaAssistSource::Conversation;
+    run.view.response[0] = '\0';
+    run.view.playing = false;
+    run.view.options.listen_volume = 0;
+    ++run.view.revision;
+    publish(session);
+    run.speak = true;
+    satellite_session(session);
+}
 #endif
 
 void finish(Session& session) {
@@ -958,6 +1034,7 @@ void finish(Session& session) {
                 state->context.remember(run.conversation_id, now);
             }
             run.view.phase = run.error ? Phase::Error : run.view.response[0] ? Phase::Complete : Phase::Idle;
+            if (run.view.phase == Phase::Idle) run.view.source = HaAssistSource::None;
             run.view.completed_at = now;
             run.view.awaiting_speech = run.view.playing = false;
             ++run.view.revision;
@@ -966,7 +1043,8 @@ void finish(Session& session) {
             state->snapshot = run.view;
         }
     }
-    occupied = false;
+    running = false;
+    occupied = pending;
 }
 
 #if HAS_HA_ASSIST_SATELLITE
@@ -1006,9 +1084,21 @@ void worker(void*) {
         if (!session) {
             LOGE(TAG, "Could not allocate Assist session");
             const uint32_t now = millis();
-            Lock lock;
-            if (pending) set_phase_locked(Phase::Error, "Not enough memory for HA Assist.", now);
-            pending = occupied = false;
+            uint32_t failed_announcement = 0;
+            {
+                Lock lock;
+                if (pending) set_phase_locked(Phase::Error, "Not enough memory for HA Assist.", now);
+#if HAS_HA_ASSIST_SATELLITE
+                failed_announcement = state->pending_announcement_id;
+                state->pending_announcement_id = 0;
+#endif
+                pending = occupied = false;
+            }
+#if HAS_HA_ASSIST_SATELLITE
+            if (failed_announcement) ha_satellite_complete_announcement(failed_announcement, false);
+#else
+            (void)failed_announcement;
+#endif
             continue;
         }
         bool admitted = false;
@@ -1018,6 +1108,7 @@ void worker(void*) {
             if (pending) {
                 pending = false;
                 admitted = true;
+                running = true;
                 session->run.view = state->snapshot;
 #if HAS_AUDIO && HAS_SOUND_PLAYER
                 session->run.speak = state->snapshot.options.reply_volume > 0;
@@ -1026,6 +1117,12 @@ void worker(void*) {
                 session->epoch = queued_epoch;
                 session->queued_at = queued_at;
 #if HAS_HA_ASSIST_SATELLITE
+                if (satellite_mode()) {
+                    auto& satellite = *static_cast<SatelliteSession*>(session);
+                    satellite.announcement_id = state->pending_announcement_id;
+                    if (satellite.announcement_id) satellite.announcement = state->pending_announcement;
+                    state->pending_announcement_id = 0;
+                }
                 // HA selects the Satellite pipeline, so Direct pipeline IDs do not scope its context.
                 Context& context = satellite_mode() ? state->satellite_context : state->context;
                 const char* scope = satellite_mode() ? "" : session->run.view.options.pipeline_id;
@@ -1041,7 +1138,9 @@ void worker(void*) {
             log_memory("session start");
 #if HAS_HA_ASSIST_SATELLITE
             if (satellite_mode()) {
-                satellite_session(*static_cast<SatelliteSession*>(session));
+                auto& satellite = *static_cast<SatelliteSession*>(session);
+                if (satellite.announcement_id) announcement_session(satellite);
+                else satellite_session(satellite);
             } else
 #endif
             {
@@ -1075,18 +1174,30 @@ void ha_assist_configure(const char* url, const char* token) {
         if (!next.error && need_token) strlcpy(next.token, token, sizeof(next.token));
     }
     const uint32_t now = millis();
-    Lock lock;
-    auto& settings = state->settings;
-    if (settings.error == next.error && !strcmp(settings.host, next.host) &&
-        !strcmp(settings.token, next.token) && settings.port == next.port) return;
-    next.revision = settings.revision + 1;
-    settings = next;
-    state->context = {};
+    uint32_t cancelled_announcement = 0;
+    {
+        Lock lock;
+        auto& settings = state->settings;
+        if (settings.error == next.error && !strcmp(settings.host, next.host) &&
+            !strcmp(settings.token, next.token) && settings.port == next.port) return;
+        next.revision = settings.revision + 1;
+        settings = next;
+        state->context = {};
 #if HAS_HA_ASSIST_SATELLITE
-    state->satellite_context = {};
+        state->satellite_context = {};
+        if (pending) {
+            cancelled_announcement = state->pending_announcement_id;
+            state->pending_announcement_id = 0;
+        }
 #endif
-    if (pending) pending = occupied = false;
-    set_phase_locked(Phase::Idle, "", now);
+        if (pending) { pending = false; occupied = running; }
+        set_phase_locked(Phase::Idle, "", now);
+    }
+#if HAS_HA_ASSIST_SATELLITE
+    if (cancelled_announcement) ha_satellite_complete_announcement(cancelled_announcement, false);
+#else
+    (void)cancelled_announcement;
+#endif
 }
 
 void ha_assist_init(const char* url, const char* token) {
@@ -1123,6 +1234,7 @@ bool ha_assist_start(HaAssistOptions options) {
     if (!++next_session) ++next_session;
     snapshot.session = next_session;
     snapshot.options = options;
+    snapshot.source = HaAssistSource::Conversation;
     if (busy) {
         set_phase_locked(Phase::Error, "Device busy. Try again after the update or restart.", now);
         return false;
@@ -1134,13 +1246,57 @@ bool ha_assist_start(HaAssistOptions options) {
     return true;
 }
 
+#if HAS_HA_ASSIST_SATELLITE
+bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id) {
+    if (!request_id || !ready.load(std::memory_order_acquire) || !satellite_mode() ||
+        ota_activity_is_busy() || WiFi.status() != WL_CONNECTED) return false;
+    const uint32_t epoch = ota_activity_epoch();
+    const uint32_t now = millis();
+    Lock lock;
+    if (state->settings.error ||
+        (request.text[0] && !request.media_id[0]) ||
+        (request.media_id[0] && !satellite_media_path(request.media_id, state->settings.host, state->settings.port)) ||
+        (request.preannounce_media_id[0] &&
+         !satellite_media_path(request.preannounce_media_id, state->settings.host, state->settings.port)) ||
+        (!request.media_id[0] && !request.preannounce_media_id[0] && !request.start_conversation))
+        return false;
+    state->pending_announcement = request;
+    state->pending_announcement_id = request_id;
+    if (!++next_session) ++next_session;
+    state->snapshot.session = next_session;
+    state->snapshot.options = {};
+    queued_at = now;
+    queued_epoch = epoch;
+    pending = occupied = true;
+    set_phase_locked(Phase::Preparing, "", now);
+    state->snapshot.source = HaAssistSource::Announcement;
+    strlcpy(state->snapshot.response, request.text, sizeof(state->snapshot.response));
+    return true;
+}
+#endif
+
 void ha_assist_cancel() {
     if (!ready.load(std::memory_order_acquire)) return;
     const uint32_t now = millis();
-    Lock lock;
-    if (!ha_assist_active(state->snapshot.phase)) return;
-    if (pending) pending = occupied = false;
-    set_phase_locked(Phase::Idle, "", now);
+    uint32_t cancelled_announcement = 0;
+    {
+        Lock lock;
+        if (!ha_assist_active(state->snapshot.phase)) return;
+        if (pending) {
+            pending = false;
+            occupied = running;
+#if HAS_HA_ASSIST_SATELLITE
+            cancelled_announcement = state->pending_announcement_id;
+            state->pending_announcement_id = 0;
+#endif
+        }
+        set_phase_locked(Phase::Idle, "", now);
+    }
+#if HAS_HA_ASSIST_SATELLITE
+    if (cancelled_announcement) ha_satellite_complete_announcement(cancelled_announcement, false);
+#else
+    (void)cancelled_announcement;
+#endif
 }
 
 bool ha_assist_is_active() {
@@ -1183,9 +1339,21 @@ void ha_assist_service_loop() {
     if (!task && !rtos_create_task_psram_stack(worker, "ha_assist", 8192, nullptr, 1, &task, &task_storage)) {
         LOGE(TAG, "Could not start Assist worker");
         const uint32_t now = millis();
-        Lock lock;
-        if (pending) set_phase_locked(Phase::Error, "Could not start HA Assist.", now);
-        pending = occupied = false;
+        uint32_t failed_announcement = 0;
+        {
+            Lock lock;
+            if (pending) set_phase_locked(Phase::Error, "Could not start HA Assist.", now);
+#if HAS_HA_ASSIST_SATELLITE
+            failed_announcement = state->pending_announcement_id;
+            state->pending_announcement_id = 0;
+#endif
+            pending = occupied = false;
+        }
+#if HAS_HA_ASSIST_SATELLITE
+        if (failed_announcement) ha_satellite_complete_announcement(failed_announcement, false);
+#else
+        (void)failed_announcement;
+#endif
         return;
     }
     xTaskNotifyGive(task);

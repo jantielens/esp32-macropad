@@ -78,6 +78,7 @@
 #if HAS_HA_ASSIST_SATELLITE
 #define KEY_HA_ASSIST_MODE "ha_asst_mode"
 #define KEY_HA_SAT_KEY     "ha_sat_key"
+#define KEY_HA_SAT_START   "ha_sat_start"
 #endif
 #define KEY_OPERATING_MODE "op_mode"
 #define KEY_DC_WAKE        "dc_wake_s"
@@ -411,6 +412,7 @@ bool config_manager_load(DeviceConfig *config) {
 		config->ha_assist_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
 		memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
 		config->ha_satellite_key_set = false;
+		config->ha_satellite_allow_start_conversation = true;
 #endif
 #if HAS_EXTERNAL_DATA
 		config->external_data = {};
@@ -601,6 +603,7 @@ bool config_manager_load(DeviceConfig *config) {
 				preferences.getBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
 						CONFIG_HA_SATELLITE_KEY_LEN;
 		if (!config->ha_satellite_key_set) memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
+		config->ha_satellite_allow_start_conversation = preferences.getBool(KEY_HA_SAT_START, true);
 #endif
 
 		// Load power settings
@@ -940,6 +943,7 @@ static bool save_config_locked(const DeviceConfig *config) {
 		writes_ok = save_String(KEY_HA_TOKEN, config->ha_token) && writes_ok;
 #if HAS_HA_ASSIST_SATELLITE
 		writes_ok = save_UChar(KEY_HA_ASSIST_MODE, config->ha_assist_transport) && writes_ok;
+		writes_ok = save_Bool(KEY_HA_SAT_START, config->ha_satellite_allow_start_conversation) && writes_ok;
 		if (config->ha_satellite_key_set)
 				writes_ok = preferences.putBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
 						CONFIG_HA_SATELLITE_KEY_LEN && writes_ok;

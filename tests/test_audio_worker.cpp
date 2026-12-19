@@ -317,6 +317,54 @@ static void test_stream_mp3() {
     }
     reset();
     mp3_events.clear();
+    assert(submit_reply(100));
+    std::vector<uint8_t> master_volumes;
+    output.on_write = [&] {
+        master_volumes.push_back(output.volume);
+        if (output.writes == 1) audio_set_volume(0);
+        if (output.writes == 2) audio_set_volume(35);
+    };
+    run_worker();
+    assert((master_volumes == std::vector<uint8_t>{70, 0, 35}));
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:1000", 0, false, owner_guard, owner_generation));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100));
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:20", 0, true, owner_guard, owner_generation, true));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100));
+        if (output.writes == 4) audio_stop();
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+    assert(output.writes == 4 && live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100));
+    output.on_write = [&] {
+        if (output.writes == 1) {
+            ++owner_generation;
+            assert(submit_reply(100));
+        }
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Failed,
+                                                      AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+    reset();
+    mp3_events.clear();
     // A reply shorter than the timing resolution still completes successfully.
     timing_stalled = true;
     assert(submit_reply(70));

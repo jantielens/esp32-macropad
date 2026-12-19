@@ -15,6 +15,7 @@ void ha_satellite_init(const DeviceConfig& config);
 void ha_satellite_start();
 // True when Satellite is this boot's Assist transport, even if it is unavailable.
 bool ha_satellite_selected();
+bool ha_satellite_allows_start_conversation();
 // Why Satellite runs cannot start, or nullptr when HA is connected and subscribed.
 const char* ha_satellite_unavailable_reason();
 // Adds the _esphomelib._tcp record after MDNS.begin() when Satellite mode can accept HA.
@@ -30,5 +31,7 @@ bool ha_satellite_end_audio();
 void ha_satellite_run_end(bool abort);
 // Tells HA the reply finished so its satellite entity returns to idle.
 void ha_satellite_announce_finished(bool success);
+bool ha_satellite_complete_announcement(uint32_t request, bool success);
+bool ha_satellite_announcement_current(uint32_t request);
 void ha_satellite_set_playing(bool playing);
 #endif

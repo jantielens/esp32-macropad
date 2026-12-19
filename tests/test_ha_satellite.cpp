@@ -79,6 +79,73 @@ TEST(HaSatelliteProto, EncodersReportOverflow) {
     EXPECT_EQ(size, 2u); // Only end=true.
 }
 
+TEST(HaSatelliteProto, DecodesAnnouncementAndOptionalFields) {
+    uint8_t payload[128];
+    proto::Writer writer(payload, sizeof(payload));
+    writer.string(1, "/speech.mp3");
+    writer.string(2, "Hello");
+    writer.string(3, "/chime.mp3");
+    writer.boolean(4, true);
+    proto::Announcement request;
+    ASSERT_TRUE(proto::decode_announcement(payload, writer.size(), request));
+    EXPECT_STREQ(request.media_id, "/speech.mp3");
+    EXPECT_STREQ(request.text, "Hello");
+    EXPECT_STREQ(request.preannounce_media_id, "/chime.mp3");
+    EXPECT_TRUE(request.start_conversation);
+    ASSERT_TRUE(proto::decode_announcement(payload, 0, request));
+    EXPECT_FALSE(request.start_conversation);
+    EXPECT_STREQ(request.media_id, "");
+}
+
+TEST(HaSatelliteProto, AdvertisesOnlyAllowedStartConversation) {
+    const proto::DeviceInfo info{"test", "Test", "00:00:00:00:00:00", "1", "now", "board", "maker"};
+    for (bool allowed : {false, true}) {
+        uint8_t payload[256];
+        size_t size = 0;
+        ASSERT_TRUE(proto::encode_device_info(payload, sizeof(payload), size, info, allowed));
+        proto::Reader reader(payload, size);
+        proto::Field field;
+        uint32_t flags = 0;
+        while (reader.next(field)) if (field.number == 17) flags = static_cast<uint32_t>(field.value);
+        EXPECT_FALSE(reader.error());
+        EXPECT_NE(flags & proto::voice_feature_announce, 0u);
+        EXPECT_EQ((flags & proto::voice_feature_start_conversation) != 0, allowed);
+    }
+}
+
+TEST(HaSatelliteProto, EncodesAnnouncementCompletion) {
+    uint8_t payload[8];
+    size_t size = 0;
+    ASSERT_TRUE(proto::encode_announce_finished(payload, sizeof(payload), size, false));
+    EXPECT_EQ(size, 0u);
+    ASSERT_TRUE(proto::encode_announce_finished(payload, sizeof(payload), size, true));
+    proto::Reader reader(payload, size);
+    proto::Field field;
+    ASSERT_TRUE(reader.next(field));
+    EXPECT_EQ(field.number, 1u);
+    EXPECT_EQ(field.value, 1u);
+}
+
+TEST(HaSatelliteProto, RejectsInvalidAnnouncementWithoutChangingOutput) {
+    proto::Announcement request;
+    strcpy(request.text, "unchanged");
+    const uint8_t truncated[] = {0x0a, 0x03, 'a'};
+    EXPECT_FALSE(proto::decode_announcement(truncated, sizeof(truncated), request));
+    const uint8_t embedded_nul[] = {0x12, 0x03, 'a', 0, 'b'};
+    EXPECT_FALSE(proto::decode_announcement(embedded_nul, sizeof(embedded_nul), request));
+    const uint8_t wrong_type[] = {0x22, 0x00};
+    EXPECT_FALSE(proto::decode_announcement(wrong_type, sizeof(wrong_type), request));
+    const uint8_t truncated_varint[] = {0x20, 0x80};
+    EXPECT_FALSE(proto::decode_announcement(truncated_varint, sizeof(truncated_varint), request));
+    std::vector<uint8_t> payload(1100);
+    proto::Writer writer(payload.data(), payload.size());
+    std::string too_long(1025, 'x');
+    writer.string(2, too_long.c_str());
+    ASSERT_TRUE(writer.ok());
+    EXPECT_FALSE(proto::decode_announcement(payload.data(), writer.size(), request));
+    EXPECT_STREQ(request.text, "unchanged");
+}
+
 TEST(HaSatelliteProto, DecodesOnlyCanonical32ByteKeys) {
     uint8_t key[32] = {};
     ASSERT_TRUE(proto::decode_key("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", key));

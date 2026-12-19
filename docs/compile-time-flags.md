@@ -1261,6 +1261,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/ha_assist.cpp
+  - src/app/ha_assist.h
   - src/app/ha_assist_pipeline.cpp
   - src/app/ha_assist_pipeline.h
   - src/app/ha_satellite.cpp

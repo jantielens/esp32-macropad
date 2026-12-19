@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Support Home Assistant satellite announcements and start-conversation
+  prompts, with a reboot-latched permission to disable remote microphone
+  starts and an `[assist:source]` binding.
 * Add a prototype Home Assistant satellite mode for Assist on the ESP32-P4 LCD
   4B SD board. Home Assistant adds the device through the encrypted ESPHome
   integration and selects its pipeline; spoken replies stream while they

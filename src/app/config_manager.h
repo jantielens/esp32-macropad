@@ -149,6 +149,7 @@ struct DeviceConfig {
 		uint8_t ha_assist_transport;                                 // CONFIG_HA_ASSIST_TRANSPORT_*; applied at boot
 		uint8_t ha_satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];       // ESPHome API encryption key; never exported
 		bool ha_satellite_key_set;
+		bool ha_satellite_allow_start_conversation;                   // Applied at boot
 #endif
 
 		// Operating mode (user-selectable transport / wake behaviour)

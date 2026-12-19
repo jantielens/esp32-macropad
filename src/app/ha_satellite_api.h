@@ -47,6 +47,8 @@ public:
     virtual void on_voice_subscription(bool subscribed, bool api_audio) = 0;
     virtual void on_voice_response(bool error) = 0;
     virtual void on_voice_event(const uint8_t* payload, size_t size) = 0;
+    virtual void on_announcement(const uint8_t* payload, size_t size) = 0;
+    virtual bool allow_start_conversation() const = 0;
     virtual uint32_t media_player_state() = 0;
     virtual float media_player_volume() = 0;
 };

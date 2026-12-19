@@ -211,4 +211,16 @@ TEST(HaAssistPipeline, TtsUrlUsesOnlyASafePathAndMimeIsMp3) {
     EXPECT_FALSE(mp3_mime("audio/wav"));
     EXPECT_FALSE(mp3_mime("audio/mpegurl"));
 }
+
+TEST(HaAssistPipeline, AcceptsBinaryMimeOnlyForSatelliteMp3Proxy) {
+    const char* proxy = "/api/esphome/ffmpeg_proxy/device/clip.mp3";
+    EXPECT_TRUE(mp3_http_mime("application/octet-stream", proxy, true));
+    EXPECT_TRUE(mp3_http_mime("Application/Octet-Stream; charset=binary",
+                              "/api/esphome/ffmpeg_proxy/device/clip.mp3?token=x", true));
+    EXPECT_FALSE(mp3_http_mime("application/octet-stream", proxy, false));
+    EXPECT_FALSE(mp3_http_mime("application/octet-stream", "/api/tts_proxy/clip.mp3", true));
+    EXPECT_FALSE(mp3_http_mime("application/octet-stream", "/api/esphome/ffmpeg_proxy/device/clip.wav", true));
+    EXPECT_FALSE(mp3_http_mime("audio/wav", proxy, true));
+    EXPECT_TRUE(mp3_http_mime("audio/mpeg", "/api/tts_proxy/clip", false));
+}
 } // namespace

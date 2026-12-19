@@ -14,7 +14,7 @@
 
 namespace {
 
-const char* const kKeys[] = {"phase", "active", "speaking", "transcript", "reply", "message"};
+const char* const kKeys[] = {"phase", "source", "active", "speaking", "transcript", "reply", "message"};
 constexpr uint8_t kKeyCount = sizeof(kKeys) / sizeof(kKeys[0]);
 
 uint8_t key_count() { return kKeyCount; }
@@ -68,6 +68,9 @@ BindingResolverStatus resolve(const char* params, char* out, size_t out_len) {
     const HaAssistSnapshot& state = ha_assist_display_state();
     if (!strcmp(params, "phase")) {
         strlcpy(out, phase_name(state.phase), out_len);
+    } else if (!strcmp(params, "source")) {
+        if (state.source == HaAssistSource::None) return BINDING_RESOLVER_UNAVAILABLE;
+        strlcpy(out, state.source == HaAssistSource::Announcement ? "announcement" : "conversation", out_len);
     } else if (!strcmp(params, "active")) {
         strlcpy(out, ha_assist_active(state.phase) ? "true" : "false", out_len);
     } else if (!strcmp(params, "speaking")) {
@@ -102,6 +105,7 @@ const BindingParamDoc kParams[] = {{"key", "Assist state key, see below."}};
 
 const BindingKeyDoc kKeyDocs[] = {
     {"phase", "idle, connecting, listening, thinking, answering, reply, or error", "State"},
+    {"source", "conversation or announcement; unavailable when idle", "State"},
     {"active", "true while a conversation runs, from connecting through answering", "State"},
     {"speaking", "true while the spoken reply plays", "State"},
     {"transcript", "What Assist heard; empty when idle", "Text"},
@@ -123,6 +127,7 @@ const BindingSchemeDoc kAssistDoc = {
 
 const BindingAuthoringKey kAuthoringKeys[] = {
     binding_authoring_text("phase", "listening"),
+    binding_authoring_text("source", "conversation"),
     binding_authoring_text("active", "true"),
     binding_authoring_text("speaking", "false"),
     binding_authoring_text("transcript", "Turn on the kitchen lights"),

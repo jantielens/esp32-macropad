@@ -284,6 +284,8 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["ha_assist_transport_active"] = ha_satellite_selected() ? "satellite" : "direct";
 				(*doc)["ha_satellite_key"] = "";
 				(*doc)["ha_satellite_key_set"] = current_config->ha_satellite_key_set;
+				(*doc)["ha_satellite_allow_start_conversation"] = current_config->ha_satellite_allow_start_conversation;
+				(*doc)["ha_satellite_allow_start_conversation_active"] = ha_satellite_allows_start_conversation();
 				if (ha_satellite_selected()) {
 						const char* reason = ha_satellite_unavailable_reason();
 						(*doc)["ha_satellite_status"] = reason ? reason : "Connected to Home Assistant.";
@@ -533,8 +535,14 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		uint8_t satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
 		memcpy(satellite_key, current_config->ha_satellite_key, sizeof(satellite_key));
 		bool satellite_key_set = current_config->ha_satellite_key_set;
+		bool satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
 		{
 				const char* satellite_error = nullptr;
+				if (doc.containsKey("ha_satellite_allow_start_conversation")) {
+						if (!doc["ha_satellite_allow_start_conversation"].is<bool>())
+								satellite_error = "ha_satellite_allow_start_conversation must be a boolean";
+						else satellite_allow_start = doc["ha_satellite_allow_start_conversation"].as<bool>();
+				}
 				if (doc.containsKey("ha_assist_transport")) {
 						const char* mode = doc["ha_assist_transport"] | "";
 						if (!strcmp(mode, "direct")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
@@ -1322,9 +1330,11 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		uint8_t previous_satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
 		memcpy(previous_satellite_key, current_config->ha_satellite_key, sizeof(previous_satellite_key));
 		const bool previous_satellite_key_set = current_config->ha_satellite_key_set;
+		const bool previous_satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
 		current_config->ha_assist_transport = satellite_transport;
 		memcpy(current_config->ha_satellite_key, satellite_key, sizeof(satellite_key));
 		current_config->ha_satellite_key_set = satellite_key_set;
+		current_config->ha_satellite_allow_start_conversation = satellite_allow_start;
 #endif
 #if HAS_EXTERNAL_DATA
 		if (config_manager_save(current_config, external_candidate.get())) {
@@ -1388,6 +1398,7 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				current_config->ha_assist_transport = previous_satellite_transport;
 				memcpy(current_config->ha_satellite_key, previous_satellite_key, sizeof(previous_satellite_key));
 				current_config->ha_satellite_key_set = previous_satellite_key_set;
+				current_config->ha_satellite_allow_start_conversation = previous_satellite_allow_start;
 #endif
 #if HAS_AUDIO_INPUT
 				current_config->microphone_gain_db = previous_mic_gain;
