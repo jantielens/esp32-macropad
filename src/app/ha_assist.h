@@ -3,6 +3,7 @@
 #include "board_config.h"
 
 #if HAS_HA_ASSIST
+#include <stddef.h>
 #include <stdint.h>
 
 enum class HaAssistPhase : uint8_t {
@@ -11,11 +12,13 @@ enum class HaAssistPhase : uint8_t {
 
 constexpr uint16_t HA_ASSIST_DEFAULT_VOLUME = 100;
 constexpr uint16_t HA_ASSIST_MAX_VOLUME = 500;
+constexpr size_t HA_ASSIST_PIPELINE_ID_MAX = 255;
 
 struct HaAssistOptions {
     uint16_t listen_volume = HA_ASSIST_DEFAULT_VOLUME;
     uint16_t thinking_volume = HA_ASSIST_DEFAULT_VOLUME;
     uint16_t reply_volume = HA_ASSIST_DEFAULT_VOLUME;
+    char pipeline_id[HA_ASSIST_PIPELINE_ID_MAX + 1]{};
 };
 
 struct HaAssistSnapshot {

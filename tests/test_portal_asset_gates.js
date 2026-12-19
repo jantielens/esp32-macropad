@@ -91,7 +91,7 @@ try {
 
     const controls = new Map();
     const assistLabels = ['idle', 'connecting', 'listening', 'thinking', 'answering', 'reply', 'error'];
-    for (const id of ['listen-volume', 'thinking-volume', 'reply-volume', 'reply-volume-help', 'font-size', 'icon-size', 'header-layout',
+    for (const id of ['pipeline-id', 'listen-volume', 'thinking-volume', 'reply-volume', 'reply-volume-help', 'font-size', 'icon-size', 'header-layout',
                       ...assistLabels.map(name => 'label-' + name)])
         controls.set('pad-edit-ha-assist-' + id, {id: 'pad-edit-ha-assist-' + id, checked: false, value: '', disabled: false});
     const lcd4bInfo = {has_audio: true, has_sound_player: true, widget_catalog: [{type: 'ha_assist'}]};
@@ -114,14 +114,21 @@ try {
     for (const name of ['listen', 'thinking', 'reply'])
         assert.equal(controls.get('pad-edit-ha-assist-' + name + '-volume').value, '100');
     assert.equal(controls.get('pad-edit-ha-assist-header-layout').value, 'top');
+    assert.equal(controls.get('pad-edit-ha-assist-pipeline-id').value, '');
     vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist",
             widget_ha_assist_listen_volume: 0, widget_ha_assist_thinking_volume: 140, widget_ha_assist_reply_volume: 500,
-            widget_ha_assist_font_size: 24, widget_ha_assist_header_layout: "left", widget_ha_assist_label_idle: "Ask me"});
+            widget_ha_assist_pipeline_id: "pipeline-1", widget_ha_assist_font_size: 24,
+            widget_ha_assist_header_layout: "left", widget_ha_assist_label_idle: "Ask me"});
         var styledAssist = {};
         padWidgetEditorBuild(styledAssist, padWidgetEditor("ha_assist"));`, editorContext);
     assert.equal(editorContext.styledAssist.widget_ha_assist_listen_volume, 0);
     assert.equal(editorContext.styledAssist.widget_ha_assist_thinking_volume, 140);
     assert.equal(editorContext.styledAssist.widget_ha_assist_reply_volume, 500);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_pipeline_id, 'pipeline-1');
+    controls.get('pad-edit-ha-assist-pipeline-id').value = 'é'.repeat(128);
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-pipeline-id');
+    controls.get('pad-edit-ha-assist-pipeline-id').value = 'pipeline-1';
     for (const name of ['listen', 'thinking', 'reply']) {
         const id = 'pad-edit-ha-assist-' + name + '-volume';
         for (const value of ['-1', '501', '65536', '0.5', 'not a number']) {

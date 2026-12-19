@@ -214,7 +214,8 @@ private:
             auth_sent_ = true;
         } else if (send == Send::Run && auth_sent_ && !run_sent_) {
             build_request(doc, session_.run.view.session, session_.run.speak, session_.format.sample_rate,
-                          session_.conversation[0] ? session_.conversation : nullptr);
+                          session_.conversation[0] ? session_.conversation : nullptr,
+                          session_.run.view.options.pipeline_id);
             run_sent_ = true;
         } else {
             session_.run.error = "Unexpected Home Assistant authentication response.";
@@ -744,7 +745,8 @@ void worker(void*) {
                 session->settings = state->settings;
                 session->epoch = queued_epoch;
                 session->queued_at = queued_at;
-                if (const char* prior = state->context.recent(now)) strcpy(session->conversation, prior);
+                if (const char* prior = state->context.recent(now, session->run.view.options.pipeline_id))
+                    strcpy(session->conversation, prior);
             }
         }
         if (admitted) {

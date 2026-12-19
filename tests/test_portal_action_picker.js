@@ -159,6 +159,13 @@ for (const action of [
     context.actionEditorLoad('mixed-host', action);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('mixed-host'))), action);
 }
+for (const op of ['ha_assist.start', 'ha_assist.toggle']) {
+    for (const pipeline_id of ['', 'pipeline-1']) {
+        const action = { op, args: { listen_volume: 100, thinking_volume: 100, reply_volume: 100, pipeline_id } };
+        context.actionEditorLoad('mixed-host', action);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('mixed-host'))), action);
+    }
+}
 context.actionEditorLoad('mixed-host', { op: 'unknown.operation', args: { value: 'preserve' } });
 assert.throws(() => context.actionEditorBuild('mixed-host'), /unavailable/);
 const restoredSelect = document.getElementById('restored-type');

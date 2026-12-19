@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Select a Home Assistant Assist pipeline by ID for each Voice Assistant widget
+  and start or toggle action. An empty ID uses the preferred pipeline; widgets
+  display conversations started with a matching ID.
 * Add `jc4880p443-v3` and SD-primary `jc4880p443-v3-sd` targets for Guition
   JC4880P443C_I_W boards with ESP32-P4 production silicon. The existing
   `jc4880p433` targets remain for pre-v3 hardware.
@@ -41,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Replace Home Assistant Voice Assistant cue and reply toggles with independent
   volumes from 0-500% of master, each defaulting to 100%. Final output is capped
   at 100%; zero disables an item. Supported devices now speak replies by default.
-  Split the widget editor into sibling Volume, Appearance, and Labels groups.
+  Split the widget editor into sibling Pipeline, Volume, Appearance, and Labels groups.
 * Redesign the Home Assistant Voice Assistant widget with outlined request and
   filled answer bubbles, roomier padding, responsive minimum sizes, and centered
   pending-text placeholders. Replace automatic icon positioning with

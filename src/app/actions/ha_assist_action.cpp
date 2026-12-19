@@ -16,6 +16,9 @@ const ActionArgumentDef kHaAssistArguments[] = {
     {"reply_volume", "Replies volume (%)", ACTION_ARGUMENT_INTEGER, 0, HA_ASSIST_MAX_VOLUME, 0, false, nullptr, "number",
      nullptr, 0, false, nullptr, nullptr, 0, nullptr, HA_ASSIST_DEFAULT_VOLUME, true, "Off",
      "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", true},
+    {"pipeline_id", "Pipeline ID", ACTION_ARGUMENT_STRING, 0, 0, HA_ASSIST_PIPELINE_ID_MAX, false, nullptr, "text",
+     nullptr, 0, true, nullptr, nullptr, 0, "", 0, false, nullptr,
+     "Home Assistant Assist pipeline ID, not its name. Leave empty to use the preferred pipeline.", true},
 };
 constexpr uint8_t kHaAssistArgumentCount = sizeof(kHaAssistArguments) / sizeof(kHaAssistArguments[0]);
 
@@ -25,6 +28,7 @@ HaAssistOptions options_from(const ActionResolvedArgument* arguments) {
     options.listen_volume = static_cast<uint16_t>(arguments[0].integer);
     options.thinking_volume = static_cast<uint16_t>(arguments[1].integer);
     options.reply_volume = static_cast<uint16_t>(arguments[2].integer);
+    strlcpy(options.pipeline_id, arguments[3].text, sizeof(options.pipeline_id));
     return options;
 }
 #endif

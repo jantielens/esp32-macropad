@@ -38,13 +38,17 @@ const char* stage_error(const char* code) {
     if (!strcmp(code, "timeout")) return "Home Assistant Assist timed out.";
     if (!strcmp(code, "stt-no-text-recognized")) return "No speech recognized. Try speaking again.";
     if (!strcmp(code, "stt-provider-unsupported-metadata")) return "The Assist speech provider rejected the microphone format.";
-    if (!strncmp(code, "stt-", 4)) return "Speech recognition failed. Check the preferred Assist pipeline.";
-    if (!strncmp(code, "intent-", 7)) return "Conversation failed. Check the preferred Assist pipeline.";
-    return "Home Assistant Assist failed. Check the preferred pipeline.";
+    if (!strncmp(code, "stt-", 4)) return "Speech recognition failed. Check the Assist pipeline.";
+    if (!strncmp(code, "intent-", 7)) return "Conversation failed. Check the Assist pipeline.";
+    return "Home Assistant Assist failed. Check the Assist pipeline.";
 }
 } // namespace
 
-const char* Context::recent(uint32_t now) const {
+const char* Context::recent(uint32_t now, const char* pipeline) {
+    if (strcmp(pipeline_id, pipeline)) {
+        id[0] = '\0';
+        copy_field(pipeline_id, pipeline);
+    }
     return id[0] && now - last_success < context_timeout ? id : nullptr;
 }
 
@@ -70,7 +74,7 @@ Send Run::receive(JsonObjectConst message, uint32_t now) {
         return Send::Nothing;
     if (!strcmp(type, "result")) {
         acknowledged = message["success"].is<bool>() && message["success"].as<bool>();
-        if (!acknowledged) error = "Home Assistant rejected the run. Check the preferred Assist pipeline.";
+        if (!acknowledged) error = "Home Assistant rejected the run. Check the Assist pipeline ID and settings.";
         return Send::Nothing;
     }
     if (strcmp(type, "event")) return Send::Nothing;
@@ -139,7 +143,8 @@ bool Run::finished(uint32_t now) const {
     return error || speech_warning || (ended && now - end_time >= end_settle);
 }
 
-void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_rate, const char* conversation_id) {
+void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_rate,
+                   const char* conversation_id, const char* pipeline_id) {
     doc["type"] = "assist_pipeline/run";
     doc["id"] = id;
     doc["start_stage"] = "stt";
@@ -147,6 +152,7 @@ void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_r
     doc["input"]["sample_rate"] = sample_rate;
     doc["timeout"] = session_timeout / 1000;
     if (conversation_id) doc["conversation_id"] = conversation_id;
+    if (pipeline_id[0]) doc["pipeline"] = pipeline_id;
 }
 
 void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels,

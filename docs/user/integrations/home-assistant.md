@@ -170,6 +170,19 @@ pad without ending the conversation. The widget keeps the result for 20 seconds.
 Assist widgets share one conversation, with context for up to five minutes
 after the last successful turn.
 
+To use a specific assistant, enter its **Pipeline ID** in the widget settings.
+Enter the ID, not the assistant's name. Leave it empty to use Home Assistant's
+preferred pipeline. Home Assistant's
+[Assist pipeline WebSocket API](https://contributors.home-assistant.io/core/internals/assist-pipelines/)
+can list pipeline names and IDs using `assist_pipeline/pipeline/list`.
+
+Widgets show the shared conversation only when their Pipeline ID matches the ID
+that started it. An empty ID matches another empty ID, even if an explicit ID
+selects the same preferred pipeline. Switching IDs clears conversation context.
+Changing Home Assistant's preferred pipeline while the ID remains empty does
+not clear context. Tapping any Assist widget during a conversation cancels it,
+even if that widget is idle because its Pipeline ID does not match.
+
 ### Customize an Assist control
 
 The Home Assistant Voice Assistant widget is the ready-made tap-to-talk control.
@@ -200,17 +213,20 @@ These are percentages of master volume, not absolute output volumes.
 `100` matches master; higher values can make an item louder, with final output
 capped at 100%. For example, master at 70% and replies at 140% gives 98% output.
 `0` disables the item; master mute applies to all three, including during playback.
+Start and toggle actions also accept an optional **Pipeline ID**, with the same
+empty default as the widget. This applies to actions started by the wake word
+as well. If no visible widget has the matching ID, use the Assist bindings to
+show the conversation.
 
-The stock widget has three sibling groups: **Home Assistant Voice Assistant
-Volume**, **Home Assistant Voice Assistant Appearance**, and **Home Assistant
-Voice Assistant Labels**. The Volume group has the same three volume settings.
+The stock widget has Pipeline, Volume, Appearance, and Labels groups.
+The Volume group has the same three volume settings.
 Replies volume is disabled when the firmware cannot play speech; text replies
 remain available.
 
 Volumes belong to whatever starts the conversation: the widget uses its own
 Volume settings, and a start or toggle action uses the volumes set on that
-action. A widget on screen only displays a conversation started elsewhere; it
-does not change that conversation's volumes. To get the same sound levels from
+action. A matching widget on screen displays a conversation started elsewhere
+without changing its volumes. To get the same sound levels from
 every starting point, set the same values on the widget and on each action.
 
 Under Appearance, **Text size (px)** accepts `0` to `512` and defaults to

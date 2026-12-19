@@ -14,9 +14,10 @@ constexpr uint32_t end_settle = 250;
 
 struct Context {
     char id[128]{};
+    char pipeline_id[HA_ASSIST_PIPELINE_ID_MAX + 1]{};
     uint32_t last_success = 0;
 
-    const char* recent(uint32_t now) const;
+    const char* recent(uint32_t now, const char* pipeline);
     void remember(const char* conversation_id, uint32_t now);
 };
 
@@ -43,7 +44,7 @@ struct Run {
 };
 
 void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_rate,
-                   const char* conversation_id);
+                   const char* conversation_id, const char* pipeline_id);
 void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels,
                uint8_t stereo_channel);
 

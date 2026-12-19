@@ -12,6 +12,7 @@
         type: 'ha_assist',
         available: info => !!(info && info.widget_catalog && info.widget_catalog.some(widget => widget.type === 'ha_assist')),
         sections: [
+            { id: 'pad-edit-ha-assist-pipeline-section', tab: 'Content' },
             { id: 'pad-edit-ha-assist-volume-section', tab: 'Content' },
             { id: 'pad-edit-ha-assist-appearance-section', tab: 'Content' },
             { id: 'pad-edit-ha-assist-labels-section', tab: 'Content' }
@@ -25,6 +26,7 @@
                 : 'Speech playback unavailable on this board. Replies appear as text.';
         },
         fields: [
+            { id: prefix + 'pipeline-id', key: 'widget_ha_assist_pipeline_id', kind: 'text', default: '' },
             ...['listen', 'thinking', 'reply'].map(name => ({
                 id: prefix + name + '-volume', key: 'widget_ha_assist_' + name + '_volume', kind: 'number', default: 100
             })),
@@ -36,6 +38,9 @@
             }))
         ],
         build(button) {
+            const pipelineId = button.widget_ha_assist_pipeline_id || '';
+            if (new TextEncoder().encode(pipelineId).length > 255 || pipelineId.includes('\0'))
+                fail('pipeline-id', 'Pipeline ID can be at most 255 bytes');
             for (const name of ['listen', 'thinking', 'reply']) {
                 const volume = button['widget_ha_assist_' + name + '_volume'];
                 if (!Number.isInteger(volume) || volume < 0 || volume > 500)

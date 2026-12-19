@@ -123,14 +123,15 @@ TEST(HaAssistPipeline, NativePcmAndFiveMinuteConversationContext) {
     constexpr uint32_t success = UINT32_MAX - 10;
     context.remember("abc", success);
     JsonDocument doc;
-    build_request(doc, 1, false, 48000, context.recent(success + 299999));
+    build_request(doc, 1, false, 48000, context.recent(success + 299999, ""), "");
     EXPECT_EQ(doc["input"]["sample_rate"].as<int>(), 48000);
     EXPECT_STREQ(doc["start_stage"].as<const char*>(), "stt");
     EXPECT_STREQ(doc["end_stage"].as<const char*>(), "intent");
     EXPECT_EQ(doc["timeout"].as<int>(), 90);
     EXPECT_STREQ(doc["conversation_id"].as<const char*>(), "abc");
+    EXPECT_TRUE(doc["pipeline"].isNull());
     doc.clear();
-    build_request(doc, 2, true, 16000, context.recent(success + 300000));
+    build_request(doc, 2, true, 16000, context.recent(success + 300000, ""), "");
     EXPECT_EQ(doc["input"]["sample_rate"].as<int>(), 16000);
     EXPECT_STREQ(doc["end_stage"].as<const char*>(), "tts");
     EXPECT_TRUE(doc["conversation_id"].isNull());
@@ -145,6 +146,21 @@ TEST(HaAssistPipeline, NativePcmAndFiveMinuteConversationContext) {
     const uint8_t expected_left[]{0x7b, 0x00, 0xc8, 0x01};
     pack_mono(bytes, stereo, 2, 2, 0);
     EXPECT_EQ(memcmp(bytes, expected_left, sizeof(bytes)), 0);
+}
+
+TEST(HaAssistPipeline, SelectsPipelineAndClearsContextWhenItChanges) {
+    Context context;
+    EXPECT_EQ(context.recent(100, ""), nullptr);
+    context.remember("default-conversation", 100);
+    EXPECT_STREQ(context.recent(101, ""), "default-conversation");
+    EXPECT_EQ(context.recent(102, "pipeline-1"), nullptr);
+    context.remember("other-conversation", 102);
+    JsonDocument doc;
+    build_request(doc, 3, true, 16000, context.recent(103, "pipeline-1"), "pipeline-1");
+    EXPECT_STREQ(doc["pipeline"], "pipeline-1");
+    EXPECT_STREQ(doc["conversation_id"], "other-conversation");
+    EXPECT_EQ(context.recent(104, ""), nullptr);
+    EXPECT_EQ(context.recent(105, "pipeline-1"), nullptr);
 }
 
 TEST(HaAssistPipeline, TruncatesWithoutSplittingUtf8AndRejectsInterruptedEpoch) {
