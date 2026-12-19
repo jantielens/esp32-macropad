@@ -84,7 +84,6 @@ void audio_log_starvation(const AudioStarvationStats& stats);
 
 #if HAS_SOUND_PLAYER
 #include "music_catalog.h"
-#include "music_catalog_store.h"
 #include "music_command.h"
 
 // Play an MP3 sound file from LittleFS. Non-blocking (queued).
@@ -145,10 +144,6 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command,
 
 // Snapshot read-only Music state for bindings and management views.
 void audio_get_music_info(AudioMusicInfo* out);
-
-// Snapshot the Music catalog discovered by the audio worker.
-bool audio_get_music_catalog_snapshot(MusicCatalogSnapshot* out);
-bool audio_get_music_catalog_status(MusicCatalogStatus* out);
 
 // Read small catalog properties without copying its fixed-size path array.
 bool audio_get_music_catalog_count(uint8_t* out_count);

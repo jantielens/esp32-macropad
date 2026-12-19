@@ -15,12 +15,17 @@ Frame text.
 ## Upload a font
 
 1. Open **Display > Fonts and typography > Font library**.
-2. Choose a trusted static TrueType-outline `.ttf` file.
-3. Give it an ID of 1-31 lowercase letters, digits, `_`, or `-`, without `.ttf`.
-4. Select **Upload** and wait for the success result, not only transfer progress.
+2. Select **Upload** and choose a trusted static TrueType-outline `.ttf` file.
+3. Check the suggested ID, or enter 1-31 lowercase letters, digits, `_`, or `-`,
+   without `.ttf`.
+4. Select **Upload** in the dialog and wait for the success result, not only transfer progress.
 
 Variable fonts, font collections, CFF/OpenType, WOFF, and WOFF2 are unsupported.
-The catalog lists stored IDs and sizes. **Refresh** reloads the list.
+The shared file list shows stored filenames and sizes. **Refresh** reloads it;
+sorting and **Load more** cover the whole library, including font selections
+elsewhere in the portal. Existing IDs are rejected, not overwritten.
+See [shared file controls](../device/storage.md#browse-and-download) for
+downloads, progress, finalizing, and best-effort cancellation.
 There is no conversion service or font preview.
 
 > [!WARNING]

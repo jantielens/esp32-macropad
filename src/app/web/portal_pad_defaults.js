@@ -40,13 +40,10 @@ async function padLoadTypographyFonts() {
     // @portal-if HAS_TTF_FONTS
     if (PAD_TYPOGRAPHY_STATUS.ttf_supported) {
         try {
-            var response = await fetch('/api/fonts/list');
-            if (!response.ok) throw new Error('Font list unavailable');
-            var fonts = await response.json();
-            if (!Array.isArray(fonts)) throw new Error('Invalid font list');
+            var fonts = await portalFileManagerClient.listAll('fonts', '/fonts');
             fonts.forEach(function(font) {
-                select.add(new Option(font.name, font.name));
-                if (font.name === selected) available = true;
+                select.add(new Option(font.asset_id, font.asset_id));
+                if (font.asset_id === selected) available = true;
             });
         } catch (error) {
             console.error('Typography font list:', error);

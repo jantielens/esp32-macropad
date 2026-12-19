@@ -57,7 +57,7 @@ int main() {
 #if HEALTH_HISTORY_ENABLED
         "/api/health/history",
 #endif
-        "/api/health", "/api/reboot", "/api/reboot/ota", "/api/sleep", "/api/firmware/update/status", "/api/firmware/update",
+        "/api/health", "/api/files", "/api/reboot", "/api/reboot/ota", "/api/sleep", "/api/firmware/update/status", "/api/firmware/update",
 #if HAS_DISPLAY
         "/api/recipes/catalog", "/api/pad/button_sizes", "/api/pad/icon_context", "/api/pad/blocks",
         "/api/pad/resolve",
@@ -75,11 +75,8 @@ int main() {
 #if HAS_BLE_HID
         "/api/ble/pairing/start",
 #endif
-#if HAS_TTF_FONTS
-        "/api/fonts/list", "/api/fonts/upload", "/api/fonts",
-#endif
 #if HAS_SOUND_PLAYER
-        "/api/sounds/upload", "/api/sounds/list", "/api/sounds", "/api/sounds/play",
+        "/api/sounds/play",
 #endif
     };
     assert((std::vector<std::string>(std::begin(core_preflight_paths),

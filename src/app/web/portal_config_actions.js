@@ -1,4 +1,4 @@
-// portal_config_actions.js - Swipe actions, boot actions, timer config, sound management
+// portal_config_actions.js - Swipe actions, boot actions, timer config
 // Part of the ESP32 Macropad configuration portal.
 // Bundled into portal_config.js during minification.
 
@@ -52,105 +52,6 @@ async function loadSwipeActions() {
         console.error('Failed to load swipe actions:', err);
         showMessage('Could not load swipe actions: ' + err.message, 'error');
     }
-}
-
-// @portal-endif
-// @portal-if HAS_SOUND_PLAYER
-function soundEsc(s) {
-    var d = document.createElement('span');
-    d.textContent = s;
-    return d.innerHTML;
-}
-
-async function loadSoundList() {
-    const container = document.getElementById('sound-list');
-    if (!container) return;
-    try {
-        const resp = await fetch('/api/sounds/list');
-        if (!resp.ok) { container.innerHTML = '<small style="color:#86868b;">Could not load sounds.</small>'; return; }
-        const names = await resp.json();
-        if (!names.length) {
-            container.innerHTML = '<small style="color:#86868b;">No alert sounds uploaded yet.</small>';
-            return;
-        }
-        let html = '';
-        names.forEach(function(name) {
-            html += '<div class="list-group-item" style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;">';
-            html += '<code style="overflow-wrap:anywhere;">' + soundEsc(name) + '</code>';
-            html += '<button type="button" class="btn btn-secondary btn-sm" title="Play ' + soundEsc(name) + '" aria-label="Play ' + soundEsc(name) + '" onclick="playSound(\'' + soundEsc(name) + '\')"><span class="portal-icon" aria-hidden="true">play_arrow</span><span class="portal-icon-fallback">Play</span></button>';
-            html += '<button type="button" class="btn btn-outline-danger btn-sm" title="Delete ' + soundEsc(name) + '" aria-label="Delete ' + soundEsc(name) + '" onclick="deleteSound(\'' + soundEsc(name) + '\')"><span class="portal-icon" aria-hidden="true">delete</span><span class="portal-icon-fallback">Delete</span></button>';
-            html += '</div>';
-        });
-        container.innerHTML = html;
-    } catch (err) {
-        container.innerHTML = '<small style="color:#ff3b30;">Error loading sounds.</small>';
-    }
-}
-
-async function uploadSound() {
-    const nameInput = document.getElementById('sound-upload-name');
-    const fileInput = document.getElementById('sound-upload-file');
-    const statusEl = document.getElementById('sound-upload-status');
-    const name = (nameInput.value || '').trim();
-    if (!name || !/^[a-zA-Z0-9_-]+$/.test(name)) {
-        statusEl.innerHTML = '<span style="color:#ff3b30;">Invalid name (letters, digits, _ and - only).</span>';
-        return;
-    }
-    if (!fileInput.files || !fileInput.files.length) {
-        statusEl.innerHTML = '<span style="color:#ff3b30;">Select an MP3 file first.</span>';
-        return;
-    }
-    const file = fileInput.files[0];
-    if (file.size > 512 * 1024) {
-        statusEl.innerHTML = '<span style="color:#ff3b30;">File too large (max 512 KB).</span>';
-        return;
-    }
-    const btn = document.getElementById('sound-upload-btn');
-    btn.disabled = true;
-    statusEl.innerHTML = '<span style="color:#007aff;">Uploading…</span>';
-    try {
-        const resp = await fetch('/api/sounds/upload?name=' + encodeURIComponent(name), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': file.size },
-            body: file
-        });
-        if (resp.ok) {
-            statusEl.innerHTML = '<span style="color:#34c759;">Uploaded successfully.</span>';
-            nameInput.value = '';
-            fileInput.value = '';
-            loadSoundList();
-        } else {
-            const err = await resp.json().catch(function() { return {}; });
-            statusEl.innerHTML = '<span style="color:#ff3b30;">' + soundEsc(err.error || 'Upload failed') + '</span>';
-        }
-    } catch (err) {
-        statusEl.innerHTML = '<span style="color:#ff3b30;">Upload error: ' + soundEsc(err.message) + '</span>';
-    } finally {
-        btn.disabled = false;
-    }
-}
-
-function soundFileSelected(input) {
-    if (!input.files || !input.files.length) return;
-    var nameInput = document.getElementById('sound-upload-name');
-    if (nameInput && !nameInput.value) {
-        var raw = input.files[0].name.replace(/\.mp3$/i, '');
-        nameInput.value = raw.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').substring(0, 31);
-    }
-}
-
-async function playSound(name) {
-    try {
-        await fetch('/api/sounds/play?name=' + encodeURIComponent(name), { method: 'POST' });
-    } catch (err) { /* ignore */ }
-}
-
-async function deleteSound(name) {
-    if (!confirm('Delete sound "' + name + '"?')) return;
-    try {
-        const resp = await fetch('/api/sounds?name=' + encodeURIComponent(name), { method: 'DELETE' });
-        if (resp.ok) loadSoundList();
-    } catch (err) { /* ignore */ }
 }
 
 // @portal-endif

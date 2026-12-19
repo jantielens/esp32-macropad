@@ -14,6 +14,7 @@ import argparse
 import ast
 import base64
 import copy
+import functools
 import time
 import json
 import math
@@ -22,9 +23,10 @@ import re
 import struct
 import sys
 import subprocess
+import threading
 from _render_html_template import render
 from widget_manifest import expand_bundle
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -118,6 +120,9 @@ def remote_log_response_limit():
 
 
 LOG_RESPONSE_RECORDS = remote_log_response_limit()
+MOCK_FONT = (SCRIPT_DIR.parent / "tests/fixtures/DevanagariTest.ttf").read_bytes()
+MOCK_SNAPSHOT = (SCRIPT_DIR.parent / "docs/dev/photoframe-next-image/conformance/photoframe-next-image-v1"
+                 / "profiles/e1003-landscape/vectors/valid/baseline.jpg").read_bytes()
 
 
 def reset_pad_fixtures(server, scenario="normal"):
@@ -143,6 +148,24 @@ def reset_pad_fixtures(server, scenario="normal"):
         "/images/background.png": base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=")
     }
+    server.mock_image_library_config = {"directory": "/images", "interval_seconds": 10}
+    server.mock_file_data = {
+        "/config/device.json": b'{"name":"Mock device"}',
+        "/images/background.png": server.mock_images["/images/background.png"],
+    }
+    server.mock_directories = {"/", "/config", "/images", "/media", "/fonts", "/sounds",
+                               "/camera", "/camera/20261219"}
+    server.mock_file_lock = threading.Lock()
+    for index in range(105):
+        server.mock_file_data[f"/images/sample-{index:03}.png"] = server.mock_images["/images/background.png"]
+        server.mock_file_data[f"/fonts/sample-{index:03}.ttf"] = MOCK_FONT
+        server.mock_file_data[f"/sounds/Sample-{index:03}.mp3"] = b"ID3fixture"
+    server.mock_file_data["/sounds/chime.mp3"] = b"ID3fixture"
+    server.mock_file_data["/sounds/notification.mp3"] = b"ID3fixture"
+    server.mock_file_data["/media/example.mp3"] = b"ID3fixture"
+    server.mock_file_data["/camera/latest.jpg"] = MOCK_SNAPSHOT
+    server.mock_file_data["/camera/20261219/115015.jpg"] = MOCK_SNAPSHOT
+    server.mock_file_modified = {"/config/device.json": 1766100000}
     samples = b"\0\0" * (16000 * 3)
     wav = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(samples), b"WAVE",
                       b"fmt ", 16, 1, 1, 16000, 32000, 2, 16, b"data", len(samples)) + samples
@@ -245,10 +268,376 @@ CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
 }
+FILE_MANAGER_PAGE_SIZE = 100
 
 
 class PortalHandler(SimpleHTTPRequestHandler):
     """Route portal assets and emulate the device API locally."""
+
+    def _file_manager_descriptor(self, provider):
+        info = self._device_info()
+        specs = {
+            "storage": (True, "/", [], None, 190, None, None),
+            "music": (info.get("has_sound_player"), "/media", [".mp3"], None, 184, 32, "tracks"),
+            "images": (info.get("has_image_library"), "/images", [".jpg", ".jpeg", ".png"],
+                       4 * 1024 * 1024, 183, 128, "images"),
+            "fonts": (self._fonts_available(), "/fonts", [".ttf"], None, 31, None, None),
+            "sounds": (info.get("has_sound_player"), "/sounds", [".mp3"], 512 * 1024, 31, None, None),
+            "snapshots": (info.get("has_camera"), "/camera", [".jpg"], None, 191, None, None),
+        }
+        if provider not in specs or not specs[provider][0]:
+            return None
+        _, root, extensions, maximum, max_name, catalog_limit, catalog_label = specs[provider]
+        asset = provider in ("fonts", "sounds")
+        patterns = {
+            "storage": "Any filename except path separators, dot segments, and control bytes",
+            "music": "Any supported filename; path separators and dot segments are not allowed",
+            "images": "Letters, digits, spaces, dots, underscores, and hyphens",
+            "fonts": "^[a-z0-9_-]{1,31}$",
+            "sounds": "^[a-zA-Z0-9_-]{1,31}$",
+            "snapshots": "Existing camera snapshot names only",
+        }
+        descriptor = {
+            "id": provider, "root": root, "default_sort": "name",
+            "default_order": "desc" if provider == "snapshots" else "asc",
+            "page_size": FILE_MANAGER_PAGE_SIZE, "sorts": ["name", "modified"],
+            "naming": {"mode": "asset_id" if asset else "filename",
+                       "required_extension": extensions[0] if asset else None,
+                       "pattern": patterns[provider], "max_name_bytes": max_name},
+            "path_max_bytes": 191, "accepted_extensions": extensions,
+            "max_upload_bytes": maximum, "available_bytes": None,
+            "operations": {"upload": provider != "snapshots", "download": True, "delete_file": True,
+                           "browse_folders": provider in ("storage", "music", "images", "snapshots"),
+                           "create_folder": provider == "storage",
+                           "delete_folder": provider in ("storage", "snapshots"), "play": provider == "sounds"},
+            "runtime_catalog_limit": catalog_limit, "runtime_catalog_label": catalog_label,
+        }
+        if provider == "storage":
+            descriptor["warning"] = ("Raw Storage is unmanaged. Changes can break configuration, assets, "
+                                     "or indexed records; reboot may be needed.")
+        return descriptor
+
+    @staticmethod
+    def _file_manager_path_valid(descriptor, path, directory):
+        root = descriptor["root"]
+        if (not path.startswith("/") or len(path.encode("utf-8")) > 191 or "\\" in path or
+                any(ord(char) < 32 or ord(char) == 127 for char in path) or
+                (path != "/" and any(not part or part in (".", "..") for part in path.split("/")[1:])) or
+                not (root == "/" or path == root or path.startswith(root + "/"))):
+            return False
+        if path == root:
+            return directory
+        relative = path[len(root):].lstrip("/")
+        parts = relative.split("/")
+        provider = descriptor["id"]
+        if directory:
+            if not descriptor["operations"]["browse_folders"]:
+                return False
+            if provider == "images":
+                return len(parts) == 1
+            if provider == "snapshots":
+                return len(parts) == 1 and re.fullmatch(r"[0-9]{8}", parts[0]) is not None
+            return True
+        if provider == "storage":
+            return True
+        name = parts[-1]
+        if provider in ("fonts", "sounds"):
+            pattern = r"[a-z0-9_-]{1,31}\.ttf" if provider == "fonts" else r"[A-Za-z0-9_-]{1,31}\.mp3"
+            return len(parts) == 1 and re.fullmatch(pattern, name) is not None
+        if provider == "snapshots":
+            return (relative == "latest.jpg" or
+                    len(parts) == 2 and re.fullmatch(r"[0-9]{8}", parts[0]) is not None and
+                    re.fullmatch(r"[0-9]{6}\.jpg", name) is not None)
+        if provider == "images" and len(parts) > 2:
+            return False
+        return any(name.lower().endswith(ext) and len(name) > len(ext)
+                   for ext in descriptor["accepted_extensions"])
+
+    def _file_manager_entries(self, provider, query):
+        descriptor = self._file_manager_descriptor(provider)
+        if descriptor is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+            return
+        path = query.get("path", [descriptor["root"]])[0]
+        sort = query.get("sort", [descriptor["default_sort"]])[0]
+        order = query.get("order", [descriptor["default_order"]])[0]
+        if (not self._file_manager_path_valid(descriptor, path, True) or sort not in ("name", "modified") or
+                order not in ("asc", "desc")):
+            self._serve_json({"success": False, "message": "Invalid file listing request"}, 400)
+            return
+        root = descriptor["root"]
+        skipped = 0
+        if path not in self.server.mock_directories:
+            if provider != "storage" and path == root:
+                children = []
+            else:
+                self._serve_json({"success": False, "message": "Directory not found"}, 404)
+                return
+        else:
+            children = []
+            prefix = "/" if path == "/" else path + "/"
+            direct_paths = set()
+            for directory in self.server.mock_directories:
+                if directory.startswith(prefix) and directory != path:
+                    suffix = directory[len(prefix):]
+                    if suffix and "/" not in suffix:
+                        direct_paths.add(directory)
+            for filename in self.server.mock_file_data:
+                if filename.startswith(prefix):
+                    suffix = filename[len(prefix):]
+                    if suffix and "/" not in suffix:
+                        direct_paths.add(filename)
+            for child_path in direct_paths:
+                name = child_path.rsplit("/", 1)[-1]
+                is_directory = child_path in self.server.mock_directories
+                if provider != "storage" and (name.startswith(".upload-") or name.endswith(".tmp")):
+                    continue
+                if not is_directory and provider != "storage" and not any(
+                        name.lower().endswith(ext) and len(name) > len(ext)
+                        for ext in descriptor["accepted_extensions"]):
+                    continue
+                if not self._file_manager_path_valid(descriptor, child_path, is_directory):
+                    if not is_directory or descriptor["operations"]["browse_folders"]:
+                        skipped += 1
+                    continue
+                item = {
+                    "path": child_path, "name": name,
+                    "type": "directory" if is_directory else "file",
+                    "size_bytes": None if is_directory else len(self.server.mock_file_data[child_path]),
+                    "modified_at": self.server.mock_file_modified.get(child_path),
+                }
+                if provider in ("fonts", "sounds") and not is_directory:
+                    item["asset_id"] = name.rsplit(".", 1)[0]
+                children.append(item)
+
+        def compare(left, right):
+            def cmp(a, b):
+                return (a > b) - (a < b)
+            result = cmp(left["type"] != "directory", right["type"] != "directory")
+            if result:
+                return result
+            if sort == "modified":
+                a, b = left["modified_at"], right["modified_at"]
+                result = cmp(a is None, b is None)
+                if result:
+                    return result
+                if a is not None and b is not None and a != b:
+                    return cmp(a, b) * (-1 if order == "desc" else 1)
+            fold = lambda name: name.encode("utf-8").translate(bytes.maketrans(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ", b"abcdefghijklmnopqrstuvwxyz"))
+            result = cmp(fold(left["name"]), fold(right["name"]))
+            if result:
+                return result * (-1 if sort == "name" and order == "desc" else 1)
+            return cmp(left["path"].encode(), right["path"].encode())
+
+        children.sort(key=functools.cmp_to_key(compare))
+        total_entries = len(children)
+        total_files = sum(item["type"] == "file" for item in children)
+        cursor = query.get("cursor", [None])[0]
+        if cursor:
+            try:
+                decoded = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+                if (not isinstance(decoded, dict) or decoded.get("provider") != provider or
+                        decoded.get("path") != path or decoded.get("sort") != sort or
+                        decoded.get("order") != order or not isinstance(decoded.get("last"), dict)):
+                    raise ValueError()
+                last = decoded["last"]
+                if (set(last) != {"path", "name", "type", "modified_at"} or
+                        not isinstance(last["path"], str) or not isinstance(last["name"], str) or
+                        last["type"] not in ("file", "directory") or
+                        (last["modified_at"] is not None and type(last["modified_at"]) is not int) or
+                        not self._file_manager_path_valid(descriptor, last["path"], last["type"] == "directory") or
+                        last["path"].rsplit("/", 1)[-1] != last["name"] or
+                        (last["path"].rsplit("/", 1)[0] or "/") != path):
+                    raise ValueError()
+                children = [item for item in children if compare(item, last) > 0]
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+                self._serve_json({"success": False, "message": "Invalid or mismatched cursor"}, 400)
+                return
+        page = children[:FILE_MANAGER_PAGE_SIZE]
+        next_cursor = None
+        if len(children) > FILE_MANAGER_PAGE_SIZE:
+            token = {"provider": provider, "path": path, "sort": sort, "order": order,
+                     "last": {key: page[-1][key] for key in ("path", "name", "type", "modified_at")}}
+            next_cursor = base64.urlsafe_b64encode(
+                json.dumps(token, separators=(",", ":")).encode()).decode().rstrip("=")
+        operations = descriptor["operations"].copy()
+        if provider != "storage" and path != root:
+            operations["upload"] = False
+        self._serve_json({"path": path, "sort": sort, "order": order,
+                          "operations": operations, "entries": page,
+                          "total_entries": total_entries, "total_files": total_files,
+                          "next_cursor": next_cursor, "skipped_entries": skipped,
+                          "warnings": ([descriptor["warning"]] if descriptor.get("warning") else []) +
+                                      (["Some entries could not be addressed because their names or paths exceed the supported limit."]
+                                       if skipped else [])})
+
+    def _file_manager_get(self, path, query):
+        parts = path.split("/")
+        if len(parts) != 5 or parts[1] != "api" or parts[2] != "files":
+            self._serve_json({"success": False, "message": "Unknown file resource"}, 404)
+            return
+        provider, resource = parts[3], parts[4]
+        descriptor = self._file_manager_descriptor(provider)
+        if descriptor is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+        elif resource == "capabilities":
+            self._serve_json(descriptor)
+        elif resource == "entries":
+            self._file_manager_entries(provider, query)
+        elif resource == "file":
+            file_path = query.get("path", [""])[0]
+            if not self._file_manager_path_valid(descriptor, file_path, False):
+                self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+                return
+            if file_path not in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "File not found"}, 404)
+                return
+            extension = Path(file_path).suffix.lower()
+            content_type = {
+                ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                ".gif": "image/gif", ".webp": "image/webp", ".mp3": "audio/mpeg",
+                ".wav": "audio/wav", ".ogg": "audio/ogg", ".ttf": "font/ttf",
+            }.get(extension, "application/octet-stream")
+            headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+            if query.get("download") == ["1"]:
+                name = Path(file_path).name
+                filename = name.encode("ascii", "replace").decode().replace("\\", "\\\\").replace('"', '\\"')
+                headers["Content-Disposition"] = f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quote(name)}'
+            self._serve_bytes(self.server.mock_file_data[file_path], content_type, headers=headers)
+        else:
+            self._serve_json({"success": False, "message": "Unknown file resource"}, 404)
+
+    @staticmethod
+    def _valid_static_ttf(body):
+        valid = len(body) >= 12 and body[:4] == b"\0\1\0\0"
+        count = int.from_bytes(body[4:6], "big") if valid else 0
+        valid = valid and 0 < count <= (len(body) - 12) // 16
+        tables = set()
+        for index in range(count if valid else 0):
+            table = body[12 + index * 16:28 + index * 16]
+            offset, size = int.from_bytes(table[8:12], "big"), int.from_bytes(table[12:16], "big")
+            valid = valid and offset <= len(body) and size <= len(body) - offset
+            tables.add(table[:4])
+        return valid and {b"head", b"hhea", b"hmtx", b"maxp", b"cmap", b"loca", b"glyf"} <= tables and not (
+            {b"fvar", b"CFF ", b"CFF2"} & tables)
+
+    def _file_manager_mutate(self, route, query, method):
+        if not self.server.mock_file_lock.acquire(blocking=False):
+            self._serve_json({"success": False, "message": "File manager is busy"}, 503)
+            return
+        try:
+            self._file_manager_mutate_locked(route, query, method)
+        finally:
+            self.server.mock_file_lock.release()
+
+    def _file_manager_mutate_locked(self, route, query, method):
+        parts = route.split("/")
+        if len(parts) != 5 or self._file_manager_descriptor(parts[3]) is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+            return
+        provider, resource = parts[3], parts[4]
+        descriptor = self._file_manager_descriptor(provider)
+        operation = {("POST", "directory"): "create_folder", ("POST", "file"): "upload",
+                     ("DELETE", "directory"): "delete_folder", ("DELETE", "file"): "delete_file"}.get((method, resource))
+        if operation is None or not descriptor["operations"][operation]:
+            self._serve_json({"success": False, "message": "Unsupported file operation"}, 405)
+            return
+        target = query.get("path", [""])[0]
+        if target == descriptor["root"] or not self._file_manager_path_valid(descriptor, target, resource == "directory"):
+            self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+            return
+        if method == "POST":
+            parent = target.rsplit("/", 1)[0] or "/"
+            if provider != "storage" and resource == "file" and parent != descriptor["root"]:
+                self._serve_json({"success": False, "message": "Unsupported file operation"}, 405)
+            elif target in self.server.mock_directories or target in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "File or directory already exists"}, 409)
+            elif parent not in self.server.mock_directories and not (provider != "storage" and parent == descriptor["root"]):
+                self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+            else:
+                if resource == "directory":
+                    self.server.mock_directories.add(target)
+                else:
+                    length_header = self.headers.get("Content-Length", "")
+                    if (self.headers.get_content_type() != "application/octet-stream" or
+                            not length_header.isdecimal() or self.headers.get("Transfer-Encoding") is not None):
+                        self._serve_json({"success": False, "message": "A raw upload with Content-Length is required"}, 400)
+                        return
+                    length = int(length_header)
+                    if descriptor["max_upload_bytes"] is not None and length > descriptor["max_upload_bytes"]:
+                        remaining = length
+                        while remaining:
+                            chunk = self.rfile.read(min(65536, remaining))
+                            if not chunk:
+                                break
+                            remaining -= len(chunk)
+                        self._serve_json({"success": False, "message": "Upload is too large"}, 413)
+                        return
+                    chunks = bytearray()
+                    while len(chunks) < length:
+                        chunk = self.rfile.read(min(65536, length - len(chunks)))
+                        if not chunk:
+                            self._serve_json({"success": False, "message": "Incomplete upload"}, 400)
+                            return
+                        chunks.extend(chunk)
+                    body = bytes(chunks)
+                    if provider == "images":
+                        name = target.rsplit("/", 1)[-1]
+                        if name.startswith(".") or re.fullmatch(r"[A-Za-z0-9 ._-]+", name) is None:
+                            self._serve_json({"success": False, "message": "Invalid image filename"}, 400)
+                            return
+                        jpeg = body.startswith(b"\xff\xd8\xff") and body.endswith(b"\xff\xd9")
+                        png = (len(body) >= 24 and body.startswith(b"\x89PNG\r\n\x1a\n") and
+                               body[8:16] == b"\x00\x00\x00\rIHDR" and body.endswith(b"\xaeB`\x82") and
+                               0 < int.from_bytes(body[16:20], "big") * int.from_bytes(body[20:24], "big") <= 2000000)
+                        if not (jpeg or png):
+                            self._serve_json({"success": False, "message": "Invalid image content"}, 400)
+                            return
+                    if provider == "fonts" and not self._valid_static_ttf(body):
+                        self._serve_json({"success": False, "message": "Unsupported static TrueType file"}, 400)
+                        return
+                    if provider == "sounds" and not (len(body) >= 3 and
+                            (body.startswith(b"ID3") or body[0] == 255 and body[1] & 0xe0 == 0xe0)):
+                        self._serve_json({"success": False, "message": "Invalid MP3 content"}, 400)
+                        return
+                    if provider == "music" and not body:
+                        self._serve_json({"success": False, "message": "Empty upload"}, 400)
+                        return
+                    if self.server.scenario == "save-error":
+                        self._serve_json({"success": False, "message": "Mock storage failure"}, 507)
+                        return
+                    self.server.mock_directories.add(parent)
+                    self.server.mock_file_data[target] = body
+                    if provider == "images":
+                        self.server.mock_images[target] = body
+                self._serve_json({"success": True}, 201)
+        elif resource == "directory":
+            if query.get("recursive") != ["1"]:
+                self._serve_json({"success": False, "message": "Recursive folder deletion must be explicitly requested"}, 400)
+            elif target in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+            elif target not in self.server.mock_directories:
+                self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+            else:
+                prefix = target + "/"
+                for filename in list(self.server.mock_file_data):
+                    if filename.startswith(prefix):
+                        del self.server.mock_file_data[filename]
+                        self.server.mock_file_modified.pop(filename, None)
+                self.server.mock_directories.difference_update(
+                    directory for directory in list(self.server.mock_directories)
+                    if directory == target or directory.startswith(prefix))
+                self._serve_json({"success": True})
+        elif target in self.server.mock_directories:
+            self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+        elif target not in self.server.mock_file_data:
+            self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+        else:
+            del self.server.mock_file_data[target]
+            self.server.mock_file_modified.pop(target, None)
+            if provider == "images":
+                self.server.mock_images.pop(target, None)
+            self._serve_json({"success": True})
 
     def _selected_profile(self):
         cookie = SimpleCookie(self.headers.get("Cookie", ""))
@@ -278,10 +667,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._profile() == "crowpanel-4.2-interactive":
             defaults.update(self.server.pad_fixture["epaper_firmware_defaults"])
         return defaults
-
-    @staticmethod
-    def _valid_font_name(name):
-        return re.fullmatch(r"[a-z0-9_-]{1,31}", name) is not None
 
     @staticmethod
     def _valid_icon_source_id(source_id):
@@ -409,6 +794,13 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_file(APP_WEB_DIR / "portal_fonts.js")
             else:
                 self.send_error(404, "Fonts unavailable")
+        elif path in ("/portal-camera.js", "/portal-camera.css"):
+            if not self._device_info().get("has_camera"):
+                self.send_error(404, "Camera unavailable")
+            elif path.endswith(".js"):
+                self._serve_bundle("portal_camera.js.bundle", "application/javascript; charset=utf-8")
+            else:
+                self._serve_file(APP_WEB_DIR / "portal-camera.css")
         elif path == "/portal_templates.js":
             if self._template_catalog_available():
                 self._serve_file(APP_WEB_DIR / "portal_templates.js")
@@ -427,6 +819,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
         # Mock nav API
         elif path == "/api/portal/nav":
             self._serve_json(self._navigation(self._profile()))
+        elif path.startswith("/api/files/"):
+            self._file_manager_get(path, query)
+        elif path == "/api/component/storage/status":
+            self._serve_json({"backend": "sdmmc", "mounted": True, "card_type": "sdhc",
+                              "used_bytes": sum(len(data) for data in self.server.mock_file_data.values()),
+                              "total_bytes": 64 * 1024 * 1024,
+                              "free_bytes": 64 * 1024 * 1024 -
+                                  sum(len(data) for data in self.server.mock_file_data.values())})
 
         # Device API fixtures. POSTs are accepted in do_POST below.
         elif path == "/api/config":
@@ -689,6 +1089,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"artifacts": artifacts, "cache_count": 0})
         elif path == "/api/component/named-colors/config":
             self._serve_json(self.server.mock_named_colors)
+        elif path == "/api/component/image-library/config":
+            if self._file_manager_descriptor("images") is None:
+                self._serve_json({"success": False, "message": "Image library unavailable"}, 404)
+            else:
+                self._serve_json(self.server.mock_image_library_config)
         elif path in ("/api/component/button-defaults/config", "/api/component/pad-defaults/config",
                       "/api/component/fonts/config"):
             active = getattr(self.server, "mock_typography", {"default_font": "@builtin", "base_text_size": 0})
@@ -777,24 +1182,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                               "button_w": max(0, width - gap * (cols - 1)) // cols,
                               "button_h": max(0, height - gap * (rows - 1)) // rows,
                               "padding": 4, "gap": gap, "pixel_shift_margin": margin, "font_small_h": 18})
-        elif path == "/api/sounds/list":
-            self._serve_json(self.server.pad_fixture["sounds"])
-        elif path == "/api/fonts/list":
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-            else:
-                self._serve_json([{"name": name, "size_bytes": len(data)} for name, data in getattr(self.server, "mock_fonts", {}).items()])
         elif path == "/api/extensions":
             self._serve_json(self.server.pad_fixture["extensions"])
-        elif path == "/api/images":
-            if "file" in query:
-                image = self.server.mock_images.get(query["file"][0])
-                if image is None:
-                    self._serve_json({"message": "Image file not found"}, 404)
-                else:
-                    self._serve_bytes(image, "image/png", headers={"Cache-Control": "no-store"})
-            else:
-                self._serve_json({"directory": "/images", "files": list(self.server.mock_images)})
         elif path == "/api/health":
             self._serve_json(self._health())
         elif path == "/api/health/history":
@@ -973,6 +1362,10 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"error": "Live audio is unavailable in the development server"}, 503)
         elif path.startswith("/api/section/"):
             fragment = path[len("/api/section/"):]
+            provider = {"music": "music", "sounds": "sounds", "camera-snapshots": "snapshots"}.get(fragment)
+            if provider and self._file_manager_descriptor(provider) is None:
+                self.send_error(404, "File provider unavailable")
+                return
             if fragment == "microphone" and self._profile() not in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
                 self.send_error(404, "Microphone unavailable")
                 return
@@ -1017,9 +1410,25 @@ class PortalHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+        if path.startswith("/api/files/"):
+            self._file_manager_mutate(path, query, "POST")
+            return
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length else b""
 
+        if path == "/api/sounds/play":
+            descriptor = self._file_manager_descriptor("sounds")
+            name = query.get("name", [""])[0]
+            sound = "/sounds/" + name + ".mp3"
+            if descriptor is None:
+                self._serve_json({"success": False, "message": "Sounds unavailable"}, 404)
+            elif not self._file_manager_path_valid(descriptor, sound, False):
+                self._serve_json({"success": False, "message": "Invalid sound ID"}, 400)
+            elif sound not in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "Sound not found"}, 404)
+            else:
+                self._serve_json({"status": "ok"})
+            return
         if path == "/api/templates":
             if not self._template_catalog_available():
                 self._serve_json({"success": False, "message": "Template catalog unavailable",
@@ -1240,40 +1649,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"success": True, "slot": slot})
             return
 
-        if path == "/api/fonts/upload":
-            name = query.get("name", [""])[0]
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-                return
-            if not self._valid_font_name(name):
-                self._serve_json({"message": "Invalid font ID"}, 400)
-                return
-            fonts = getattr(self.server, "mock_fonts", {})
-            if name in fonts:
-                self._serve_json({"message": "Font ID already exists; delete it before replacing"}, 409)
-                return
-            valid = len(body) >= 12 and body[:4] == b"\0\1\0\0"
-            table_count = int.from_bytes(body[4:6], "big") if valid else 0
-            valid = valid and 0 < table_count <= (len(body) - 12) // 16
-            tables = set()
-            for index in range(table_count if valid else 0):
-                table = body[12 + index * 16:28 + index * 16]
-                offset, size = int.from_bytes(table[8:12], "big"), int.from_bytes(table[12:16], "big")
-                valid = valid and offset <= len(body) and size <= len(body) - offset
-                tables.add(table[:4])
-            valid = valid and {b"head", b"hhea", b"hmtx", b"maxp", b"cmap", b"loca", b"glyf"} <= tables
-            valid = valid and not ({b"fvar", b"CFF ", b"CFF2"} & tables)
-            if not valid:
-                self._serve_json({"message": "Unsupported static TrueType file"}, 400)
-                return
-            if self.server.scenario == "save-error":
-                self._serve_json({"message": "Mock font storage failure"}, 507)
-                return
-            fonts[name] = body
-            self.server.mock_fonts = fonts
-            self._serve_json({"success": True})
-            return
-
         if path.startswith("/api/component/alarms/") or path == "/__mock/alarm":
             if not self._alarm_capable():
                 self._serve_json({"error": "Alarm unavailable"}, 404)
@@ -1354,6 +1729,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
         if path in ("/api/pad", "/api/pad/resolve", "/api/component/button-defaults/config",
                     "/api/component/named-colors/config",
+                    "/api/component/image-library/config",
                     "/api/component/pad-defaults/config", "/api/component/fonts/config",
                     "/api/component/dialog-appearance/test",
                     "/api/component/display/screen", "/api/recipes/catalog", "/__mock/reset"):
@@ -1404,6 +1780,18 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     self._serve_json({"error": "Invalid pad layout"}, 400)
                     return
                 self.server.mock_pads[page] = data
+            elif path == "/api/component/image-library/config":
+                if self._file_manager_descriptor("images") is None:
+                    self._serve_json({"success": False, "message": "Image library unavailable"}, 404)
+                    return
+                directory = data.get("directory", "/images")
+                interval = data.get("interval_seconds", 10)
+                if (not isinstance(directory, str) or len(directory.encode("utf-8")) > 191 or
+                        not re.fullmatch(r"/images(?:/(?!\.\.?$)[^/\\\x00-\x1f\x7f]+)?", directory) or
+                        type(interval) is not int or not 0 <= interval <= 3600):
+                    self._serve_json({"success": False, "message": "Invalid slideshow configuration"}, 400)
+                    return
+                self.server.mock_image_library_config = {"directory": directory, "interval_seconds": interval}
             elif path in ("/api/component/button-defaults/config", "/api/component/pad-defaults/config",
                           "/api/component/fonts/config"):
                 font = data.get("default_font", "@builtin")
@@ -1703,6 +2091,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/files/"):
+            self._file_manager_mutate(parsed.path, parse_qs(parsed.query), "DELETE")
+            return
         if parsed.path == "/api/component/voice-notes/delete":
             if not self._voice_notes_capable():
                 self._serve_json({"error": "Voice notes unavailable"}, 404)
@@ -1745,19 +2136,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"message": "Mock boot-logo deletion failure"}, 507)
             else:
                 self.server.mock_boot_logo_slots.clear()
-                self._serve_json({"success": True})
-            return
-        if parsed.path == "/api/fonts":
-            name = parse_qs(parsed.query).get("name", [""])[0]
-            fonts = getattr(self.server, "mock_fonts", {})
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-            elif not self._valid_font_name(name):
-                self._serve_json({"message": "Invalid font ID"}, 400)
-            elif name not in fonts:
-                self._serve_json({"message": "Font not found"}, 404)
-            else:
-                del fonts[name]
                 self._serve_json({"success": True})
             return
         if parsed.path == "/api/icons/file":
@@ -1862,14 +2240,18 @@ class PortalHandler(SimpleHTTPRequestHandler):
             flags = {"HAS_DISPLAY", "HAS_MQTT"}
         if self._profile() == "reterminal-sticky-interactive":
             flags = {"HAS_DISPLAY", "HAS_MQTT", "HAS_AUTO_SHUTDOWN"}
+        flags.update(("HAS_FILESYSTEM", "HAS_STORAGE_BROWSER"))
+        info = self._device_info()
+        if info.get("has_camera"):
+            flags.add("HAS_CAMERA")
+        if self._fonts_available():
+            flags.add("HAS_TTF_FONTS")
         if "HAS_DISPLAY" in flags:
-            flags.add("HAS_FILESYSTEM")
             flags.update(("HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET"))
-            info = self._device_info()
             if info.get("psram_size", 0) > 0:
                 flags.add("HAS_PSRAM")
                 flags.add("HAS_STATE_ICON_WIDGET")
-            flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID")
+            flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID", "HAS_IMAGE_LIBRARY")
                          if info.get(gate.lower()) is True)
         if self._profile() == "jc3248w535":
             flags.discard("HAS_SOUND_PLAYER")
@@ -1948,15 +2330,25 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def _navigation(self, profile):
         nav = json.loads((MOCK_DIR / "nav.json").read_text(encoding="utf-8"))
+        info = self._device_info()
         if self._alarm_capable():
             actions_index = next(index for index, category in enumerate(nav["categories"]) if category["id"] == "actions")
             nav["categories"].insert(actions_index + 1, {"id": "alarm", "display_name": "Alarm", "icon": "\u23f0", "items": [
                 {"id": "alarm-schedule", "display_name": "Schedule", "portal_script": "/portal_alarms.js"},
                 {"id": "alarm-behavior", "display_name": "Behavior", "portal_script": "/portal_alarms.js"}]})
         for category in nav["categories"]:
+            if category["id"] == "device":
+                category["items"].append({"id": "storage", "display_name": "Storage"})
+            if category["id"] == "display" and profile in ("esp32-p4-lcd4b", "esp32-p4-lcd4b-sd"):
+                category["items"].append({"id": "image-library", "display_name": "Image Library"})
             if category["id"] == "audio" and profile in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
                 category["items"].append({"id": "microphone", "display_name": "Microphone",
                                           "portal_script": "/portal-microphone.js"})
+            if category["id"] == "audio":
+                if info.get("has_sound_player"):
+                    category["items"].append({"id": "music", "display_name": "Music Library"})
+                else:
+                    category["items"] = [item for item in category["items"] if item["id"] != "sounds"]
             if category["id"] == "pads":
                 index = next(index for index, item in enumerate(category["items"]) if item["id"] == "button-defaults")
                 category["items"][index]["display_name"] = "Button defaults"
@@ -1996,6 +2388,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 if item["id"] == "ble":
                     item["id"] = "hid"
                     item["display_name"] = "Keyboard, Mouse & Gamepad"
+        if info.get("has_camera"):
+            nav["categories"].append({
+                "id": "camera", "display_name": "Camera", "icon": "camera",
+                "items": [{"id": "camera-snapshots", "display_name": "Snapshots",
+                           "portal_script": "/portal-camera.js", "portal_style": "/portal-camera.css"}],
+            })
         if self._voice_notes_capable():
             audio_index = next(index for index, category in enumerate(nav["categories"]) if category["id"] == "audio")
             nav["categories"].insert(audio_index, {"id": "voice-notes", "display_name": "Voice Notes", "icon": "voice",
@@ -2141,7 +2539,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self._serve_bytes(data, content_type)
 
     def _serve_json(self, payload, status=200):
-        self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status)
+        headers = {"Cache-Control": "no-store"} if self.path.startswith("/api/files/") else None
+        self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status, headers)
 
     def _mqtt_enabled(self):
         return self._mqtt_capable() and self._mqtt_configured()
@@ -2163,7 +2562,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        if not headers or "Cache-Control" not in headers:
+            self.send_header("Cache-Control", "no-cache")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         if hasattr(self, "profile_cookie"):

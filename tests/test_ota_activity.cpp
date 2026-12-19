@@ -52,6 +52,58 @@ int main() {
     ota_activity_finish_config_write();
     check(!ota_activity_is_busy(), "config write completion restores shutdown eligibility");
 
+    check(!ota_activity_try_begin_config_publication(), "publication requires an admitted writer");
+    check(ota_activity_try_begin_config_write(), "publication owner admitted");
+    check(ota_activity_try_begin_config_write(), "competing writer admitted");
+    check(!ota_activity_try_begin_config_publication(), "competing writer prevents publication");
+    ota_activity_finish_config_write();
+    check(ota_activity_try_begin_config_publication(), "sole writer reserves publication");
+    check(!ota_activity_try_begin_config_publication(), "publication cannot be reserved twice");
+    check(!ota_activity_try_begin_config_write(), "publication excludes new writers");
+    check(!ota_activity_try_begin(), "publication retains OTA exclusion");
+    ota_activity_finish_config_publication();
+    check(ota_activity_try_begin_config_write(), "writers resume after publication");
+    ota_activity_finish_config_write();
+    ota_activity_finish_config_write();
+
+    check(ota_activity_try_begin_config_write(), "foreground publication owner admitted");
+    check(ota_activity_try_begin_config_publication(), "foreground publication reserved");
+    std::atomic<bool> background_started{false};
+    std::atomic<bool> background_admitted{false};
+    std::thread background([&] {
+        background_started.store(true, std::memory_order_release);
+        background_admitted.store(ota_activity_begin_background_config_write(), std::memory_order_release);
+    });
+    while (!background_started.load(std::memory_order_acquire)) std::this_thread::yield();
+    check(!background_admitted.load(std::memory_order_acquire), "background cannot enter publication");
+    ota_activity_finish_config_publication();
+    background.join();
+    check(background_admitted.load(), "background save resumes after publication");
+    ota_activity_finish_config_write();
+    ota_activity_finish_config_write();
+
+    for (unsigned attempt = 0; attempt < 100; ++attempt) {
+        check(ota_activity_try_begin_config_write(), "publication owner admitted for race");
+        std::atomic<bool> start{false};
+        bool publication = false;
+        bool writer = false;
+        std::thread publisher([&] {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            publication = ota_activity_try_begin_config_publication();
+        });
+        std::thread competitor([&] {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            writer = ota_activity_try_begin_config_write();
+        });
+        start.store(true, std::memory_order_release);
+        publisher.join();
+        competitor.join();
+        check(publication != writer, "publication and competing writer are mutually exclusive");
+        if (publication) ota_activity_finish_config_publication();
+        if (writer) ota_activity_finish_config_write();
+        ota_activity_finish_config_write();
+    }
+
     check(ota_activity_try_begin_network_transition(), "idle network transition admitted");
     check(!ota_activity_is_active(), "transition does not masquerade as OTA");
     check(ota_activity_is_busy(), "network transitions block automatic shutdown");

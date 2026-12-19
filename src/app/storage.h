@@ -43,13 +43,18 @@
   #define Storage LittleFS
 #endif
 
-inline bool storage_mutation_begin() {
+enum class StorageMutationMode { Nonblocking, Background };
+
+inline bool storage_mutation_begin(StorageMutationMode mode = StorageMutationMode::Nonblocking) {
 #if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
-  if (!ota_activity_try_begin_config_write()) {
-    LOGW("Storage", "Write rejected: shutdown, update, or network transition is active");
+  const bool admitted = mode == StorageMutationMode::Background
+      ? ota_activity_begin_background_config_write() : ota_activity_try_begin_config_write();
+  if (!admitted) {
+    LOGW("Storage", "Write rejected: shutdown, update, network transition, or publication is active");
     return false;
   }
 #endif
+  (void)mode;
   return true;
 }
 
@@ -59,9 +64,24 @@ inline void storage_mutation_finish() {
 #endif
 }
 
+inline bool storage_mutation_try_begin_publication() {
+#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
+  return ota_activity_try_begin_config_publication();
+#else
+  return true;
+#endif
+}
+
+inline void storage_mutation_finish_publication() {
+#if (USE_SD_STORAGE && HAS_AUTO_SHUTDOWN) || defined(ARDUINO_ARCH_ESP32) || defined(OTA_ACTIVITY_HOST_TEST)
+  ota_activity_finish_config_publication();
+#endif
+}
+
 class StorageMutationGuard {
 public:
-  StorageMutationGuard() : admitted_(storage_mutation_begin()) {}
+  explicit StorageMutationGuard(StorageMutationMode mode = StorageMutationMode::Nonblocking)
+      : admitted_(storage_mutation_begin(mode)) {}
   ~StorageMutationGuard() { if (admitted_) storage_mutation_finish(); }
   StorageMutationGuard(const StorageMutationGuard&) = delete;
   StorageMutationGuard& operator=(const StorageMutationGuard&) = delete;

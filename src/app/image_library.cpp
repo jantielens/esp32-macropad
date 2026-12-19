@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 
 #if __has_include(<LittleFS.h>) || __has_include(<SD_MMC.h>) || __has_include(<SD.h>)
 #include "storage.h"
@@ -51,6 +52,51 @@ void insert_sorted(ImageLibrarySnapshot* snapshot, const char* path) {
 }
 
 } // namespace
+
+bool image_library_upload_name_is_safe(const char* path) {
+    const char* filename = path ? strrchr(path, '/') : nullptr;
+    if (!filename || !*(++filename) || *filename == '.') return false;
+    const char* extension = strrchr(filename, '.');
+    if (!extension || extension == filename) return false;
+    for (const char* character = filename; *character; ++character) {
+        if (!(isalnum(static_cast<unsigned char>(*character)) || *character == '.' || *character == '-' ||
+              *character == '_' || *character == ' ')) return false;
+    }
+    return true;
+}
+
+bool image_library_upload_is_complete(const ImageLibraryUploadContent& state, uint32_t max_png_pixels) {
+    static constexpr uint8_t jpeg_header[] = {0xFF, 0xD8, 0xFF};
+    static constexpr uint8_t jpeg_trailer[] = {0xFF, 0xD9};
+    static constexpr uint8_t png_header[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    static constexpr uint8_t png_trailer[] = {0xAE, 0x42, 0x60, 0x82};
+    if (state.header_length >= sizeof(jpeg_header) && state.trailer_length >= sizeof(jpeg_trailer) &&
+        memcmp(state.header, jpeg_header, sizeof(jpeg_header)) == 0) {
+        return memcmp(state.trailer + state.trailer_length - sizeof(jpeg_trailer),
+                      jpeg_trailer, sizeof(jpeg_trailer)) == 0;
+    }
+    if (state.header_length < sizeof(state.header) || state.trailer_length != sizeof(png_trailer) ||
+        memcmp(state.header, png_header, sizeof(png_header)) != 0 ||
+        memcmp(state.trailer, png_trailer, sizeof(png_trailer)) != 0 ||
+        state.header[8] != 0 || state.header[9] != 0 || state.header[10] != 0 || state.header[11] != 13 ||
+        memcmp(state.header + 12, "IHDR", 4) != 0) return false;
+    const uint32_t width = uint32_t(state.header[16]) << 24 | uint32_t(state.header[17]) << 16 |
+                           uint32_t(state.header[18]) << 8 | state.header[19];
+    const uint32_t height = uint32_t(state.header[20]) << 24 | uint32_t(state.header[21]) << 16 |
+                            uint32_t(state.header[22]) << 8 | state.header[23];
+    return width > 0 && height > 0 && uint64_t(width) * height <= max_png_pixels;
+}
+
+void image_library_upload_track(ImageLibraryUploadContent& state, const uint8_t* data, size_t length) {
+    for (size_t index = 0; index < length; ++index) {
+        if (state.header_length < sizeof(state.header)) state.header[state.header_length++] = data[index];
+        if (state.trailer_length < sizeof(state.trailer)) state.trailer[state.trailer_length++] = data[index];
+        else {
+            memmove(state.trailer, state.trailer + 1, sizeof(state.trailer) - 1);
+            state.trailer[sizeof(state.trailer) - 1] = data[index];
+        }
+    }
+}
 
 void ImageLibraryCatalog::begin(ImageLibrarySnapshot* target) {
     target_ = target;

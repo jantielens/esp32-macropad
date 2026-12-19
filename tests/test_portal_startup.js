@@ -181,11 +181,98 @@ async function testFetchConcurrency() {
     assert(emptyResponses.every(response => response.status === 204 && response.body === null));
 }
 
+async function testPortalOperationCancellation() {
+    const nodes = new Map();
+    const listeners = new Map();
+    const content = {
+        getAttribute: () => null,
+        setAttribute() {},
+        removeAttribute() {}
+    };
+    const dialog = {
+        classList: { add() {} },
+        addEventListener(name, callback) { listeners.set(name, callback); },
+        appendChild() {},
+        close() {},
+        focus() {},
+        querySelector(selector) {
+            if (selector === '[role="status"]') return nodes.get('status');
+            if (selector === 'progress') return nodes.get('progress');
+            if (selector === '[data-cancel]') return nodes.get('cancel');
+            if (selector === '[data-close]') return nodes.get('close');
+            if (selector === '[data-elapsed]') return nodes.get('elapsed');
+            if (selector === 'h2') return nodes.get('title');
+            throw new Error('Unexpected dialog selector: ' + selector);
+        },
+        remove() {},
+        setAttribute() {},
+        showModal() {}
+    };
+    function node() {
+        return {
+            addEventListener(name, callback) { listeners.set(name, callback); },
+            focus() {},
+            hidden: true,
+            removeAttribute() {},
+            setAttribute(name, value) { this[name] = value; },
+            textContent: ''
+        };
+    }
+    nodes.set('status', node());
+    nodes.set('progress', node());
+    nodes.set('cancel', node());
+    nodes.set('close', node());
+    nodes.set('elapsed', node());
+    nodes.set('title', node());
+    const windowListeners = new Map();
+    const context = {
+        document: {
+            activeElement: { isConnected: true, focus() {} },
+            body: { appendChild() {} },
+            createElement: () => dialog,
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById: id => id === 'content-pane' ? content : null
+        },
+        window: {
+            fetch: async () => ({ body: null }),
+            addEventListener(name, callback) { windowListeners.set(name, callback); },
+            removeEventListener(name) { windowListeners.delete(name); }
+        },
+        setInterval: () => 1,
+        clearInterval() {},
+        setTimeout: callback => { queueMicrotask(callback); return 1; },
+        clearTimeout() {}
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_core.js', 'utf8'), context);
+    vm.runInContext('window.__portalOperation = portalOperation', context);
+
+    let finishAction;
+    let cancelCalls = 0;
+    const pending = context.window.__portalOperation.run({ title: 'Uploading', cancel: () => { ++cancelCalls; } },
+        async operation => {
+            operation.stage('Uploading', 4, 10);
+            operation.finalizing();
+            await new Promise(resolve => { finishAction = resolve; });
+        });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(nodes.get('cancel').hidden, false, 'opt-in operations expose Cancel');
+    assert.strictEqual(nodes.get('status').textContent, 'Finalizing...');
+    assert.strictEqual(nodes.get('progress').value, 100);
+    await listeners.get('click')();
+    assert.strictEqual(cancelCalls, 1, 'Cancel invokes the supplied callback');
+    finishAction();
+    await pending;
+    assert.strictEqual(context.window.__portalOperation.active, false);
+}
+
 async function main() {
     await testOtaModeReboot();
     await testRebootRedirect();
     await testFirmwareUploadResponses();
     await testFetchConcurrency();
+    await testPortalOperationCancellation();
     const listeners = new Map();
     const activityRequests = [];
     const savedConfigs = [];

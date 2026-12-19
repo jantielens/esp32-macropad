@@ -74,6 +74,7 @@ const FIXTURE_CATALOG = productionCatalogs.portal.concat(
 const context = {
     console,
     TextEncoder,
+    URLSearchParams, AbortController, setTimeout, clearTimeout,
     document,
     escAttr(s) { return (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); },
     deviceInfoCache: { catalog: FIXTURE_CATALOG },
@@ -83,7 +84,9 @@ const context = {
     padGetBindableColor() { return ''; },
     bindingAttachValidation() {}
 };
+context.window = context;
 vm.createContext(context);
+vm.runInContext(fs.readFileSync('src/app/web/portal_file_manager_client.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor_screen.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor_gamepad.js', 'utf8'), context);
@@ -308,20 +311,26 @@ context.actionEditorUpdateSounds(soundInput, ['bell.mp3']);
 assert.deepStrictEqual(soundInput.options.map(option => option.value), ['', 'bell.mp3', 'missing.mp3']);
 assert.strictEqual(soundInput.value, 'missing.mp3');
 context.fetch = url => {
-    assert.strictEqual(url, '/api/sounds/list');
-    return Promise.resolve({ ok: true, json: () => Promise.resolve(['chime.mp3']) });
+    const query = new URL(url, 'http://device');
+    assert.strictEqual(query.pathname, '/api/files/sounds/entries');
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({
+        entries: query.searchParams.has('cursor') ? [{ asset_id: 'chime.mp3' }] : [],
+        next_cursor: query.searchParams.has('cursor') ? null : 'page-two'
+    }) });
 };
 const pickerOperation = context.actionEditorOperation('test.pickers');
 const soundPickerTest = context.actionEditorLoadOperationSounds('operation-test', pickerOperation)
     .then(() => {
         assert.deepStrictEqual(soundInput.options.map(option => option.value), ['', 'chime.mp3', 'missing.mp3']);
         assert.strictEqual(soundInput.value, 'missing.mp3');
-        context.fetch = () => Promise.resolve({ ok: false, status: 503 });
+        context.fetch = () => Promise.resolve({ ok: false, status: 503, json: async () => ({ message: 'Busy' }) });
         return context.actionEditorLoadOperationSounds('operation-test', pickerOperation);
     }).then(() => {
         const message = document.getElementById('operation-test-op-test.pickers-file-load-error');
         assert.match(message.textContent, /Could not load sounds/);
-        context.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(['bell.mp3']) });
+        context.fetch = () => Promise.resolve({ ok: true, json: async () => ({
+            entries: [{ asset_id: 'bell.mp3' }], next_cursor: null
+        }) });
         return context.actionEditorLoadOperationSounds('operation-test', pickerOperation);
     }).then(() => {
         assert.strictEqual(document.getElementById('operation-test-op-test.pickers-file-load-error').textContent, '');

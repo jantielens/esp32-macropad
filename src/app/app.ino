@@ -130,6 +130,7 @@
 #include "sd_probe.h"
 #include "sd_storage.h"
 #include "storage.h"
+#include "file_manager_worker.h"
 #include "ota_activity.h"
 #include "reboot_service.h"
 #include "ha_live.h"
@@ -1000,6 +1001,7 @@ void loop()
 	// Handle web portal (DNS for captive portal)
 	device_telemetry_mark_main_loop(DEVICE_RUNTIME_PHASE_MAIN_PORTAL);
 	web_portal_handle();
+	file_manager_poll();
 
 	#if HAS_NATIVE_EXTENSIONS
 	native_extension_loop();

@@ -607,6 +607,11 @@ static bool write_session_json(File& f,
 // ============================================================================
 
 static bool persist_session(const PersistContext& ctx) {
+    const StorageMutationGuard guard(StorageMutationMode::Background);
+    if (!guard) {
+        LOGE(TAG, "Cannot save session: storage is busy");
+        return false;
+    }
     if (!ctx.measurements || ctx.measurements->empty()) {
         LOGW(TAG, "persist_session: no measurements to save");
         return false;

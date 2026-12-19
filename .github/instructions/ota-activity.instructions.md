@@ -29,9 +29,16 @@ When adding filesystem writes, deletions, renames, or directory changes through
 `Storage`, use `StorageMutationGuard` from `storage.h` before the first
 mutation. Check admission and report or propagate failure. Keep the guard
 alive through file close and all related cleanup or rollback. The guard is
-active for SD storage with automatic shutdown and is a no-op on other builds;
-it reuses the OTA activity writer counter, without adding persistent state.
+active on ESP32 builds for both SD and internal flash; it reuses the OTA activity
+writer counter, without adding persistent state.
 Protected mutations also defer OTA and network transitions.
+
+Create-only file-manager publication briefly reserves this gate for its sole
+admitted writer, covering the final existence check and rename. New request
+mutations fail busy during that reservation. Background work that must not be
+discarded uses `StorageMutationMode::Background` to yield until publication
+finishes; OTA and network transitions still reject admission. Do not wait while
+holding a spinlock or use background mode to block AsyncTCP handlers.
 
 For asynchronous uploads, retain ownership from the first mutation until the
 file is closed and cleanup completes, including failure and disconnect paths.

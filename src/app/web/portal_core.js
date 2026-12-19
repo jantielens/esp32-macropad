@@ -238,11 +238,14 @@ const portalOperation = {
         dialog.innerHTML = '<h2 id="portal-operation-title"></h2>' +
             '<p role="status" aria-live="polite"></p><progress class="w-100"></progress>' +
             '<p class="small text-muted" data-elapsed></p>' +
-            '<button type="button" class="btn btn-secondary" hidden>Close</button>';
+            '<button type="button" class="btn btn-secondary" data-cancel hidden>Cancel</button>' +
+            '<button type="button" class="btn btn-secondary" data-close hidden>Close</button>';
         dialog.querySelector('h2').textContent = options.title;
         const status = dialog.querySelector('[role="status"]');
         const progress = dialog.querySelector('progress');
-        const close = dialog.querySelector('button');
+        const cancelButton = dialog.querySelector('[data-cancel]');
+        const close = dialog.querySelector('[data-close]');
+        cancelButton.hidden = typeof options.cancel !== 'function';
         const content = document.getElementById('content-pane');
         const previousBusy = content && content.getAttribute('aria-busy');
         const beforeUnload = event => { event.preventDefault(); event.returnValue = ''; };
@@ -256,15 +259,31 @@ const portalOperation = {
                     progress.value = completed;
                 } else progress.removeAttribute('value');
             },
+            finalizing() {
+                status.textContent = 'Finalizing...';
+                progress.max = 100;
+                progress.value = 100;
+                progress.setAttribute('aria-label', 'Finalizing...');
+            },
             async yield() {
                 await new Promise(resolve => setTimeout(resolve, 0));
             },
         };
+        cancelButton.addEventListener('click', async () => {
+            if (cancelButton.disabled || typeof options.cancel !== 'function') return;
+            cancelButton.disabled = true;
+            try {
+                await options.cancel(operation);
+            } catch (error) {
+                status.textContent = error.message;
+                cancelButton.disabled = false;
+            }
+        });
         dialog.addEventListener('cancel', event => event.preventDefault());
         dialog.addEventListener('keydown', event => {
             if (event.key === 'Tab') {
                 event.preventDefault();
-                (close.hidden ? dialog : close).focus();
+                (cancelButton.hidden ? (close.hidden ? dialog : close) : cancelButton).focus();
             }
         });
         document.body.appendChild(dialog);
@@ -288,6 +307,7 @@ const portalOperation = {
             status.textContent = error.message;
             progress.hidden = true;
             dialog.querySelector('[data-elapsed]').textContent = '';
+            cancelButton.hidden = true;
             close.hidden = false;
             close.focus();
             await new Promise(resolve => close.addEventListener('click', resolve, { once: true }));

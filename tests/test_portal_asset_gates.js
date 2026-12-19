@@ -248,7 +248,7 @@ try {
             ['HAS_BUTTON', 'HW_BUTTON_PREFIXES'],
             ['HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)', 'MQTT_TRIGGER_PREFIXES'],
             ['HAS_MCP', 'init_mcp_fragment'],
-            ['HAS_SOUND_PLAYER', 'function loadSoundList('],
+            ['HAS_SOUND_PLAYER', 'init_sounds_fragment'],
             ['HAS_HA_LIVE', 'function haBindingBuilderHTML('],
             ['HAS_NATIVE_EXTENSIONS', 'init_extensions_fragment'],
             ['HAS_IMAGE_LIBRARY', 'init_image_library_fragment'],
@@ -333,14 +333,9 @@ try {
         if (conditions.HAS_EXTERNAL_DATA) assert(assets.get('portal_external_data_js_gz').includes('externalDataBuilderProvider'));
         if (conditions.HAS_TTF_FONTS) {
             const fonts = assets.get('fonts_fragment_html_gz');
-            const idPattern = fonts.match(/pattern="([^"]+)"/)[1];
-            const validId = new RegExp('^(?:' + idPattern + ')$', 'v');
-            assert(validId.test('my-font_1'));
-            assert(!validId.test('Bad.ttf'));
-            assert(!validId.test('../font'));
-            assert(fonts.includes('portal-icon-fallback'));
-            assert(assets.get('portal_fonts_js_gz').includes('portal-icon-fallback'));
-            assert(!fonts.includes('data-icon='));
+            assert(fonts.includes('id="font-file-manager"'));
+            assert(assets.get('portal_fonts_js_gz').includes('portalFileManagerMount'));
+            assert(js.includes('portalFileManagerMount'));
         }
         assert.equal(shell.includes('src="/portal_power_savings.js'), conditions.HAS_AUTO_SHUTDOWN);
         assert.equal(shell.includes('id="binding-help-overlay"'), conditions.HAS_DISPLAY);
@@ -357,7 +352,7 @@ try {
         }
         if (!conditions.HAS_MQTT) assert(!js.includes('function initMqttTriggers('));
         if (!conditions.HAS_SOUND_PLAYER) assert(!js.includes('function actionEditorLoadOperationSounds('));
-        if (!conditions.HAS_IMAGE_LIBRARY) assert(!js.includes('/api/images?directory='));
+        if (!conditions.HAS_IMAGE_LIBRARY) assert(!js.includes("listAll('images', '/images')"));
         if (!conditions.HAS_EPAPER_PANEL) assert(!js.includes('epaper_bw_conversion'));
         if (index === 0) {
             assert.throws(() => execFileSync(compiler[0], [...compiler.slice(1), '-DALARM_ENABLED=1', '-I' + output,

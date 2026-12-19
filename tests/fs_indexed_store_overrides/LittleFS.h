@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <set>
 #include <string>
@@ -22,7 +23,7 @@ public:
         return path_.c_str() + (slash == std::string::npos ? 0 : slash + 1);
     }
     size_t size() const;
-    time_t getLastWrite() const { return 0; }
+    time_t getLastWrite() const;
     size_t read(uint8_t* data, size_t length);
     int read() {
         uint8_t byte;
@@ -88,6 +89,7 @@ class FakeIndexedStorage {
 public:
     std::map<std::string, std::vector<uint8_t>> files;
     std::set<std::string> directories;
+    std::map<std::string, time_t> modified;
     std::map<std::string, unsigned> opens;
     std::string fail_open_path;
     std::string fail_remove_path;
@@ -141,17 +143,29 @@ public:
 inline File::File(FakeIndexedStorage* storage, const std::string& path, bool directory)
     : storage_(storage), path_(path), directory_(directory), valid_(true) {
     if (directory_) {
-        const std::string prefix = path_ + "/";
+        const std::string prefix = path_ == "/" ? "/" : path_ + "/";
+        for (const auto& entry : storage_->directories) {
+            if (entry != path_ && entry.compare(0, prefix.size(), prefix) == 0 &&
+                entry.find('/', prefix.size()) == std::string::npos) {
+                children_.push_back(entry);
+            }
+        }
         for (const auto& entry : storage_->files) {
             if (entry.first.compare(0, prefix.size(), prefix) == 0 &&
                 entry.first.find('/', prefix.size()) == std::string::npos) {
                 children_.push_back(entry.first);
             }
         }
+        std::sort(children_.begin(), children_.end());
     }
 }
 
 inline size_t File::size() const { return valid_ ? storage_->files[path_].size() : 0; }
+inline time_t File::getLastWrite() const {
+    if (!valid_ || !storage_) return 0;
+    const auto found = storage_->modified.find(path_);
+    return found == storage_->modified.end() ? 0 : found->second;
+}
 inline size_t File::read(uint8_t* data, size_t length) {
     if (!valid_ || directory_) return 0;
     if (storage_->read_hook) storage_->read_hook(path_.c_str(), length);

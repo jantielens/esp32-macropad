@@ -605,10 +605,10 @@ let padSoundListLoading = false;
 // Fetch sound list from device and update cache
 function padFetchSoundList() {
     const section = document.getElementById('pad-config-section');
-    return fetch('/api/sounds/list')
-        .then(function(r) { return r.ok ? r.json() : []; })
+    return portalFileManagerClient.listAll('sounds', '/sounds')
+        .then(function(entries) { return entries.map(function(entry) { return entry.asset_id; }); })
         .then(function(sounds) { padSoundListCache = sounds; })
-        .catch(function() {})
+        .catch(function(error) { showMessage('Could not load sounds: ' + error.message, 'error'); })
         .finally(function() {
             if (document.getElementById('pad-config-section') !== section) return;
             padSoundListLoading = false;

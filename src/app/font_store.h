@@ -3,6 +3,7 @@
 #include "board_config.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <atomic>
 #include <string.h>
 
 constexpr size_t FONT_NAME_MAX_LEN = 32;
@@ -74,9 +75,10 @@ bool font_store_available();
 uint32_t font_store_generation();
 FontStoreResult font_store_begin(FontUpload& upload, const char* name);
 FontStoreResult font_store_write(FontUpload& upload, const uint8_t* data, size_t length);
-FontStoreResult font_store_finish(FontUpload& upload, size_t expected);
+FontStoreResult font_store_finish(FontUpload& upload, size_t expected,
+                                  const std::atomic<bool>* cancelled = nullptr,
+                                  uint32_t deadline_ms = 0);
 void font_store_abort(FontUpload& upload);
 FontStoreResult font_store_delete(const char* name);
-FontStoreResult font_store_list(bool (*visitor)(const char*, size_t, void*), void* context);
 uint8_t* font_store_load(const char* name, size_t& length);
 #endif

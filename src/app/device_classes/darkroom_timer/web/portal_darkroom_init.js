@@ -109,12 +109,13 @@ window.init_darkroom_fragment = async function () {
     });
 
     // Populate sound options for relay action slots
-    fetch('/api/sounds/list').then(function (r) { return r.ok ? r.json() : []; })
+    portalFileManagerClient.listAll('sounds', '/sounds')
+        .then(function (entries) { return entries.map(function (entry) { return entry.asset_id; }); })
         .then(function (sounds) {
             if (typeof actionEditorPopulateSounds === 'function' && typeof RELAY_SLOT_PREFIXES !== 'undefined') {
                 actionEditorPopulateSounds(RELAY_SLOT_PREFIXES, sounds);
             }
-        }).catch(function () {});
+        }).catch(function (error) { showMessage('Could not load sounds: ' + error.message, 'error'); });
 
     // Wire save button
     var saveBtn = document.getElementById('darkroom-save-btn');

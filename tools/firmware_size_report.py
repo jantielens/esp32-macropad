@@ -109,7 +109,8 @@ FEATURES = {
     ),
     "TLS / cryptography (shared)": ((), ()),
     "Storage": (
-        ("storage*.cpp.o", "sd_*.cpp.o", "fs_*.cpp.o", "icon_store.cpp.o", "web_portal_fs_store.cpp.o"),
+        ("storage*.cpp.o", "sd_*.cpp.o", "fs_*.cpp.o", "icon_store.cpp.o", "web_portal_fs_store.cpp.o",
+         "file_manager*.cpp.o", "web_portal_file_manager.cpp.o"),
         ("storage_fragment_html_gz",),
     ),
     "OTA / firmware updates": (

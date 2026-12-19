@@ -728,7 +728,7 @@ Pad background changes update the existing grid background in place.
 Pad Appearance includes an optional static `bg_image_path`, selected from the
 local image library. The editor uses the device's active coordinate dimensions
 for its size hint and previews the file through authenticated
-`GET /api/images?file=...`, with centered CSS `cover`. Pad copy/paste and
+`GET /api/files/images/file?path=...`, with centered CSS `cover`. Pad copy/paste and
 exports preserve the path; image file contents remain separate.
 Firmware uses one shared local-loader slot, keyed by path, active dimensions,
 and library-content generation. Pad switches detach the LVGL image before
@@ -1384,7 +1384,7 @@ handler work.
 | `/api/portal/nav` | Authentication, navigation construction, and response preparation |
 | `/api/config` | Authentication, configuration projection, and response preparation |
 | `/api/pad?page=N` | Authentication, pad lookup, storage reads, parsing, secret redaction, and response preparation |
-| `/api/pad/blocks`, `/api/sounds/list`, `/api/extensions`, and button-default configuration | Catalog or configuration collection and response preparation |
+| `/api/pad/blocks`, `/api/files/{provider}/entries`, `/api/extensions`, and button-default configuration | Catalog or configuration collection and response preparation |
 | Shell, fragments, and bundled static assets | Handler phases where supplied, otherwise response preparation; fragments include asset lookup |
 | Other shared JSON response callers | JSON sizing and response setup, or error-response setup |
 
@@ -1675,15 +1675,11 @@ data and flash the first firmware using the new scheme over serial.
 
 ### Music Library
 
-On sound-player builds, the Music portal component provides authenticated,
-management-only access to the bounded `/media` catalog. It does not expose
-playback or track-selection controls.
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/music` | Returns deterministic track entries with path, bounded ID3 metadata, fast duration when available, catalog availability, generation, overflow, skipped-path, and refresh status |
-| `POST` | `/api/music?path=/media/...mp3` | Streams a canonical MP3 to a temporary file, atomically publishes it, and refreshes the catalog before returning `201` |
-| `DELETE` | `/api/music?path=/media/...mp3` | Deletes an exact canonical Music file, including one omitted from an overflowed catalog |
+On sound-player builds, Music uses the
+[shared file API](#shared-file-manager-api) with provider `music`, rooted at
+`/media`. Listings enumerate all eligible MP3 filenames rather than the bounded
+playback catalog. Uploads are root-only; browsing supports nested folders.
+There are no file-manager playback or track-selection controls.
 
 Uploads and deletes return `409` while Music (including paused or interrupted intent), an MP3 Alert, or another Music
 storage mutation is active. Paths must be canonical `/media` descendants with
@@ -1696,19 +1692,15 @@ bindings report `interrupted` while Playing intent waits for an alert or schedul
 ringing session to release ownership. Restart begins at the remembered track's
 start, not its former elapsed position.
 
-Successful uploads and deletes rebuild the published catalog before the API
-response is sent, so the Music Library immediately returns the updated list.
+Successful uploads and deletes rebuild the published playback catalog before the API
+response is sent. A committed change whose reload fails returns a warning.
 The catalog publishes the lexicographically first 32 paths when more tracks
 exist and reports `overflow`, `total_found`, and `skipped`; uploads remain
 available while overflow is present so storage capacity, rather than catalog
 size, is the limit.
 
-`GET /api/music` returns `files` as an array of objects rather than plain path
-strings. Every object contains `path`; `title`, `artist`, `album`, and `track`
-are included only when found in the MP3's leading ID3v2 tag. `duration_s` is a
-whole-second fast duration when available. `duration_estimated` is `true` only
-when duration was derived from the first-frame CBR bitrate; Xing/Info and VBRI
-durations are frame-count based.
+ID3 metadata and fast duration estimates remain owned by the playback catalog
+and Music bindings; listing files does not parse tags.
 
 ### Image Library
 
@@ -1717,34 +1709,19 @@ local JPEG and PNG backgrounds plus shared slideshow configuration. The image li
 uses `/images` and allows files directly in that root or one immediate child
 directory. It does not recurse into nested directories.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/images?directory=/images[/album]` | Lists up to 128 supported files in one canonical image directory and immediate child directories when browsing `/images` |
-| `GET` | `/api/images?file=/images[/album]/name.png` | Streams one canonical local JPEG/PNG for editor previews with portal authentication and `Cache-Control: no-store`; missing files return `404` |
-| `POST` | `/api/images?path=/images[/album]/name.png` | Streams a JPEG or PNG up to 4 MiB to a temporary file, rejects PNG sources above 2 million pixels, then atomically renames it and rebuilds the runtime catalog |
-| `DELETE` | `/api/images?path=/images[/album]/name.png` | Deletes one canonical local image and rebuilds the runtime catalog |
+The `images` provider uses the [shared file API](#shared-file-manager-api),
+including authenticated inline file reads for pad previews. Uploads are root-only.
+Lists are paged independently of the 128-image runtime slideshow catalog.
 
 All paths are decoded then validated as canonical `/images` paths. Traversal,
 empty path segments, nested albums, control characters, and non-JPEG/PNG
 extensions are rejected. Existing destinations return `409`; uploads and
 deletes also return `409` while an image mutation is in progress. Upload state
-is request-owned and partial uploads are removed on disconnect. PNGs are
+transfers to the finalization worker on completion; partial uploads are removed
+on failure or cancellation before publication. PNGs are
 decoded at their full source resolution before scaling, so they are limited to
 2 million pixels to preserve enough PSRAM for the active display and source
 buffers.
-
-```json
-{
-  "directory": "/images",
-  "available": true,
-  "overflow": false,
-  "total_found": 1,
-  "files": [
-    "/images/01-example.png"
-  ],
-  "directories": []
-}
-```
 
 All endpoints return JSON responses with proper HTTP status codes.
 
@@ -3738,7 +3715,8 @@ MJPEG client slot.
 
 ### Storage API
 
-The Storage page and feature-specific file views use the generic component API.
+The Storage page uses the [shared file manager API](#shared-file-manager-api).
+Storage status remains a generic component operation.
 All endpoints require portal authentication when HTTP Basic Auth is enabled.
 
 #### `GET /api/component/storage/status`
@@ -3759,47 +3737,102 @@ Returns the selected persistent-storage backend and cached usage information.
 `backend` is `littlefs`, `sdmmc`, or `sd_spi`. SD card types are `none`, `sd`,
 `sdhc`, or `unknown`; LittleFS reports `not_applicable`.
 
-#### `GET /api/component/storage/list?path=/`
+### Shared file manager API
 
-Returns one directory level. `path` must be an absolute, traversal-free path
-no longer than 192 characters. Results contain at most 128 entries; a true
-`truncated` field means additional entries were omitted.
+All six file screens and their internal selectors use `/api/files/{provider}`.
+Disabled or unavailable
+providers return `404`; unsupported operations return `405`.
+Every route uses normal portal authentication and CORS preflight handling.
 
-```json
-{
-  "path": "/icons",
-  "entries": [
-    {
-      "name": "home.png",
-      "path": "/icons/home.png",
-      "type": "file",
-      "size": 1420,
-      "modified_at": 1785864960
-    }
-  ],
-  "truncated": false
-}
-```
+The shared browser serves Music, Images, Fonts, Sounds, Snapshots, and Storage.
+Reuse it for these file workflows rather than adding separate file browsers or
+per-feature file routes. Keep specialized indexed-record workflows and their
+APIs with their domain owners; raw Storage is unmanaged and does not maintain
+those records.
 
-`type` is `directory` or `file`; `modified_at` is a Unix timestamp or `null`
-when the filesystem does not provide one.
+Implementation entry points:
 
-#### `GET /api/component/storage/file?path=/icons/home.png`
+* [portal_file_manager_ui.js](../../src/app/web/portal_file_manager_ui.js)
+  exports `portalFileManagerMount` for capability-driven browsers.
+* [portal_file_manager_client.js](../../src/app/web/portal_file_manager_client.js)
+  provides the shared transport; small selectors can use `listAll()` to follow
+  every page. For example, [portal_fonts.js](../../src/app/web/portal_fonts.js)
+  mounts a browser, while [portal_action_editor.js](../../src/app/web/portal_action_editor.js)
+  lists sounds for a selector.
+* [web_portal_file_manager.cpp](../../src/app/web_portal_file_manager.cpp)
+  handles authenticated API routes. [file_manager.cpp](../../src/app/file_manager.cpp)
+  defines providers and file operations; [file_manager_worker.cpp](../../src/app/file_manager_worker.cpp)
+  owns asynchronous work and reclamation.
+* [test_file_manager.cpp](../../tests/test_file_manager.cpp),
+  [test_file_manager_routes.cpp](../../tests/test_file_manager_routes.cpp), and
+  [test_portal_file_manager.js](../../tests/test_portal_file_manager.js) cover
+  the firmware, routes, and portal client.
 
-Streams one regular file from the selected storage backend. The path uses the
-same absolute, traversal-free validation as the directory list endpoint.
-Directories and missing files return `404`. PNG, JPEG, GIF, WebP, MP3, WAV,
-and Ogg files use their browser-recognized media type; other files use
-`application/octet-stream` so browsers download them.
+| Method | Suffix | Purpose |
+| --- | --- | --- |
+| `GET` | `/capabilities` | Page-lifetime provider descriptor: root, naming rules, upload limits, supported sorts, and operations |
+| `GET` | `/entries?path=...` | One sorted page of direct children with effective directory operations |
+| `GET` | `/file?path=...` | Stream one file; add `download=1` for an attachment |
+| `POST` | `/file?path=...` | Stream one new file as raw `application/octet-stream` with known Content-Length |
+| `DELETE` | `/file?path=...` | Delete one file |
+| `POST` | `/directory?path=...` | Create one directory with an existing parent, Storage only |
+| `DELETE` | `/directory?path=...&recursive=1` | Recursively delete a directory where supported |
 
-#### `DELETE /api/component/storage/delete?path=/camera/20260824/000001.jpg`
+| Provider | Root | Folders | Upload | Folder deletion |
+| --- | --- | --- | --- | --- |
+| `music` | `/media` | Nested | Root-only MP3 | No |
+| `images` | `/images` | One album level | Root-only JPEG/PNG | No |
+| `fonts` | `/fonts` | No | Named static TTF | No |
+| `sounds` | `/sounds` | No | Named MP3 | No |
+| `snapshots` | `/camera` | Dated folders | No | Dated folders |
+| `storage` | `/` | Nested | Any file | Yes |
 
-Deletes one regular file or a directory and all its contents. The path uses the
-same absolute, traversal-free validation as the list endpoint, and the storage
-root (`/`) cannot be deleted. Returns `404` for a missing path and
-`{"success":true}` after a successful deletion. The Camera **Snapshots** view
-uses this endpoint for individual images, a dated camera-roll folder, and the
-latest snapshot copy.
+Paths are canonical absolute paths with a 191-byte payload limit. Provider roots
+cannot be deleted. Images permits one album level and root-only JPEG/PNG uploads,
+retaining its 4 MiB and PNG pixel limits. Managed image mutations reload the
+runtime catalog; raw Storage mutations never repair indexes or reload features.
+
+Listings accept `sort=name|modified`, `order=asc|desc`, and an optional opaque
+`cursor`. One firmware constant selects 100 entries per page; there is no
+request `limit`. Follow `next_cursor` until null. Folders precede files in both
+directions, missing times appear last, and ties use deterministic names/paths.
+Changing path or sort resets paging. Cursors are stateless and bound to the
+request identity; listings are not snapshots of concurrent mutations.
+When the shared worker is occupied, listing admission returns HTTP 409 with
+`code: "worker_busy"`. The portal retries that response until its listing
+deadline or cancellation; other listing errors are not retried.
+
+Each entry includes `path`, `name`, `type`, nullable `size_bytes`, and nullable
+Unix-seconds `modified_at`. Responses include `operations`, `total_entries`,
+`total_files`, `skipped_entries`, and `warnings`. Totals describe eligible direct
+children from the current scan, not recursive contents or a playback catalog.
+Catalog limits are in provider capabilities, not listing warnings. The Music and
+Image Library views explain their respective playback limits.
+Fonts and sounds include `asset_id`, separate from the filename and extension.
+Small selectors use the shared `listAll()` helper; image selectors also visit
+the permitted album level. Configured unavailable selections are preserved.
+Inline responses use the supported media MIME type and `Cache-Control: no-store`;
+downloads stream without constructing a whole-file browser Blob.
+
+Uploads reject duplicates, permit empty Storage files, and publish staged files
+only after validation. The existing activity gate reserves publication briefly
+for the sole admitted writer, covering the final existence check and rename on
+both SD and internal flash. Contention returns busy; it is not retried.
+Transfer progress, finalizing, and best-effort cancellation share the existing
+operation dialog, also used by recipe font installation.
+A committed library mutation with a failed reload returns
+success with a warning instead of falsely reporting that the file change failed.
+
+One transient worker owns scans, recursive deletion, and upload finalization,
+including cleanup after disconnect. Bounded page/upload state uses PSRAM where
+available, without large internal-heap fallback. Flash-capable worker stacks
+remain in internal RAM; the polling owner reclaims stack/TCB only after the task
+has stopped. Transfer inactivity is limited to 60 seconds and worker safe-point
+deadlines to 120 seconds. These are not guarantees about backend I/O latency.
+
+The replaced per-feature file routes are not retained as compatibility aliases.
+Sound playback, storage status, typography/slideshow configuration, MCP storage
+helpers, and specialized indexed-record APIs keep their existing owners.
 
 ### Voice Notes API
 
@@ -4470,21 +4503,16 @@ generated asset registry. Configured portal
 authentication and OPTIONS registration apply to all routes.
 
 The fragment combines device typography selection and its own Save changes
-button with a separate font library card. Format and pad-style notes accompany
-the catalog and responsive upload row, with the required font ID field and
-byte-transfer progress retained. Uploading refreshes the selection list without
-selecting the uploaded font.
-
-| Method | Route | Response |
-|--------|-------|----------|
-| GET | `/api/fonts/list` | Array of `{name, size_bytes}` for completed assets |
-| POST | `/api/fonts/upload?name=<id>` | Raw static TTF body; `{"status":"ok"}` after publication |
-| DELETE | `/api/fonts?name=<id>` | `{"status":"ok"}` after deletion |
+button with a shared font file manager. Provider `fonts` uses the
+[common file API](#shared-file-manager-api), including raw upload to
+`/file?path=/fonts/<id>.ttf`. Uploading refreshes the selection list without
+selecting the uploaded font. Selectors consume every page.
 
 IDs contain 1-31 lowercase ASCII letters, digits, `_`, or `-`, without `.ttf`.
 Assets persist through `Storage` at `/fonts/<id>.ttf`. One upload transaction is
-active at a time, with request-owned state and a temporary file. Completion
-validates and renames the file; disconnects and failures remove the request's
+active at a time, with owned state and a temporary file. Worker completion
+validates through file-backed read-at access, without allocating a font-sized
+validation buffer, and publishes the file. Disconnects and failures remove the transaction's
 temporary data. Lists never include incomplete uploads. Storage changes publish
 health usage and an atomic generation; the display thread rebuilds cached pads
 at a safe point without HTTP callbacks touching LVGL.
@@ -4497,36 +4525,19 @@ Deletion is permitted even when pads reference the font, once any cold load
 finishes. There is no fixed
 upload-byte cap, font-instance cap, or font-memory budget.
 
-See the [Fonts workflow](../web-portal-guide.md#fonts),
-[label styles](../pad-editor-guide.md#uploaded-fonts), and
+See the [Fonts workflow](../user/media/fonts.md),
+[label styles](../user/pads/appearance.md#use-label-style-syntax), and
 [accepted backend OOM limitation](display-touch-architecture.md#accepted-backend-oom-limitation).
 
 ### Sound File API
 
-All sound endpoints require `HAS_SOUND_PLAYER` (defaults to `HAS_AUDIO`) and are gated by Basic Auth when enabled. Sound files are stored on LittleFS at `/sounds/<name>.mp3`.
-
-#### `POST /api/sounds/upload?name=<name>`
-
-Upload an MP3 sound file.
-
-- **Query Parameters:** `name` (required, `[a-zA-Z0-9_-]`, max 31 chars)
-- **Body:** Raw MP3 bytes (`Content-Type: application/octet-stream`)
-- **Max size:** 512 KB
-- **Validation:** Rejects files that do not start with a valid MP3 frame sync word or ID3v2 tag header.
-- **Response:** `{"status": "ok"}` on success; JSON error on failure
-
-#### `GET /api/sounds/list`
-
-List all uploaded sound file names (without `.mp3` extension).
-
-- **Response:** JSON array of name strings, e.g. `["alert", "chime", "doorbell"]`
-
-#### `DELETE /api/sounds?name=<name>`
-
-Delete a sound file.
-
-- **Query Parameters:** `name` (required)
-- **Response:** `{"status": "ok"}` on success; `404` if not found
+Sound file management requires `HAS_SOUND_PLAYER` and uses provider `sounds`
+through the [common file API](#shared-file-manager-api). Files are stored through
+`Storage` at `/sounds/<name>.mp3`, with case-sensitive logical IDs containing
+1-31 ASCII letters, digits, underscores, or hyphens.
+Uploads stream to temporary storage, reject duplicates, retain the 512 KiB limit,
+and validate the existing MP3 frame-sync or ID3v2 header. Whole uploads are not
+accumulated in RAM. Playback remains feature-owned:
 
 #### `POST /api/sounds/play?name=<name>`
 
@@ -4639,7 +4650,7 @@ with the existing text style syntax, such as `font:dseg7-classic;font_size:96`.
 Recipes declaring fonts automatically require `/api/info`'s `has_ttf_fonts`.
 Before changing icons or saving the pad, the browser lists installed fonts,
 skips existing names, and downloads and uploads missing fonts through
-`POST /api/fonts/upload?name=<name>`. URLs must permit browser cross-origin
+`POST /api/files/fonts/file?path=/fonts/<name>.ttf`. URLs must permit browser cross-origin
 fetches and return static TTF bytes, not ZIP, WOFF2, or variable fonts. External
 downloads omit credentials. The device's existing font validation remains in
 effect. Font names are assumed to identify stable content: recipes do not

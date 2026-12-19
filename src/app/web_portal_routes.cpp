@@ -10,6 +10,7 @@
 #include "web_portal_pad.h"
 #include "web_portal_pages.h"
 #include "web_portal_recipes.h"
+#include "web_portal_file_manager.h"
 #if HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM
 #include "web_portal_templates.h"
 #endif
@@ -34,10 +35,6 @@
 #if HAS_SOUND_PLAYER
 #include "web_portal_sounds.h"
 #endif
-#if HAS_TTF_FONTS
-#include "web_portal_fonts.h"
-#endif
-
 #if HAS_CAMERA
 #include "web_portal_camera.h"
 #endif
@@ -82,6 +79,7 @@ static const char* const core_preflight_paths[] = {
 	"/api/health/history",
 #endif
 	"/api/health",
+	"/api/files",
 	"/api/reboot",
 	"/api/reboot/ota",
 	"/api/sleep",
@@ -119,15 +117,7 @@ static const char* const core_preflight_paths[] = {
 #if HAS_BLE_HID
 	"/api/ble/pairing/start",
 #endif
-#if HAS_TTF_FONTS
-	"/api/fonts/list",
-	"/api/fonts/upload",
-	"/api/fonts",
-#endif
 #if HAS_SOUND_PLAYER
-	"/api/sounds/upload",
-	"/api/sounds/list",
-	"/api/sounds",
 	"/api/sounds/play",
 #endif
 #if HAS_BOOT_LOGO
@@ -383,26 +373,8 @@ void web_portal_register_routes(AsyncWebServer* server) {
 
 #if HAS_TTF_FONTS
 	server->on("/portal_fonts.js", HTTP_GET, handlePortalFontsJS);
-	server->on("/api/fonts/list", HTTP_GET, handleGetFonts);
-	server->on("/api/fonts", HTTP_DELETE, handleDeleteFont);
-	server->on("/api/fonts/upload", HTTP_POST, handleFontUploadComplete, nullptr, handleFontUploadBody);
 #endif
 #if HAS_SOUND_PLAYER
-		// Sound file management endpoints
-		server->on(
-				"/api/sounds/upload",
-				HTTP_POST,
-				[](AsyncWebServerRequest *request) {
-						if (!portal_auth_gate(request)) return;
-				},
-				NULL,
-				handlePostSoundUpload
-		);
-
-		server->on("/api/sounds/list", HTTP_GET, handleGetSoundList);
-
-		server->on("/api/sounds", HTTP_DELETE, handleDeleteSound);
-
 		server->on("/api/sounds/play", HTTP_POST, handlePostSoundPlay);
 #endif
 
@@ -418,6 +390,7 @@ void web_portal_register_routes(AsyncWebServer* server) {
 		// REGISTER_ROUTES(). Run them before the generic component API so any
 		// exact-match routes they install take precedence over the wildcard
 		// component dispatcher.
+		web_portal_file_manager_register_routes(server);
 		web_portal_routes_register_all(server);
 #if HAS_MQTT && HAS_DISPLAY
 		mqtt_inspection_register_routes(server);

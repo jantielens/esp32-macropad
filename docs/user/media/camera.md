@@ -53,9 +53,13 @@ uses UTC date folders and numbered images.
 > copy can still be saved but the dated roll copy is skipped. Check
 > [device time](../device/time.md) before relying on roll capture.
 
-Open **Camera > Snapshots** to view latest and expand dated groups.
-Each group initially loads 48 entries; use **Show more snapshots** for more.
-Deletion can remove one image, a day's folder, or the latest copy.
+Open **Camera > Snapshots** to browse the shared file list. The latest copy is
+an ordinary `latest.jpg` file; dated folders contain the camera roll.
+Folders and files default to descending filename order. Use the breadcrumbs
+to navigate, change Name/Modified sorting, and select **Load more** for another
+page. See [shared file controls](../device/storage.md#browse-and-download).
+Deletion can remove one image, a dated folder and all its contents, or the latest copy.
+Snapshots does not offer uploads or folder creation.
 Download anything you need before deleting; the operation is not undoable.
 Monitor [free storage](../device/storage.md) during repeated capture.
 

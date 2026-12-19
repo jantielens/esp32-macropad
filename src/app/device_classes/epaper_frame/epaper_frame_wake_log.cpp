@@ -57,6 +57,8 @@ const char* batch_manifest_status_name(EpaperBatchManifestStatus status) {
 
 void epaper_frame_wake_log_append(const EpaperWakeRecord& record) {
 		if (!g_epaper_config.epaper_frame_wake_log_enabled) return;
+		const StorageMutationGuard guard(StorageMutationMode::Background);
+		if (!guard) return;
 		const uint32_t started_ms = millis();
 		const time_t now = time(nullptr);
 		char recorded_at_unix[16] = {};
@@ -115,6 +117,8 @@ void epaper_frame_wake_log_append(const EpaperWakeRecord& record) {
 }
 
 bool epaper_frame_wake_log_clear() {
+		const StorageMutationGuard guard;
+		if (!guard) return false;
 		if (!storage_mount()) return false;
 		return !Storage.exists(EPAPER_FRAME_WAKE_LOG_PATH) ||
 				Storage.remove(EPAPER_FRAME_WAKE_LOG_PATH);

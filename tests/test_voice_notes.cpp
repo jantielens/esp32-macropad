@@ -1037,10 +1037,6 @@ int main(int argc, char**) {
     for (JsonObject item : listing["entries"].as<JsonArray>())
         found_clip |= item["path"].as<String>() == path.c_str();
     assert(found_clip);
-    const String extra_path = "/storage/voice-notes/extra.wav";
-    LittleFS.files[extra_path.c_str()] = {1, 2, 3};
-    assert(storage_browser_remove(extra_path, storage_error));
-    assert(!LittleFS.exists(extra_path.c_str()));
     assert(voice_notes_exists(saved.last_clip));
 
     block_start = true;

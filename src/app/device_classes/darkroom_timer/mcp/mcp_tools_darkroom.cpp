@@ -549,6 +549,8 @@ static bool tool_delete_all_prints(const JsonObject& args, JsonObject& result, S
 #endif
 
 static bool tool_set_print(const JsonObject& args, JsonObject& result, String& err) {
+    const StorageMutationGuard guard;
+    if (!guard) return dr_fail(result, err, DR_ERR_INTERNAL, "storage is busy");
     const char* id = args["id"] | (const char*)nullptr;
     if (!dr_valid_print_id(id)) return dr_fail(result, err, DR_ERR_PARAMS, "missing or invalid print id");
 

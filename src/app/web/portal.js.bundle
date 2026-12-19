@@ -22,6 +22,10 @@ portal_core.js
 # Custom dropdown (replaces native <select> popup; auto-enhances on load)
 portal_dropdown.js
 
+# [chunk:file_manager HAS_FILESYSTEM]
+portal_file_manager_client.js
+portal_file_manager_ui.js
+
 # [chunk:bindings HAS_DISPLAY]
 portal_binding_validator.js
 portal_binding_help.js
@@ -48,7 +52,7 @@ portal_action_editor.js
 portal_action_editor_screen.js
 # [chunk:gamepad HAS_DISPLAY && HAS_TOUCH && (HAS_USB_HID || HAS_BLE_HID)]
 portal_action_editor_gamepad.js
-# [chunk:config_actions HAS_DISPLAY || HAS_BUTTON || HAS_SOUND_PLAYER]
+# [chunk:config_actions HAS_DISPLAY || HAS_BUTTON]
 portal_config_actions.js
 # [chunk:wake_word HAS_WAKE_WORD]
 portal_wake_word.js

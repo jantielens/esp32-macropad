@@ -1131,14 +1131,6 @@ void audio_get_music_info(AudioMusicInfo* out) {
     portEXIT_CRITICAL(&g_music_info_mux);
 }
 
-bool audio_get_music_catalog_snapshot(MusicCatalogSnapshot* out) {
-    return music_catalog_store_copy(out, nullptr);
-}
-
-bool audio_get_music_catalog_status(MusicCatalogStatus* out) {
-    return music_catalog_store_status(out);
-}
-
 bool audio_get_music_catalog_count(uint8_t* out_count) {
     if (!out_count) return false;
     MusicCatalogStatus status = {};

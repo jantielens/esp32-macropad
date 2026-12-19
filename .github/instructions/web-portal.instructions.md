@@ -53,6 +53,17 @@ Same aggregation pattern applies to `widgets.cpp`, `screens.cpp`, `display_drive
 * Keep the shared header, navigation, and content pane in `shell.html`; section-specific layout belongs in its fragment and styles.
 * Check desktop and mobile layouts when changing fragments or navigation. The shell uses a collapsible navigation control on smaller screens.
 
+## Shared File Management
+
+* Reuse `portalFileManagerMount` for the Music, Images, Fonts, Sounds, Snapshots,
+  and Storage browsers. Use `portalFileManagerClient` for their other file
+  consumers; small selectors can use `listAll()` to follow every page.
+* Preserve provider capabilities and domain behavior. Raw Storage is unmanaged;
+  indexed records and other specialized workflows keep their own APIs.
+* Follow the [shared file manager API and implementation map](../../docs/dev/web-portal.md#shared-file-manager-api)
+  and the [OTA activity contract](ota-activity.instructions.md) when changing
+  file operations, workers, or persistent mutations.
+
 ## REST API Design
 
 - All endpoints under `/api/*` namespace

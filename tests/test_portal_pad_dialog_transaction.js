@@ -1269,6 +1269,7 @@ async function checkInspectorRequests() {
     const listeners = {};
     getElementById('pad-edit-overlay').addEventListener = (name, handler) => { listeners[name] = handler; };
     const requestContext = {
+        URLSearchParams, AbortController,
         deviceInfoCache: { has_image_library: true },
         padState: { page: 0, selectedLayer: 'main', editCol: 0, editRow: 0 },
         document: { getElementById, createElement: () => new Element(), querySelector: () => null },
@@ -1280,14 +1281,19 @@ async function checkInspectorRequests() {
             return new Promise((resolve, reject) => { requests.push({ url, options, resolve, reject }); });
         }
     };
+    requestContext.window = requestContext;
     vm.createContext(requestContext);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_file_manager_client.js', 'utf8'), requestContext);
     vm.runInContext(fs.readFileSync('src/app/web/portal_pad_dialog.js', 'utf8'), requestContext);
     const first = requestContext.padLoadLocalImageOptions('/images/first.png');
     requestContext.padState.editCol = 1;
     vm.runInContext('padDialogSelectionGeneration++;', requestContext);
     const second = requestContext.padLoadLocalImageOptions('/images/second.png');
     assert.strictEqual(requests.length, 1, 'Selections share an in-flight image-list request');
-    requests[0].resolve({ ok: true, json: () => ({ files: ['/images/first.png', '/images/second.png'] }) });
+    requests[0].resolve({ ok: true, json: () => ({
+        entries: ['/images/first.png', '/images/second.png'].map(path => ({ type: 'file', path })),
+        next_cursor: null
+    }) });
     await Promise.all([first, second]);
     assert.strictEqual(select.value, '/images/second.png', 'An old selection cannot replace the new image choice');
     await requestContext.padLoadLocalImageOptions('/images/custom.png');
@@ -1298,7 +1304,9 @@ async function checkInspectorRequests() {
     const concurrentRefresh = requestContext.padLoadLocalImageOptions(select.value, true);
     assert.strictEqual(requests.length, 2, 'Explicit refresh reloads once and coalesces concurrent requests');
     select.value = '/images/user-choice.png';
-    requests[1].resolve({ ok: true, json: () => ({ files: ['/images/new.png'] }) });
+    requests[1].resolve({ ok: true, json: () => ({
+        entries: [{ type: 'file', path: '/images/new.png' }], next_cursor: null
+    }) });
     await Promise.all([refresh, concurrentRefresh]);
     assert.strictEqual(select.value, '/images/user-choice.png', 'Pending refresh preserves subsequent user edits');
     const failed = requestContext.padLoadLocalImageOptions(select.value, true);
@@ -1306,12 +1314,12 @@ async function checkInspectorRequests() {
     await failed;
     const retry = requestContext.padLoadLocalImageOptions('/images/retry.png');
     assert.strictEqual(requests.length, 4, 'A failed fetch is not cached');
-    requests[3].resolve({ ok: true, json: () => ({ files: [] }) });
+    requests[3].resolve({ ok: true, json: () => ({ entries: [], next_cursor: null }) });
     await retry;
     nodes.set('pad-config-section', new Element('replacement-section'));
     const remount = requestContext.padLoadLocalImageOptions('');
     assert.strictEqual(requests.length, 5, 'Remounting the editor invalidates the list cache');
-    requests[4].resolve({ ok: true, json: () => ({ files: [] }) });
+    requests[4].resolve({ ok: true, json: () => ({ entries: [], next_cursor: null }) });
     await remount;
 
     const label = getElementById('pad-edit-label-center');
@@ -1343,7 +1351,9 @@ async function checkInspectorRequests() {
     const backgroundLoad = requestContext.padLoadLocalImageOptions('/images/background.png', true, 'pad-background-image');
     requestContext.padState.editCol++;
     vm.runInContext('padDialogSelectionGeneration++;', requestContext);
-    requests[5].resolve({ ok: true, json: () => ({ files: ['/images/background.png'] }) });
+    requests[5].resolve({ ok: true, json: () => ({
+        entries: [{ type: 'file', path: '/images/background.png' }], next_cursor: null
+    }) });
     await backgroundLoad;
     assert.strictEqual(background.value, '/images/background.png',
         'Button selection changes must not cancel pad background catalog updates');

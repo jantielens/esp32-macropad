@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-18
+ms.date: 2026-12-19
 ms.topic: reference
 ---
 
@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Use a consistent file browser for Music, Images, Fonts, Sounds, Snapshots,
+  and Storage, with sorting, paging, downloads, and upload progress and
+  cancellation where supported. Snapshots now lists `latest.jpg` and dated
+  folders instead of showing a gallery. See
+  [shared file controls](docs/user/device/storage.md#browse-and-download).
+* List eligible Music and Image Library files beyond their playback limits.
+  Managed Music and Image uploads go to the library root and reject duplicate
+  names; only Storage can create folders or upload into them. Raw Storage
+  changes do not reload feature catalogs or repair indexes.
 * Upgrade LVGL to 9.6.1 for all boards. ESP32-P4 builds now use the released
   library instead of a development commit while retaining ESP-IDF 5.x PPA support.
 * Replace Home Assistant Voice Assistant cue and reply toggles with independent

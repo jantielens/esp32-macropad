@@ -498,6 +498,8 @@ void print_log_pend_strip(const PrintLogStripData& data) {
 }
 
 void print_log_loop() {
+    const StorageMutationGuard guard(StorageMutationMode::Background);
+    if (!guard) return;
     portENTER_CRITICAL(&s_lock);
     PendingType type = s_pending_type;
     PrintLogExposureData exp_copy;

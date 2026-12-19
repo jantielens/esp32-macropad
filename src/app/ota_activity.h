@@ -16,7 +16,12 @@ uint32_t ota_activity_epoch();
 // Config handlers may nest a save inside an admitted update. Each successful
 // begin must be paired with finish; OTA and network teardown exclude all writers.
 bool ota_activity_try_begin_config_write();
+bool ota_activity_begin_background_config_write();
 void ota_activity_finish_config_write();
+
+// Upgrade an existing, sole writer for a short create-only publication.
+bool ota_activity_try_begin_config_publication();
+void ota_activity_finish_config_publication();
 
 // Hold through live radio teardown/startup, or through a scheduled reboot.
 bool ota_activity_try_begin_network_transition();

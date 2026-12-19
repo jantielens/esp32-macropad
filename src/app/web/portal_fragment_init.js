@@ -1041,7 +1041,7 @@ window.init_feedback_fragment = function () {
 
 // @portal-if HAS_SOUND_PLAYER
 window.init_sounds_fragment = function () {
-    if (typeof loadSoundList === 'function') loadSoundList();
+    portalFileManagerMount(document.getElementById('sound-file-manager'), 'sounds');
 };
 // @portal-endif
 

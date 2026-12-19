@@ -574,7 +574,7 @@ endforeach()
 add_host_gtest(test_gamepad_widgets test_gamepad_widgets.cpp)
 target_sources(test_gamepad_widgets PRIVATE ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
 add_host_legacy_test(test_font_routes
-    SOURCES test_font_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp ${PROJECT_SOURCE_DIR}/src/app/web_portal_fonts.cpp
+    SOURCES test_font_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
         ${PROJECT_SOURCE_DIR}/src/app/named_colors.cpp
         ${PROJECT_SOURCE_DIR}/src/app/button_defaults.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
     DEFINITIONS HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0 HAS_FILESYSTEM=1 TEST_HEAP_CAPS_ALLOCATOR
@@ -975,6 +975,35 @@ add_host_legacy_test(test_music_catalog
 add_host_gtest(test_image_library
     test_image_library.cpp
     ${PROJECT_SOURCE_DIR}/src/app/image_library.cpp
+)
+
+add_host_gtest(test_file_manager
+    test_file_manager.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/file_manager.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/file_manager_worker.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/image_library.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/sound_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/mp3_metadata.cpp
+)
+target_include_directories(test_file_manager BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/file_manager_overrides
+    ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides)
+target_compile_definitions(test_file_manager PRIVATE HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+    HAS_STORAGE_BROWSER=1 HAS_IMAGE_LIBRARY=1 HAS_SOUND_PLAYER=1 HAS_AUDIO=1 HAS_TTF_FONTS=1 HAS_CAMERA=1
+    TEST_HEAP_CAPS_ALLOCATOR=1 OTA_ACTIVITY_HOST_TEST=1)
+target_compile_options(test_file_manager PRIVATE
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/file_manager_overrides/host.h")
+
+add_host_legacy_test(test_file_manager_routes
+    SOURCES test_file_manager_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/web_portal_file_manager.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/file_manager_route_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_FILESYSTEM=1 HAS_STORAGE_BROWSER=0
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/font_portal_overrides.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
 )
 
 add_host_legacy_test(test_music_binding
@@ -1918,7 +1947,7 @@ foreach(script
     test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_pad_preview.js test_portal_startup.js
     test_portal_logs.js test_portal_screensaver.js test_portal_pad_colors.js test_portal_voice_notes.js test_portal_live_microphone.js
     test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js test_portal_templates.js
-    test_portal_extension_upload.js
+    test_portal_extension_upload.js test_portal_file_manager.js
 )
     get_filename_component(name ${script} NAME_WE)
     add_host_command_test(${name} node ${PROJECT_SOURCE_DIR}/tests/${script})

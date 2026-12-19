@@ -272,6 +272,11 @@ static void handlePutPrintBody(AsyncWebServerRequest* request, uint8_t* data,
     state->received += len;
 
     if (state->received < state->total) return;  // more chunks to come
+    const StorageMutationGuard guard;
+    if (!guard) {
+        web_portal_send_json_error(request, 409, "Storage is busy");
+        return;
+    }
     state->buf[state->received] = '\0';
 
     StaticJsonDocument<256> update_doc;

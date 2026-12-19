@@ -233,10 +233,8 @@ function actionEditorLoadOperationSounds(prefix, operation) {
         var id = prefix + '-op-' + operation.id + '-' + argument.name + '-fixed';
         return { id: id, element: document.getElementById(id) };
     });
-    return fetch('/api/sounds/list').then(function(response) {
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            return response.json();
-        })
+    return portalFileManagerClient.listAll('sounds', '/sounds')
+        .then(function(entries) { return entries.map(function(entry) { return entry.asset_id; }); })
         .then(function(sounds) {
             if (!Array.isArray(sounds)) throw new Error('Invalid sound list');
             selects.forEach(function(select) {

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import zlib
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -55,7 +56,6 @@ class PortalDevServerTest(unittest.TestCase):
 
     def setUp(self):
         PORTAL.reset_pad_fixtures(self.server)
-        self.server.mock_fonts = {}
         self.server.mock_config.pop("external_data", None)
         for key in [key for key in self.server.mock_config if key.startswith("voice_notes_")]:
             self.server.mock_config.pop(key, None)
@@ -121,6 +121,335 @@ class PortalDevServerTest(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.headers["Cache-Control"], "no-cache")
                 response.read()
+
+    def test_file_manager_capabilities_paging_and_download_fixture(self):
+        self.server.mock_directories.update({"/z-folder", "/a-folder"})
+        self.server.mock_file_data["/zeta.txt"] = b"zeta"
+        self.server.mock_file_data["/Alpha.txt"] = b"alpha"
+        self.server.mock_file_data["/a-folder/inside.txt"] = b"inside"
+        self.server.mock_file_modified["/zeta.txt"] = 1766100100
+
+        status, capabilities = self.request("/api/files/storage/capabilities")
+        self.assertEqual(status, 200)
+        self.assertEqual(capabilities["page_size"], PORTAL.FILE_MANAGER_PAGE_SIZE)
+        self.assertTrue(capabilities["operations"]["download"])
+        self.assertTrue(capabilities["operations"]["upload"])
+        self.assertTrue(capabilities["operations"]["create_folder"])
+        self.assertTrue(capabilities["operations"]["delete_file"])
+        self.assertTrue(capabilities["operations"]["delete_folder"])
+
+        status, page = self.request("/api/files/storage/entries?path=%2F&sort=name&order=asc")
+        self.assertEqual(status, 200)
+        self.assertEqual([entry["name"] for entry in page["entries"]],
+                         ["a-folder", "camera", "config", "fonts", "images", "media", "sounds",
+                          "z-folder", "Alpha.txt", "zeta.txt"])
+        self.assertEqual(page["next_cursor"], None)
+
+        status, files = self.request("/api/files/storage/entries?path=%2Fa-folder")
+        self.assertEqual(status, 200)
+        self.assertEqual(files["entries"][0]["path"], "/a-folder/inside.txt")
+
+        status, body = self.request("/api/files/storage/file?path=%2Fzeta.txt", raw=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, "zeta")
+        status, error = self.request("/api/files/storage/entries?path=%2F&cursor=invalid")
+        self.assertEqual(status, 400)
+        self.assertFalse(error["success"])
+
+        for index in range(101):
+            self.server.mock_file_data[f"/page-{index:03}.txt"] = b"x"
+        status, first = self.request("/api/files/storage/entries?path=%2F&sort=name&order=asc")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(first["entries"]), PORTAL.FILE_MANAGER_PAGE_SIZE)
+        self.assertEqual((first["total_entries"], first["total_files"]), (111, 103))
+        self.assertIsNotNone(first["next_cursor"])
+        next_query = urlencode({"path": "/", "sort": "name", "order": "asc",
+                                "cursor": first["next_cursor"]})
+        status, second = self.request("/api/files/storage/entries?" + next_query)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(second["entries"]), 11)
+        self.assertEqual((second["total_entries"], second["total_files"]), (111, 103))
+        self.assertIsNone(second["next_cursor"])
+        mismatch_query = urlencode({"path": "/", "sort": "modified", "order": "asc",
+                                    "cursor": first["next_cursor"]})
+        self.assertEqual(self.request("/api/files/storage/entries?" + mismatch_query)[0], 400)
+        del self.server.mock_file_data[first["entries"][-1]["path"]]
+        self.assertEqual(self.request("/api/files/storage/entries?" + next_query)[1]["entries"],
+                         second["entries"])
+
+    def test_file_manager_storage_mutations(self):
+        create = "/api/files/storage/directory?path=%2Fnew"
+        self.assertEqual(self.request(create, "POST")[0], 201)
+        self.assertEqual(self.request(create, "POST")[0], 409)
+        self.assertEqual(self.request("/api/files/storage/directory?path=%2Fmissing%2Fchild", "POST")[0], 404)
+        self.assertEqual(self.request("/api/files/storage/directory?path=%2F", "DELETE")[0], 400)
+        self.assertEqual(self.request(create, "DELETE")[0], 400)
+        self.assertEqual(self.request("/api/files/images/directory?path=%2Fimages%2Fnew", "POST")[0], 405)
+        self.server.mock_file_data["/new/one.txt"] = b"one"
+        self.server.mock_directories.add("/new/nested")
+        self.server.mock_file_data["/new/nested/two.txt"] = b"two"
+        self.assertEqual(self.request("/api/files/storage/file?path=%2Fnew%2Fone.txt", "DELETE")[0], 200)
+        self.assertEqual(self.request("/api/files/storage/file?path=%2Fnew%2Fone.txt", "DELETE")[0], 404)
+        self.assertEqual(self.request(create + "&recursive=1", "DELETE")[0], 200)
+        self.assertNotIn("/new/nested", self.server.mock_directories)
+        self.assertNotIn("/new/nested/two.txt", self.server.mock_file_data)
+
+    def test_file_manager_storage_upload_round_trip_and_duplicates(self):
+        target = "/api/files/storage/file?path=%2Fconfig%2Fdevice.json"
+        self.assertEqual(self.request(target, "POST", b"replacement",
+                                      content_type="application/octet-stream")[0], 409)
+        self.assertEqual(self.server.mock_file_data["/config/device.json"], b'{"name":"Mock device"}')
+        target = "/api/files/storage/file?path=%2Fnew.txt"
+        self.assertEqual(self.request(target, "POST", b"hello", content_type="application/octet-stream")[0], 201)
+        self.assertEqual(self.request(target, raw=True)[1], "hello")
+        self.assertEqual(self.request(target, "POST", b"other", content_type="application/octet-stream")[0], 409)
+        self.assertEqual(self.request(target, raw=True)[1], "hello")
+        self.assertEqual(self.request("/api/files/storage/file?path=%2Fempty", "POST", b"",
+                                      content_type="application/octet-stream")[0], 201)
+
+    def test_file_manager_image_upload_validation_and_scope(self):
+        target = "/api/files/images/file?path=%2Fimages%2Fnew.jpg"
+        self.assertEqual(self.request(target, "POST", b"invalid", content_type="application/octet-stream")[0], 400)
+        jpeg = b"\xff\xd8\xfftest\xff\xd9"
+        self.assertEqual(self.request(target, "POST", jpeg, content_type="application/octet-stream")[0], 201)
+        self.assertEqual(self.request(target, "POST", jpeg, content_type="application/octet-stream")[0], 409)
+        self.assertEqual(self.request("/api/files/images/file?path=%2Fimages%2Falbum%2Fnew.jpg", "POST", jpeg,
+                                      content_type="application/octet-stream")[0], 405)
+        self.assertEqual(self.request(target, "DELETE")[0], 200)
+
+    def test_file_manager_provider_capabilities_and_pages(self):
+        matrix = {
+            "music": ("/media", True, True, False, False, False),
+            "images": ("/images", True, True, False, False, False),
+            "fonts": ("/fonts", True, False, False, False, False),
+            "sounds": ("/sounds", True, False, False, False, True),
+            "storage": ("/", True, True, True, True, False),
+        }
+        for provider, (root, upload, browse, mkdir, rmdir, play) in matrix.items():
+            with self.subTest(provider=provider):
+                descriptor = self.request(f"/api/files/{provider}/capabilities")[1]
+                self.assertEqual(set(descriptor), {
+                    "id", "root", "default_sort", "default_order", "page_size", "sorts",
+                    "naming", "path_max_bytes", "accepted_extensions", "max_upload_bytes",
+                    "available_bytes", "operations", "runtime_catalog_limit", "runtime_catalog_label",
+                    *({"warning"} if provider == "storage" else set()),
+                })
+                self.assertEqual(set(descriptor["naming"]),
+                                 {"mode", "required_extension", "pattern", "max_name_bytes"})
+                self.assertEqual(descriptor["root"], root)
+                if provider in ("music", "images"):
+                    self.assertGreater(descriptor["runtime_catalog_limit"], 0)
+                    self.assertEqual(self.request(f"/api/files/{provider}/entries")[1]["warnings"], [])
+                if provider in ("fonts", "sounds"):
+                    self.assertEqual(descriptor["naming"]["pattern"],
+                                     "^[a-z0-9_-]{1,31}$" if provider == "fonts"
+                                     else "^[a-zA-Z0-9_-]{1,31}$")
+                    self.assertEqual(descriptor["naming"]["required_extension"],
+                                     ".ttf" if provider == "fonts" else ".mp3")
+                self.assertEqual([descriptor["operations"][name] for name in
+                                  ("upload", "browse_folders", "create_folder", "delete_folder", "play")],
+                                 [upload, browse, mkdir, rmdir, play])
+                self.assertTrue(descriptor["operations"]["delete_file"])
+                self.assertTrue(descriptor["operations"]["download"])
+        for provider in ("images", "fonts", "sounds"):
+            first = self.request(f"/api/files/{provider}/entries")[1]
+            self.assertEqual(len(first["entries"]), 100)
+            self.assertIsNotNone(first["next_cursor"])
+            second = self.request(f"/api/files/{provider}/entries?" + urlencode({"cursor": first["next_cursor"]}))[1]
+            self.assertTrue(second["entries"])
+            self.assertEqual(len(first["entries"]) + len(second["entries"]), first["total_entries"])
+            self.assertEqual(len({entry["path"] for entry in first["entries"] + second["entries"]}),
+                             first["total_entries"])
+            if provider in ("fonts", "sounds"):
+                self.assertTrue(all(entry["asset_id"] == entry["name"].rsplit(".", 1)[0]
+                                    for entry in first["entries"] + second["entries"]))
+        for provider in ("music", "images", "sounds", "snapshots"):
+            self.assertEqual(self.request(f"/api/files/{provider}/capabilities", profile="jc3248w535")[0], 404)
+        self.assertEqual(self.request("/api/files/fonts/capabilities", profile="reterminal-e1003-frame")[0], 404)
+        self.assertEqual(self.request("/api/files/unknown/entries")[0], 404)
+
+    def test_file_manager_ordering_scope_and_mutations(self):
+        self.server.mock_directories.update({"/media/folder", "/media/another"})
+        self.server.mock_file_data.update({"/media/Alpha.mp3": b"ID3a", "/media/alpha.mp3": b"ID3b",
+                                           "/media/zeta.mp3": b"ID3c", "/media/ignore.txt": b"x"})
+        self.server.mock_file_modified.update({"/media/Alpha.mp3": 20, "/media/alpha.mp3": 20,
+                                               "/media/zeta.mp3": 10})
+        expected = {
+            ("name", "asc"): ["another", "folder", "Alpha.mp3", "alpha.mp3", "example.mp3", "zeta.mp3"],
+            ("name", "desc"): ["folder", "another", "zeta.mp3", "example.mp3", "Alpha.mp3", "alpha.mp3"],
+            ("modified", "asc"): ["another", "folder", "zeta.mp3", "Alpha.mp3", "alpha.mp3", "example.mp3"],
+            ("modified", "desc"): ["another", "folder", "Alpha.mp3", "alpha.mp3", "zeta.mp3", "example.mp3"],
+        }
+        for (sort, order), names in expected.items():
+            result = self.request("/api/files/music/entries?" + urlencode({"sort": sort, "order": order}))[1]
+            self.assertEqual([entry["name"] for entry in result["entries"]], names)
+            self.assertEqual((result["total_entries"], result["total_files"]), (6, 4))
+        folder = self.request("/api/files/music/entries?path=/media/folder")[1]
+        self.assertFalse(folder["operations"]["upload"])
+        upload = lambda path, data: self.request(path, "POST", data, content_type="application/octet-stream")[0]
+        self.assertEqual(upload("/api/files/music/file?path=/media/folder/a.mp3", b"ID3x"), 405)
+        self.assertEqual(upload("/api/files/music/file?path=/media/new.mp3", b"ID3x"), 201)
+        self.assertEqual(upload("/api/files/music/file?path=/media/new.mp3", b"ID3x"), 409)
+        self.assertEqual(upload("/api/files/sounds/file?path=/sounds/Alert.mp3", b"bad"), 400)
+        self.assertEqual(upload("/api/files/sounds/file?path=/sounds/Alert.mp3", b"ID3x"), 201)
+        self.assertEqual(self.request("/api/sounds/play?name=Alert", "POST"), (200, {"status": "ok"}))
+        self.assertEqual(self.request("/api/sounds/play?name=alert", "POST")[0], 404)
+        self.assertEqual(upload("/api/files/sounds/file?path=/sounds/sub/Alert.mp3", b"ID3x"), 400)
+        self.assertEqual(self.request("/api/files/music/file?path=/images/background.png", raw=True)[0], 400)
+        self.assertEqual(self.request("/api/files/music/directory?path=/media/folder&recursive=1", "DELETE")[0], 405)
+
+    def test_file_manager_skips_invalid_entries_and_streams_upload(self):
+        self.server.mock_file_data["/fonts/Invalid.ttf"] = b"x"
+        self.server.mock_file_data["/fonts/.upload-part.tmp"] = b"x"
+        self.server.mock_file_data["/fonts/not-a-font.txt"] = b"x"
+        self.server.mock_file_data["/fonts/" + "a" * 190 + ".ttf"] = b"x"
+        listing = self.request("/api/files/fonts/entries")[1]
+        self.assertEqual(listing["skipped_entries"], 2)
+        self.assertEqual(listing["total_files"], 105)
+        self.assertTrue(listing["warnings"])
+        target = "/api/files/storage/file?path=/large.bin"
+        content = b"abc123" * 22000
+        self.assertEqual(self.request(target, "POST", content, content_type="application/octet-stream")[0], 201)
+        self.assertEqual(self.server.mock_file_data["/large.bin"], content)
+        self.assertEqual(self.request("/api/files/sounds/file?path=/sounds/big.mp3", "POST",
+                                      b"x" * (512 * 1024 + 1), content_type="application/octet-stream")[0], 413)
+        self.assertEqual(self.request("/api/files/storage/file?path=/wrong-type", "POST", b"x")[0], 400)
+        self.server.mock_directories.remove("/fonts")
+        self.assertEqual(self.request("/api/files/fonts/entries")[1]["entries"], [])
+        self.assertEqual(self.request("/api/files/fonts/file?path=/fonts/new.ttf", "POST", PORTAL.MOCK_FONT,
+                                      content_type="application/octet-stream")[0], 201)
+        self.assertIn("/fonts", self.server.mock_directories)
+
+    def test_file_manager_snapshots_and_download_headers(self):
+        original_info = PORTAL.PortalHandler._device_info
+        def camera_info(handler, include_catalog=False):
+            return {**original_info(handler, include_catalog), "has_camera": True}
+        with patch.object(PORTAL.PortalHandler, "_device_info", camera_info):
+            descriptor = self.request("/api/files/snapshots/capabilities")[1]
+            self.assertEqual(set(descriptor), {
+                "id", "root", "default_sort", "default_order", "page_size", "sorts",
+                "naming", "path_max_bytes", "accepted_extensions", "max_upload_bytes",
+                "available_bytes", "operations", "runtime_catalog_limit", "runtime_catalog_label",
+            })
+            self.assertEqual(set(descriptor["naming"]),
+                             {"mode", "required_extension", "pattern", "max_name_bytes"})
+            self.assertEqual(descriptor["default_order"], "desc")
+            self.assertFalse(descriptor["operations"]["upload"])
+            self.assertTrue(descriptor["operations"]["delete_folder"])
+            root = self.request("/api/files/snapshots/entries")[1]
+            self.assertEqual([(entry["name"], entry["type"]) for entry in root["entries"]],
+                             [("20261219", "directory"), ("latest.jpg", "file")])
+            self.assertEqual((root["total_entries"], root["total_files"]), (2, 1))
+            latest = "/api/files/snapshots/file?path=/camera/latest.jpg"
+            with urlopen(self.base + latest + "&download=1", timeout=5) as response:
+                self.assertEqual(response.headers.get_content_type(), "image/jpeg")
+                self.assertIn("attachment", response.headers["Content-Disposition"])
+                self.assertEqual(response.read(), PORTAL.MOCK_SNAPSHOT)
+            self.assertEqual(self.request("/api/files/snapshots/file?path=/camera/other.jpg", raw=True)[0], 400)
+            self.assertEqual(self.request(latest, "DELETE")[0], 200)
+            self.assertEqual(self.request(latest, "DELETE")[0], 404)
+            self.assertIn("/camera/20261219/115015.jpg", self.server.mock_file_data)
+            self.assertEqual(self.request("/api/files/snapshots/file?path=/camera/20261219/115015.jpg",
+                                          "POST", b"x", content_type="application/octet-stream")[0], 405)
+            self.assertEqual(self.request("/api/files/snapshots/directory?path=/camera/20261219", "DELETE")[0], 400)
+            self.assertEqual(self.request("/api/files/snapshots/directory?path=/camera/20261219&recursive=1",
+                                          "DELETE")[0], 200)
+            self.assertNotIn("/camera/20261219/115015.jpg", self.server.mock_file_data)
+        for provider, path, mime in (("images", "/images/background.png", "image/png"),
+                                     ("fonts", "/fonts/sample-000.ttf", "font/ttf"),
+                                     ("sounds", "/sounds/Sample-000.mp3", "audio/mpeg")):
+            for download in (False, True):
+                query = {"path": path, **({"download": "1"} if download else {})}
+                with urlopen(self.base + f"/api/files/{provider}/file?" + urlencode(query), timeout=5) as response:
+                    self.assertEqual(response.headers.get_content_type(), mime)
+                    self.assertEqual(response.headers.get_all("Cache-Control"), ["no-store"])
+                    self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                    self.assertEqual("Content-Disposition" in response.headers, download)
+                    self.assertEqual(response.read(), self.server.mock_file_data[path])
+        self.server.mock_file_data['/quoted "name".txt'] = b"data"
+        with urlopen(self.base + "/api/files/storage/file?" +
+                     urlencode({"path": '/quoted "name".txt', "download": "1"}), timeout=5) as response:
+            self.assertIn('filename="quoted \\"name\\".txt"', response.headers["Content-Disposition"])
+
+    def test_file_manager_legacy_routes_removed(self):
+        for path, method in (("/api/music", "GET"), ("/api/images", "GET"), ("/api/fonts/list", "GET"),
+                             ("/api/fonts/upload", "POST"), ("/api/fonts", "DELETE"),
+                             ("/api/sounds/list", "GET"), ("/api/sounds/upload", "POST"),
+                             ("/api/sounds/delete", "DELETE"), ("/api/component/storage/list", "GET"),
+                             ("/api/component/storage/file", "GET"), ("/api/component/storage/delete", "POST")):
+            self.assertEqual(self.request(path, method, raw=True)[0], 404, (path, method))
+
+    def test_storage_and_image_manager_navigation_fixtures(self):
+        nav = self.request("/api/portal/nav")[1]
+        item_ids = {item["id"] for category in nav["categories"] for item in category["items"]}
+        self.assertIn("storage", item_ids)
+        self.assertIn("image-library", item_ids)
+        storage_fragment = self.request("/api/section/storage", raw=True)[1]
+        self.assertIn('id="file-manager-storage"', storage_fragment)
+        image_fragment = self.request("/api/section/image-library", raw=True)[1]
+        self.assertIn('id="image-library-files"', image_fragment)
+
+        status, images = self.request("/api/files/images/entries?path=%2Fimages")
+        self.assertEqual(status, 200)
+        self.assertIn("/images/background.png", [entry["path"] for entry in images["entries"]])
+        self.assertIsNotNone(images["next_cursor"])
+        config_path = "/api/component/image-library/config"
+        config = {"directory": "/images/album", "interval_seconds": 15}
+        self.assertEqual(self.request(config_path, "POST", config)[0], 200)
+        self.assertEqual(self.request(config_path)[1], config)
+        self.assertEqual(self.request(config_path, "POST",
+                                      {**config, "directory": "/images/album/nested"})[0], 400)
+        for profile, image_enabled in (("esp32-p4-lcd4b-sd", True), ("jc3248w535", False),
+                                       ("reterminal-e1003-frame", False)):
+            with self.subTest(profile=profile):
+                nav = self.request("/api/portal/nav", profile=profile)[1]
+                ids = {item["id"] for category in nav["categories"] for item in category["items"]}
+                self.assertEqual("image-library" in ids, image_enabled)
+                bundle = self.request("/portal.js", profile=profile, raw=True)[1]
+                self.assertIn("global.portalFileManagerMount =", bundle)
+                self.assertIn("init_storage_fragment", bundle)
+                self.assertEqual("window.init_image_library_fragment =" in bundle, image_enabled)
+                self.assertEqual(self.request("/api/files/images/capabilities", profile=profile)[0],
+                                 200 if image_enabled else 404)
+
+    def test_file_manager_music_and_standalone_asset_navigation(self):
+        for profile, enabled in (("esp32-p4-lcd4b-sd", True), ("jc3248w535", False),
+                                 ("reterminal-e1003-frame", False)):
+            with self.subTest(profile=profile):
+                nav = self.request("/api/portal/nav", profile=profile)[1]
+                items = [item for category in nav["categories"] for item in category["items"]]
+                self.assertEqual(any(item["id"] == "music" for item in items), enabled)
+                self.assertEqual(any(item["id"] == "sounds" for item in items), enabled)
+                self.assertEqual(self.request("/api/section/music", profile=profile, raw=True)[0],
+                                 200 if enabled else 404)
+                self.assertEqual("window.init_music_fragment" in self.request(
+                    "/portal.js", profile=profile, raw=True)[1], enabled)
+                self.assertFalse(any(item["id"] == "camera-snapshots" for item in items))
+                self.assertEqual(self.request("/portal-camera.js", profile=profile, raw=True)[0], 404)
+        for profile, enabled in (("esp32-p4-lcd4b-sd", True), ("jc3248w535", True),
+                                 ("crowpanel-4.2-interactive", False)):
+            nav = self.request("/api/portal/nav", profile=profile)[1]
+            fonts = next(item for category in nav["categories"] for item in category["items"]
+                         if item["id"] == "fonts")
+            self.assertEqual(fonts.get("portal_script"), "/portal_fonts.js" if enabled else None)
+            self.assertEqual(self.request("/portal_fonts.js", profile=profile, raw=True)[0],
+                             200 if enabled else 404)
+
+        original_info = PORTAL.PortalHandler._device_info
+        def camera_info(handler, include_catalog=False):
+            return {**original_info(handler, include_catalog), "has_camera": True}
+        with patch.object(PORTAL.PortalHandler, "_device_info", camera_info):
+            nav = self.request("/api/portal/nav")[1]
+            snapshots = next(item for category in nav["categories"] for item in category["items"]
+                             if item["id"] == "camera-snapshots")
+            self.assertEqual(snapshots["portal_script"], "/portal-camera.js")
+            self.assertEqual(snapshots["portal_style"], "/portal-camera.css")
+            self.assertIn('id="snapshot-file-manager"',
+                          self.request("/api/section/camera-snapshots", raw=True)[1])
+            self.assertIn("window.init_camera_snapshots_fragment",
+                          self.request("/portal-camera.js", raw=True)[1])
+            self.assertEqual(self.request("/portal-camera.css", raw=True)[0], 200)
+            self.assertEqual(self.request("/api/files/snapshots/capabilities")[0], 200)
 
     def test_power_savings_capability_and_round_trip(self):
         profile = "reterminal-sticky-interactive"
@@ -781,16 +1110,16 @@ class PortalDevServerTest(unittest.TestCase):
     def test_font_storage_workflow(self):
         source = (ROOT / "tests/fixtures/BebasNeue.inc").read_text()
         font = bytes(int(value, 16) for value in re.findall(r"0x([0-9a-fA-F]{2})", source))
-        self.assertEqual(self.request("/api/fonts/list"), (200, []))
-        self.assertEqual(self.request("/api/fonts/upload?name=test-font", "POST", font)[0], 200)
-        self.assertEqual(self.request("/api/fonts/list")[1], [{"name": "test-font", "size_bytes": len(font)}])
-        self.assertEqual(self.request("/api/fonts/upload?name=test-font", "POST", font)[0], 409)
-        self.assertEqual(self.request("/api/fonts/upload?name=Bad.ttf", "POST", font)[0], 400)
-        self.assertEqual(self.request("/api/fonts/upload?name=invalid", "POST", b"OTTO")[0], 400)
-        self.assertEqual(self.request("/api/fonts/list", profile="reterminal-e1003-frame")[0], 404)
-        self.assertEqual(self.request("/api/fonts?name=test-font", "DELETE")[0], 200)
-        self.assertEqual(self.request("/api/fonts?name=test-font", "DELETE")[0], 404)
-        self.assertEqual(self.request("/api/fonts/list"), (200, []))
+        target = "/api/files/fonts/file?path=%2Ffonts%2Ftest-font.ttf"
+        upload = lambda path, data: self.request(path, "POST", data, content_type="application/octet-stream")[0]
+        self.assertEqual(upload(target, font), 201)
+        self.assertEqual(self.server.mock_file_data["/fonts/test-font.ttf"], font)
+        self.assertEqual(upload(target, font), 409)
+        self.assertEqual(upload("/api/files/fonts/file?path=%2Ffonts%2FBad.ttf", font), 400)
+        self.assertEqual(upload("/api/files/fonts/file?path=%2Ffonts%2Finvalid.ttf", b"OTTO"), 400)
+        self.assertEqual(self.request("/api/files/fonts/entries", profile="reterminal-e1003-frame")[0], 404)
+        self.assertEqual(self.request(target, "DELETE")[0], 200)
+        self.assertEqual(self.request(target, "DELETE")[0], 404)
 
     def test_alarms(self):
         status, alarm = self.request("/api/component/alarms/config")
@@ -1085,11 +1414,11 @@ class PortalDevServerTest(unittest.TestCase):
 
     def test_pad_background_image_preview(self):
         image_path = "/images/background.png"
-        self.assertIn(image_path, self.request("/api/images")[1]["files"])
-        status, image = self.request("/api/images?" + urlencode({"file": image_path}))
+        self.assertIn(image_path, [entry["path"] for entry in self.request("/api/files/images/entries")[1]["entries"]])
+        status, image = self.request("/api/files/images/file?" + urlencode({"path": image_path}))
         self.assertEqual(status, 200)
         self.assertEqual(image, self.server.mock_images[image_path])
-        self.assertEqual(self.request("/api/images?file=/images/missing.png")[0], 404)
+        self.assertEqual(self.request("/api/files/images/file?path=/images/missing.png")[0], 404)
         pad = {"cols": 1, "rows": 1, "buttons": [], "bg_image_path": image_path}
         self.assertEqual(self.request("/api/pad?page=0", "POST", pad)[0], 200)
         self.assertEqual(self.request("/api/pad?page=0")[1]["bg_image_path"], image_path)
@@ -1357,7 +1686,7 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(defaults["firmware_defaults"]["bg_color"], "#333333")
         self.assertEqual(defaults["firmware_defaults"]["pixel_shift_distance_px"], 4)
         self.assertNotIn("bg_color", defaults)
-        for path in ("/api/pad/blocks", "/api/sounds/list", "/api/extensions", "/api/images"):
+        for path in ("/api/pad/blocks", "/api/files/sounds/entries", "/api/extensions", "/api/files/images/entries"):
             self.assertEqual(self.request(path)[0], 200)
 
     def test_dialog_appearance_test_is_not_saved(self):

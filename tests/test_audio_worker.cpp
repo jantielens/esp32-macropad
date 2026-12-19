@@ -165,7 +165,6 @@ bool music_catalog_store_init() { return true; }
 MusicCatalogSnapshot* music_catalog_store_begin_build() { return &catalog; }
 void music_catalog_store_publish(MusicCatalogResult) {}
 const MusicCatalogSnapshot* music_catalog_store_active_for_audio() { return &catalog; }
-bool music_catalog_store_copy(MusicCatalogSnapshot* out, MusicCatalogStatus*) { *out = catalog; return true; }
 bool music_catalog_store_status(MusicCatalogStatus* out) {
     *out = {};
     out->available = true;

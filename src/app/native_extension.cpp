@@ -197,6 +197,8 @@ bool delete_pending(uint8_t slot) {
 }
 
 bool set_delete_pending(uint8_t slot) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
     char path[32];
     delete_path(slot, path, sizeof(path));
     File marker = Storage.open(path, "w");
@@ -219,6 +221,8 @@ bool pending_enabled(uint8_t slot, bool* enabled) {
 }
 
 bool set_pending_enabled(uint8_t slot, bool enabled) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
     char path[32];
     enabled_path(slot, path, sizeof(path));
     File marker = Storage.open(path, "w");
@@ -1202,6 +1206,8 @@ bool native_extension_get_slot(uint8_t slot, NativeExtensionSlotInfo* out) {
     return true;
 }
 NativeExtensionStageResult native_extension_stage_file(uint8_t slot, const char* source_path) {
+    const StorageMutationGuard guard;
+    if (!guard) return NATIVE_EXTENSION_STAGE_STORAGE_ERROR;
     if (!valid_slot(slot)) return NATIVE_EXTENSION_STAGE_INVALID_SLOT;
     if (!source_path) return NATIVE_EXTENSION_STAGE_STORAGE_ERROR;
     File source = Storage.open(source_path, "r");

@@ -108,10 +108,15 @@ Swipe feedback uses the same suppression rule.
 
 ## Upload an alert sound
 
-Open **Audio > Alert Sounds**, choose an MP3, set its sound name, and
-select **Upload**. Names use letters, digits, hyphens, and underscores.
+Open **Audio > Alert Sounds**, select **Upload**, and choose an MP3. Check or
+edit its suggested asset ID (sound name), then select **Upload** in the dialog.
+Names use letters, digits, hyphens, and underscores.
 Each alert file is limited to 512 KiB and its MP3 header is validated on upload.
-Use Play to test and Delete to remove it.
+Names are case-sensitive and contain at most 31 characters, without `.mp3`.
+Use the Play icon to test on the device, Download to save, and Delete to remove it.
+Existing names are rejected; delete an old sound before uploading a replacement.
+See the [shared file controls](../device/storage.md#browse-and-download) for
+sorting, paging, transfer progress, and cancellation.
 
 In a button, swipe, or boot action, choose **Sound alert > MP3 Alert** and
 select the uploaded sound. Tone Alert uses the pattern syntax above.
@@ -124,11 +129,16 @@ a one-shot sound alert is not a scheduled alarm.
 
 ## Manage a Music library
 
-Open **Audio > Music Library** to upload/delete MP3 tracks under `/media`.
-Nested folders are supported. The catalog contains up to 32 files in a stable
-sorted order. If more exist, an overflow warning appears; deleting a listed
-track reveals another on the refreshed list.
-ID3 metadata can supply title/artist, and durations can be estimates.
+Open **Audio > Music Library** to manage MP3 tracks under `/media`.
+The shared file list shows filenames, supports nested folders, and pages through
+all eligible files. Uploads go into `/media` only; use Storage to create folders
+or upload into a subfolder. Duplicate names are rejected.
+Music plays the first 32 eligible MP3 files across all folders, sorted by full
+path with uppercase letters before lowercase letters. Extra files stay on the
+device and can be managed or downloaded, but do not play through Music. Adding
+or removing files can change which 32 are selected.
+ID3 title/artist metadata and duration estimates remain available to playback
+bindings, rather than the file list.
 
 The library view manages files; it does not provide playback, seek, reorder,
 or track-selection controls. Upload/delete is blocked while Music is playing,

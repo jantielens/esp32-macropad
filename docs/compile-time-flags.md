@@ -832,6 +832,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/drivers/ov02c10_p4_driver.cpp
+  - src/app/file_manager.cpp
   - src/app/ha_discovery.cpp
   - src/app/mcp_tools_camera.cpp
   - src/app/mcp_tools_pads.cpp
@@ -1197,6 +1198,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
+  - src/app/file_manager.cpp
+  - src/app/file_manager_worker.cpp
   - src/app/ha_live.cpp
   - src/app/portal_components.cpp
   - src/app/screens/pad_screen_events.cpp
@@ -1208,6 +1211,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/template_catalog_service.cpp
   - src/app/template_catalog_service.h
   - src/app/web_portal_device_api.cpp
+  - src/app/web_portal_file_manager.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
@@ -1307,6 +1311,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/display_manager.cpp
   - src/app/display_screen_nav.cpp
   - src/app/display_task.cpp
+  - src/app/file_manager.cpp
   - src/app/image_binding.cpp
   - src/app/image_binding.h
   - src/app/image_decoder.cpp
@@ -1606,7 +1611,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/audio.cpp
   - src/app/audio.h
   - src/app/board_config.h
-  - src/app/components/web_portal_music.cpp
+  - src/app/file_manager.cpp
   - src/app/ha_assist.cpp
   - src/app/ha_discovery.cpp
   - src/app/mqtt_audio.cpp
@@ -1614,12 +1619,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/music_analysis.h
   - src/app/music_binding.cpp
   - src/app/portal_components.cpp
-  - src/app/route_components.cpp
   - src/app/sound_player.cpp
   - src/app/sound_player.h
   - src/app/sound_store.cpp
   - src/app/sound_store.h
-  - src/app/web_portal_music.h
   - src/app/web_portal_routes.cpp
   - src/app/web_portal_sounds.cpp
   - src/app/web_portal_sounds.h
@@ -1633,9 +1636,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/components/camera_component.cpp
   - src/app/components/storage_component.cpp
+  - src/app/file_manager.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/portal_components.cpp
   - src/app/storage_browser.cpp
+  - src/app/web_portal_file_manager.cpp
 - **HAS_TOUCH**
   - src/app/actions/confirm_action.cpp
   - src/app/app.ino
@@ -1675,6 +1680,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/components/fonts_component.cpp
   - src/app/display_manager.cpp
   - src/app/display_task.cpp
+  - src/app/file_manager.cpp
   - src/app/font_store.cpp
   - src/app/font_store.h
   - src/app/freetype_mono_font.cpp
@@ -1685,8 +1691,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
-  - src/app/web_portal_fonts.cpp
-  - src/app/web_portal_fonts.h
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp

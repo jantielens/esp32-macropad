@@ -7,6 +7,20 @@
 #define IMAGE_LIBRARY_ROOT "/images"
 #define IMAGE_LIBRARY_PATH_MAX_LEN 192
 #define IMAGE_LIBRARY_ENTRY_LIMIT 128
+constexpr size_t IMAGE_LIBRARY_UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024;
+
+struct ImageLibraryUploadContent {
+    uint8_t header[24]{};
+    uint8_t trailer[4]{};
+    size_t header_length = 0;
+    size_t trailer_length = 0;
+};
+
+bool image_library_upload_name_is_safe(const char* path);
+void image_library_upload_track(ImageLibraryUploadContent& state, const uint8_t* data, size_t length);
+bool image_library_upload_is_complete(const ImageLibraryUploadContent& state, uint32_t max_png_pixels);
+bool image_library_mutation_begin();
+void image_library_mutation_end();
 
 enum ImageLibraryResult : uint8_t {
     IMAGE_LIBRARY_OK,

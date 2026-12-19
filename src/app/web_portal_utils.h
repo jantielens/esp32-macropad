@@ -13,4 +13,6 @@
 // invocations, preventing WiFi TX buffer exhaustion on ESP-Hosted (SDIO).
 void sendFileThrottled(AsyncWebServerRequest *request,
                        const char *path,
-                       const char *content_type);
+                       const char *content_type,
+                       bool attachment = false,
+                       bool no_store = false);
