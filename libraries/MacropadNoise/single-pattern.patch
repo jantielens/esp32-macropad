@@ -1,0 +1,21 @@
+--- a/src/noise/defines.h
++++ b/src/noise/defines.h
+@@ -76,15 +76,15 @@
+    knows the one protocol ESPHome speaks and the tables are left out, which
+    pins the build to that one set of algorithms. */
+ #ifndef NOISE_USE_PROTOCOL_NAME_TABLE
+-#define NOISE_USE_PROTOCOL_NAME_TABLE 1
++#define NOISE_USE_PROTOCOL_NAME_TABLE 0
+ #endif
+ 
+ /* The "fallback" and "hfs" pattern modifiers, which ESPHome never asks for */
+ #ifndef NOISE_USE_FALLBACK
+-#define NOISE_USE_FALLBACK 1
++#define NOISE_USE_FALLBACK 0
+ #endif
+ #ifndef NOISE_USE_HFS
+-#define NOISE_USE_HFS 1
++#define NOISE_USE_HFS 0
+ #endif
+ 
+ /* The build that can use one pattern only, NNpsk0: no name tables and no

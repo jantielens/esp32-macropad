@@ -172,6 +172,11 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
     result["mqtt_publish_scope"]     = c->mqtt_publish_scope;
     result["ha_url"]                 = c->ha_url;
     result["ha_token_set"]           = (bool)(c->ha_token[0] != '\0');
+#if HAS_HA_ASSIST_SATELLITE
+    result["ha_assist_transport"] =
+        c->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct";
+    result["ha_satellite_key_set"] = c->ha_satellite_key_set;
+#endif
 #if HAS_EXTERNAL_DATA
     auto* sources = static_cast<ExternalDataConfig*>(
         heap_caps_malloc(sizeof(ExternalDataConfig), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

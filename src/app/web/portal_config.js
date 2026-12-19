@@ -289,6 +289,9 @@ async function loadConfig() {
         // @portal-endif
         updateWriteOnlySecretField('ha_token', 'ha_token_status', config.ha_token_set === true,
             '', 'token');
+        // @portal-if HAS_HA_ASSIST_SATELLITE
+        if (typeof updateHaSatelliteSettings === 'function') updateHaSatelliteSettings(config);
+        // @portal-endif
 
         // Basic Auth settings
         setCheckedIfExists('basic_auth_enabled', config.basic_auth_enabled);

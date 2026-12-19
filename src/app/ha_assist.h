@@ -51,6 +51,8 @@ void ha_assist_service_loop();
 bool ha_assist_start(HaAssistOptions options);
 void ha_assist_cancel();
 bool ha_assist_is_active();
+// True when HA selects the pipeline (Satellite mode); saved Direct pipeline IDs are then ignored.
+bool ha_assist_uses_ha_pipeline();
 // Cancels an active session, otherwise starts one. Returns false when a start is refused.
 bool ha_assist_toggle(HaAssistOptions options);
 // LVGL task only: refresh once per display loop, then share with widgets and bindings.

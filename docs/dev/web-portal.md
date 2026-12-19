@@ -2879,6 +2879,12 @@ timezone and alarm session.
   Assistant credentials. The e-paper service endpoint follows the same
   write-only pattern with `epaper_service_token_set`.
 - `ha_url` is the Home Assistant base URL used by the **Home Assistant Service** button action. `ha_token` (the long-lived access token) is never returned by `GET /api/config`.
+- With `HAS_HA_ASSIST_SATELLITE`, `GET /api/config` also returns
+  `ha_assist_transport` (`direct` or `satellite`, saved),
+  `ha_assist_transport_active` (this boot's transport), `ha_satellite_key_set`,
+  and an always-empty `ha_satellite_key`. `ha_satellite_status` is present only
+  while Satellite is active and holds a user-facing connection message. MCP
+  `get_config` exposes only the saved transport and `ha_satellite_key_set`.
 - `ble_burst_count` and `ble_adv_interval_ms` are present only when `HAS_BLE`
   is enabled. These timings remain sensor-only, stored in NVS and also
   exposed by MCP `get_config`.
@@ -3302,6 +3308,13 @@ Save new configuration. Device reboots after successful save.
   cannot clear a stored credential.
 - `ha_url` is always updated when present. Other Voice Assistant fields update
   only when present.
+- With `HAS_HA_ASSIST_SATELLITE`, `POST /api/config` accepts
+  `ha_assist_transport` (`direct` or `satellite`), `ha_satellite_key` (exactly
+  32 bytes as padded standard base64; empty keeps the saved key), and
+  `ha_satellite_key_clear: true`, which removes the saved key before any new
+  key in the same request applies. Invalid values, or a result of Satellite
+  without a key, return HTTP 400 without changing settings. Transport and key
+  changes take effect after restart; the portal marks a reboot pending.
 - Basic Auth password is never returned by `GET /api/config`.
 - `mcp_enabled` / `mcp_control_enabled` are applied live (no reboot needed). Sending `mcp_generate_token: true` mints a new bearer token server-side (hardware RNG); the plaintext token is returned **once** in this POST response as `mcp_token` and never again. Post with `?no_reboot=1` (the portal does) so toggling MCP does not reboot the device.
 - In Core Mode (AP mode), Basic Auth settings cannot be changed via `POST /api/config`.

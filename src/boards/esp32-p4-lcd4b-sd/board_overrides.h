@@ -16,6 +16,9 @@
 // Select whether to prefer PSRAM for the wake-word tensor arena.
 #define WAKE_WORD_ARENA_IN_PSRAM true
 #endif
+#ifndef HAS_HA_ASSIST_SATELLITE
+#define HAS_HA_ASSIST_SATELLITE true
+#endif
 #define SDMMC_BUS_WIDTH 4
 #define SDMMC_MAX_FREQUENCY_KHZ 20000
 #define SDMMC_POWER_PIN 45

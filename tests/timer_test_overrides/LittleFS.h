@@ -20,7 +20,7 @@ class File {
 public:
     File() : state(std::make_shared<FakeFileState>()) {}
     explicit File(const std::shared_ptr<FakeFileState>& value) : state(value) {}
-    explicit operator bool() const { return state->valid; }
+    explicit operator bool() const { return state && state->valid; }
     size_t size() const { return state->content.size(); }
     int read() {
         if (state->position >= state->content.size()) return -1;

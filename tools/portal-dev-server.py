@@ -868,6 +868,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("ha_url", "")
             config["ha_token"] = ""
             config.setdefault("ha_token_set", False)
+            if self._selected_profile() == "esp32-p4-lcd4b-sd":
+                config.setdefault("ha_assist_transport", "direct")
+                config["ha_assist_transport_active"] = "direct"
+                config["ha_satellite_key"] = ""
+                config.setdefault("ha_satellite_key_set", False)
+            else:
+                for key in ("ha_assist_transport", "ha_satellite_key_set"):
+                    config.pop(key, None)
             display_available = self._profile() in (
                 "esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive")
             config["caps"]["boot_appearance"] = display_available
@@ -2003,6 +2011,26 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         saved.append({"name": name, "url": url, "refresh_seconds": interval,
                                       "state": "healthy" if name == "weather" else "waiting"})
                     update["external_data"] = saved
+                satellite_keys = ("ha_assist_transport", "ha_satellite_key", "ha_satellite_key_clear")
+                if any(key in update for key in satellite_keys):
+                    mode = update.pop("ha_assist_transport", self.server.mock_config.get("ha_assist_transport", "direct"))
+                    key = update.pop("ha_satellite_key", "") or ""
+                    key_set = self.server.mock_config.get("ha_satellite_key_set", False)
+                    if update.pop("ha_satellite_key_clear", False) is True:
+                        key_set = False
+                    if key:
+                        if not re.fullmatch(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=", key):
+                            self._serve_json({"success": False, "message": "ha_satellite_key must be a base64 encoded 32-byte key"}, 400)
+                            return
+                        key_set = True
+                    if self._selected_profile() != "esp32-p4-lcd4b-sd" or mode not in ("direct", "satellite"):
+                        self._serve_json({"success": False, "message": "ha_assist_transport must be direct or satellite"}, 400)
+                        return
+                    if mode == "satellite" and not key_set:
+                        self._serve_json({"success": False, "message": "Satellite mode needs an encryption key"}, 400)
+                        return
+                    self.server.mock_config["ha_assist_transport"] = mode
+                    self.server.mock_config["ha_satellite_key_set"] = key_set
                 if update.pop("ha_token", ""):
                     self.server.mock_config["ha_token_set"] = True
                 if update.pop("save_current_volume", False):
@@ -2236,6 +2264,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
         flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS", "HAS_MQTT"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME", "HAS_MQTT"}
         if self._profile() == "esp32-p4-lcd4b":
             flags.update(("HAS_HA_LIVE", "HAS_HA_ASSIST"))
+        if self._selected_profile() == "esp32-p4-lcd4b-sd":
+            flags.add("HAS_HA_ASSIST_SATELLITE")
         if self._profile() == "crowpanel-4.2-interactive":
             flags = {"HAS_DISPLAY", "HAS_MQTT"}
         if self._profile() == "reterminal-sticky-interactive":

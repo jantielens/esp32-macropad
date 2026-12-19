@@ -135,6 +135,7 @@
 #include "reboot_service.h"
 #include "ha_live.h"
 #include "ha_assist.h"
+#include "ha_satellite.h"
 #include "wake_word.h"
 #include "wake_word_config.h"
 #include "ha_stats.h"
@@ -371,6 +372,9 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	#if HAS_HA_ASSIST
 	ha_assist_init(device_config.ha_url, device_config.ha_token);
 	#endif
+	#if HAS_HA_ASSIST_SATELLITE
+	ha_satellite_start();
+	#endif
 	#if HAS_WAKE_WORD
 	wake_word_config_init();
 	wake_word_init();
@@ -558,6 +562,9 @@ void setup()
 	// samples its panel mode during initialization and never changes it live.
 	const bool config_store_ready = config_manager_init();
 	config_loaded = config_store_ready && config_manager_load(&device_config);
+	#if HAS_HA_ASSIST_SATELLITE
+	ha_satellite_init(device_config);
+	#endif
 	#if HAS_AUDIO_INPUT
 	if (!audio_input_set_processing({device_config.microphone_gain_db, device_config.microphone_reduce_rumble}))
 		LOGE("Main", "Invalid microphone processing settings");

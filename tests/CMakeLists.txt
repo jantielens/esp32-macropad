@@ -893,6 +893,14 @@ target_compile_definitions(test_ha_assist_pipeline PRIVATE HAS_HA_ASSIST=1)
 target_compile_options(test_ha_assist_pipeline PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
 
+add_host_gtest(test_ha_satellite
+    test_ha_satellite.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_satellite_proto.cpp)
+target_include_directories(test_ha_satellite PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_ASSIST=1 HAS_HA_ASSIST_SATELLITE=1)
+target_compile_options(test_ha_satellite PRIVATE
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+
 add_host_legacy_test(test_binding_value
     SOURCES test_binding_value.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
         ${PROJECT_SOURCE_DIR}/src/app/external_data_config.cpp
@@ -1521,9 +1529,9 @@ add_test(NAME test_alarm_manager_allocation_failure COMMAND test_alarm_manager a
 add_host_command_test(test_static_state python3 ${PROJECT_SOURCE_DIR}/tests/test_static_state.py)
 add_host_legacy_test(test_timer_format SOURCES test_timer_format.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp ${PROJECT_SOURCE_DIR}/src/app/action_storage.cpp stubs.cpp INCLUDES ${HOST_ARDUINOJSON_DIR} PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
 add_host_legacy_test(test_sound_player_loop
-    SOURCES test_sound_player_loop.cpp
+    SOURCES test_sound_player_loop.cpp ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_ASSIST_SATELLITE=1 AUDIO_SAMPLE_RATE=48000
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES m)
 

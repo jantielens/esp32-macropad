@@ -75,6 +75,10 @@
 #define KEY_MQTT_PASS      "mqtt_pass"
 #define KEY_HA_URL         "ha_url"
 #define KEY_HA_TOKEN       "ha_token"
+#if HAS_HA_ASSIST_SATELLITE
+#define KEY_HA_ASSIST_MODE "ha_asst_mode"
+#define KEY_HA_SAT_KEY     "ha_sat_key"
+#endif
 #define KEY_OPERATING_MODE "op_mode"
 #define KEY_DC_WAKE        "dc_wake_s"
 #define KEY_MQTT_PUB       "mqtt_pub_s"
@@ -403,6 +407,11 @@ bool config_manager_load(DeviceConfig *config) {
 #if HAS_VOICE_NOTES
 		config->voice_notes = {};
 #endif
+#if HAS_HA_ASSIST_SATELLITE
+		config->ha_assist_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
+		memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
+		config->ha_satellite_key_set = false;
+#endif
 #if HAS_EXTERNAL_DATA
 		config->external_data = {};
 #endif
@@ -585,6 +594,14 @@ bool config_manager_load(DeviceConfig *config) {
 		// Load Home Assistant REST API settings (optional)
 		preferences.getString(KEY_HA_URL, config->ha_url, CONFIG_HA_URL_MAX_LEN);
 		preferences.getString(KEY_HA_TOKEN, config->ha_token, CONFIG_HA_TOKEN_MAX_LEN);
+#if HAS_HA_ASSIST_SATELLITE
+		config->ha_assist_transport = preferences.getUChar(KEY_HA_ASSIST_MODE, CONFIG_HA_ASSIST_TRANSPORT_DIRECT) ==
+				CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? CONFIG_HA_ASSIST_TRANSPORT_SATELLITE : CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
+		config->ha_satellite_key_set = preferences.getBytesLength(KEY_HA_SAT_KEY) == CONFIG_HA_SATELLITE_KEY_LEN &&
+				preferences.getBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
+						CONFIG_HA_SATELLITE_KEY_LEN;
+		if (!config->ha_satellite_key_set) memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
+#endif
 
 		// Load power settings
 		preferences.getString(KEY_OPERATING_MODE, config->operating_mode, CONFIG_OPERATING_MODE_MAX_LEN);
@@ -921,6 +938,14 @@ static bool save_config_locked(const DeviceConfig *config) {
 		// Save Home Assistant REST API settings
 		writes_ok = save_String(KEY_HA_URL, config->ha_url) && writes_ok;
 		writes_ok = save_String(KEY_HA_TOKEN, config->ha_token) && writes_ok;
+#if HAS_HA_ASSIST_SATELLITE
+		writes_ok = save_UChar(KEY_HA_ASSIST_MODE, config->ha_assist_transport) && writes_ok;
+		if (config->ha_satellite_key_set)
+				writes_ok = preferences.putBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
+						CONFIG_HA_SATELLITE_KEY_LEN && writes_ok;
+		else if (preferences.isKey(KEY_HA_SAT_KEY))
+				writes_ok = preferences.remove(KEY_HA_SAT_KEY) && writes_ok;
+#endif
 
 		// Save power settings
 		writes_ok = save_String(KEY_OPERATING_MODE, config->operating_mode) && writes_ok;
@@ -1417,6 +1442,11 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 		} else {
 				LOGI("Config", "HA REST: disabled");
 		}
+#if HAS_HA_ASSIST_SATELLITE
+		LOGI("Config", "HA Assist transport: %s, satellite key set=%u",
+				config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct",
+				unsigned(config->ha_satellite_key_set));
+#endif
 
 #if HAS_BLE_HID || HAS_USB_HID
 		LOGI("Config", "Keyboard transport: %s", keyboard_transport_name(config->keyboard_transport));

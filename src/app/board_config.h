@@ -1745,6 +1745,15 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #error "HAS_HA_ASSIST requires HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, HAS_PSRAM, and HAS_HA_LIVE."
 #endif
 
+// Add an encrypted ESPHome-native-API Assist satellite mode (port 6053) beside Direct Assist.
+#ifndef HAS_HA_ASSIST_SATELLITE
+#define HAS_HA_ASSIST_SATELLITE false
+#endif
+
+#if HAS_HA_ASSIST_SATELLITE && (!HAS_HA_ASSIST || !HAS_AUDIO || !HAS_SOUND_PLAYER || !HAS_AUDIO_INPUT || !HAS_PSRAM)
+#error "HAS_HA_ASSIST_SATELLITE requires HAS_HA_ASSIST, HAS_AUDIO, HAS_SOUND_PLAYER, HAS_AUDIO_INPUT, and HAS_PSRAM."
+#endif
+
 // Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
 #ifndef HAS_WAKE_WORD
 #define HAS_WAKE_WORD false

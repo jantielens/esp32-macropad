@@ -41,6 +41,10 @@
 #include "web_mcp.h"
 #include "ha_live.h"
 #include "ha_assist.h"
+#if HAS_HA_ASSIST_SATELLITE
+#include "ha_satellite.h"
+#include "ha_satellite_proto.h"
+#endif
 #if HAS_EXTERNAL_DATA
 #include "external_data.h"
 #include "pad_config.h"
@@ -274,6 +278,17 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["ha_url"] = current_config->ha_url;
 				(*doc)["ha_token"] = "";
 				(*doc)["ha_token_set"] = (strlen(current_config->ha_token) > 0);
+#if HAS_HA_ASSIST_SATELLITE
+				(*doc)["ha_assist_transport"] =
+						current_config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct";
+				(*doc)["ha_assist_transport_active"] = ha_satellite_selected() ? "satellite" : "direct";
+				(*doc)["ha_satellite_key"] = "";
+				(*doc)["ha_satellite_key_set"] = current_config->ha_satellite_key_set;
+				if (ha_satellite_selected()) {
+						const char* reason = ha_satellite_unavailable_reason();
+						(*doc)["ha_satellite_status"] = reason ? reason : "Connected to Home Assistant.";
+				}
+#endif
 #if HAS_VOICE_NOTES
 				(*doc)["voice_notes_transcription_endpoint"] = current_config->voice_notes.transcription.endpoint;
 				(*doc)["voice_notes_transcription_api_key"] = "";
@@ -507,6 +522,43 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 						"voice_notes_llm_deployment", "voice_notes_llm_api_key");
 				if (!valid) {
 						request->send(400, "application/json", "{\"success\":false,\"message\":\"Invalid Voice Notes settings\"}");
+
+						return;
+				}
+		}
+#endif
+
+#if HAS_HA_ASSIST_SATELLITE
+		uint8_t satellite_transport = current_config->ha_assist_transport;
+		uint8_t satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
+		memcpy(satellite_key, current_config->ha_satellite_key, sizeof(satellite_key));
+		bool satellite_key_set = current_config->ha_satellite_key_set;
+		{
+				const char* satellite_error = nullptr;
+				if (doc.containsKey("ha_assist_transport")) {
+						const char* mode = doc["ha_assist_transport"] | "";
+						if (!strcmp(mode, "direct")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
+						else if (!strcmp(mode, "satellite")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_SATELLITE;
+						else satellite_error = "ha_assist_transport must be direct or satellite";
+				}
+				if (!satellite_error && (doc["ha_satellite_key_clear"] | false)) {
+						memset(satellite_key, 0, sizeof(satellite_key));
+						satellite_key_set = false;
+				}
+				const char* key_text = doc["ha_satellite_key"] | "";
+				if (!satellite_error && *key_text) {
+						if (ha_satellite_proto::decode_key(key_text, satellite_key)) satellite_key_set = true;
+						else satellite_error = "ha_satellite_key must be a base64 encoded 32-byte key";
+				}
+				if (!satellite_error && satellite_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE && !satellite_key_set)
+						satellite_error = "Satellite mode needs an encryption key";
+				if (satellite_error) {
+						StaticJsonDocument<160> response;
+						response["success"] = false;
+						response["message"] = satellite_error;
+						String response_body;
+						serializeJson(response, response_body);
+						request->send(400, "application/json", response_body);
 
 						return;
 				}
@@ -1265,6 +1317,15 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		current_config->microphone_gain_db = mic_gain;
 		current_config->microphone_reduce_rumble = mic_rumble;
 #endif
+#if HAS_HA_ASSIST_SATELLITE
+		const uint8_t previous_satellite_transport = current_config->ha_assist_transport;
+		uint8_t previous_satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
+		memcpy(previous_satellite_key, current_config->ha_satellite_key, sizeof(previous_satellite_key));
+		const bool previous_satellite_key_set = current_config->ha_satellite_key_set;
+		current_config->ha_assist_transport = satellite_transport;
+		memcpy(current_config->ha_satellite_key, satellite_key, sizeof(satellite_key));
+		current_config->ha_satellite_key_set = satellite_key_set;
+#endif
 #if HAS_EXTERNAL_DATA
 		if (config_manager_save(current_config, external_candidate.get())) {
 #else
@@ -1323,6 +1384,11 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				}
 		} else {
 				LOGE("Portal", "Config save failed");
+#if HAS_HA_ASSIST_SATELLITE
+				current_config->ha_assist_transport = previous_satellite_transport;
+				memcpy(current_config->ha_satellite_key, previous_satellite_key, sizeof(previous_satellite_key));
+				current_config->ha_satellite_key_set = previous_satellite_key_set;
+#endif
 #if HAS_AUDIO_INPUT
 				current_config->microphone_gain_db = previous_mic_gain;
 				current_config->microphone_reduce_rumble = previous_mic_rumble;

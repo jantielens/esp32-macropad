@@ -11,6 +11,9 @@
 #include <string.h>
 #include "log_manager.h"
 #include "sound_store.h"
+#if HAS_HA_ASSIST_SATELLITE
+#include "audio_byte_stream.h"
+#endif
 
 // minimp3: single-header MP3 decoder (CC0 license)
 #define MINIMP3_NO_SIMD
@@ -167,6 +170,10 @@ struct SoundPlayer {
     File file;
     const uint8_t* memory;
     size_t memory_size;
+#if HAS_HA_ASSIST_SATELLITE
+    AudioByteStream* stream;
+    size_t stream_skip; // Remaining ID3v2 tag bytes to discard.
+#endif
     size_t memory_offset;
     uint8_t* read_buf;
     int16_t* out_buf;
@@ -194,7 +201,59 @@ static void* sound_player_alloc(size_t size) {
     return heap_caps_calloc(1, size, region | MALLOC_CAP_8BIT);
 }
 
+#if HAS_HA_ASSIST_SATELLITE
+// Decode a stream once this much is buffered when no frame header is at the start.
+#define SOUND_PLAYER_STREAM_DECODE_MIN (8 * 1024)
+// Bytes kept after skipping leading junk, so a split real frame is not discarded.
+#define SOUND_PLAYER_STREAM_TAIL (4 * 1024)
+static_assert(SOUND_PLAYER_STREAM_DECODE_MIN - MAX_FREE_FORMAT_FRAME_SIZE > SOUND_PLAYER_STREAM_TAIL,
+              "stream tail must not split a decodable frame");
+
+static void sound_player_compact(SoundPlayer* player) {
+    if (player->buf_consumed == 0) return;
+    const size_t remaining = player->buf_filled - player->buf_consumed;
+    memmove(player->read_buf, player->read_buf + player->buf_consumed, remaining);
+    player->buf_filled = remaining;
+    player->buf_consumed = 0;
+}
+
+// Discards a leading ID3v2 tag so the first audio frame starts the buffer.
+// Returns true when bytes were consumed.
+static bool sound_player_stream_skip_tag(SoundPlayer* player) {
+    const uint8_t* tag = player->read_buf;
+    if (!player->stream_skip && player->elapsed_output_frames == 0 && player->buf_filled >= 10 &&
+        !memcmp(tag, "ID3", 3) && !((tag[6] | tag[7] | tag[8] | tag[9]) & 0x80)) {
+        player->stream_skip = 10 + (((size_t)tag[6] << 21) | ((size_t)tag[7] << 14) |
+                                    ((size_t)tag[8] << 7) | tag[9]) + ((tag[5] & 0x10) ? 10 : 0);
+    }
+    const size_t skip = min(player->stream_skip, player->buf_filled);
+    player->buf_consumed += skip;
+    player->stream_skip -= skip;
+    return skip != 0;
+}
+
+// minimp3 resynchronizes, and drops a split frame, unless the buffer holds the
+// frame plus the next header. Initial sync also needs a second whole frame.
+static bool sound_player_stream_ready(const SoundPlayer* player) {
+    if (player->eof || player->buf_filled >= SOUND_PLAYER_STREAM_DECODE_MIN) return true;
+    const uint8_t* header = player->read_buf;
+    if (player->buf_filled < HDR_SIZE || !hdr_valid(header)) return false;
+    const int frame = hdr_frame_bytes(header, player->decoder->free_format_bytes);
+    if (frame <= 0) return false;
+    return player->buf_filled >= (size_t)(2 * (frame + 1) + HDR_SIZE);
+}
+#endif
+
 static void sound_player_refill(SoundPlayer* player) {
+#if HAS_HA_ASSIST_SATELLITE
+    if (player->stream) {
+        sound_player_compact(player);
+        player->buf_filled += player->stream->read(player->read_buf + player->buf_filled,
+                                                   MP3_READ_BUF_SIZE - player->buf_filled);
+        if (player->stream->ended()) player->eof = true;
+        return;
+    }
+#endif
     if (player->buf_consumed == 0) return;
     const size_t remaining = player->buf_filled - player->buf_consumed;
     memmove(player->read_buf, player->read_buf + player->buf_consumed, remaining);
@@ -227,6 +286,12 @@ static int sound_player_decode(SoundPlayer* player, int16_t* pcm,
 }
 
 static void sound_player_reset_decode(SoundPlayer* player) {
+#if HAS_HA_ASSIST_SATELLITE
+    if (player->stream) {
+        player->buf_filled = 0;
+        player->stream_skip = 0;
+    } else
+#endif
     if (player->memory) {
         player->memory_offset = min(player->memory_size, (size_t)MP3_READ_BUF_SIZE);
         player->buf_filled = player->memory_offset;
@@ -237,6 +302,9 @@ static void sound_player_reset_decode(SoundPlayer* player) {
     }
     player->buf_consumed = 0;
     player->eof = player->buf_filled < MP3_READ_BUF_SIZE;
+#if HAS_HA_ASSIST_SATELLITE
+    if (player->stream) player->eof = false;
+#endif
     player->resampler_initialized = false;
     mp3dec_init(player->decoder);
 }
@@ -254,6 +322,9 @@ static void sound_player_record_accepted_output(SoundPlayer* player, int out_fra
 
 bool sound_player_restart(SoundPlayer* player) {
     if (!player || !player->elapsed_output_frames || ota_activity_is_active()) return false;
+#if HAS_HA_ASSIST_SATELLITE
+    if (player->stream) return false;
+#endif
     player->elapsed_output_frames = 0;
     player->elapsed_us = 0;
     sound_player_reset_decode(player);
@@ -325,14 +396,18 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver, const cha
     return player;
 }
 
-SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver, const uint8_t* data,
-                                       size_t size) {
-    if (!output_driver || !data || !size) return nullptr;
+static SoundPlayer* sound_player_begin_buffered(AudioOutputDriver* output_driver, const uint8_t* data,
+                                                size_t size, AudioByteStream* stream) {
     SoundPlayer* player = (SoundPlayer*)sound_player_alloc(sizeof(SoundPlayer));
     if (!player) return nullptr;
     player->output_driver = output_driver;
     player->memory = data;
     player->memory_size = size;
+#if HAS_HA_ASSIST_SATELLITE
+    player->stream = stream;
+#else
+    (void)stream;
+#endif
     player->read_buf = (uint8_t*)sound_player_alloc(MP3_READ_BUF_SIZE);
     player->out_buf = (int16_t*)sound_player_alloc(SOUND_PLAYER_MAX_OUTPUT_FRAMES * 2 * sizeof(int16_t));
     player->decoder = (mp3dec_t*)sound_player_alloc(sizeof(mp3dec_t));
@@ -353,10 +428,30 @@ SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver, const u
     return player;
 }
 
+SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver, const uint8_t* data,
+                                       size_t size) {
+    if (!output_driver || !data || !size) return nullptr;
+    return sound_player_begin_buffered(output_driver, data, size, nullptr);
+}
+
+#if HAS_HA_ASSIST_SATELLITE
+SoundPlayer* sound_player_begin_stream(AudioOutputDriver* output_driver, AudioByteStream* stream) {
+    if (!output_driver || !stream) return nullptr;
+    return sound_player_begin_buffered(output_driver, nullptr, 0, stream);
+}
+#endif
+
 SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
     if (ota_activity_is_active()) return SOUND_PLAYER_STEP_ERROR;
     if (!player) return SOUND_PLAYER_STEP_ERROR;
     sound_player_refill(player);
+#if HAS_HA_ASSIST_SATELLITE
+    if (player->stream) {
+        if (player->stream->aborted()) return SOUND_PLAYER_STEP_ERROR;
+        if (sound_player_stream_skip_tag(player)) return SOUND_PLAYER_STEP_PLAYING;
+        if (!sound_player_stream_ready(player)) return SOUND_PLAYER_STEP_WAITING;
+    }
+#endif
     if (player->buf_filled == 0) return SOUND_PLAYER_STEP_COMPLETE;
 
     mp3dec_frame_info_t frame_info = {};
@@ -365,10 +460,23 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
         if (player->eof && player->buf_filled == 0) {
             return SOUND_PLAYER_STEP_COMPLETE;
         }
+#if HAS_HA_ASSIST_SATELLITE
+        if (player->stream && !player->eof && player->buf_filled < MP3_READ_BUF_SIZE)
+            return SOUND_PLAYER_STEP_WAITING;
+#endif
         LOGW(TAG, "MP3 decode stalled before EOF");
         return SOUND_PLAYER_STEP_ERROR;
     }
-    player->buf_consumed += frame_info.frame_bytes;
+    size_t consumed = frame_info.frame_bytes;
+#if HAS_HA_ASSIST_SATELLITE
+    // Skipped junk (no decoded header) may end in the first part of a real frame.
+    if (player->stream && !player->eof && frame_info.hz == 0 &&
+        consumed + SOUND_PLAYER_STREAM_TAIL > player->buf_filled) {
+        consumed = player->buf_filled > SOUND_PLAYER_STREAM_TAIL ? player->buf_filled - SOUND_PLAYER_STREAM_TAIL : 0;
+        if (!consumed) return SOUND_PLAYER_STEP_WAITING;
+    }
+#endif
+    player->buf_consumed += consumed;
     if (samples == 0) return SOUND_PLAYER_STEP_PLAYING;
 
     if (!player->resampler_initialized ||

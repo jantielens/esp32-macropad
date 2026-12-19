@@ -925,11 +925,106 @@ window.init_hid_fragment = function () {
 // Home Assistant
 // ============================================================================
 
+// @portal-if HAS_HA_ASSIST_SATELLITE
+var HA_SATELLITE_FIELDS = ['ha_assist_transport', 'ha_satellite_key', 'ha_satellite_key_clear'];
+
+function updateHaSatelliteSettings(config) {
+    var active = document.getElementById('ha-satellite-active');
+    if (!active) return;
+    var mode = document.getElementById('ha_assist_transport');
+    if (mode) mode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
+    var clear = document.getElementById('ha_satellite_key_clear');
+    if (clear) clear.checked = false;
+    var key = document.getElementById('ha_satellite_key');
+    if (key) key.type = 'password';
+    updateWriteOnlySecretField('ha_satellite_key', 'ha_satellite_key_status', config.ha_satellite_key_set === true,
+        'No key saved. Satellite mode needs one.', 'key');
+    var text = 'Active transport: ' + (config.ha_assist_transport_active === 'satellite' ? 'Satellite' : 'Direct') + '.';
+    if (config.ha_assist_transport && config.ha_assist_transport !== config.ha_assist_transport_active) {
+        text += ' The saved transport applies after restart.';
+    }
+    if (config.ha_satellite_status) text += ' ' + config.ha_satellite_status;
+    active.textContent = text;
+}
+
+function validateHaSatelliteFields(config) {
+    var key = (config.ha_satellite_key || '').trim();
+    config.ha_satellite_key = key;
+    if (key && !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) {
+        return { valid: false, message: 'The encryption key must be 32 bytes in base64 (44 characters ending in =).' };
+    }
+    var saved = window.deviceConfig || {};
+    var hasKey = key ? true : (!config.ha_satellite_key_clear && saved.ha_satellite_key_set === true);
+    if (config.ha_assist_transport === 'satellite' && !hasKey) {
+        return { valid: false, message: 'Satellite mode needs an encryption key.' };
+    }
+    return { valid: true };
+}
+
+// Records the saved settings and reports whether they differ from this boot's transport.
+function haSatelliteSaved(config) {
+    var saved = window.deviceConfig || {};
+    var keyChanged = !!config.ha_satellite_key || config.ha_satellite_key_clear === true;
+    saved.ha_assist_transport = config.ha_assist_transport;
+    if (config.ha_satellite_key) saved.ha_satellite_key_set = true;
+    else if (config.ha_satellite_key_clear) saved.ha_satellite_key_set = false;
+    updateHaSatelliteSettings(saved);
+    return config.ha_assist_transport !== saved.ha_assist_transport_active ||
+        (keyChanged && config.ha_assist_transport === 'satellite');
+}
+
+function createHaSatelliteSection() {
+    var anchor = document.getElementById('ha-rest-section');
+    if (!anchor || document.getElementById('ha-satellite-section')) return;
+    var card = document.createElement('div');
+    card.className = 'card mb-3';
+    card.id = 'ha-satellite-section';
+    card.innerHTML =
+        '<div class="card-header"><h5 class="mb-0">Voice Assistant Transport</h5></div>' +
+        '<div class="card-body">' +
+        '<p class="text-muted small">Direct runs Assist through the URL and token above. Satellite lets Home Assistant ' +
+        'add this device through the ESPHome integration and runs the pipeline selected there. Both use the URL above.</p>' +
+        '<div class="mb-3"><label class="form-label" for="ha_assist_transport">Transport</label>' +
+        '<select class="form-select" id="ha_assist_transport" name="ha_assist_transport">' +
+        '<option value="direct">Direct (URL and token)</option>' +
+        '<option value="satellite">Satellite (ESPHome integration)</option></select>' +
+        '<div class="form-text" id="ha-satellite-active" role="status" aria-live="polite"></div></div>' +
+        '<div class="mb-3"><label class="form-label" for="ha_satellite_key">Encryption key</label>' +
+        '<div class="input-group"><input type="password" class="form-control" id="ha_satellite_key" ' +
+        'name="ha_satellite_key" maxlength="44" autocomplete="off" spellcheck="false">' +
+        '<button type="button" class="btn btn-outline-secondary" id="ha-satellite-generate">Generate</button></div>' +
+        '<div class="form-text" id="ha_satellite_key_status"></div>' +
+        '<div class="form-text">Enter the same base64 key when Home Assistant asks for the encryption key. ' +
+        'Generate shows a new key so you can copy it.</div>' +
+        '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ha_satellite_key_clear" ' +
+        'name="ha_satellite_key_clear"><label class="form-check-label" for="ha_satellite_key_clear">Remove the saved key</label></div></div>' +
+        '<p class="text-muted small">Transport and key changes apply after restart. Satellite replies are fetched over local HTTP ' +
+        'from the URL above. Use it only on a trusted local network.</p>' +
+        '<div class="save-bar"><button type="button" class="btn btn-primary btn-sm" id="ha-satellite-save-btn">Save</button></div>' +
+        '</div>';
+    anchor.insertAdjacentElement('afterend', card);
+    document.getElementById('ha-satellite-generate').addEventListener('click', function () {
+        var bytes = new Uint8Array(32);
+        crypto.getRandomValues(bytes);
+        var key = document.getElementById('ha_satellite_key');
+        key.type = 'text';
+        key.value = btoa(String.fromCharCode.apply(null, bytes));
+        key.dispatchEvent(new Event('input'));
+    });
+    document.getElementById('ha-satellite-save-btn').addEventListener('click', function () {
+        return saveFragmentConfig(haSatelliteSaved, HA_SATELLITE_FIELDS, validateHaSatelliteFields);
+    });
+}
+// @portal-endif
+
 // @portal-if HAS_MQTT || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
 window.init_ha_discovery_fragment = function () {
     if (typeof registerConfigFields === 'function') {
         registerConfigFields(['ha_url', 'ha_token']);
     }
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    createHaSatelliteSection();
+    // @portal-endif
     initConfigFragment('ha-save-btn', false);
     // @portal-if HAS_HA_ASSIST
     var assistHelp = document.createElement('p');

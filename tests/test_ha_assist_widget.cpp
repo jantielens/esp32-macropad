@@ -8,6 +8,8 @@
 static const WidgetType* registered_widget;
 static HaAssistSnapshot service_state;
 static unsigned toggles;
+static bool satellite_mode;
+bool ha_assist_uses_ha_pipeline() { return satellite_mode; }
 void widget_register(const WidgetType* type) { registered_widget = type; }
 const HaAssistSnapshot& ha_assist_display_state() { return service_state; }
 bool ha_assist_toggle(HaAssistOptions options) {
@@ -198,6 +200,16 @@ TEST_F(HaAssistView, ShowsOnlyMatchingPipelineConversation) {
     EXPECT_TRUE(lv_obj_has_flag(lv_obj_get_parent(default_view.reply), LV_OBJ_FLAG_HIDDEN));
     EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(other_view.reply), LV_OBJ_FLAG_HIDDEN));
     EXPECT_STREQ(lv_label_get_text(other_view.reply), "Other reply");
+
+    // Satellite runs use HA's pipeline, so every Assist widget shows them.
+    satellite_mode = true;
+    ++service_state.session;
+    ++service_state.revision;
+    registered_widget->tick(nullptr, &default_config, &default_runtime);
+    registered_widget->tick(nullptr, &other_config, &other_runtime);
+    satellite_mode = false;
+    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(default_view.reply), LV_OBJ_FLAG_HIDDEN));
+    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(other_view.reply), LV_OBJ_FLAG_HIDDEN));
     registered_widget->destroyUI(&default_runtime);
     registered_widget->destroyUI(&other_runtime);
 }

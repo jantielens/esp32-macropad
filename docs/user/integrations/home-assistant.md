@@ -183,6 +183,46 @@ Changing Home Assistant's preferred pipeline while the ID remains empty does
 not clear context. Tapping any Assist widget during a conversation cancels it,
 even if that widget is idle because its Pipeline ID does not match.
 
+### Use satellite mode
+
+Firmware that supports satellite mode can join Home Assistant as an Assist
+satellite through the ESPHome integration instead of running Assist with your
+token. Home Assistant then lists the device with its own satellite entity, and
+you choose the assistant on that device's page in Home Assistant. The widget,
+actions, bindings, wake word, cues, and volumes work the same way. Satellite
+mode is a prototype; check your board's firmware support in the
+[hardware index](../hardware.md).
+
+> [!WARNING]
+> The ESPHome connection is encrypted with your key, but the device downloads
+> spoken replies over plain local HTTP from the configured HA URL. Use satellite
+> mode only on a trusted local network.
+
+1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
+   Satellite mode uses only the URL, to download spoken replies; it does not
+   need the token. Replies must come from that local HTTP address and port.
+2. Open **Connectivity > Home Assistant** and find **Voice Assistant Transport**.
+   Select **Generate**, or paste your own key. A key is 32 random bytes in
+   base64, such as the output of `openssl rand -base64 32`. Copy it before you
+   save, because the portal cannot show a saved key again.
+3. Set **Transport** to **Satellite (ESPHome integration)**, select **Save**,
+   and restart the device when prompted. Transport and key changes apply only
+   after a restart; the status line shows the active transport until then.
+4. In Home Assistant, add the discovered ESPHome device, or add the ESPHome
+   integration manually with the device's IP address and port `6053`. Enter
+   the same key when asked for the encryption key.
+5. On the new device's page in Home Assistant, select the assistant to use.
+   The device ignores **Pipeline ID** in satellite mode, so every Assist widget
+   shows the conversation.
+
+Spoken replies start playing while they download, with no 1 MiB limit. Select a
+TTS provider that returns MP3. The status line under **Transport** reports
+whether Home Assistant is connected. If a request fails because Home Assistant
+is not connected, check the ESPHome integration and the key. To return to the
+token-based connection, select **Direct (URL and token)**, save, and restart.
+Satellite mode does not support satellite timers, announcements started from
+Home Assistant, or room context.
+
 ### Customize an Assist control
 
 The Home Assistant Voice Assistant widget is the ready-made tap-to-talk control.

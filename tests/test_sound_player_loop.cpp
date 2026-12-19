@@ -6,6 +6,9 @@
 #include <string>
 using std::min;
 #include "../src/app/sound_player.cpp"
+#if HAS_HA_ASSIST_SATELLITE
+#include "../src/app/audio_byte_stream.h"
+#endif
 
 std::map<std::string, std::string> storage_test_files;
 bool storage_test_fail_open = false;
@@ -93,5 +96,57 @@ int main() {
     assert(!sound_player_play(&output, "corrupt", &stopped, playback_guard, 7, true));
     assert(!sound_player_play(&output, "missing", &stopped, playback_guard, 7, true));
     assert(output.frames == 0);
+#if HAS_HA_ASSIST_SATELLITE
+    const std::string clip = frame + frame + frame;
+    std::string tag("ID3\x04\x00\x00\x00\x00\x00\x14", 10);
+    tag += std::string(20, 'T');
+    // Feeds bytes in small chunks through a ring smaller than the clip, stepping
+    // the player like the audio task. Waiting must never be reported as an error.
+    const auto stream_frames = [&](const std::string& bytes, bool finish, bool abort_midway) {
+        AudioByteStream* stream = AudioByteStream::create(512);
+        assert(stream);
+        TestOutput streamed;
+        SoundPlayer* player = sound_player_begin_stream(&streamed, stream);
+        assert(player);
+        size_t offset = 0;
+        unsigned waits = 0;
+        SoundPlayerStepResult step = SOUND_PLAYER_STEP_WAITING;
+        while (step == SOUND_PLAYER_STEP_PLAYING || step == SOUND_PLAYER_STEP_WAITING) {
+            if (offset < bytes.size())
+                offset += stream->write(reinterpret_cast<const uint8_t*>(bytes.data()) + offset,
+                                        std::min<size_t>(37, bytes.size() - offset));
+            else if (abort_midway) stream->abort();
+            else if (finish) stream->finish();
+            else if (waits > 1000) break;
+            step = sound_player_step(player);
+            if (step == SOUND_PLAYER_STEP_WAITING) ++waits;
+        }
+        sound_player_close(player);
+        stream->release();
+        assert(waits > 0);
+        return std::make_pair(step, streamed.frames);
+    };
+    auto result = stream_frames(tag + clip, true, false);
+    assert(result.first == SOUND_PLAYER_STEP_COMPLETE && result.second == clip_frames);
+    result = stream_frames(clip, false, false);
+    assert(result.first == SOUND_PLAYER_STEP_WAITING); // No EOF yet: keep waiting, not an error.
+    result = stream_frames(clip, false, true);
+    assert(result.first == SOUND_PLAYER_STEP_ERROR);
+    result = stream_frames(std::string(100, '\0') + clip, true, false);
+    assert(result.first == SOUND_PLAYER_STEP_COMPLETE && result.second == clip_frames);
+
+    AudioByteStream* ring = AudioByteStream::create(8);
+    const uint8_t bytes[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    uint8_t out[12] = {};
+    assert(ring->write(bytes, 12) == 8 && ring->space() == 0);
+    assert(ring->read(out, 5) == 5 && ring->write(bytes + 8, 4) == 4);
+    assert(ring->read(out + 5, 12) == 7 && !memcmp(out, bytes, 12));
+    assert(!ring->ended());
+    ring->finish();
+    assert(ring->ended() && ring->write(bytes, 1) == 0);
+    ring->retain();
+    ring->release();
+    ring->release();
+#endif
     std::puts("sound player loop: PASS");
 }

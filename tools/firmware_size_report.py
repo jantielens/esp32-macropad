@@ -55,6 +55,7 @@ FEATURES = {
         ("remote_log*.cpp.o", "web_portal_log*.cpp.o"),
         ("logs_fragment_html_gz", "portal_logs_js_gz"),
     ),
+    "HA Assist satellite (HAS_HA_ASSIST_SATELLITE)": (("ha_satellite*.cpp.o", "audio_byte_stream.cpp.o"), ()),
     "HA Assist (HAS_HA_ASSIST)": (("ha_assist*.cpp.o",), ()),
     "Wake word (HAS_WAKE_WORD)": (("wake_word*.cpp.o",), ("wake_word_fragment_html_gz",)),
     "Home Assistant": (("ha_*.cpp.o",), ()),
@@ -134,6 +135,7 @@ FEATURES = {
 }
 LIBRARIES = {
     "Home Assistant": ("WebSockets",),
+    "HA Assist satellite (HAS_HA_ASSIST_SATELLITE)": ("MacropadNoise",),
     "Monochrome fonts (HAS_FREETYPE_FONTS)": ("MacropadFreeType",),
     "LVGL": ("lvgl", "liblvgl.a"),
     "Display / touch (HAS_DISPLAY / HAS_TOUCH)": (

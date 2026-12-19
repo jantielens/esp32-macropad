@@ -1,4 +1,7 @@
 #include "audio.h"
+#if HAS_HA_ASSIST_SATELLITE
+#include "audio_byte_stream.h"
+#endif
 #include "ota_activity.h"
 #include "tone_alert_overlay.h"
 #include <atomic>
@@ -68,6 +71,9 @@ struct AudioCommand {
     AudioMp3Observer mp3_observer;
     bool mp3_started;
 #endif
+#if HAS_HA_ASSIST_SATELLITE
+    AudioByteStream* mp3_stream; // One retained reference while queued or playing.
+#endif
 #endif
 };
 
@@ -111,6 +117,12 @@ static void audio_command_dispose(AudioCommand* command) {
     if (command->finished) command->finished(command->generation);
 #if HAS_SOUND_PLAYER
     if (command->is_memory_sound && command->mp3) heap_caps_free(command->mp3);
+#if HAS_HA_ASSIST_SATELLITE
+    if (command->mp3_stream) {
+        command->mp3_stream->close_consumer();
+        command->mp3_stream->release();
+    }
+#endif
 #if HAS_HA_ASSIST
     if (command->mp3_observer) command->mp3_observer(command->generation, AudioMp3Event::Failed);
 #endif
@@ -626,7 +638,12 @@ static void audio_task(void* param) {
             g_playback_generation = cmd.generation;
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
+#if HAS_HA_ASSIST_SATELLITE
+                alert_player = cmd.mp3_stream ? sound_player_begin_stream(output_driver, cmd.mp3_stream) :
+                    sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+#else
                 alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+#endif
 #if HAS_HA_ASSIST
                 // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
                 if (cmd.mp3_observer) {
@@ -733,6 +750,11 @@ static void audio_task(void* param) {
 #if HAS_SOUND_PLAYER
             if (alert_player) {
                 const SoundPlayerStepResult step = sound_player_step(alert_player);
+                if (step == SOUND_PLAYER_STEP_WAITING) {
+                    // Keep servicing commands while a streamed reply buffers.
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                    continue;
+                }
 #if HAS_HA_ASSIST
                 if (active.mp3_observer && !active.mp3_started && step != SOUND_PLAYER_STEP_ERROR) {
                     uint64_t total = 0, elapsed = 0;
@@ -1259,6 +1281,26 @@ void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overrid
                            AudioPlaybackGuard guard, uint32_t generation) {
     queue_mp3_buffer(mp3, mp3_size, volume_override, guard, generation, AudioVolumeMode::Absolute);
 }
+#if HAS_HA_ASSIST_SATELLITE
+bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
+                             uint32_t generation, AudioMp3Observer observer) {
+    if (!stream || !audio_initialized || ota_activity_is_active()) return false;
+    AudioCommand cmd = {};
+    cmd.volume_override = volume_percent;
+    cmd.volume_mode = AudioVolumeMode::RelativeToMaster;
+    cmd.is_memory_sound = true;
+    cmd.mp3_stream = stream;
+    cmd.guard = guard;
+    cmd.generation = generation;
+    cmd.ota_epoch = ota_activity_epoch();
+    cmd.stop_epoch = g_alert_stop_epoch.load();
+    cmd.mp3_observer = observer;
+    stream->retain();
+    if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
+    stream->release();
+    return false;
+}
+#endif
 #if HAS_HA_ASSIST
 bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer) {

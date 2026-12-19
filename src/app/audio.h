@@ -107,6 +107,14 @@ using AudioMp3Observer = void (*)(uint32_t generation, AudioMp3Event event);
 // volume_percent scales the current master volume, capped at 100, including live changes.
 bool audio_submit_mp3_buffer(uint8_t* mp3, size_t size, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer);
+#if HAS_HA_ASSIST_SATELLITE
+class AudioByteStream;
+// Plays MP3 bytes as a producer writes them. Retains the stream only when queued;
+// the audio task closes its consumer side when playback ends. Observer semantics
+// match audio_submit_mp3_buffer().
+bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
+                             uint32_t generation, AudioMp3Observer observer);
+#endif
 bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation);
 bool audio_music_playing_or_interrupted();
 #endif

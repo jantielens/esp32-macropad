@@ -400,6 +400,9 @@ For a feature-size attribution report from an existing build, use the
 [standalone firmware size reporting spike](docs/dev/scripts.md#toolsfirmware_size_reportpy).
 For the standalone P4 board-family C6 updater, see the
 [C6 updater instructions](docs/dev/scripts.md#toolsbuild-c6-updatersh).
+To check the HA Assist satellite's native API against Home Assistant's client
+without a device, run the
+[satellite interoperability check](docs/dev/scripts.md#toolsha-satellite-interoprunsh).
 For portal-only UI work, use the [device-free portal development server](docs/dev/web-portal.md#local-device-free-development) to work against production assets without flashing a board. Its default P4 profile includes memory-backed pad editor fixtures and failure scenarios.
 For Template widget layouts, use the
 [local preview workflow](docs/user/widgets/template.md#preview-a-template-locally)

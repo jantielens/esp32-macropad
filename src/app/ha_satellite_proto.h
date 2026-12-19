@@ -1,0 +1,160 @@
+#pragma once
+
+#include "board_config.h"
+
+#if HAS_HA_ASSIST_SATELLITE
+#include <stddef.h>
+#include <stdint.h>
+
+// Bounded encoder/decoder for the ESPHome native API messages this satellite
+// implements. Message IDs and field numbers follow the MIT-licensed api.proto
+// of ESPHome 2026.12.1; this is an independent implementation of that subset.
+namespace ha_satellite_proto {
+
+enum MessageType : uint16_t {
+    HelloRequest = 1,
+    HelloResponse = 2,
+    DisconnectRequest = 5,
+    DisconnectResponse = 6,
+    PingRequest = 7,
+    PingResponse = 8,
+    DeviceInfoRequest = 9,
+    DeviceInfoResponse = 10,
+    ListEntitiesRequest = 11,
+    ListEntitiesDoneResponse = 19,
+    SubscribeStatesRequest = 20,
+    ListEntitiesMediaPlayerResponse = 63,
+    MediaPlayerStateResponse = 64,
+    SubscribeVoiceAssistantRequest = 89,
+    VoiceAssistantRequest = 90,
+    VoiceAssistantResponse = 91,
+    VoiceAssistantEventResponse = 92,
+    VoiceAssistantAudio = 106,
+    VoiceAssistantAnnounceFinished = 120,
+};
+
+enum VoiceEvent : uint32_t {
+    EventError = 0,
+    EventRunStart = 1,
+    EventRunEnd = 2,
+    EventSttStart = 3,
+    EventSttEnd = 4,
+    EventIntentStart = 5,
+    EventIntentEnd = 6,
+    EventTtsStart = 7,
+    EventTtsEnd = 8,
+    EventSttVadStart = 11,
+    EventSttVadEnd = 12,
+    EventIntentProgress = 100,
+};
+
+constexpr uint32_t api_version_major = 1;
+// 1.14 keeps voice and media-player feature flags authoritative and does not
+// require the DeviceCapabilities request introduced in 1.15.
+constexpr uint32_t api_version_minor = 14;
+constexpr uint32_t voice_feature_voice_assistant = 1u << 0;
+constexpr uint32_t voice_feature_api_audio = 1u << 2;
+// api.proto defines API audio as 1; aioesphomeapi (used by Home Assistant) sends 1 << 2.
+constexpr uint32_t subscribe_flag_api_audio = 1u | (1u << 2);
+constexpr uint32_t media_player_state_idle = 1;
+constexpr uint32_t media_player_state_playing = 2;
+constexpr uint32_t media_format_purpose_announcement = 1;
+
+class Writer {
+public:
+    Writer(uint8_t* buffer, size_t capacity) : buffer_(buffer), capacity_(capacity) {}
+    void uint(uint32_t field, uint32_t value);
+    void boolean(uint32_t field, bool value);
+    void string(uint32_t field, const char* value);
+    void bytes(uint32_t field, const uint8_t* data, size_t size);
+    void fixed32(uint32_t field, uint32_t value);
+    void float32(uint32_t field, float value);
+    size_t size() const { return size_; }
+    bool ok() const { return !overflow_; }
+
+private:
+    void tag(uint32_t field, uint8_t wire);
+    void varint(uint64_t value);
+    void raw(const void* data, size_t size);
+    uint8_t* buffer_;
+    size_t capacity_;
+    size_t size_ = 0;
+    bool overflow_ = false;
+};
+
+struct Field {
+    uint32_t number = 0;
+    uint8_t wire = 0;
+    uint64_t value = 0;           // varint or fixed32/fixed64
+    const uint8_t* data = nullptr; // length-delimited payload
+    size_t size = 0;
+};
+
+class Reader {
+public:
+    Reader(const uint8_t* data, size_t size) : data_(data), end_(data + size) {}
+    // Returns false at the end of input or on malformed input; check error().
+    bool next(Field& field);
+    bool error() const { return error_; }
+
+private:
+    bool varint(uint64_t& value);
+    const uint8_t* data_;
+    const uint8_t* end_;
+    bool error_ = false;
+};
+
+struct Hello {
+    uint32_t major = 0;
+    uint32_t minor = 0;
+};
+
+struct VoiceSubscription {
+    bool subscribe = false;
+    uint32_t flags = 0;
+};
+
+struct VoiceResponse {
+    uint32_t port = 0;
+    bool error = false;
+};
+
+bool decode_hello(const uint8_t* data, size_t size, Hello& out);
+bool decode_voice_subscription(const uint8_t* data, size_t size, VoiceSubscription& out);
+bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out);
+
+// Calls visit(name, name_size, value, value_size) for each data pair.
+using EventDataVisitor = void (*)(void* context, const char* name, size_t name_size,
+                                  const char* value, size_t value_size);
+bool decode_voice_event(const uint8_t* data, size_t size, uint32_t& type,
+                        EventDataVisitor visit, void* context);
+
+struct DeviceInfo {
+    const char* name;
+    const char* friendly_name;
+    const char* mac_address;
+    const char* version;
+    const char* compilation_time;
+    const char* model;
+    const char* manufacturer;
+};
+
+// Encoders return false when the payload does not fit; size receives the payload length.
+bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const char* server_info,
+                           const char* name);
+bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info);
+bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
+                              const char* object_id, const char* name);
+bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,
+                               float volume);
+bool encode_voice_start(uint8_t* out, size_t capacity, size_t& size, const char* conversation_id);
+bool encode_voice_stop(uint8_t* out, size_t capacity, size_t& size);
+bool encode_voice_audio(uint8_t* out, size_t capacity, size_t& size, const uint8_t* pcm, size_t pcm_size,
+                        bool end);
+bool encode_announce_finished(uint8_t* out, size_t capacity, size_t& size, bool success);
+
+// Decodes ESPHome's padded standard-base64 API key; rejects any other length or syntax.
+bool decode_key(const char* text, uint8_t (&key)[32]);
+
+} // namespace ha_satellite_proto
+#endif

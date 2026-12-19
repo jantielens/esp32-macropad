@@ -506,7 +506,7 @@ static void ha_assist_tick(lv_obj_t*, const WidgetConfig*, WidgetState* runtime)
     const auto& snapshot = ha_assist_display_state();
     static const HaAssistSnapshot idle{};
     const char* pipeline = view->config ? view->config->options.pipeline_id : "";
-    const bool match = !strcmp(pipeline, snapshot.options.pipeline_id);
+    const bool match = ha_assist_uses_ha_pipeline() || !strcmp(pipeline, snapshot.options.pipeline_id);
     ha_assist_view::render(*view, match ? snapshot : idle, lv_tick_get());
 }
 
@@ -550,7 +550,7 @@ static void ha_assist_describe(JsonObject& out) {
     pipeline["type"] = "string";
     pipeline["max_length"] = HA_ASSIST_PIPELINE_ID_MAX;
     pipeline["default"] = "";
-    pipeline["description"] = "Home Assistant Assist pipeline ID, not its name. Empty uses the preferred pipeline.";
+    pipeline["description"] = "Home Assistant Assist pipeline ID, not its name. Empty uses the preferred pipeline. Satellite mode ignores it and uses the pipeline selected in Home Assistant.";
     const auto add_integer = [&](const char* name, unsigned minimum, unsigned maximum,
                                   unsigned default_value, const char* description) {
         JsonObject field = fields.createNestedObject();

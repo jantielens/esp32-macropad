@@ -26,6 +26,11 @@
 #if HAS_WAKE_WORD
 #include "wake_word.h"
 #endif
+#if HAS_HA_ASSIST_SATELLITE
+#include "audio_byte_stream.h"
+#include "audio_decimator.h"
+#include "ha_satellite.h"
+#endif
 
 namespace {
 using namespace ha_assist_pipeline;
@@ -72,12 +77,35 @@ struct Session {
     uint32_t max_socket_ms = 0;
     uint32_t max_send_ms = 0;
     uint32_t last_thinking_cue = 0;
+    int16_t pcm[frames_per_read * 2];
+#if HAS_HA_ASSIST_SATELLITE
+    struct SatelliteCapture* satellite = nullptr; // Set only for native API sessions.
+#endif
+};
+
+// Direct websocket buffers, allocated only for Direct mode sessions.
+struct DirectSession : Session {
     char message[message_limit + 1];
     HaLiveMessage frame{message, message_limit};
     BoundedPsramJsonAllocator json{64 * 1024};
-    int16_t pcm[frames_per_read * 2];
     uint8_t packet[1 + frames_per_read * 2];
 };
+
+#if HAS_HA_ASSIST_SATELLITE
+// Native API audio is 16 kHz mono; full queue blocks are filled across partial reads.
+struct SatelliteCapture {
+    AudioDecimator<6, frames_per_read> decimator;
+    int16_t mono[frames_per_read];
+    size_t block_frames = 0;
+};
+
+struct SatelliteSession : Session {
+    SatelliteCapture capture;
+    SatelliteRun progress;
+    bool begun = false;
+    uint8_t packet[frames_per_read * 2];
+};
+#endif
 
 // A mutex, not a spinlock: snapshot copies are ~2 KB and must not run with
 // interrupts disabled.
@@ -95,6 +123,9 @@ struct State {
     HaAssistSnapshot display; // LVGL task copy, refreshed only on change.
     Settings settings;
     Context context;
+#if HAS_HA_ASSIST_SATELLITE
+    Context satellite_context; // HA owns Satellite conversations; never mixed with Direct IDs.
+#endif
 };
 constexpr HaAssistSnapshot idle_snapshot{};
 std::atomic<bool> ready{false};
@@ -156,7 +187,7 @@ void publish(const Session& session) {
 
 class AssistSocket : public WebSocketsClient {
 public:
-    explicit AssistSocket(Session& session) : session_(session) { _client.cWsHeaderDecode = {}; }
+    explicit AssistSocket(DirectSession& session) : session_(session) { _client.cWsHeaderDecode = {}; }
     ~AssistSocket() override {
         onEvent(nullptr);
         WebSocketsClient::clientDisconnect(&_client);
@@ -228,7 +259,7 @@ private:
             session_.run.error = "Could not send the Home Assistant Assist request.";
     }
 
-    Session& session_;
+    DirectSession& session_;
     bool auth_sent_ = false;
     bool run_sent_ = false;
 };
@@ -239,6 +270,29 @@ bool capture_current(const Session& session) {
     Lock lock;
     return session_current_locked(session);
 }
+
+#if HAS_HA_ASSIST_SATELLITE
+bool queue_satellite_audio(Session& session, size_t frames) {
+    auto& capture = *session.satellite;
+    const uint8_t channel = session.format.channels == 1 ? 0 : HA_ASSIST_STEREO_CHANNEL;
+    const size_t samples = capture.decimator.process(session.pcm, frames, session.format.channels, channel,
+                                                     capture.mono);
+    for (size_t done = 0; done < samples;) {
+        uint8_t* block = session.audio_queue.reserve();
+        if (!block) return false;
+        size_t count = samples - done;
+        if (count > frames_per_read - capture.block_frames) count = frames_per_read - capture.block_frames;
+        pack_mono(block + capture.block_frames * 2, capture.mono + done, count, 1, 0);
+        capture.block_frames += count;
+        done += count;
+        if (capture.block_frames == frames_per_read) {
+            session.audio_queue.commit(static_cast<uint16_t>(frames_per_read));
+            capture.block_frames = 0;
+        }
+    }
+    return true;
+}
+#endif
 
 void capture_worker(void* context) {
     auto& session = *static_cast<Session*>(context);
@@ -288,6 +342,15 @@ void capture_worker(void* context) {
                 CaptureFailure::Overrun : CaptureFailure::Driver, std::memory_order_release);
             break;
         } else if (read.frames) {
+#if HAS_HA_ASSIST_SATELLITE
+            if (session.satellite) {
+                if (!queue_satellite_audio(session, read.frames)) {
+                    session.capture_failure.store(CaptureFailure::QueueFull, std::memory_order_release);
+                    break;
+                }
+                continue;
+            }
+#endif
             pack_mono(output, session.pcm, read.frames, session.format.channels, HA_ASSIST_STEREO_CHANNEL);
             session.audio_queue.commit(static_cast<uint16_t>(read.frames));
         }
@@ -330,6 +393,29 @@ void capture_error(Session& session) {
     }
 }
 
+// Starts this session's capture worker and reserves the microphone without capturing.
+bool reserve_mic(Session& session) {
+    auto& run = session.run;
+#if HAS_WAKE_WORD
+    // A widget or button start can beat the detector's release of the microphone.
+    wake_word_release_microphone(500);
+#endif
+    session.capture_job.run = capture_worker;
+    session.capture_job.context = &session;
+    if (!audio_input_submit_worker_job(&session.capture_job)) {
+        run.error = audio_input_available() ? "Microphone busy or unavailable. Stop other capture and try again." :
+            "Microphone unavailable.";
+        return false;
+    }
+    session.mic_owned = true;
+    if (!capture_command(session, CaptureCommand::Reserve)) {
+        if (checkpoint(session))
+            run.error = "Microphone busy or unavailable. Stop other capture and try again.";
+        return false;
+    }
+    return true;
+}
+
 void release_mic(Session& session) {
     if (!session.mic_owned) return;
     session.capture_stop.store(true, std::memory_order_release);
@@ -363,17 +449,20 @@ void listening_cue_finished(uint32_t id) {
     if (state->snapshot.session == id && state->snapshot.phase == Phase::Preparing) cue_done = true;
 }
 
-bool wait_prepare(Session& session, AssistSocket& socket, bool (*waiting)(), uint32_t timeout) {
+// Keeps the active transport responsive while the worker waits.
+using Service = void (*)(void* context);
+
+bool wait_prepare(Session& session, Service service, void* context, bool (*waiting)(), uint32_t timeout) {
     const uint32_t started = millis();
     while (waiting() && millis() - started < timeout) {
         if (!checkpoint(session)) return false;
-        socket.loop();
+        service(context);
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     return checkpoint(session);
 }
 
-bool prepare_audio(Session& session, AssistSocket& socket) {
+bool prepare_audio(Session& session, Service service, void* context) {
     const auto id = session.run.view.session;
 #if HAS_SOUND_PLAYER
     const bool playing_music = audio_music_playing_or_interrupted();
@@ -388,7 +477,7 @@ bool prepare_audio(Session& session, AssistSocket& socket) {
             session.run.error = "Could not pause Music. Pause it before using HA Assist.";
             return false;
         }
-        if (!wait_prepare(session, socket, audio_music_playing_or_interrupted, 1800)) return false;
+        if (!wait_prepare(session, service, context, audio_music_playing_or_interrupted, 1800)) return false;
         if (audio_music_playing_or_interrupted()) {
             session.run.error = "Music is still playing. Pause it before using HA Assist.";
             return false;
@@ -408,7 +497,7 @@ bool prepare_audio(Session& session, AssistSocket& socket) {
                 Lock lock;
                 return !cue_done;
             };
-            if (!wait_prepare(session, socket, waiting, 1600)) return false;
+            if (!wait_prepare(session, service, context, waiting, 1600)) return false;
             if (waiting()) LOGW(TAG, "Listening cue did not finish in time");
         } else LOGW(TAG, "Listening cue was not queued");
     }
@@ -546,6 +635,26 @@ const char* download_reply(Session& session, uint8_t*& buffer, size_t& size) {
     return nullptr;
 }
 
+// Publishes playback start; returns true once playback has finished.
+bool poll_playback(Session& session) {
+    auto& run = session.run;
+    Playback notice;
+    {
+        Lock lock;
+        notice = playback;
+    }
+    if (notice.started && !run.view.playing) {
+        run.view.awaiting_speech = false;
+        run.view.playing = true;
+        run.view.playback_started_at = notice.started_at;
+        ++run.view.revision;
+        publish(session);
+        log_memory("playback started");
+    }
+    if (notice.finished && !notice.complete) run.speech_warning = "Speech playback failed or was interrupted.";
+    return notice.finished;
+}
+
 void speak_reply(Session& session) {
     auto& run = session.run;
     if (!run.view.response[0] || !run.speak || run.speech_warning || !checkpoint(session)) return;
@@ -574,30 +683,13 @@ void speak_reply(Session& session) {
         run.speech_warning = "Could not queue the speech reply.";
         return;
     }
-    while (checkpoint(session)) {
-        Playback notice;
-        {
-            Lock lock;
-            notice = playback;
-        }
-        if (notice.started && !run.view.playing) {
-            run.view.awaiting_speech = false;
-            run.view.playing = true;
-            run.view.playback_started_at = notice.started_at;
-            ++run.view.revision;
-            publish(session);
-            log_memory("playback started");
-        }
-        if (notice.finished) {
-            if (!notice.complete) run.speech_warning = "Speech playback failed or was interrupted.";
-            return;
-        }
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
+    while (checkpoint(session) && !poll_playback(session)) vTaskDelay(pdMS_TO_TICKS(20));
 }
 #endif
 
-void pipeline(Session& session) {
+void socket_service(void* context) { static_cast<AssistSocket*>(context)->loop(); }
+
+void pipeline(DirectSession& session) {
     auto& run = session.run;
     if (session.settings.error) { run.error = session.settings.error; return; }
     if (WiFi.status() != WL_CONNECTED) { run.error = "Connect to Wi-Fi to use HA Assist."; return; }
@@ -633,25 +725,9 @@ void pipeline(Session& session) {
         }
         if (run.handler && !run.end_audio && !started) {
             started = true;
-#if HAS_WAKE_WORD
-            // A widget or button start can beat the detector's release of the microphone.
-            wake_word_release_microphone(500);
-#endif
-            session.capture_job.run = capture_worker;
-            session.capture_job.context = &session;
-            if (!audio_input_submit_worker_job(&session.capture_job)) {
-                run.error = audio_input_available() ? "Microphone busy or unavailable. Stop other capture and try again." :
-                    "Microphone unavailable.";
-                break;
-            }
-            session.mic_owned = true;
-            if (!capture_command(session, CaptureCommand::Reserve)) {
-                if (checkpoint(session))
-                    run.error = "Microphone busy or unavailable. Stop other capture and try again.";
-                break;
-            }
+            if (!reserve_mic(session)) break;
 #if HAS_AUDIO
-            if (!prepare_audio(session, socket)) {
+            if (!prepare_audio(session, socket_service, &socket)) {
                 if (run.end_audio && checkpoint(session)) continue;
                 break;
             }
@@ -689,6 +765,235 @@ void pipeline(Session& session) {
         run.error = "Home Assistant ended the run without a conversation result.";
 }
 
+#if HAS_HA_ASSIST_SATELLITE
+constexpr uint32_t satellite_accept_timeout = 5000;
+constexpr size_t satellite_stream_size = 64 * 1024;
+
+void satellite_service(void* context) {
+    auto& session = *static_cast<SatelliteSession*>(context);
+    if (!ha_satellite_run_copy(session.progress)) return;
+    auto& run = session.run;
+    const auto revision = run.view.revision;
+    const auto phase = run.view.phase;
+    merge_satellite(run, session.progress);
+    if (run.view.revision != revision) publish(session);
+    if (run.view.phase != phase)
+        log_memory(run.view.phase == Phase::Thinking ? "thinking" : "answering");
+}
+
+void satellite_pipeline(SatelliteSession& session) {
+    auto& run = session.run;
+    if (session.settings.error) { run.error = session.settings.error; return; }
+    if (WiFi.status() != WL_CONNECTED) { run.error = "Connect to Wi-Fi to use HA Assist."; return; }
+    if (!checkpoint(session)) return;
+    session.format = audio_input_format();
+    if (session.format.bits_per_sample != 16 || (session.format.channels != 1 && session.format.channels != 2) ||
+        !session.capture.decimator.init(session.format.sample_rate)) {
+        run.error = "Microphone unavailable.";
+        return;
+    }
+    session.satellite = &session.capture;
+    if (const char* error = ha_satellite_run_begin(session.conversation[0] ? session.conversation : nullptr,
+                                                   run.speak)) {
+        run.error = error;
+        return;
+    }
+    session.begun = true;
+    if (!reserve_mic(session) || !prepare_audio(session, satellite_service, &session)) return;
+    // HA clears its audio queue when it accepts the run, so audio waits for acceptance.
+    const uint32_t requested = millis();
+    while (checkpoint(session) && !run.acknowledged) {
+        satellite_service(&session);
+        if (run.acknowledged || run.error) break;
+        if (millis() - requested >= satellite_accept_timeout) {
+            run.error = "Home Assistant did not accept the satellite run.";
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!run.acknowledged || !checkpoint(session)) return;
+    if (!capture_command(session, CaptureCommand::Resume)) {
+        if (checkpoint(session)) run.error = "Microphone could not resume.";
+        return;
+    }
+    if (run.view.phase == Phase::Preparing) {
+        run.view.phase = Phase::Listening;
+        ++run.view.revision;
+        publish(session);
+    }
+    log_memory("listening");
+    while (checkpoint(session) && !run.finished(millis())) {
+        satellite_service(&session);
+        if (!checkpoint(session) || run.speech_warning) break;
+        if (session.mic_owned && session.capture_job.done.load(std::memory_order_acquire)) {
+            if (session.capture_failure.load(std::memory_order_acquire) == CaptureFailure::None)
+                run.error = "Microphone capture stopped unexpectedly.";
+            break;
+        }
+        if (session.mic_owned && run.end_audio) {
+            release_mic(session);
+            if (!run.error && !run.ended && !ha_satellite_end_audio())
+                run.error = "Could not end the Home Assistant audio stream.";
+        }
+        // Stream the reply while HA finishes the run; early TTS URLs arrive before intent-end.
+        if (!session.mic_owned && run.speak && session.progress.reply_url()) break;
+        if (session.mic_owned && !run.error) {
+            const uint16_t frames = session.audio_queue.pop(session.packet);
+            if (frames) {
+                const uint32_t send_started = millis();
+                const bool sent = ha_satellite_send_audio(session.packet, frames * 2);
+                const uint32_t send_ms = millis() - send_started;
+                if (send_ms > session.max_send_ms) session.max_send_ms = send_ms;
+                if (sent) session.frames_sent += frames;
+                else run.error = "Could not send microphone audio to Home Assistant.";
+            } else vTaskDelay(pdMS_TO_TICKS(1));
+        } else {
+            update_thinking_cue(session);
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    release_mic(session);
+}
+
+// Network-to-audio backpressure: waits for ring space while keeping HA events current.
+class SatelliteReplySink : public Stream {
+public:
+    SatelliteReplySink(SatelliteSession& session, AudioByteStream& stream) : session_(session), stream_(stream) {}
+    bool closed = false;
+    size_t write(uint8_t value) override { return write(&value, 1); }
+    size_t write(const uint8_t* data, size_t size) override {
+        size_t written = 0;
+        while (written < size && checkpoint(session_)) {
+            const size_t count = stream_.write(data + written, size - written);
+            written += count;
+            if (count) continue;
+            if (stream_.consumer_closed()) {
+                closed = true;
+                break;
+            }
+            pump();
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        pump();
+        return written;
+    }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+
+private:
+    void pump() {
+        satellite_service(&session_);
+        poll_playback(session_);
+        if (session_.run.view.playing) ha_satellite_set_playing(true);
+    }
+    SatelliteSession& session_;
+    AudioByteStream& stream_;
+};
+
+const char* stream_reply(SatelliteSession& session, AudioByteStream& stream, const char* path) {
+    DownloadPriority priority;
+    ReplyClient client(session);
+    HTTPClient http;
+    http.setConnectTimeout(2500);
+    http.setTimeout(1500);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setReuse(false);
+    if (!http.begin(client, session.settings.host, session.settings.port, path, false))
+        return "Could not open the speech download.";
+    const char* keys[] = {"Content-Type", "Content-Encoding"};
+    http.collectHeaders(keys, 2);
+    const int result = http.GET();
+    if (!checkpoint(session)) return nullptr;
+    if (result != HTTP_CODE_OK) return "Home Assistant speech download failed.";
+    if (!mp3_mime(http.header("Content-Type").c_str())) return "Speech reply is not MP3.";
+    const String encoding = http.header("Content-Encoding");
+    if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return "Unsupported speech download encoding.";
+    SatelliteReplySink sink(session, stream);
+    const int received = http.writeToStream(&sink);
+    http.end();
+    if (!checkpoint(session) || sink.closed) return nullptr; // Playback reports its own outcome.
+    return received > 0 ? nullptr : "Speech download ended early.";
+}
+
+void speak_satellite_reply(SatelliteSession& session) {
+    auto& run = session.run;
+    if (!run.speak || run.speech_warning || !checkpoint(session)) return;
+    const char* url = session.progress.reply_url();
+    if (!url) {
+        if (run.view.response[0])
+            run.speech_warning = run.tts_finished ? "Home Assistant returned no speech URL." :
+                "Home Assistant did not finish speech synthesis.";
+        return;
+    }
+    char path[sizeof(session.progress.tts_url)];
+    const char* media = satellite_media_path(url, session.settings.host, session.settings.port);
+    if (!media) {
+        LOGW(TAG, "Rejected a speech URL outside the configured Home Assistant HTTP origin");
+        run.speech_warning = "Speech URL is not on the configured Home Assistant URL. Check HA network settings.";
+        return;
+    }
+    strlcpy(path, media, sizeof(path));
+    if (run.view.phase != Phase::Answering) {
+        run.view.phase = Phase::Answering;
+        ++run.view.revision;
+        publish(session);
+    }
+    AudioByteStream* stream = AudioByteStream::create(satellite_stream_size);
+    if (!stream) {
+        run.speech_warning = "Not enough memory for the speech reply.";
+        return;
+    }
+    {
+        Lock lock;
+        playback = {};
+    }
+    if (!audio_submit_mp3_stream(stream, run.view.options.reply_volume, reply_audio, run.view.session,
+                                 playback_event)) {
+        stream->release();
+        run.speech_warning = "Could not queue the speech reply.";
+        return;
+    }
+    log_memory("stream start");
+    const char* warning = stream_reply(session, *stream, path);
+    if (warning) stream->abort();
+    else stream->finish();
+    stream->release();
+    log_memory("stream end");
+    while (checkpoint(session)) {
+        satellite_service(&session);
+        if (poll_playback(session)) break;
+        if (run.view.playing) ha_satellite_set_playing(true);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (warning && !run.speech_warning) run.speech_warning = warning;
+    ha_satellite_set_playing(false);
+}
+
+void finish_satellite(SatelliteSession& session) {
+    auto& run = session.run;
+    while (!run.error && !session.abandoned && !run.ended && checkpoint(session)) {
+        satellite_service(&session);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (!run.error && !session.abandoned && !run.intent_finished)
+        run.error = "Home Assistant ended the run without a conversation result.";
+    if (!session.begun) return;
+    const bool abort = session.abandoned || !run.ended;
+    if (!abort) ha_satellite_announce_finished(!run.error && !run.speech_warning);
+    ha_satellite_run_end(abort);
+}
+
+void satellite_session(SatelliteSession& session) {
+    satellite_pipeline(session);
+    // Early pipeline exits can leave capture running; it must stop before the session is freed.
+    release_mic(session);
+    if (!session.run.error && !session.abandoned) speak_satellite_reply(session);
+    finish_satellite(session);
+}
+#endif
+
 void finish(Session& session) {
     auto& run = session.run;
     const uint32_t now = millis();
@@ -700,8 +1005,13 @@ void finish(Session& session) {
     if (session_current_locked(session)) {
         if (session.abandoned) set_phase_locked(Phase::Idle, "", now);
         else {
-            if (run.intent_finished && !run.error)
+            if (run.intent_finished && !run.error) {
+#if HAS_HA_ASSIST_SATELLITE
+                if (session.satellite) state->satellite_context.remember(run.conversation_id, now);
+                else
+#endif
                 state->context.remember(run.conversation_id, now);
+            }
             run.view.phase = run.error ? Phase::Error : run.view.response[0] ? Phase::Complete : Phase::Idle;
             run.view.completed_at = now;
             run.view.awaiting_speech = run.view.playing = false;
@@ -714,6 +1024,32 @@ void finish(Session& session) {
     occupied = false;
 }
 
+#if HAS_HA_ASSIST_SATELLITE
+bool satellite_mode() { return ha_satellite_selected(); }
+#else
+constexpr bool satellite_mode() { return false; }
+#endif
+
+Session* create_session() {
+#if HAS_HA_ASSIST_SATELLITE
+    if (satellite_mode()) {
+        void* memory = heap_caps_malloc(sizeof(SatelliteSession), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        return memory ? new (memory) SatelliteSession : nullptr;
+    }
+#endif
+    void* memory = heap_caps_malloc(sizeof(DirectSession), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return memory ? new (memory) DirectSession : nullptr;
+}
+
+void destroy_session(Session* session) {
+#if HAS_HA_ASSIST_SATELLITE
+    if (satellite_mode()) static_cast<SatelliteSession*>(session)->~SatelliteSession();
+    else
+#endif
+    static_cast<DirectSession*>(session)->~DirectSession();
+    heap_caps_free(session);
+}
+
 void worker(void*) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -721,8 +1057,8 @@ void worker(void*) {
             Lock lock;
             if (!pending) continue;
         }
-        void* memory = heap_caps_malloc(sizeof(Session), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!memory) {
+        Session* session = create_session();
+        if (!session) {
             LOGE(TAG, "Could not allocate Assist session");
             const uint32_t now = millis();
             Lock lock;
@@ -730,7 +1066,6 @@ void worker(void*) {
             pending = occupied = false;
             continue;
         }
-        auto* session = new (memory) Session;
         bool admitted = false;
         const uint32_t now = millis();
         {
@@ -745,22 +1080,35 @@ void worker(void*) {
                 session->settings = state->settings;
                 session->epoch = queued_epoch;
                 session->queued_at = queued_at;
-                if (const char* prior = state->context.recent(now, session->run.view.options.pipeline_id))
-                    strcpy(session->conversation, prior);
+#if HAS_HA_ASSIST_SATELLITE
+                // HA selects the Satellite pipeline, so Direct pipeline IDs do not scope its context.
+                Context& context = satellite_mode() ? state->satellite_context : state->context;
+                const char* scope = satellite_mode() ? "" : session->run.view.options.pipeline_id;
+#else
+                Context& context = state->context;
+                const char* scope = session->run.view.options.pipeline_id;
+#endif
+                if (const char* prior = context.recent(now, scope)) strcpy(session->conversation, prior);
             }
         }
         if (admitted) {
             LOGI(TAG, "Session started");
             log_memory("session start");
-            pipeline(*session);
-#if HAS_AUDIO && HAS_SOUND_PLAYER
-            if (!session->run.error && !session->abandoned) speak_reply(*session);
+#if HAS_HA_ASSIST_SATELLITE
+            if (satellite_mode()) {
+                satellite_session(*static_cast<SatelliteSession*>(session));
+            } else
 #endif
+            {
+                pipeline(*static_cast<DirectSession*>(session));
+#if HAS_AUDIO && HAS_SOUND_PLAYER
+                if (!session->run.error && !session->abandoned) speak_reply(*session);
+#endif
+            }
             if (!session->run.error && !session->abandoned) checkpoint(*session);
             finish(*session);
         }
-        session->~Session();
-        heap_caps_free(session);
+        destroy_session(session);
     }
 }
 } // namespace
@@ -768,11 +1116,18 @@ void worker(void*) {
 void ha_assist_configure(const char* url, const char* token) {
     if (!ready.load(std::memory_order_acquire)) return;
     Settings next;
-    if (url && url[0] && token && token[0]) {
+#if HAS_HA_ASSIST_SATELLITE
+    // Satellite mode uses the URL only for media replies; HA authenticates over the native API.
+    const bool need_token = !ha_satellite_selected();
+    if (!need_token) next.error = "Set the Home Assistant URL first.";
+#else
+    constexpr bool need_token = true;
+#endif
+    if (url && url[0] && (!need_token || (token && token[0]))) {
         next.error = strncmp(url, "http://", 7)
             ? "HA Assist requires local HTTP. HTTPS is not downgraded."
             : ha_parse_http_origin(url, next.host, next.port);
-        if (!next.error) strlcpy(next.token, token, sizeof(next.token));
+        if (!next.error && need_token) strlcpy(next.token, token, sizeof(next.token));
     }
     const uint32_t now = millis();
     Lock lock;
@@ -782,6 +1137,9 @@ void ha_assist_configure(const char* url, const char* token) {
     next.revision = settings.revision + 1;
     settings = next;
     state->context = {};
+#if HAS_HA_ASSIST_SATELLITE
+    state->satellite_context = {};
+#endif
     if (pending) pending = occupied = false;
     set_phase_locked(Phase::Idle, "", now);
 }
@@ -845,6 +1203,8 @@ bool ha_assist_is_active() {
     Lock lock;
     return ha_assist_active(state->snapshot.phase);
 }
+
+bool ha_assist_uses_ha_pipeline() { return satellite_mode(); }
 
 bool ha_assist_toggle(HaAssistOptions options) {
     if (!ha_assist_is_active()) return ha_assist_start(options);

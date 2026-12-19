@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add a prototype Home Assistant satellite mode for Assist on the ESP32-P4 LCD
+  4B SD board. Home Assistant adds the device through the encrypted ESPHome
+  integration and selects its pipeline; spoken replies stream while they
+  download. Direct mode remains the default.
 * Select a Home Assistant Assist pipeline by ID for each Voice Assistant widget
   and start or toggle action. An empty ID uses the preferred pipeline; widgets
   display conversations started with a matching ID.

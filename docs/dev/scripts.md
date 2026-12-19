@@ -455,6 +455,9 @@ http://localhost:8765/?profile=jc3248w535&fragment=screensaver
   has state `on` and attribute `attributes.brightness` set to `128`.
   These lookups are fixtures and do not contact a broker or HA server.
 * Binding previews use fixed sample values, not MQTT, Home Assistant, expressions, or device execution. Icon font height is approximate.
+* The `esp32-p4-lcd4b-sd` profile adds the Home Assistant **Voice Assistant
+  Transport** card. Its mock validates the transport and key like the firmware
+  and always reports Direct as the active transport.
 
 Use `--scenario load-error`, `--scenario save-error`, or
 `--scenario invalid-bindings` to test failure states. Reset edits, reload fixture
@@ -474,6 +477,29 @@ Run the focused mock API and catalog snapshot tests:
 ```bash
 python3 tests/test_portal_dev_server.py
 ```
+
+## tools/ha-satellite-interop/run.sh
+
+**Purpose:** Check the HA Assist satellite's ESPHome native API against the
+`aioesphomeapi` client used by Home Assistant, without a device. It builds a
+host server from the firmware's protocol and connection sources, then drives it
+with a pinned client over encrypted and rejected plaintext connections.
+
+**Usage:**
+
+```bash
+tools/ha-satellite-interop/run.sh
+HA_SATELLITE_INTEROP_DIR=/tmp/ha-satellite-interop tools/ha-satellite-interop/run.sh
+```
+
+**Notes:**
+
+* Requires a C/C++ compiler, libsodium development files (for example,
+  `libsodium-dev`), and Python 3 with `venv`. The first run downloads the pinned
+  client into a virtual environment under the work directory.
+* The default work directory is `build/ha-satellite-interop`.
+* The check is opt-in and not part of `ctest` or CI. It does not exercise the
+  firmware task, Wi-Fi, audio, or Home Assistant itself.
 
 ## config.sh
 

@@ -1,0 +1,30 @@
+Upstream: noise-c 0.1.31 (ESPHome fork)
+Source: https://github.com/esphome-libs/noise-c/tree/v0.1.31
+Commit: 62c2fdca7a874ea898761147bb062ca1cde9f36d
+License: MIT (LICENSE). Copyright (C) 2016 Southern Storm Software, Pty Ltd.
+Dependency: libsodium (ISC), linked from the ESP32 Arduino core
+(esp32p4-libs 3.3.12 ships espressif__libsodium 1.0.22 and links it by default).
+
+Vendored subset:
+	include/noise/                     -> src/noise/
+	src/protocol/*.c, internal.h       -> src/protocol/
+	src/backend/sodium/{cipher-chachapoly,dh-curve25519,hash-sha256}.c
+	                                   -> src/backend/sodium/
+The reference backend, OpenSSL backend, and bundled crypto/ sources are not
+vendored. The libsodium cipher backend uses its stock-libsodium fallback; the
+ESPHome libsodium fast path is compiled out because that header is absent.
+
+Local change: single-pattern.patch sets NOISE_USE_PROTOCOL_NAME_TABLE,
+NOISE_USE_FALLBACK, and NOISE_USE_HFS to 0, matching the switches upstream's
+library.json and ESP-IDF build pass for ESPHome. Arduino CLI cannot pass
+per-library defines. No cryptographic code is changed. The application
+supplies noise_rand_bytes() (NOISE_USE_CUSTOM_RAND defaults to 1).
+
+To reproduce:
+	git clone --branch v0.1.31 https://github.com/esphome-libs/noise-c
+	cp -R noise-c/include/noise src/
+	cp noise-c/src/protocol/*.c noise-c/src/protocol/internal.h src/protocol/
+	cp noise-c/src/backend/sodium/{cipher-chachapoly,dh-curve25519,hash-sha256}.c src/backend/sodium/
+	cp noise-c/LICENSE .
+	patch -p1 < single-pattern.patch
+Keep MacropadNoise.h, library.properties, and this file.

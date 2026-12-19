@@ -18,7 +18,7 @@ const ActionArgumentDef kHaAssistArguments[] = {
      "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", true},
     {"pipeline_id", "Pipeline ID", ACTION_ARGUMENT_STRING, 0, 0, HA_ASSIST_PIPELINE_ID_MAX, false, nullptr, "text",
      nullptr, 0, true, nullptr, nullptr, 0, "", 0, false, nullptr,
-     "Home Assistant Assist pipeline ID, not its name. Leave empty to use the preferred pipeline.", true},
+     "Home Assistant Assist pipeline ID, not its name. Leave empty to use the preferred pipeline. Satellite mode ignores it and uses the pipeline selected in Home Assistant.", true},
 };
 constexpr uint8_t kHaAssistArgumentCount = sizeof(kHaAssistArguments) / sizeof(kHaAssistArguments[0]);
 

@@ -2,6 +2,7 @@
 
 #if HAS_WAKE_WORD
 
+#include "audio_decimator.h"
 #include "audio_input.h"
 #include "ha_assist.h"
 #include "log_manager.h"
@@ -244,48 +245,7 @@ int8_t scale_feature(uint16_t value) {
     return (int8_t)(scaled < -128 ? -128 : (scaled > 127 ? 127 : scaled));
 }
 
-struct Decimator {
-    float coeffs[16 * kMaxRatio + 1];
-    size_t taps = 0;
-    size_t ratio = 1;
-    float history[16 * kMaxRatio + kBlockFrames];
-    size_t filled = 0;
-
-    bool init(uint32_t rate) {
-        if (rate < kTargetRate || rate % kTargetRate || rate / kTargetRate > kMaxRatio) return false;
-        ratio = rate / kTargetRate;
-        taps = 16 * ratio + 1;
-        const float cutoff = 0.45f / ratio;  // cycles per input sample, below the 8 kHz Nyquist limit
-        float sum = 0;
-        for (size_t i = 0; i < taps; ++i) {
-            const float x = (float)i - (float)(taps - 1) / 2.0f;
-            const float sinc = x == 0 ? 2 * cutoff : sinf(2 * (float)M_PI * cutoff * x) / ((float)M_PI * x);
-            const float window = 0.54f - 0.46f * cosf(2 * (float)M_PI * i / (taps - 1));
-            coeffs[i] = sinc * window;
-            sum += coeffs[i];
-        }
-        for (size_t i = 0; i < taps; ++i) coeffs[i] /= sum;
-        filled = taps - 1;
-        memset(history, 0, sizeof(history));
-        return true;
-    }
-
-    // Consumes frames (a multiple of ratio) and writes 16 kHz samples; returns the output count.
-    size_t process(const int16_t* pcm, size_t frames, uint8_t channels, uint8_t channel, int16_t* out) {
-        for (size_t i = 0; i < frames; ++i) history[filled + i] = pcm[i * channels + channel];
-        const size_t total = filled + frames;
-        size_t produced = 0;
-        for (size_t pos = 0; pos + taps <= total; pos += ratio) {
-            float acc = 0;
-            for (size_t t = 0; t < taps; ++t) acc += coeffs[t] * history[pos + t];
-            out[produced++] = (int16_t)(acc > 32767.f ? 32767.f : (acc < -32768.f ? -32768.f : acc));
-        }
-        const size_t consumed = produced * ratio;
-        filled = total - consumed;
-        memmove(history, history + consumed, filled * sizeof(float));
-        return produced;
-    }
-};
+using Decimator = AudioDecimator<kMaxRatio, kBlockFrames>;
 
 // Returns a nonzero deadline; 0 is reserved for "none" so an old value never reads as future.
 uint32_t deadline_after(uint32_t delay_ms) {
