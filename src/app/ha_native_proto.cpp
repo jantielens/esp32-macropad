@@ -375,6 +375,26 @@ void entity_header(Writer& w, const EntityInfo& info) {
 }
 } // namespace
 
+bool encode_binary_sensor_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, info.object_id);
+        w.fixed32(2, info.key);
+        w.string(3, info.name);
+        w.string(5, info.device_class);
+        w.string(8, info.icon);
+        w.uint(9, info.entity_category);
+    });
+}
+
+bool encode_binary_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, bool state,
+                                bool missing) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        if (!missing) w.boolean(2, state);
+        w.boolean(3, missing);
+    });
+}
+
 bool encode_switch_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
     return encode(out, capacity, size, [&](Writer& w) {
         entity_header(w, info);

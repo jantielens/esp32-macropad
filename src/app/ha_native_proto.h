@@ -21,10 +21,12 @@ enum MessageType : uint16_t {
     DeviceInfoRequest = 9,
     DeviceInfoResponse = 10,
     ListEntitiesRequest = 11,
+    ListEntitiesBinarySensorResponse = 12,
     ListEntitiesSensorResponse = 16,
     ListEntitiesSwitchResponse = 17,
     ListEntitiesDoneResponse = 19,
     SubscribeStatesRequest = 20,
+    BinarySensorStateResponse = 21,
     SensorStateResponse = 25,
     SwitchStateResponse = 26,
     SwitchCommandRequest = 33,
@@ -252,7 +254,7 @@ bool encode_text_sensor_info(uint8_t* out, size_t capacity, size_t& size, const 
 bool encode_text_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
                               const char* state, bool missing);
 
-// Switch and button entities share these list fields.
+// Switch, button, and binary sensor entities share these list fields.
 struct EntityInfo {
     uint32_t key;
     const char* object_id;
@@ -261,6 +263,10 @@ struct EntityInfo {
     const char* device_class;
     uint32_t entity_category;
 };
+bool encode_binary_sensor_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
+// A missing state reports the binary sensor as unknown in Home Assistant.
+bool encode_binary_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, bool state,
+                                bool missing);
 bool encode_switch_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
 bool encode_switch_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, bool state);
 bool encode_button_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);

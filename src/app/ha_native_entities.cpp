@@ -23,6 +23,11 @@
 #include "audio.h"
 #include "ha_media_player.h"
 #endif
+#if HAS_CAMERA
+#include "camera.h"
+#include "camera_motion.h"
+#include "main_loop_bridge.h"
+#endif
 
 #include <WiFi.h>
 #include <string.h>
@@ -53,6 +58,9 @@ struct Reported {
 #endif
 #if IS_EPAPER_FRAME
     const char* epaper_refresh_result = nullptr;
+#endif
+#if HAS_CAMERA
+    int8_t camera_presence = -1; // -1 while motion sensing is off.
 #endif
 } reported;
 
@@ -92,6 +100,46 @@ bool send_epaper_refresh_result(api::Connection& connection) {
                 epaper_refresh_result_sensor.key, epaper_refresh_result,
                 epaper_refresh_result == nullptr);
         });
+}
+#endif
+
+#if HAS_CAMERA
+constexpr proto::EntityInfo camera_presence_sensor{
+    0x43505253, "camera_presence", "Camera presence", nullptr, "presence", 0}; // "CPRS"
+constexpr proto::EntityInfo save_snapshot_button{
+    0x534e4150, "save_snapshot", "Save snapshot", "mdi:camera", nullptr, 0}; // "SNAP"
+// Set while handling a received message; consumed after the connection lock is released.
+bool snapshot_pending = false;
+
+int8_t current_camera_presence() {
+    const CameraMotionStatus status = camera_motion_get_status();
+    return status.enabled ? (status.presence ? 1 : 0) : -1;
+}
+
+bool send_camera_presence(api::Connection& connection, int8_t presence) {
+    reported.camera_presence = presence;
+    return connection.send_encoded(proto::BinarySensorStateResponse,
+        [presence](uint8_t* out, size_t capacity, size_t& size) {
+            return proto::encode_binary_sensor_state(out, capacity, size, camera_presence_sensor.key,
+                                                     presence == 1, presence < 0);
+        });
+}
+
+bool list_camera_entities(api::Connection& connection) {
+    return connection.send_encoded(proto::ListEntitiesBinarySensorResponse,
+               [](uint8_t* out, size_t capacity, size_t& size) {
+                   return proto::encode_binary_sensor_info(out, capacity, size, camera_presence_sensor);
+               }) &&
+           connection.send_encoded(proto::ListEntitiesButtonResponse,
+               [](uint8_t* out, size_t capacity, size_t& size) {
+                   return proto::encode_button_info(out, capacity, size, save_snapshot_button);
+               });
+}
+
+// Main loop only: capture uses the camera and writes storage.
+void save_snapshot(const void* context, bool* ok, char*, size_t) {
+    *ok = camera_capture_save(*static_cast<const CameraCaptureSaveTo*>(context));
+    if (!*ok) LOGW(TAG, "Home Assistant snapshot could not be saved");
 }
 #endif
 
@@ -285,6 +333,9 @@ bool ha_native_entities_list(api::Connection& connection) {
 #if IS_EPAPER_FRAME
            && list_epaper_frame_entities(connection)
 #endif
+#if HAS_CAMERA
+           && list_camera_entities(connection)
+#endif
         ;
 }
 
@@ -301,6 +352,9 @@ bool ha_native_entities_send_states(api::Connection& connection) {
 #endif
 #if IS_EPAPER_FRAME
            && send_epaper_refresh_result(connection)
+#endif
+#if HAS_CAMERA
+           && send_camera_presence(connection, current_camera_presence())
 #endif
         ;
 }
@@ -329,6 +383,12 @@ bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t
     if (!handled) return true;
     proto::EntityCommand command;
     if (!proto::decode_entity_command(payload, size, command)) return false;
+#if HAS_CAMERA
+    if (type == proto::ButtonCommandRequest && command.key == save_snapshot_button.key) {
+        snapshot_pending = true;
+        return true;
+    }
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
     if (type == proto::ButtonCommandRequest && command.key == proto::restart_button.key) {
         pending.restart = true;
@@ -348,6 +408,14 @@ bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t
 }
 
 void ha_native_entities_run_commands() {
+#if HAS_CAMERA
+    if (snapshot_pending) {
+        snapshot_pending = false;
+        const CameraCaptureSaveTo destination = CAMERA_CAPTURE_SAVE_BOTH;
+        if (loop_bridge_enqueue(save_snapshot, &destination, sizeof(destination)) != LOOP_BRIDGE_OK)
+            LOGW(TAG, "Home Assistant snapshot skipped: main loop is busy");
+    }
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
     if (pending.screen[0]) {
         bool shown = false;
@@ -389,6 +457,10 @@ bool ha_native_entities_update(api::Connection& connection) {
 #if IS_EPAPER_FRAME
     if (ok && epaper_refresh_result != reported.epaper_refresh_result)
         ok = send_epaper_refresh_result(connection);
+#endif
+#if HAS_CAMERA
+    const int8_t presence = current_camera_presence();
+    if (ok && presence != reported.camera_presence) ok = send_camera_presence(connection, presence);
 #endif
     return ok;
 }

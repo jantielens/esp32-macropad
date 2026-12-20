@@ -46,7 +46,8 @@ benefit from a lower rate.
 
 Use a **Camera** action in the button editor. Its **Save to** choice is
 latest, roll, or both. Latest writes `/camera/latest.jpg`; the camera roll
-uses UTC date folders and numbered images.
+uses UTC date folders and numbered images. On firmware paired through ESPHome,
+the Home Assistant **Save snapshot** button saves to both.
 
 > [!IMPORTANT]
 > Camera-roll storage requires valid synchronized time. Without it, a latest
@@ -115,6 +116,9 @@ Compare scores with thresholds rather than raising sensitivity blindly.
 Global-change rejection helps identify broad illumination changes; sample age
 helps detect stalled analysis. The Binding reference provides the other motion
 keys.
+
+On firmware paired through ESPHome, Home Assistant also shows presence as the
+**Camera presence** binary sensor.
 
 Camera images and recordings can contain private information. Keep access on
 a trusted network and include saved captures in your separate backup/privacy

@@ -63,6 +63,13 @@ omits screen and speaker controls.
 | **Restart** | Button (Diagnostics) | Restarts the device. |
 | **Internal heap free** | Sensor (Diagnostics) | Free internal RAM in bytes. Disabled by default; enable it in HA when troubleshooting. |
 
+Camera firmware, currently the standard JC4880P433, also adds these entities:
+
+| Entity | Type | Behavior |
+|---|---|---|
+| **Camera presence** | Binary sensor | Motion-derived presence, using the device's hold time. Unknown while motion sensing is off. See [motion detection](../media/camera.md#detect-motion). |
+| **Save snapshot** | Button | Saves `latest.jpg` and a camera-roll copy. Failures appear only in device logs. |
+
 HA shows the state the device reports. Touch, the screen saver, and other
 controls update **Screen** and **Active screen** too. While the device shows
 a screen outside the list, such as Wi-Fi setup, **Active screen** is unknown.

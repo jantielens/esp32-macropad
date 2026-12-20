@@ -44,7 +44,8 @@ reboot. Hardware camera availability depends on the attached module.
 
 Pair with Home Assistant through its built-in ESPHome integration to control
 the screen, play media on the speaker, run HA actions from pad buttons,
-restart the device, and read diagnostics. Follow the [ESPHome pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome).
+restart the device, read diagnostics, and, with a camera fitted, use camera
+presence and save snapshots. Follow the [ESPHome pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome).
 
 BOOT can also host runtime tap/hold actions. It is a boot-strapping input:
 holding it during reset enters download mode, not an ordinary button action.
