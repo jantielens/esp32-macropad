@@ -1,5 +1,5 @@
 #include "ha_live.h"
-#if HAS_HA_LIVE
+#if HAS_HA_LIVE && !HAS_HA_NATIVE_API
 
 #include "ha_live_state.h"
 #include "ha_http_origin.h"
@@ -85,16 +85,6 @@ void ha_live_status(HaLiveStatus& status) {
     status = g_status;
 }
 
-bool ha_live_valid_entity(const char* entity) {
-    if (!entity || !entity[0] || strlen(entity) >= HA_LIVE_ENTITY_BYTES) return false;
-    const char* dot = strchr(entity, '.');
-    if (!dot || dot == entity || !dot[1] || strchr(dot + 1, '.')) return false;
-    for (const char* p = entity; *p; ++p)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '.'))
-            return false;
-    return true;
-}
-
 void ha_live_configure(const char* url, const char* token) {
     if (!g_ready.load(std::memory_order_acquire)) return;
     ha_lookup_configure(url, token);
@@ -171,8 +161,7 @@ static void ensure_entity(const char* entity, bool saved) {
     ++g_status.entity_count;
 }
 
-bool ha_live_read(const char* entity, char* snapshot, size_t size) {
-    if (!g_ready.load(std::memory_order_acquire) || !snapshot || size == 0) return false;
+static bool read_snapshot(const char* entity, char* snapshot, size_t size) {
     ensure_entity(entity, false);
     HaLock lock;
     if (!g_runtime || !g_status.connected) return false;
@@ -183,6 +172,21 @@ bool ha_live_read(const char* entity, char* snapshot, size_t size) {
         return true;
     }
     return false;
+}
+
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size) {
+    static char* snapshot = nullptr; // LVGL task only.
+    if (!ha_live_valid_entity(entity)) return HaLiveRead::Invalid;
+    if (!g_ready.load(std::memory_order_acquire) || !value || size == 0) return HaLiveRead::Unavailable;
+    if (!snapshot) {
+        snapshot = static_cast<char*>(heap_caps_malloc(HA_LIVE_SNAPSHOT_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!snapshot) {
+            LOGE(TAG, "PSRAM snapshot allocation failed");
+            return HaLiveRead::Unavailable;
+        }
+    }
+    if (!read_snapshot(entity, snapshot, HA_LIVE_SNAPSHOT_BYTES)) return HaLiveRead::Unavailable;
+    return ha_live_extract(snapshot, path, value, size);
 }
 
 static void collect_source(const char* source, void*) {

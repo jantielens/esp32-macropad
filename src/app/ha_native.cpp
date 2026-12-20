@@ -16,6 +16,9 @@
 #if HAS_HA_MEDIA_PLAYER
 #include "ha_media_player.h"
 #endif
+#if HAS_HA_LIVE
+#include "ha_live_native.h"
+#endif
 
 #include <ESPmDNS.h>
 #include <WiFi.h>
@@ -116,6 +119,9 @@ public:
     bool on_message(api::Connection& connection, uint16_t type, const uint8_t* payload, size_t size) override {
         // HA waits for the hello response before sending feature requests, so the link is active by then.
         if (receiving != active_link) return true;
+#if HAS_HA_LIVE
+        if (type == ha_native_proto::HomeAssistantStateResponse) return ha_live_native_on_state(payload, size);
+#endif
         bool handled = false;
         const bool ok = ha_native_entities_on_message(type, payload, size, handled);
         if (handled) return ok;
@@ -157,6 +163,9 @@ void close_link(const char* reason) {
 #endif
 #if HAS_HA_MEDIA_PLAYER
     ha_media_player_stop();
+#endif
+#if HAS_HA_LIVE
+    ha_live_native_link_closed();
 #endif
     destroy(closing);
     LOGI(TAG, "Home Assistant connection closed: %s", reason);
@@ -304,7 +313,7 @@ void receive_from(Link* from) {
     }
 }
 
-// Runs received commands, then sends state changes to a subscribed link. Server task only.
+// Runs received commands, then sends state changes and HA state subscriptions. Server task only.
 void update_states() {
     ha_native_entities_run_commands();
     if (!active_link) return;
@@ -312,8 +321,11 @@ void update_states() {
     {
         Lock lock(connection_mutex);
         api::Connection& connection = active_link->connection;
-        if (!connection.ready() || !connection.states_subscribed()) return;
-        ok = ha_native_entities_update(connection);
+        if (!connection.ready()) return;
+        if (connection.states_subscribed()) ok = ha_native_entities_update(connection);
+#if HAS_HA_LIVE
+        if (ok && connection.home_states_subscribed()) ok = ha_live_native_send_subscriptions(connection);
+#endif
     }
     if (!ok) close_link("send failed");
 }

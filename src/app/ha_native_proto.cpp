@@ -412,6 +412,28 @@ bool decode_entity_command(const uint8_t* data, size_t size, EntityCommand& out)
     return !reader.error() && has_key;
 }
 
+bool decode_home_assistant_state(const uint8_t* data, size_t size, HomeAssistantState& out) {
+    out = {};
+    Reader reader(data, size);
+    Field field;
+    while (reader.next(field)) {
+        if (field.wire != wire_length) continue;
+        const char* text = reinterpret_cast<const char*>(field.data);
+        if (field.number == 1) { out.entity = text; out.entity_size = field.size; }
+        else if (field.number == 2) { out.state = text; out.state_size = field.size; }
+        else if (field.number == 3) { out.attribute = text; out.attribute_size = field.size; }
+    }
+    return !reader.error() && out.entity_size;
+}
+
+bool encode_state_subscription(uint8_t* out, size_t capacity, size_t& size, const char* entity,
+                               const char* attribute) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, entity);
+        w.string(2, attribute);
+    });
+}
+
 bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
     uint8_t default_format[16];
     size_t default_size = 0;

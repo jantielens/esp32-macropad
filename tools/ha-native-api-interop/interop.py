@@ -161,14 +161,27 @@ async def check_device_entities():
                 calls.append(call)
                 changed.set()
 
+            subscriptions = set()
+
+            def on_state_sub(entity_id, attribute):
+                subscriptions.add((entity_id, attribute))
+                changed.set()
+
             # Home Assistant subscribes to states and device actions together.
-            client.subscribe_home_assistant_states_and_services(on_state, on_action, lambda *_: None)
+            client.subscribe_home_assistant_states_and_services(on_state, on_action, on_state_sub)
             await wait_for(lambda: len(states) == 5)  # Buttons have no state.
             assert states[by_id["speaker"].key].state == MediaPlayerState.IDLE, states
             assert isinstance(states[wifi.key], SensorState) and states[wifi.key].state == -62, states
             assert states[heap.key].missing_state, states
             assert isinstance(states[screen_on.key], SwitchState) and states[screen_on.key].state, states
             assert isinstance(states[screen.key], SelectState) and states[screen.key].state == "pad_0", states
+            await wait_for(lambda: len(subscriptions) == 2)
+            assert subscriptions == {("sensor.outdoor", ""), ("light.kitchen", "brightness")}, subscriptions
+            client.send_home_assistant_state("light.kitchen", "brightness", "128")
+            await wait_for(lambda: calls)
+            call = calls.pop()
+            assert call.service == "test.ha_state", call
+            assert call.data == {"entity_id": "light.kitchen", "attribute": "brightness", "state": "128"}, call
             if attempt:
                 continue
             client.switch_command(screen_on.key, False)
@@ -183,7 +196,7 @@ async def check_device_entities():
             assert call.data_template == {"brightness_pct": "75", "flash": "False"}, call
         finally:
             await client.disconnect()
-    print("device identity, entity discovery, states, commands, actions, and reconnect: ok")
+    print("device identity, entity discovery, states, commands, actions, HA states, and reconnect: ok")
 
 async def check_announcements():
     client = await connect(KEY)

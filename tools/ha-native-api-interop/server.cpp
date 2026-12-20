@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <string>
 #include <vector>
 
 extern "C" void noise_rand_bytes(void* bytes, size_t size) { randombytes_buf(bytes, size); }
@@ -42,6 +43,7 @@ class Harness : public api::Handler {
 public:
     api::Connection* connection = nullptr;
     bool device_only = false;
+    bool home_subscribed = false;
     bool run_voice = false;
     bool started = false;
     bool allow_start = true;
@@ -155,8 +157,39 @@ private:
         });
     }
 
+public:
+    // Subscribes to one state and one attribute once HA accepts subscriptions, as [ha:] bindings do.
+    bool subscribe_home_states(api::Connection& conn) {
+        if (!device_only || home_subscribed || !conn.home_states_subscribed()) return true;
+        home_subscribed = true;
+        static const char* const refs[][2] = {{"sensor.outdoor", ""}, {"light.kitchen", "brightness"}};
+        for (const auto& ref : refs) {
+            if (!conn.send_encoded(proto::SubscribeHomeAssistantStateResponse, [&](uint8_t* out, size_t cap, size_t& size) {
+                    return proto::encode_state_subscription(out, cap, size, ref[0], ref[1]);
+                }))
+                return false;
+        }
+        return true;
+    }
+
+private:
+    // Echoes a forwarded HA state as an action so the client can check the decoded fields.
+    static bool on_home_state(api::Connection& conn, const uint8_t* payload, size_t size) {
+        proto::HomeAssistantState state;
+        if (!proto::decode_home_assistant_state(payload, size, state)) return false;
+        const std::string entity(state.entity, state.entity_size), value(state.state, state.state_size),
+            attribute(state.attribute, state.attribute_size);
+        const proto::ActionField fields[] = {{"entity_id", entity.c_str(), false},
+                                             {"attribute", attribute.c_str(), false},
+                                             {"state", value.c_str(), false}};
+        return conn.send_encoded(proto::HomeassistantActionRequest, [&](uint8_t* out, size_t cap, size_t& n) {
+            return proto::encode_action_request(out, cap, n, "test.ha_state", fields, 3);
+        });
+    }
+
     // Echoes accepted commands as device-reported state, as the firmware does after applying them.
     static bool on_device_command(api::Connection& conn, uint16_t type, const uint8_t* payload, size_t size) {
+        if (type == proto::HomeAssistantStateResponse) return on_home_state(conn, payload, size);
         if (type != proto::ButtonCommandRequest && type != proto::SwitchCommandRequest &&
             type != proto::SelectCommandRequest)
             return true;
@@ -293,7 +326,8 @@ int main(int argc, char** argv) {
                 printf("CLOSED peer\n");
                 break;
             }
-            if (!connection.receive(buffer, static_cast<size_t>(got))) {
+            if (!connection.receive(buffer, static_cast<size_t>(got)) ||
+                (connection.ready() && !harness.subscribe_home_states(connection))) {
                 printf("CLOSED reason=%u\n", static_cast<unsigned>(connection.close_reason()));
                 break;
             }

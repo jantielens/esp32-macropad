@@ -1,7 +1,27 @@
 #include "board_config.h"
 #if HAS_HA_LIVE
 #include "ha_live_state.h"
+#include "binding_value.h"
 #include <string.h>
+
+bool ha_live_valid_entity(const char* entity) {
+    if (!entity || !entity[0] || strlen(entity) >= HA_LIVE_ENTITY_BYTES) return false;
+    const char* dot = strchr(entity, '.');
+    if (!dot || dot == entity || !dot[1] || strchr(dot + 1, '.')) return false;
+    for (const char* p = entity; *p; ++p)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '.'))
+            return false;
+    return true;
+}
+
+HaLiveRead ha_live_extract(const char* snapshot, const char* path, char* value, size_t size) {
+    const char* key = !path[0] || strcmp(path, ".") == 0 ? "state" : path;
+    switch (binding_value_extract_json_result(snapshot, key, value, size)) {
+    case BINDING_VALUE_EXTRACT_OK: return HaLiveRead::Ok;
+    case BINDING_VALUE_EXTRACT_OVERFLOW: return HaLiveRead::Overflow;
+    default: return HaLiveRead::Unavailable;
+    }
+}
 
 void HaLiveEntry::reference(bool persisted, uint32_t now) {
     if (persisted) {

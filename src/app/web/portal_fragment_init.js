@@ -1065,6 +1065,23 @@ window.init_ha_discovery_fragment = function () {
     var counters = document.getElementById('ha-live-counters');
     var error = document.getElementById('ha-live-error');
     if (!root || !section || !status || !counters || !error) return;
+    var setupHint = '. Configure the HA URL and token above.';
+    // @portal-if HAS_HA_NATIVE_API
+    setupHint = '. Pair the ESPHome connection above.';
+    document.getElementById('ha-rest-help').textContent = 'The URL and token are optional. They serve ' +
+        'Sparkline history and the Pad Editor entity picker' +
+        // @portal-if HAS_HA_ASSIST
+        ', and the Direct Voice Assistant' +
+        // @portal-endif
+        '. Live bindings and service actions use the ESPHome connection. A successful Save applies the ' +
+        'URL and token without reboot.';
+    document.getElementById('ha-live-help').innerHTML = 'Home Assistant forwards these values over the ' +
+        'ESPHome connection. An empty path, <code>.</code>, or <code>state</code> reads the state; ' +
+        '<code>attributes.&lt;name&gt;</code> reads one top-level attribute as text.';
+    document.getElementById('ha-live-limits').textContent = 'Formatting and fallbacks follow MQTT binding ' +
+        'rules. Unknown, unavailable, removed, or disconnected values use the fallback. Limits: 64 entity ' +
+        'states or attributes, 255 characters each; lists and nested attribute paths are not supported.';
+    // @portal-endif
     var disposed = false;
     var timer = 0;
     var controller = null;
@@ -1091,7 +1108,7 @@ window.init_ha_discovery_fragment = function () {
             if (disposed || !root.isConnected) return;
             status.textContent = 'State: ' + live.state + ' — ' +
                 (live.connected ? 'connected' : 'not connected') +
-                (live.configured ? '' : '. Configure the HA URL and token above.');
+                (live.configured ? '' : setupHint);
             counters.textContent = 'Entities: ' + live.entity_count + ' / 64 · Messages: ' +
                 live.messages + ' · Reconnects: ' + live.reconnects;
             error.textContent = live.last_error || '';

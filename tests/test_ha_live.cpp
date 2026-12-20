@@ -21,17 +21,13 @@ void ha_live_status(HaLiveStatus& status) {
     status = {true, thermostat_connected, 1, 0, 0, "test", ""};
 }
 
-bool ha_live_valid_entity(const char* value) {
-    return strcmp(value, "climate.bureau_boven_thermostaat") == 0;
-}
-
-bool ha_live_read(const char*, char* out, size_t size) {
-    if (!thermostat_connected) return false;
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size) {
+    if (!ha_live_valid_entity(entity)) return HaLiveRead::Invalid;
+    if (!thermostat_connected) return HaLiveRead::Unavailable;
     ArduinoJson::JsonDocument snapshot;
-    if (deserializeJson(snapshot, thermostat_snapshot)) return false;
-    if (!ha_live_state_available(snapshot.as<ArduinoJson::JsonVariantConst>())) return false;
-    snprintf(out, size, "%s", thermostat_snapshot.c_str());
-    return true;
+    if (deserializeJson(snapshot, thermostat_snapshot)) return HaLiveRead::Unavailable;
+    if (!ha_live_state_available(snapshot.as<ArduinoJson::JsonVariantConst>())) return HaLiveRead::Unavailable;
+    return ha_live_extract(thermostat_snapshot.c_str(), path, value, size);
 }
 
 namespace {

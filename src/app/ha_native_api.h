@@ -79,6 +79,8 @@ public:
     bool ready() const { return state_ == State::Ready && hello_; }
     bool states_subscribed() const { return states_subscribed_; }
     bool actions_subscribed() const { return actions_subscribed_; }
+    // HA accepts entity state subscriptions from the device after this.
+    bool home_states_subscribed() const { return home_states_subscribed_; }
     Close close_reason() const { return close_; }
     // Space available for one send() payload.
     size_t payload_capacity() const;
@@ -100,6 +102,7 @@ private:
     bool hello_ = false;
     bool states_subscribed_ = false;
     bool actions_subscribed_ = false;
+    bool home_states_subscribed_ = false;
     uint8_t psk_[psk_size]{};
     const Identity* identity_ = nullptr;
     Handler* handler_ = nullptr;

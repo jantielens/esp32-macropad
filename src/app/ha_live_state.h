@@ -55,6 +55,8 @@ const char* ha_live_apply_state(ArduinoJson::JsonDocument& state,
                                ArduinoJson::JsonObjectConst event,
                                const char* entity);
 bool ha_live_state_available(ArduinoJson::JsonVariantConst state);
+// Extracts path from an available entity snapshot.
+HaLiveRead ha_live_extract(const char* snapshot, const char* path, char* value, size_t size);
 
 struct HaLiveMessage {
     HaLiveMessage(char* buffer, size_t limit) : data(buffer), capacity(limit) {}

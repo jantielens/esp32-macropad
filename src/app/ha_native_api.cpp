@@ -35,6 +35,7 @@ bool Connection::begin(const uint8_t* psk, const Identity& identity, Handler& ha
     hello_ = false;
     states_subscribed_ = false;
     actions_subscribed_ = false;
+    home_states_subscribed_ = false;
     close_ = Close::None;
     state_ = State::Hello;
     return true;
@@ -59,6 +60,7 @@ void Connection::end() {
     hello_ = false;
     states_subscribed_ = false;
     actions_subscribed_ = false;
+    home_states_subscribed_ = false;
     if (state_ != State::Idle) state_ = State::Closed;
 }
 
@@ -255,6 +257,9 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
         return handler_->send_states(*this) || fail(Close::Protocol);
     case proto::SubscribeHomeassistantServicesRequest:
         actions_subscribed_ = true;
+        return true;
+    case proto::SubscribeHomeAssistantStatesRequest:
+        home_states_subscribed_ = true;
         return true;
     default:
         return handler_->on_message(*this, type, payload, size) || fail(Close::Protocol);

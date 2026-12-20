@@ -36,5 +36,6 @@ std::vector<std::string> template_discover_ha() {
     return result;
 }
 void ha_live_status(HaLiveStatus& status) { status = {}; }
-bool ha_live_read(const char*, char*, size_t) { return false; }
-bool ha_live_valid_entity(const char* entity) { return entity && strchr(entity, '.'); }
+HaLiveRead ha_live_read(const char* entity, const char*, char*, size_t) {
+    return entity && strchr(entity, '.') ? HaLiveRead::Unavailable : HaLiveRead::Invalid;
+}

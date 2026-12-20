@@ -11,8 +11,10 @@ connection paths. Configure only the ones your workflow uses.
 ## Choose a connection path
 
 On firmware that shows **ESPHome Connection**, HA's built-in ESPHome
-integration can read the device's Wi-Fi signal, and pad buttons send
-[service actions](#add-a-service-action) through it. On the JC4880P433 and its
+integration can read the device's Wi-Fi signal. Pad buttons send
+[service actions](#add-a-service-action) and
+[live `[ha:...]` bindings](#live-values-over-esphome) read HA states through
+it. On the JC4880P433 and its
 Darkroom Timer variant it can also control the screen, play media on the
 speaker, and restart the device. Pairing does not require a broker, HA URL, or
 access token.
@@ -20,8 +22,9 @@ access token.
 MQTT supports discovery, device controls, telemetry, and MQTT bindings.
 It needs a [broker](mqtt.md) and HA's MQTT integration, not an HA access token.
 
-Direct live bindings, Sparkline history, and service actions on boards
-without the ESPHome connection share HA URL/token settings.
+Sparkline history and the HA entity picker use HA URL/token settings. On
+boards without the ESPHome connection, live bindings and service actions use
+them too.
 They do not require MQTT. Either path can be used independently.
 Discovery does not enable service calls, and saving an HA token does not create
 an MQTT broker.
@@ -549,6 +552,24 @@ MQTT-specific screensaver wake and camera-trigger sources are not automatically
 extended to HA live bindings.
 REST actions still send commands; live bindings read current state, not Recorder
 history. For historical data, use Sparkline backfill below.
+
+### Live values over ESPHome
+
+On firmware with the ESPHome connection, HA forwards live binding values over
+that connection, and no URL or token is needed. The device subscribes to each
+referenced value when a pad first shows it. Only these paths are supported:
+
+* An empty path, `.`, or `state` reads the entity state.
+* `attributes.<name>` reads one top-level attribute.
+
+HA sends values as text. Boolean attributes read `on` or `off`. Lists, nested
+paths, and values longer than 255 characters are not supported. An unsupported
+path shows a binding error instead of the fallback. The Live Entity State card
+counts up to 64 subscribed states or attributes. A value unused for a minute
+can be replaced when that limit is reached. Values are unavailable until HA
+connects and after it disconnects. Formatting, fallbacks, and the treatment of
+`unknown` and `unavailable` states follow the rules above. The limits, errors,
+and preview expiry described above apply only to the URL and token connection.
 
 ## Build an HA binding
 

@@ -30,6 +30,9 @@ enum MessageType : uint16_t {
     SwitchCommandRequest = 33,
     SubscribeHomeassistantServicesRequest = 34,
     HomeassistantActionRequest = 35,
+    SubscribeHomeAssistantStatesRequest = 38,
+    SubscribeHomeAssistantStateResponse = 39,
+    HomeAssistantStateResponse = 40,
     ListEntitiesSelectResponse = 52,
     SelectStateResponse = 53,
     SelectCommandRequest = 54,
@@ -178,6 +181,21 @@ struct EntityCommand {
 };
 // Rejects a missing key and select options that do not fit.
 bool decode_entity_command(const uint8_t* data, size_t size, EntityCommand& out);
+
+// Views into the received payload; strings are not NUL-terminated.
+struct HomeAssistantState {
+    const char* entity = nullptr;
+    size_t entity_size = 0;
+    const char* state = nullptr;
+    size_t state_size = 0;
+    const char* attribute = nullptr;
+    size_t attribute_size = 0;
+};
+// Rejects malformed input and a missing entity ID.
+bool decode_home_assistant_state(const uint8_t* data, size_t size, HomeAssistantState& out);
+// Asks HA to forward an entity state, or one attribute when attribute is non-empty.
+bool encode_state_subscription(uint8_t* out, size_t capacity, size_t& size, const char* entity,
+                               const char* attribute);
 
 // Calls visit(name, name_size, value, value_size) for each data pair.
 using EventDataVisitor = void (*)(void* context, const char* name, size_t name_size,

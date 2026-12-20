@@ -105,10 +105,12 @@ bool image_library_runtime_current(char* out, size_t size) {
 void ha_live_status(HaLiveStatus& status) {
     status = {true, true, 1, 0, 0, "connected", ""};
 }
-bool ha_live_valid_entity(const char* entity) { return entity && strchr(entity, '.'); }
-bool ha_live_read(const char*, char* snapshot, size_t size) {
-    snprintf(snapshot, size, "{\"state\":\"12.5\",\"attributes\":{\"brightness\":42}}");
-    return true;
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size) {
+    if (!entity || !strchr(entity, '.')) return HaLiveRead::Invalid;
+    const char* key = !path[0] || !strcmp(path, ".") ? "state" : path;
+    return binding_value_extract_json_result("{\"state\":\"12.5\",\"attributes\":{\"brightness\":42}}", key,
+                                             value, size) == BINDING_VALUE_EXTRACT_OK
+        ? HaLiveRead::Ok : HaLiveRead::Unavailable;
 }
 #endif
 

@@ -25,7 +25,10 @@ void ha_live_init(const char* url, const char* token);
 void ha_live_configure(const char* url, const char* token);
 // Called only on the LVGL task, before data streams and screen updates.
 void ha_live_tick();
-bool ha_live_read(const char* entity, char* snapshot, size_t size);
+enum class HaLiveRead : uint8_t { Ok, Unavailable, Overflow, Invalid };
+// Copies the state (empty path or ".") or the value at path into value.
+// Invalid means the entity or path is unsupported by this backend.
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size);
 void ha_live_status(HaLiveStatus& status);
 bool ha_live_valid_entity(const char* entity);
 #endif

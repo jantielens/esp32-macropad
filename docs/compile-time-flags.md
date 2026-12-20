@@ -1292,11 +1292,14 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_binding.cpp
   - src/app/ha_live.cpp
   - src/app/ha_live.h
+  - src/app/ha_live_native.cpp
+  - src/app/ha_live_native.h
   - src/app/ha_live_state.cpp
   - src/app/ha_lookup.cpp
   - src/app/ha_lookup.h
   - src/app/ha_lookup_data.cpp
   - src/app/ha_lookup_data.h
+  - src/app/ha_native.cpp
   - src/app/mcp_tools_pads.cpp
   - src/app/portal_components.cpp
   - src/app/web_portal_config.cpp
@@ -1318,6 +1321,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
+  - src/app/ha_binding.cpp
+  - src/app/ha_live.cpp
+  - src/app/ha_live_native.cpp
+  - src/app/ha_live_native.h
   - src/app/ha_native.cpp
   - src/app/ha_native.h
   - src/app/ha_native_api.cpp
