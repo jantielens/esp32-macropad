@@ -44,6 +44,8 @@ public:
     bool run_voice = false;
     bool started = false;
     bool allow_start = true;
+    uint32_t player_state = proto::media_player_state_idle;
+    float player_volume = 0.5f;
 
     void on_voice_subscription(bool subscribed, bool api_audio) override {
         printf("VOICE_SUBSCRIBED subscribe=%d api_audio=%d\n", subscribed, api_audio);
@@ -101,10 +103,25 @@ public:
         }
     }
 
+    void on_media_command(const uint8_t* payload, size_t size) override {
+        proto::MediaPlayerCommand command{};
+        const bool valid = proto::decode_media_player_command(payload, size, command);
+        if (valid) {
+            if (command.has_media_url) player_state = proto::media_player_state_playing;
+            if (command.has_command && command.command == proto::media_player_command_stop)
+                player_state = proto::media_player_state_idle;
+            if (command.has_volume) player_volume = command.volume;
+        }
+        printf("MEDIA_COMMAND valid=%d key=%u command=%d:%u volume=%d:%.2f url=%d announcement=%d:%d\n",
+               valid, command.key, command.has_command, command.command, command.has_volume, command.volume,
+               command.has_media_url, command.has_announcement, command.announcement);
+        if (valid) connection->send_media_player_state();
+    }
+
     bool allow_start_conversation() const override { return allow_start; }
 
-    uint32_t media_player_state() override { return proto::media_player_state_idle; }
-    float media_player_volume() override { return 0.5f; }
+    uint32_t media_player_state() override { return player_state; }
+    float media_player_volume() override { return player_volume; }
 };
 } // namespace
 

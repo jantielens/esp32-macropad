@@ -2,8 +2,10 @@
 
 #include "audio_decimator.h"
 #include "ha_assist_pipeline.h"
+#include "ha_media_http.h"
 #include "ha_satellite_proto.h"
 
+#include <algorithm>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -12,6 +14,34 @@ namespace proto = ha_satellite_proto;
 using namespace ha_assist_pipeline;
 
 namespace {
+struct MediaBodyFixture {
+    explicit MediaBodyFixture(const char* text) : input(text) {}
+    std::string input;
+    std::string output;
+    size_t position = 0;
+    size_t fail_at = SIZE_MAX;
+    bool fail_write = false;
+
+    HaMediaHttpBody body() {
+        return {this,
+            [](void* context, uint8_t* data, size_t capacity) {
+                auto& fixture = *static_cast<MediaBodyFixture*>(context);
+                if (fixture.position >= fixture.fail_at) return -1;
+                const size_t count = std::min({capacity, size_t{3}, fixture.input.size() - fixture.position,
+                                               fixture.fail_at - fixture.position});
+                memcpy(data, fixture.input.data() + fixture.position, count);
+                fixture.position += count;
+                return static_cast<int>(count);
+            },
+            [](void* context, const uint8_t* data, size_t size) {
+                auto& fixture = *static_cast<MediaBodyFixture*>(context);
+                if (fixture.fail_write) return false;
+                fixture.output.append(reinterpret_cast<const char*>(data), size);
+                return true;
+            }};
+    }
+};
+
 std::vector<uint8_t> event(uint32_t type, std::initializer_list<std::pair<const char*, const char*>> data) {
     std::vector<uint8_t> out(4096);
     proto::Writer writer(out.data(), out.size());
@@ -43,6 +73,33 @@ void apply(SatelliteRun& run, uint32_t type, std::initializer_list<std::pair<con
     run.apply(decode(payload), now);
 }
 } // namespace
+
+TEST(HaMediaHttp, HandlesFiniteAndUnknownLengthShortReads) {
+    MediaBodyFixture finite{"abcdef"};
+    EXPECT_TRUE(ha_media_http_read_body(finite.body(), false, 6));
+    EXPECT_EQ(finite.output, "abcdef");
+    MediaBodyFixture live{"abcdefgh"};
+    EXPECT_TRUE(ha_media_http_read_body(live.body(), false, -1));
+    EXPECT_EQ(live.output, "abcdefgh");
+    MediaBodyFixture short_file{"abc"};
+    EXPECT_FALSE(ha_media_http_read_body(short_file.body(), false, 4));
+}
+
+TEST(HaMediaHttp, DecodesChunkedAndRejectsBrokenOrCancelledStreams) {
+    MediaBodyFixture chunked{"3\r\nabc\r\n2;ext=1\r\nde\r\n0\r\nX: y\r\n\r\n"};
+    EXPECT_TRUE(ha_media_http_read_body(chunked.body(), true, -1));
+    EXPECT_EQ(chunked.output, "abcde");
+    MediaBodyFixture malformed{"3\r\nabcXX0\r\n\r\n"};
+    EXPECT_FALSE(ha_media_http_read_body(malformed.body(), true, -1));
+    MediaBodyFixture truncated{"3\r\nab"};
+    EXPECT_FALSE(ha_media_http_read_body(truncated.body(), true, -1));
+    MediaBodyFixture cancelled{"3\r\nabc\r\n0\r\n\r\n"};
+    cancelled.fail_at = 4;
+    EXPECT_FALSE(ha_media_http_read_body(cancelled.body(), true, -1));
+    MediaBodyFixture consumer_closed{"abcdef"};
+    consumer_closed.fail_write = true;
+    EXPECT_FALSE(ha_media_http_read_body(consumer_closed.body(), false, -1));
+}
 
 TEST(HaSatelliteProto, DecodesEventDataPairs) {
     const auto payload = event(proto::EventTtsEnd, {{"url", "http://ha:8123/api/tts_proxy/a.mp3"}, {"x", "y"}});
@@ -97,6 +154,69 @@ TEST(HaSatelliteProto, DecodesAnnouncementAndOptionalFields) {
     EXPECT_STREQ(request.media_id, "");
 }
 
+TEST(HaSatelliteProto, DecodesMediaPlayerCommandsAndDefaults) {
+    uint8_t payload[256];
+    proto::Writer writer(payload, sizeof(payload));
+    writer.fixed32(1, 0x4d505331);
+    writer.boolean(4, true);
+    writer.float32(5, 0.75f);
+    writer.boolean(6, true);
+    writer.string(7, "http://ha:8123/api/esphome/ffmpeg_proxy/test/stream.mp3");
+    writer.boolean(8, true);
+    writer.boolean(9, true);
+    proto::MediaPlayerCommand command;
+    ASSERT_TRUE(proto::decode_media_player_command(payload, writer.size(), command));
+    EXPECT_EQ(command.key, 0x4d505331u);
+    EXPECT_FALSE(command.has_command);
+    EXPECT_TRUE(command.has_volume);
+    EXPECT_FLOAT_EQ(command.volume, 0.75f);
+    EXPECT_TRUE(command.has_media_url);
+    EXPECT_STREQ(command.media_url, "http://ha:8123/api/esphome/ffmpeg_proxy/test/stream.mp3");
+    EXPECT_TRUE(command.has_announcement);
+    EXPECT_TRUE(command.announcement);
+
+    proto::Writer zero(payload, sizeof(payload));
+    zero.fixed32(1, 0x4d505331);
+    zero.boolean(2, true);
+    zero.boolean(4, true);
+    ASSERT_TRUE(proto::decode_media_player_command(payload, zero.size(), command));
+    EXPECT_TRUE(command.has_command);
+    EXPECT_EQ(command.command, 0u);
+    EXPECT_TRUE(command.has_volume);
+    EXPECT_FLOAT_EQ(command.volume, 0);
+    EXPECT_FALSE(command.has_media_url);
+}
+
+TEST(HaSatelliteProto, RejectsInvalidMediaPlayerCommandsWithoutChangingOutput) {
+    proto::MediaPlayerCommand command;
+    command.key = 42;
+    uint8_t payload[1024];
+    proto::Writer oversized(payload, sizeof(payload));
+    oversized.fixed32(1, 1);
+    oversized.boolean(6, true);
+    std::string url(512, 'x');
+    oversized.string(7, url.c_str());
+    ASSERT_TRUE(oversized.ok());
+    EXPECT_FALSE(proto::decode_media_player_command(payload, oversized.size(), command));
+    EXPECT_EQ(command.key, 42u);
+
+    proto::Writer invalid_volume(payload, sizeof(payload));
+    invalid_volume.fixed32(1, 1);
+    invalid_volume.boolean(4, true);
+    invalid_volume.fixed32(5, 0x7fc00000); // NaN
+    EXPECT_FALSE(proto::decode_media_player_command(payload, invalid_volume.size(), command));
+
+    const uint8_t invalid_type[] = {0x0d, 1, 0, 0, 0, 0x22, 0};
+    EXPECT_FALSE(proto::decode_media_player_command(invalid_type, sizeof(invalid_type), command));
+    const uint8_t truncated[] = {0x0d, 1, 0, 0, 0, 0x3a, 4, 'x'};
+    EXPECT_FALSE(proto::decode_media_player_command(truncated, sizeof(truncated), command));
+    const uint8_t embedded_nul[] = {0x0d, 1, 0, 0, 0, 0x30, 1, 0x3a, 3, 'x', 0, 'y'};
+    EXPECT_FALSE(proto::decode_media_player_command(embedded_nul, sizeof(embedded_nul), command));
+    const uint8_t missing_presence[] = {0x0d, 1, 0, 0, 0, 0x20, 1, 0x48, 1};
+    EXPECT_FALSE(proto::decode_media_player_command(missing_presence, sizeof(missing_presence), command));
+    EXPECT_EQ(command.key, 42u);
+}
+
 TEST(HaSatelliteProto, AdvertisesOnlyAllowedStartConversation) {
     const proto::DeviceInfo info{"test", "Test", "00:00:00:00:00:00", "1", "now", "board", "maker"};
     for (bool allowed : {false, true}) {
@@ -111,6 +231,36 @@ TEST(HaSatelliteProto, AdvertisesOnlyAllowedStartConversation) {
         EXPECT_NE(flags & proto::voice_feature_announce, 0u);
         EXPECT_EQ((flags & proto::voice_feature_start_conversation) != 0, allowed);
     }
+}
+
+TEST(HaSatelliteProto, AdvertisesImplementedMediaFormatsAndFeatures) {
+    uint8_t payload[256];
+    size_t size = 0;
+    ASSERT_TRUE(proto::encode_media_player_info(payload, sizeof(payload), size, 1, "assist", "Assist"));
+    proto::Reader reader(payload, size);
+    proto::Field field;
+    std::vector<uint32_t> purposes;
+    uint32_t features = 0;
+    while (reader.next(field)) {
+        if (field.number == 11) features = static_cast<uint32_t>(field.value);
+        if (field.number != 9) continue;
+        proto::Reader format(field.data, field.size);
+        proto::Field item;
+        uint32_t purpose = 0;
+        bool mp3 = false;
+        while (format.next(item)) {
+            if (item.number == 1) mp3 = item.size == 3 && !memcmp(item.data, "mp3", 3);
+            if (item.number == 4) purpose = static_cast<uint32_t>(item.value);
+        }
+        EXPECT_FALSE(format.error());
+        EXPECT_TRUE(mp3);
+        purposes.push_back(purpose);
+    }
+    EXPECT_FALSE(reader.error());
+    EXPECT_EQ(purposes, (std::vector<uint32_t>{0, 1}));
+    EXPECT_EQ(features, proto::media_player_feature_volume_set | proto::media_player_feature_play_media |
+                        proto::media_player_feature_stop | proto::media_player_feature_browse_media |
+                        proto::media_player_feature_announce);
 }
 
 TEST(HaSatelliteProto, EncodesAnnouncementCompletion) {
@@ -241,6 +391,18 @@ TEST(HaSatelliteRun, AcceptsOnlyConfiguredHttpOrigin) {
     EXPECT_EQ(satellite_media_path("http://user@ha.local:8123/a.mp3", "ha.local", 8123), nullptr);
     EXPECT_EQ(satellite_media_path("http://ha.local:81234/a.mp3", "ha.local", 8123), nullptr);
     EXPECT_EQ(satellite_media_path("//ha.local/a.mp3", "ha.local", 80), nullptr);
+}
+
+TEST(HaSatelliteRun, MediaPlayerPreservesSafeQueriesAndRejectsUnsafePaths) {
+    const char* url = "http://ha.local:8123/api/esphome/ffmpeg_proxy/device/stream.mp3?token=a%2Fb";
+    EXPECT_STREQ(satellite_player_path(url, "ha.local", 8123),
+                 "/api/esphome/ffmpeg_proxy/device/stream.mp3?token=a%2Fb");
+    for (const char* bad : {"http://other:8123/audio.mp3", "https://ha.local:8123/audio.mp3",
+                            "http://user@ha.local:8123/audio.mp3", "/audio/../secret",
+                            "/audio/%2e%2e/secret", "/audio%2fsecret", "/audio%5csecret",
+                            "/audio?token=%00", "/audio?token=%xx", "/audio#fragment"}) {
+        EXPECT_EQ(satellite_player_path(bad, "ha.local", 8123), nullptr) << bad;
+    }
 }
 
 TEST(AudioDecimator, PartialReadsMatchAlignedBlocks) {

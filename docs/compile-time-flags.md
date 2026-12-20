@@ -1257,6 +1257,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/reterminal-sticky-interactive/board_overrides.h
 - **HAS_HA_ASSIST_SATELLITE**
   - src/app/app.ino
+  - src/app/audio.cpp
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
@@ -1264,6 +1265,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_assist.h
   - src/app/ha_assist_pipeline.cpp
   - src/app/ha_assist_pipeline.h
+  - src/app/ha_media_player.cpp
+  - src/app/ha_media_player.h
   - src/app/ha_satellite.cpp
   - src/app/ha_satellite.h
   - src/app/ha_satellite_api.cpp
@@ -1271,6 +1274,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_satellite_proto.cpp
   - src/app/ha_satellite_proto.h
   - src/app/mcp_tools_config.cpp
+  - src/app/wake_word.cpp
   - src/app/web_portal_config.cpp
   - src/app/wifi_manager.cpp
   - src/boards/esp32-p4-lcd4b-sd/board_overrides.h

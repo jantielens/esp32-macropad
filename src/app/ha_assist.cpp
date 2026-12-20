@@ -29,6 +29,7 @@
 #endif
 #if HAS_HA_ASSIST_SATELLITE
 #include "audio_decimator.h"
+#include "ha_media_player.h"
 #include "ha_satellite.h"
 #include "ha_satellite_proto.h"
 #endif
@@ -1194,6 +1195,7 @@ void ha_assist_configure(const char* url, const char* token) {
         set_phase_locked(Phase::Idle, "", now);
     }
 #if HAS_HA_ASSIST_SATELLITE
+    ha_media_player_stop();
     if (cancelled_announcement) ha_satellite_complete_announcement(cancelled_announcement, false);
 #else
     (void)cancelled_announcement;
@@ -1243,10 +1245,45 @@ bool ha_assist_start(HaAssistOptions options) {
     queued_epoch = epoch;
     pending = occupied = true;
     set_phase_locked(Phase::Preparing, "", now);
+#if HAS_HA_ASSIST_SATELLITE
+    ha_media_player_stop();
+#endif
     return true;
 }
 
 #if HAS_HA_ASSIST_SATELLITE
+bool ha_assist_media_origin(char* host, size_t capacity, uint16_t& port, uint32_t& revision) {
+    if (!host || !capacity || !ready.load(std::memory_order_acquire)) return false;
+    Lock lock;
+    const Settings& settings = state->settings;
+    if (settings.error || strlen(settings.host) >= capacity) return false;
+    strcpy(host, settings.host);
+    port = settings.port;
+    revision = settings.revision;
+    return true;
+}
+
+bool ha_assist_media_origin_current(uint32_t revision) {
+    if (!ready.load(std::memory_order_acquire)) return false;
+    Lock lock;
+    return !state->settings.error && state->settings.revision == revision;
+}
+
+bool ha_assist_preempt_for_media(uint32_t generation) {
+    if (!ready.load(std::memory_order_acquire)) return false;
+    const uint32_t now = millis();
+    Lock lock;
+    if (ha_media_player_generation() != generation) return false;
+    if (!ha_assist_active(state->snapshot.phase)) return true;
+    if (state->snapshot.source != HaAssistSource::Conversation) return false;
+    if (pending) {
+        pending = false;
+        occupied = running;
+    }
+    set_phase_locked(Phase::Idle, "", now);
+    return true;
+}
+
 bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id) {
     if (!request_id || !ready.load(std::memory_order_acquire) || !satellite_mode() ||
         ota_activity_is_busy() || WiFi.status() != WL_CONNECTED) return false;
@@ -1271,6 +1308,7 @@ bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_
     set_phase_locked(Phase::Preparing, "", now);
     state->snapshot.source = HaAssistSource::Announcement;
     strlcpy(state->snapshot.response, request.text, sizeof(state->snapshot.response));
+    ha_media_player_stop();
     return true;
 }
 #endif

@@ -1,6 +1,7 @@
 #include "ha_satellite_proto.h"
 
 #if HAS_HA_ASSIST_SATELLITE
+#include <math.h>
 #include <string.h>
 
 namespace ha_satellite_proto {
@@ -164,6 +165,70 @@ bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out)
     return !reader.error();
 }
 
+bool decode_media_player_command(const uint8_t* data, size_t size, MediaPlayerCommand& out) {
+    MediaPlayerCommand result;
+    bool has_key = false;
+    bool command_field = false, volume_field = false, url_field = false, announcement_field = false;
+    Reader reader(data, size);
+    Field field;
+    while (reader.next(field)) {
+        switch (field.number) {
+        case 1:
+            if (field.wire != wire_fixed32) return false;
+            result.key = static_cast<uint32_t>(field.value);
+            has_key = true;
+            break;
+        case 2:
+        case 4:
+        case 6:
+        case 8:
+        case 9:
+            if (field.wire != wire_varint || field.value > 1) return false;
+            if (field.number == 2) result.has_command = field.value;
+            else if (field.number == 4) result.has_volume = field.value;
+            else if (field.number == 6) result.has_media_url = field.value;
+            else if (field.number == 8) result.has_announcement = field.value;
+            else {
+                result.announcement = field.value;
+                announcement_field = true;
+            }
+            break;
+        case 3:
+            if (field.wire != wire_varint || field.value > 13) return false;
+            result.command = static_cast<uint32_t>(field.value);
+            command_field = true;
+            break;
+        case 5: {
+            if (field.wire != wire_fixed32) return false;
+            const uint32_t bits = static_cast<uint32_t>(field.value);
+            memcpy(&result.volume, &bits, sizeof(bits));
+            if (!isfinite(result.volume) || result.volume < 0 || result.volume > 1) return false;
+            volume_field = true;
+            break;
+        }
+        case 7:
+            if (field.wire != wire_length || field.size >= sizeof(result.media_url) ||
+                memchr(field.data, '\0', field.size)) return false;
+            memcpy(result.media_url, field.data, field.size);
+            result.media_url[field.size] = '\0';
+            url_field = true;
+            break;
+        case 10:
+            if (field.wire != wire_varint || field.value != 0) return false;
+            break;
+        default:
+            break;
+        }
+    }
+    if (reader.error() || !has_key ||
+        (!result.has_command && !result.has_volume && !result.has_media_url) ||
+        (command_field && !result.has_command) || (volume_field && !result.has_volume) ||
+        (url_field && !result.has_media_url) || (announcement_field && !result.has_announcement) ||
+        (result.has_media_url && !result.media_url[0])) return false;
+    out = result;
+    return true;
+}
+
 bool decode_announcement(const uint8_t* data, size_t size, Announcement& out) {
     Reader reader(data, size);
     Field field;
@@ -258,6 +323,12 @@ bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const Devic
 
 bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
                               const char* object_id, const char* name) {
+    uint8_t default_format[16];
+    size_t default_size = 0;
+    if (!encode(default_format, sizeof(default_format), default_size, [](Writer& w) {
+            w.string(1, "mp3");
+        }))
+        return false;
     uint8_t format[16];
     size_t format_size = 0;
     if (!encode(format, sizeof(format), format_size, [](Writer& w) {
@@ -269,8 +340,11 @@ bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint3
         w.string(1, object_id);
         w.fixed32(2, key);
         w.string(3, name);
+        w.bytes(9, default_format, default_size);
         w.bytes(9, format, format_size);
-        // feature_flags (11) stays 0: no media-player commands are implemented.
+        w.uint(11, media_player_feature_volume_set | media_player_feature_play_media |
+                       media_player_feature_stop | media_player_feature_browse_media |
+                       media_player_feature_announce);
     });
 }
 

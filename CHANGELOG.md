@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-19
+ms.date: 2026-12-20
 ms.topic: reference
 ---
 
@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Play Home Assistant media, live radio, and TTS through the existing satellite
+  Assist speaker. Supports play, stop, and master-volume control; Home Assistant
+  must proxy audio as MP3. See [Assist speaker playback](docs/user/integrations/home-assistant.md#play-media-on-the-assist-speaker)
+  for playback priority and limitations.
 * Support Home Assistant satellite announcements and start-conversation
   prompts, with a reboot-latched permission to disable remote microphone
   starts and an `[assist:source]` binding.

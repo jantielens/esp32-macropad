@@ -25,6 +25,7 @@ enum MessageType : uint16_t {
     SubscribeStatesRequest = 20,
     ListEntitiesMediaPlayerResponse = 63,
     MediaPlayerStateResponse = 64,
+    MediaPlayerCommandRequest = 65,
     SubscribeVoiceAssistantRequest = 89,
     VoiceAssistantRequest = 90,
     VoiceAssistantResponse = 91,
@@ -63,6 +64,12 @@ constexpr uint32_t voice_feature_start_conversation = 1u << 5;
 constexpr uint32_t subscribe_flag_api_audio = 1u | (1u << 2);
 constexpr uint32_t media_player_state_idle = 1;
 constexpr uint32_t media_player_state_playing = 2;
+constexpr uint32_t media_player_command_stop = 2;
+constexpr uint32_t media_player_feature_volume_set = 1u << 2;
+constexpr uint32_t media_player_feature_play_media = 1u << 9;
+constexpr uint32_t media_player_feature_stop = 1u << 12;
+constexpr uint32_t media_player_feature_browse_media = 1u << 17;
+constexpr uint32_t media_player_feature_announce = 1u << 20;
 constexpr uint32_t media_format_purpose_announcement = 1;
 
 class Writer {
@@ -131,10 +138,23 @@ struct Announcement {
     bool start_conversation = false;
 };
 
+struct MediaPlayerCommand {
+    uint32_t key = 0;
+    uint32_t command = 0;
+    float volume = 0;
+    bool has_command = false;
+    bool has_volume = false;
+    bool has_media_url = false;
+    bool has_announcement = false;
+    bool announcement = false;
+    char media_url[512]{};
+};
+
 bool decode_hello(const uint8_t* data, size_t size, Hello& out);
 bool decode_voice_subscription(const uint8_t* data, size_t size, VoiceSubscription& out);
 bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out);
 bool decode_announcement(const uint8_t* data, size_t size, Announcement& out);
+bool decode_media_player_command(const uint8_t* data, size_t size, MediaPlayerCommand& out);
 
 // Calls visit(name, name_size, value, value_size) for each data pair.
 using EventDataVisitor = void (*)(void* context, const char* name, size_t name_size,

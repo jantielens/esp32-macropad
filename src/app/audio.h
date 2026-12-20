@@ -109,7 +109,8 @@ class AudioByteStream;
 // first PCM block. volume_percent scales the current master volume, capped at 100,
 // including live changes.
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
-                             uint32_t generation, AudioMp3Observer observer);
+                             uint32_t generation, AudioMp3Observer observer, bool media = false,
+                             bool announcement = false);
 bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation);
 bool audio_music_playing_or_interrupted();
 #endif

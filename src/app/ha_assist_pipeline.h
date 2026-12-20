@@ -102,6 +102,7 @@ struct SatelliteRun {
 void merge_satellite(Run& run, const SatelliteRun& satellite);
 // Returns the path of an http media URL on the configured origin, or nullptr.
 const char* satellite_media_path(const char* url, const char* host, uint16_t port);
+const char* satellite_player_path(const char* url, const char* host, uint16_t port);
 #endif
 
 } // namespace ha_assist_pipeline

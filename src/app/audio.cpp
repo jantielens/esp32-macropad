@@ -2,6 +2,9 @@
 #if HAS_HA_ASSIST
 #include "audio_byte_stream.h"
 #endif
+#if HAS_HA_ASSIST_SATELLITE
+#include "ha_media_player.h"
+#endif
 #include "ota_activity.h"
 #include "tone_alert_overlay.h"
 #include <atomic>
@@ -70,6 +73,8 @@ struct AudioCommand {
 #if HAS_HA_ASSIST
     AudioMp3Observer mp3_observer;
     bool mp3_started;
+    bool is_media;
+    bool media_announcement;
     AudioByteStream* mp3_stream; // One retained reference while queued or playing.
 #endif
 #endif
@@ -89,6 +94,9 @@ struct MusicWorkCommand {
     uint32_t generation = 0;
     uint32_t ota_epoch = 0;
     uint32_t stop_epoch = 0;
+#if HAS_HA_ASSIST_SATELLITE
+    uint32_t media_sequence = 0;
+#endif
 };
 #endif
 
@@ -475,7 +483,7 @@ static void audio_task(void* param) {
         if (g_playing.load() && active.guard && !active.guard(active.generation)) close_alert();
         if (g_alert_stop_epoch.load() != alert_stop_epoch) {
             alert_stop_epoch = g_alert_stop_epoch.load();
-            close_alert();
+            if (g_playing.load() && active.stop_epoch != alert_stop_epoch) close_alert();
             if (native_tone) {
                 tone_alert_overlay_stop(&g_feedback);
                 silence_native();
@@ -487,7 +495,7 @@ static void audio_task(void* param) {
         const bool stop_all = g_all_stop_epoch.load() != all_stop_epoch;
         if (stop_all) {
             all_stop_epoch = g_all_stop_epoch.load();
-            close_alert();
+            if (g_playing.load() && active.stop_epoch != g_alert_stop_epoch.load()) close_alert();
             tone_alert_overlay_stop(&g_feedback);
             if (native_tone) silence_native();
         }
@@ -552,7 +560,12 @@ static void audio_task(void* param) {
                 && music_work.stop_epoch == g_all_stop_epoch.load()
                 && (!music_work.guard || music_work.guard(music_work.generation));
             if (music_work.kind == MUSIC_WORK_TRANSPORT) {
-                if (valid) {
+                if (valid
+#if HAS_HA_ASSIST_SATELLITE
+                    && (music_work.transport == MUSIC_COMMAND_STOP ||
+                        music_work.media_sequence == ha_media_player_sequence())
+#endif
+                ) {
                     music_guard = music_work.guard;
                     music_generation = music_work.generation;
                     apply_music(music_work.transport);
@@ -595,6 +608,12 @@ static void audio_task(void* param) {
                 audio_command_dispose(&cmd);
                 continue;
             }
+#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+            if (cmd.is_media && !cmd.media_announcement && g_playing.load() && !active.is_media) {
+                audio_command_dispose(&cmd);
+                continue;
+            }
+#endif
             ToneAlertOverlay next_tone = {};
 #if HAS_SOUND_PLAYER
             const bool tone = !cmd.is_sound && !cmd.is_memory_sound;
@@ -623,6 +642,12 @@ static void audio_task(void* param) {
             }
 #if HAS_SOUND_PLAYER
             close_music();
+#if HAS_HA_ASSIST
+            if (cmd.is_media) {
+                music_transport.apply(MUSIC_TRANSPORT_STOP, 0);
+                music_guard = nullptr;
+            }
+#endif
             music_info_set(music_transport.state() == MUSIC_TRANSPORT_PLAYING ? AUDIO_MUSIC_INTERRUPTED :
                 music_transport.state() == MUSIC_TRANSPORT_PAUSED ? AUDIO_MUSIC_PAUSED : AUDIO_MUSIC_STOPPED,
                 music_catalog_store_active_for_audio(), music_transport);
@@ -1070,8 +1095,14 @@ void audio_stop() {
 }
 
 void audio_stop_all() {
+#if HAS_HA_ASSIST_SATELLITE
+    const uint32_t media_generation = ha_media_player_generation();
+#endif
     audio_stop();
     g_all_stop_epoch.fetch_add(1);
+#if HAS_HA_ASSIST_SATELLITE
+    ha_media_player_stop_generation(media_generation);
+#endif
     portENTER_CRITICAL(&g_feedback_mux);
     g_feedback_pending = false;
     portEXIT_CRITICAL(&g_feedback_mux);
@@ -1112,13 +1143,25 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command, AudioPlaybackGu
     const bool mutating = g_music_storage_mutating;
     portEXIT_CRITICAL(&g_music_storage_mux);
     if (mutating) return AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_ASSIST_SATELLITE
+    uint32_t media_sequence = 0;
+    bool media_announcement = false;
+    ha_media_player_music_snapshot(media_sequence, media_announcement);
+    if (command != MUSIC_COMMAND_STOP && media_announcement) return AUDIO_MUSIC_SUBMIT_BUSY;
+#endif
     MusicWorkCommand work = {MUSIC_WORK_TRANSPORT, command};
     work.guard = guard;
     work.generation = generation;
     work.ota_epoch = ota_activity_epoch();
     work.stop_epoch = g_all_stop_epoch.load();
-    return xQueueSend(music_work_queue, &work, 0) == pdTRUE
-        ? AUDIO_MUSIC_SUBMIT_QUEUED : AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_ASSIST_SATELLITE
+    work.media_sequence = media_sequence;
+#endif
+    if (xQueueSend(music_work_queue, &work, 0) != pdTRUE) return AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_ASSIST_SATELLITE
+    if (command == MUSIC_COMMAND_PLAY_PAUSE) ha_media_player_stop_generation(media_sequence);
+#endif
+    return AUDIO_MUSIC_SUBMIT_QUEUED;
 }
 
 #if HAS_HA_ASSIST
@@ -1262,7 +1305,7 @@ void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overrid
 }
 #if HAS_HA_ASSIST
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
-                             uint32_t generation, AudioMp3Observer observer) {
+                             uint32_t generation, AudioMp3Observer observer, bool media, bool announcement) {
     if (!stream || !audio_initialized || ota_activity_is_active()) return false;
     AudioCommand cmd = {};
     cmd.volume_override = volume_percent;
@@ -1274,6 +1317,8 @@ bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, A
     cmd.ota_epoch = ota_activity_epoch();
     cmd.stop_epoch = g_alert_stop_epoch.load();
     cmd.mp3_observer = observer;
+    cmd.is_media = media;
+    cmd.media_announcement = media && announcement;
     stream->retain();
     if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
     stream->release();

@@ -301,6 +301,40 @@ const char* satellite_media_path(const char* url, const char* host, uint16_t por
     }
     return url_port == port ? tts_path(path) : nullptr;
 }
+
+const char* satellite_player_path(const char* url, const char* host, uint16_t port) {
+    const char* path = satellite_media_path(url, host, port);
+    if (!path) return nullptr;
+    const char* segment = path + 1;
+    bool query = false;
+    for (const char* p = path + 1;; ++p) {
+        const char c = *p;
+        if (!query && (c == '/' || c == '?' || c == '\0')) {
+            const size_t length = p - segment;
+            if ((length == 1 && segment[0] == '.') ||
+                (length == 2 && segment[0] == '.' && segment[1] == '.')) return nullptr;
+            if (c == '/') segment = p + 1;
+            if (c == '?') query = true;
+        }
+        if (!c) break;
+        if (c == '%') {
+            auto hex = [](char value) -> int {
+                if (value >= '0' && value <= '9') return value - '0';
+                if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+                if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+                return -1;
+            };
+            if (!p[1] || !p[2]) return nullptr;
+            const int high = hex(p[1]), low = hex(p[2]);
+            if (high < 0 || low < 0) return nullptr;
+            const int decoded = high * 16 + low;
+            if (decoded <= 0x20 || decoded == 0x7f ||
+                (!query && (decoded == '.' || decoded == '/' || decoded == '\\'))) return nullptr;
+            p += 2;
+        }
+    }
+    return path;
+}
 #endif
 
 bool Run::finished(uint32_t now) const {

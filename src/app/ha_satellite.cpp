@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "config_manager.h"
 #include "ha_assist.h"
+#include "ha_media_player.h"
 #include "ha_satellite_api.h"
 #include "ha_satellite_proto.h"
 #include "log_manager.h"
@@ -130,10 +131,30 @@ public:
         receive_announcement(payload, size);
     }
 
+    void on_media_command(const uint8_t* payload, size_t size) override {
+        if (receiving != link) return;
+        proto::MediaPlayerCommand request;
+        if (!proto::decode_media_player_command(payload, size, request) ||
+            request.key != api::media_player_key ||
+            (request.has_command && request.command != proto::media_player_command_stop &&
+             !(request.has_media_url && request.command == 0)) ||
+            (request.has_command && request.command == proto::media_player_command_stop && request.has_media_url) ||
+            (request.has_announcement && !request.has_media_url)) {
+            LOGW(TAG, "Rejected an invalid media player command");
+            state_dirty.store(true, std::memory_order_release);
+            return;
+        }
+        if (request.has_volume) audio_set_volume(static_cast<uint8_t>(request.volume * 100.0f + 0.5f));
+        if (request.has_command && request.command == proto::media_player_command_stop) ha_media_player_stop();
+        if (request.has_media_url && !ha_media_player_play(request.media_url, request.announcement))
+            LOGW(TAG, "Could not start media playback");
+        state_dirty.store(true, std::memory_order_release);
+    }
+
     bool allow_start_conversation() const override { return boot.allow_start_conversation; }
 
     uint32_t media_player_state() override {
-        return playing.load(std::memory_order_acquire) ? proto::media_player_state_playing :
+        return (playing.load(std::memory_order_acquire) || ha_media_player_active()) ? proto::media_player_state_playing :
             proto::media_player_state_idle;
     }
 
@@ -236,6 +257,7 @@ void close_link(const char* reason) {
         if (state->run_active) state->run.disconnect();
     }
     if (!closing) return;
+    ha_media_player_stop();
     destroy(closing);
     LOGI(TAG, "Home Assistant connection closed: %s", reason);
 }
@@ -384,6 +406,7 @@ void receive_from(Link* from) {
 }
 
 void server(void*) {
+    uint8_t reported_volume = audio_get_volume();
     for (;;) {
         if (WiFi.status() != WL_CONNECTED || ota_activity_is_active()) {
             const char* reason = ota_activity_is_active() ? "firmware update" : "Wi-Fi disconnected";
@@ -419,6 +442,9 @@ void server(void*) {
         if (FD_ISSET(listener, &readable)) accept_link();
         if (pending && millis() - pending->accepted >= handshake_timeout_ms) close_pending("handshake timeout");
         if (link && millis() - link->last_receive >= idle_timeout_ms) close_link("idle timeout");
+        const uint8_t volume = audio_get_volume();
+        if (volume != reported_volume) state_dirty.store(true, std::memory_order_release);
+        reported_volume = volume;
         if (link && state_dirty.exchange(false, std::memory_order_acq_rel)) {
             Lock lock(connection_mutex);
             if (link->connection.ready()) link->connection.send_media_player_state();
@@ -467,6 +493,7 @@ void ha_satellite_start() {
         LOGW(TAG, "Satellite mode needs an encryption key; the native API is not started");
         return;
     }
+    if (!ha_media_player_init()) return;
     connection_mutex = xSemaphoreCreateMutexStatic(&connection_mutex_storage);
     state_mutex = xSemaphoreCreateMutexStatic(&state_mutex_storage);
     void* memory = heap_caps_malloc(sizeof(State), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -594,4 +621,5 @@ bool ha_satellite_announcement_current(uint32_t request) {
 void ha_satellite_set_playing(bool value) {
     if (playing.exchange(value, std::memory_order_acq_rel) != value) state_dirty.store(true, std::memory_order_release);
 }
+void ha_satellite_media_changed() { state_dirty.store(true, std::memory_order_release); }
 #endif

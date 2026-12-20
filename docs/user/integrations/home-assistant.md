@@ -195,13 +195,13 @@ mode is a prototype; check your board's firmware support in the
 
 > [!WARNING]
 > The ESPHome connection is encrypted with your key, but the device downloads
-> spoken replies, announcements, and chimes over plain local HTTP from the
-> configured HA URL. Audio and conversation text can be observed on that
+> spoken replies, announcements, chimes, and media over plain local HTTP from
+> the configured HA URL. Audio and conversation text can be observed on that
 > network. Use satellite mode only on a trusted local network.
 
 1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
-   Satellite mode uses only the URL, to download spoken replies; it does not
-   need the token. Replies must come from that local HTTP address and port.
+   Satellite mode uses only the URL, to download audio; it does not need the
+   token. Downloads must come from that local HTTP address and port.
 2. Open **Connectivity > Home Assistant** and find **Voice Assistant Transport**.
    Select **Generate**, or paste your own key. A key is 32 random bytes in
    base64, such as the output of `openssl rand -base64 32`. Copy it before you
@@ -251,6 +251,35 @@ Both audio URLs must be relative paths or HTTP URLs on the configured HA host
 and port. HTTPS, other origins, embedded credentials, and non-MP3 audio are
 not supported. Check the HA URL, TTS provider, satellite connection, and master
 volume if an announcement fails or is silent.
+
+### Play media on the Assist speaker
+
+The existing Assist speaker is also a Home Assistant media player. Use
+`media_player.play_media` for a supported local file or live radio source, or
+use `tts.speak` with the Assist speaker as the media player. Home Assistant
+must convert the source to MP3 through its ESPHome FFmpeg proxy.
+
+Play, replace, stop, and set volume are supported. Pause, seek, queue, and
+mute controls are not available. The volume control changes the device master
+volume immediately; it does not save that value as the default. Playback does
+not show title or artist metadata, wake the screen, or switch pads.
+
+The Assist speaker appears in Home Assistant's Media browser. The browser
+shows Home Assistant audio sources, not a media library stored on the device.
+
+The latest play request between Home Assistant media and local Music stops the
+other. Neither resumes automatically. Alarms, Assist, satellite announcements,
+and local alerts take priority over ordinary Home Assistant media. A media-player
+announcement, such as `tts.speak`, interrupts an active Assist conversation and
+ordinary playback or alerts, but not an alarm or a satellite announcement.
+Stop all audio also cancels pending and active Home Assistant media. Wake-word
+detection pauses while Home Assistant media plays and resumes when playback
+ends; you can still start Assist by touch to interrupt it.
+
+Downloads are restricted to the configured Home Assistant HTTP host and port.
+HTTPS, embedded credentials, unsafe paths, and redirects are not supported.
+Music Assistant's Home Assistant player provider can bypass the Home Assistant
+proxy and send a different origin, so Music Assistant playback is not supported.
 
 ### Customize an Assist control
 
@@ -388,7 +417,8 @@ sound the same.
 Detection runs on the device; no audio leaves it until Assist starts. While
 listening, the device holds the microphone, so voice notes and live microphone
 streaming are unavailable until you turn wake word off. Detection pauses during
-Assist and firmware updates. Only the bundled models are supported.
+Assist, Home Assistant media playback, and firmware updates. Only the bundled
+models are supported.
 
 To turn wake word on or off from a button, use the **Wake word** action with
 **Enable**, **Disable**, or **Toggle**. By default the change lasts until the

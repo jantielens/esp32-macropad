@@ -137,6 +137,39 @@ int main() {
     result = stream_frames(std::string(100, '\0'), true, false);
     assert(result.first == SOUND_PLAYER_STEP_ERROR && result.second == 0);
 
+    AudioByteStream* live = AudioByteStream::create(512);
+    assert(live);
+    TestOutput live_output;
+    SoundPlayer* live_player = sound_player_begin_stream(&live_output, live);
+    assert(live_player);
+    size_t live_offset = 0;
+    SoundPlayerStepResult live_step = SOUND_PLAYER_STEP_WAITING;
+    while (live_offset < clip.size()) {
+        live_offset += live->write(reinterpret_cast<const uint8_t*>(clip.data()) + live_offset,
+                                   std::min<size_t>(37, clip.size() - live_offset));
+        live_step = sound_player_step(live_player);
+        assert(live_step == SOUND_PLAYER_STEP_PLAYING || live_step == SOUND_PLAYER_STEP_WAITING);
+    }
+    do {
+        live_step = sound_player_step(live_player);
+    } while (live_step == SOUND_PLAYER_STEP_PLAYING);
+    assert(live_step == SOUND_PLAYER_STEP_WAITING && live_output.frames > 0);
+    const size_t before_recovery = live_output.frames;
+    live_offset = 0;
+    while (live_offset < clip.size()) {
+        live_offset += live->write(reinterpret_cast<const uint8_t*>(clip.data()) + live_offset,
+                                   std::min<size_t>(37, clip.size() - live_offset));
+        live_step = sound_player_step(live_player);
+        assert(live_step == SOUND_PLAYER_STEP_PLAYING || live_step == SOUND_PLAYER_STEP_WAITING);
+    }
+    live->finish();
+    do {
+        live_step = sound_player_step(live_player);
+    } while (live_step == SOUND_PLAYER_STEP_PLAYING);
+    assert(live_step == SOUND_PLAYER_STEP_COMPLETE && live_output.frames > before_recovery);
+    sound_player_close(live_player);
+    live->release();
+
     AudioByteStream* ring = AudioByteStream::create(8);
     const uint8_t bytes[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     uint8_t out[12] = {};

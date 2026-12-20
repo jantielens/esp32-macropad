@@ -199,11 +199,23 @@ the announcement, at 100% of master volume. They replace ordinary playback
 and active Assist sessions, but do not interrupt alarms. A replacement
 invalidates the previous announcement's playback owner and completion.
 The HA FFmpeg MP3 proxy uses `application/octet-stream`; that content type is
-accepted only for satellite announcements from its MP3 endpoint, and the
-stream must produce decoded audio.
+accepted only for satellite announcements and media from its MP3 endpoint,
+and the stream must produce decoded audio.
 The microphone is not reserved for a plain announcement; a start-conversation
 request reserves it after playback and uses the existing capture pipeline.
 Cancellation, OTA, connection loss, and a busy microphone terminate the request.
+
+The Assist speaker also accepts ESPHome media-player requests. A separate
+PSRAM-stack worker owns each download independently of an Assist run, feeding
+the same audio worker through a 64 KB PSRAM ring. It supports fixed-length,
+chunked, and connection-delimited MP3 responses, checks cancellation during
+network reads and ring backpressure, and stops on a 15-second network stall.
+Downloads are limited to the configured HTTP origin without redirects. A
+generation guard invalidates replaced downloads and decoder commands; local
+wake-word detection remains paused while a media request is active. A
+media-player announcement cancels an active Assist conversation on the media
+worker, not the native API task, while native satellite announcements retain
+their own completion lifecycle.
 
 The Satellite server is a separate task with a 12 KB PSRAM stack. It holds one
 authenticated ESPHome native API connection plus at most one newer connection
@@ -334,12 +346,16 @@ track metadata plus Xing/Info, VBRI, or CBR-estimated duration. This avoids a
 full-file decode before playback; elapsed time advances only after PCM output
 is accepted.
 
-The worker has one primary source, not a general mixer. Priority is alarm,
-ordinary alert, then Music, identically for tones and MP3. Ordinary alerts replace
-ordinary alerts and are discarded during an alarm. TTS and sound previews are
-ordinary alerts; MQTT sirens have alarm priority. Only one MP3 decoder is allocated
-at a time. `HAS_AUDIO` gates all playback, and `HAS_SOUND_PLAYER` separately gates
-MP3, TTS playback, and Music; beep-only builds retain tones and feedback.
+The worker has one primary source, not a general mixer. Alarms and ordinary
+alerts take priority over Music and ordinary Home Assistant media. Media-player
+announcements replace ordinary playback and alerts, but not alarms. Ordinary alerts
+replace ordinary alerts and are discarded during an alarm. TTS and sound
+previews are ordinary alerts; MQTT sirens have alarm priority. Music and Home
+Assistant media stop one another on a new play request and do not resume
+automatically. Assist and satellite announcements also stop Home Assistant
+media. Only one MP3 decoder is allocated at a time. `HAS_AUDIO` gates all
+playback, and `HAS_SOUND_PLAYER` separately gates MP3, TTS playback, and Music;
+beep-only builds retain tones and feedback.
 
 An interruption closes Music and remembers its canonical track path. On release,
 Music restarts that track from the beginning only if its desired state is Playing.
@@ -598,8 +614,8 @@ Stop alerts (`stop`, `audio_stop()`) ends current and queued alert audio without
 changing Music intent or dismissing a scheduled ringing session. Music Stop
 clears Music intent without stopping alerts. Stop all audio (`stop_all`,
 `audio_stop_all()`) also clears Music intent and feedback independently of queue
-capacity. It does not disable future scheduled alarms or dismiss a current
-scheduled ringing session.
+capacity and invalidates pending or active Home Assistant media. It does not
+disable future scheduled alarms or dismiss a current scheduled ringing session.
 
 A scheduled alarm retains primary ownership through silence after a one-shot
 hook until dismissal, snooze, or timeout. A standalone loop retains ownership only

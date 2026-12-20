@@ -274,6 +274,9 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
     case proto::VoiceAssistantAnnounceRequest:
         handler_->on_announcement(payload, size);
         return true;
+    case proto::MediaPlayerCommandRequest:
+        handler_->on_media_command(payload, size);
+        return true;
     case proto::VoiceAssistantConfigurationRequest: {
         proto::Reader reader(payload, size);
         proto::Field field;
@@ -282,7 +285,7 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
         return send(proto::VoiceAssistantConfigurationResponse, nullptr, 0);
     }
     default:
-        // Requests for unadvertised features (logs, HA states/actions, media commands) are ignored.
+        // Requests for unadvertised features (logs and HA states/actions) are ignored.
         return true;
     }
 }

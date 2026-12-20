@@ -34,4 +34,5 @@ void ha_satellite_announce_finished(bool success);
 bool ha_satellite_complete_announcement(uint32_t request, bool success);
 bool ha_satellite_announcement_current(uint32_t request);
 void ha_satellite_set_playing(bool playing);
+void ha_satellite_media_changed();
 #endif

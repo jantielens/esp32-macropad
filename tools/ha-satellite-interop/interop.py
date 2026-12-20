@@ -13,8 +13,11 @@ import sys
 from aioesphomeapi import (
     APIClient,
     InvalidEncryptionKeyAPIError,
+    MediaPlayerCommand,
+    MediaPlayerEntityFeature,
     MediaPlayerFormatPurpose,
     MediaPlayerInfo,
+    MediaPlayerState,
     RequiresEncryptionAPIError,
     VoiceAssistantEventType,
     VoiceAssistantFeature,
@@ -63,11 +66,20 @@ async def check_identity():
     players = [entity for entity in entities if isinstance(entity, MediaPlayerInfo)]
     assert len(players) == 1, entities
     player = players[0]
-    assert player.feature_flags_compat(client.api_version) == 0
+    expected_features = (
+        MediaPlayerEntityFeature.VOLUME_SET
+        | MediaPlayerEntityFeature.PLAY_MEDIA
+        | MediaPlayerEntityFeature.STOP
+        | MediaPlayerEntityFeature.BROWSE_MEDIA
+        | MediaPlayerEntityFeature.MEDIA_ANNOUNCE
+    )
+    assert player.feature_flags_compat(client.api_version) == expected_features
     assert not player.disabled_by_default
     formats = player.supported_formats
-    assert len(formats) == 1 and formats[0].format == "mp3", formats
-    assert formats[0].purpose == MediaPlayerFormatPurpose.ANNOUNCEMENT, formats
+    assert len(formats) == 2 and all(fmt.format == "mp3" for fmt in formats), formats
+    assert [fmt.purpose for fmt in formats] == [
+        MediaPlayerFormatPurpose.DEFAULT, MediaPlayerFormatPurpose.ANNOUNCEMENT
+    ], formats
     states = []
     client.subscribe_states(states.append)
     for _ in range(50):
@@ -75,6 +87,19 @@ async def check_identity():
             break
         await asyncio.sleep(0.05)
     assert states and states[0].key == player.key, states
+    client.media_player_command(player.key, media_url="http://ha:8123/proxy.mp3", announcement=True)
+    client.media_player_command(player.key, volume=0.25)
+    client.media_player_command(player.key, command=MediaPlayerCommand.STOP)
+    for _ in range(50):
+        if len(states) >= 4:
+            break
+        await asyncio.sleep(0.05)
+    assert [state.state for state in states[:4]] == [
+        MediaPlayerState.IDLE, MediaPlayerState.PLAYING,
+        MediaPlayerState.PLAYING, MediaPlayerState.IDLE,
+    ], states
+    assert [state.volume for state in states[:4]] == [0.5, 0.5, 0.25, 0.25], states
+    assert all(not state.muted for state in states[:4]), states
     await client.disconnect()
     print("identity, entities, and media player state: ok")
 
@@ -196,6 +221,9 @@ async def main():
     assert "reason=1" in output, output  # Close::Plaintext
     assert "media=/speech.mp3 text=Hello pre=/chime.mp3 start=0 success=1" in output, output
     assert "media=/prompt.mp3 text=Listen pre= start=1 success=1" in output, output
+    assert "command=0:0 volume=0:0.00 url=1 announcement=1:1" in output, output
+    assert "command=0:0 volume=1:0.25 url=0 announcement=0:0" in output, output
+    assert "command=1:2 volume=0:0.00 url=0 announcement=0:0" in output, output
 
     server = start_server("--no-start")
     try:
