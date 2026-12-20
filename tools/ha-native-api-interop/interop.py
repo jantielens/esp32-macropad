@@ -12,6 +12,7 @@ import sys
 
 from aioesphomeapi import (
     APIClient,
+    ButtonInfo,
     InvalidEncryptionKeyAPIError,
     MediaPlayerCommand,
     MediaPlayerEntityFeature,
@@ -19,6 +20,12 @@ from aioesphomeapi import (
     MediaPlayerInfo,
     MediaPlayerState,
     RequiresEncryptionAPIError,
+    SelectInfo,
+    SelectState,
+    SensorInfo,
+    SensorState,
+    SwitchInfo,
+    SwitchState,
     VoiceAssistantEventType,
     VoiceAssistantFeature,
 )
@@ -66,6 +73,7 @@ async def check_identity():
     players = [entity for entity in entities if isinstance(entity, MediaPlayerInfo)]
     assert len(players) == 1, entities
     player = players[0]
+    assert (player.object_id, player.name) == ("speaker", "Speaker"), player
     expected_features = (
         MediaPlayerEntityFeature.VOLUME_SET
         | MediaPlayerEntityFeature.PLAY_MEDIA
@@ -102,6 +110,80 @@ async def check_identity():
     assert all(not state.muted for state in states[:4]), states
     await client.disconnect()
     print("identity, entities, and media player state: ok")
+
+
+async def check_device_entities():
+    previous_keys = None
+    for attempt in range(2):
+        client = await connect(KEY)
+        try:
+            info = await client.device_info()
+            assert info.mac_address == "AA:BB:CC:DD:EE:FF", info
+            assert not info.voice_assistant_feature_flags_compat(client.api_version), info
+            entities, services = await client.list_entities_services()
+            assert not services, services
+            by_id = {entity.object_id: entity for entity in entities}
+            assert set(by_id) == {"wifi_signal", "internal_heap_free", "restart", "screen_on", "active_screen",
+                                  "speaker"}, entities
+            assert isinstance(by_id["speaker"], MediaPlayerInfo), by_id["speaker"]
+            wifi, heap = by_id["wifi_signal"], by_id["internal_heap_free"]
+            assert isinstance(wifi, SensorInfo) and wifi.unit_of_measurement == "dBm", wifi
+            assert wifi.device_class == "signal_strength" and wifi.entity_category.name == "DIAGNOSTIC", wifi
+            assert not wifi.disabled_by_default, wifi
+            assert isinstance(heap, SensorInfo) and heap.unit_of_measurement == "B", heap
+            assert heap.device_class == "data_size" and heap.disabled_by_default, heap
+            restart = by_id["restart"]
+            assert isinstance(restart, ButtonInfo) and restart.device_class == "restart", restart
+            assert restart.entity_category.name == "DIAGNOSTIC", restart
+            screen_on = by_id["screen_on"]
+            assert isinstance(screen_on, SwitchInfo) and screen_on.entity_category.name == "NONE", screen_on
+            screen = by_id["active_screen"]
+            assert isinstance(screen, SelectInfo) and screen.options == ["info", "pad_0", "pad_1"], screen
+            keys = {entity.object_id: entity.key for entity in entities}
+            assert previous_keys is None or keys == previous_keys, (keys, previous_keys)
+            previous_keys = keys
+
+            states = {}
+            changed = asyncio.Event()
+
+            def on_state(state):
+                states[state.key] = state
+                changed.set()
+
+            async def wait_for(predicate):
+                while not predicate():
+                    changed.clear()
+                    await asyncio.wait_for(changed.wait(), 5)
+
+            calls = []
+
+            def on_action(call):
+                calls.append(call)
+                changed.set()
+
+            # Home Assistant subscribes to states and device actions together.
+            client.subscribe_home_assistant_states_and_services(on_state, on_action, lambda *_: None)
+            await wait_for(lambda: len(states) == 5)  # Buttons have no state.
+            assert states[by_id["speaker"].key].state == MediaPlayerState.IDLE, states
+            assert isinstance(states[wifi.key], SensorState) and states[wifi.key].state == -62, states
+            assert states[heap.key].missing_state, states
+            assert isinstance(states[screen_on.key], SwitchState) and states[screen_on.key].state, states
+            assert isinstance(states[screen.key], SelectState) and states[screen.key].state == "pad_0", states
+            if attempt:
+                continue
+            client.switch_command(screen_on.key, False)
+            await wait_for(lambda: not states[screen_on.key].state)
+            client.select_command(screen.key, "pad_1")
+            await wait_for(lambda: states[screen.key].state == "pad_1")
+            client.button_command(restart.key)
+            await wait_for(lambda: calls)
+            call = calls[0]
+            assert call.service == "light.turn_on" and not call.is_event, call
+            assert call.data == {"entity_id": "light.kitchen", "effect": "rainbow"}, call
+            assert call.data_template == {"brightness_pct": "75", "flash": "False"}, call
+        finally:
+            await client.disconnect()
+    print("device identity, entity discovery, states, commands, actions, and reconnect: ok")
 
 async def check_announcements():
     client = await connect(KEY)
@@ -245,6 +327,19 @@ async def main():
         "VOICE_EVENT text=turn on the light type=4 ok=1",
         "VOICE_EVENT url=http://ha.local:8123/api/tts_proxy/x.mp3 type=8 ok=1",
         "SEND_ANNOUNCE_FINISHED ok=1",
+    ):
+        assert expected in output, (expected, output)
+
+    server = start_server("--device")
+    try:
+        await check_device_entities()
+    finally:
+        output = stop_server(server)
+    for expected in (
+        "COMMAND type=33 key=5343524e state=0 option=",
+        "COMMAND type=54 key=50414745 state=0 option=pad_1",
+        "COMMAND type=62 key=52535452 state=0 option=",
+        "SEND_ACTION ok=1",
     ):
         assert expected in output, (expected, output)
     print("server transcript: ok")

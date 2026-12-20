@@ -10,7 +10,7 @@
 #include "rtos_task_utils.h"
 #include "wake_word_audio_queue.h"
 #include "wake_word_config.h"
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
 #include "ha_media_player.h"
 #endif
 
@@ -273,7 +273,7 @@ bool cooldown_pending() {
 
 bool should_listen() {
     return s_enabled.load(std::memory_order_relaxed) && !ota_activity_is_active() && !ha_assist_is_active() &&
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
            !ha_media_player_active() &&
 #endif
            !s_pending.load(std::memory_order_acquire) &&
@@ -609,7 +609,7 @@ void wake_word_init() {
 
 void wake_word_service_loop() {
     if (!s_pending.load(std::memory_order_acquire)) return;
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     if (ha_media_player_active()) {
         s_pending.store(false, std::memory_order_release);
         return;

@@ -99,7 +99,7 @@ bool audio_submit_sound(const char* filename, uint8_t volume_override,
 void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
                            AudioPlaybackGuard guard, uint32_t generation);
 
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 enum class AudioMp3Event : uint8_t { Started, Complete, Failed };
 using AudioMp3Observer = void (*)(uint32_t generation, AudioMp3Event event);
 class AudioByteStream;

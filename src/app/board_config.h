@@ -1750,8 +1750,38 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define HAS_HA_ASSIST_SATELLITE false
 #endif
 
-#if HAS_HA_ASSIST_SATELLITE && (!HAS_HA_ASSIST || !HAS_AUDIO || !HAS_SOUND_PLAYER || !HAS_AUDIO_INPUT || !HAS_PSRAM)
-#error "HAS_HA_ASSIST_SATELLITE requires HAS_HA_ASSIST, HAS_AUDIO, HAS_SOUND_PLAYER, HAS_AUDIO_INPUT, and HAS_PSRAM."
+// Encrypted ESPHome API connection for Home Assistant.
+#ifndef HAS_HA_NATIVE_API
+#define HAS_HA_NATIVE_API HAS_HA_ASSIST_SATELLITE
+#endif
+
+// Screen, active screen, restart, and internal heap entities on the ESPHome connection.
+#ifndef HAS_HA_NATIVE_DEVICE_ENTITIES
+#define HAS_HA_NATIVE_DEVICE_ENTITIES false
+#endif
+
+#if HAS_HA_NATIVE_DEVICE_ENTITIES && (!HAS_HA_NATIVE_API || !HAS_DISPLAY)
+#error "HAS_HA_NATIVE_DEVICE_ENTITIES requires HAS_HA_NATIVE_API and HAS_DISPLAY."
+#endif
+
+// Speaker media player entity on the ESPHome connection; needs no microphone or voice assistant.
+#ifndef HAS_HA_MEDIA_PLAYER
+#define HAS_HA_MEDIA_PLAYER HAS_HA_ASSIST_SATELLITE
+#endif
+
+#if HAS_HA_MEDIA_PLAYER && (!HAS_HA_NATIVE_API || !HAS_SOUND_PLAYER)
+#error "HAS_HA_MEDIA_PLAYER requires HAS_HA_NATIVE_API and HAS_SOUND_PLAYER."
+#endif
+
+// Network MP3 streaming shared by Assist replies and the Home Assistant media player.
+#define AUDIO_MP3_STREAMING (HAS_HA_ASSIST || HAS_HA_MEDIA_PLAYER)
+
+#if HAS_HA_NATIVE_API && !HAS_PSRAM
+#error "HAS_HA_NATIVE_API currently requires HAS_PSRAM."
+#endif
+
+#if HAS_HA_ASSIST_SATELLITE && (!HAS_HA_ASSIST || !HAS_AUDIO_INPUT || !HAS_HA_MEDIA_PLAYER)
+#error "HAS_HA_ASSIST_SATELLITE requires HAS_HA_ASSIST, HAS_AUDIO_INPUT, and HAS_HA_MEDIA_PLAYER."
 #endif
 
 // Enable on-device wake-word detection (microWakeWord) that runs configurable actions.

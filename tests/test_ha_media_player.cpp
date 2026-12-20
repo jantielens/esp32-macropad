@@ -16,10 +16,8 @@ void (*test_http_on_read)() = nullptr;
 namespace {
 uint32_t now_ms = 0;
 uint32_t ota_epoch = 1;
-uint32_t origin_revision = 1;
 bool ota = false;
 bool assist = false;
-unsigned changes = 0;
 unsigned allocated_blocks = 0;
 AudioByteStream* consumer = nullptr;
 AudioPlaybackGuard consumer_guard = nullptr;
@@ -49,7 +47,7 @@ void service_consumer() {
 
 void replace_on_read() {
     test_http_on_read = nullptr;
-    EXPECT_TRUE(ha_media_player_play("/next.mp3", false));
+    EXPECT_TRUE(ha_media_player_play("http://ha:8123/next.mp3", false));
 }
 
 void stop_on_read() {
@@ -89,9 +87,9 @@ protected:
         audio_submissions = assist_preemptions = 0;
         native_announcement = submitted_announcement = false;
         ASSERT_TRUE(ha_media_player_init());
+        allocated_blocks = 0; // The player's permanent job slot is not a per-test allocation.
         ha_media_player_stop();
         service_consumer();
-        changes = 0;
     }
     void TearDown() override {
         ha_media_player_stop();
@@ -142,15 +140,6 @@ bool ha_assist_preempt_for_media(uint32_t generation) {
     }
     return true;
 }
-bool ha_assist_media_origin(char* host, size_t capacity, uint16_t& port, uint32_t& revision) {
-    if (capacity < 3) return false;
-    strcpy(host, "ha");
-    port = 8123;
-    revision = origin_revision;
-    return true;
-}
-bool ha_assist_media_origin_current(uint32_t revision) { return revision == origin_revision; }
-void ha_satellite_media_changed() { ++changes; }
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer, bool media, bool announcement) {
     if (!accept_audio) return false;
@@ -166,24 +155,33 @@ bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t, AudioPlaybackGua
     return true;
 }
 
+TEST_F(MediaPlayerTest, AcceptsAnyHttpHostAndRejectsOtherUrls) {
+    ASSERT_TRUE(ha_media_player_play("http://192.168.1.20:8123/api/esphome/ffmpeg_proxy/x/a.mp3", false));
+    EXPECT_STREQ(pending->host, "192.168.1.20");
+    EXPECT_EQ(pending->port, 8123);
+    EXPECT_STREQ(pending->path, "/api/esphome/ffmpeg_proxy/x/a.mp3");
+    ha_media_player_stop();
+    for (const char* bad : {"/relative.mp3", "https://ha:8123/a.mp3", "http://user@ha/a.mp3"})
+        EXPECT_FALSE(ha_media_player_play(bad, false)) << bad;
+}
+
 TEST_F(MediaPlayerTest, AnnouncementPreemptsAssistButOrdinaryMediaDoesNot) {
     assist = true;
-    EXPECT_FALSE(ha_media_player_play("/ordinary.mp3", false));
-    ASSERT_TRUE(ha_media_player_play("/announcement.mp3", true));
+    EXPECT_FALSE(ha_media_player_play("http://ha:8123/ordinary.mp3", false));
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/announcement.mp3", true));
     EXPECT_TRUE(ha_media_player_active());
     EXPECT_TRUE(assist);
-    run(pending);
+    run(*pending);
     EXPECT_FALSE(assist);
     EXPECT_EQ(assist_preemptions, 1u);
     EXPECT_TRUE(submitted_announcement);
     EXPECT_FALSE(ha_media_player_active());
-    EXPECT_EQ(changes, 2u);
 }
 
 TEST_F(MediaPlayerTest, NativeAnnouncementKeepsItsOwnPriority) {
     assist = native_announcement = true;
-    ASSERT_TRUE(ha_media_player_play("/announcement.mp3", true));
-    run(pending);
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/announcement.mp3", true));
+    run(*pending);
     EXPECT_TRUE(assist);
     EXPECT_EQ(assist_preemptions, 0u);
     EXPECT_EQ(audio_submissions, 0u);
@@ -191,18 +189,18 @@ TEST_F(MediaPlayerTest, NativeAnnouncementKeepsItsOwnPriority) {
 }
 
 TEST_F(MediaPlayerTest, CancellationBeforeSubmissionPreservesNewRequest) {
-    ASSERT_TRUE(ha_media_player_play("/stale.mp3", false));
-    const Job stale = pending;
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/stale.mp3", false));
+    const Job stale = *pending;
     allocation_hook = [] {
         ha_media_player_stop_generation(ha_media_player_generation());
-        EXPECT_TRUE(ha_media_player_play("/new.mp3", false));
+        EXPECT_TRUE(ha_media_player_play("http://ha:8123/new.mp3", false));
     };
     run(stale);
     EXPECT_EQ(audio_submissions, 0u);
     EXPECT_EQ(allocated_blocks, 0u);
     ASSERT_TRUE(ha_media_player_active());
     EXPECT_NE(ha_media_player_generation(), stale.generation);
-    run(pending);
+    run(*pending);
     EXPECT_EQ(audio_submissions, 1u);
     EXPECT_FALSE(ha_media_player_active());
 }
@@ -210,24 +208,23 @@ TEST_F(MediaPlayerTest, CancellationBeforeSubmissionPreservesNewRequest) {
 TEST_F(MediaPlayerTest, CompletesFiniteAndUnknownLengthStreams) {
     for (const int length : {3, -1}) {
         test_http_length = length;
-        ASSERT_TRUE(ha_media_player_play("/stream.mp3", false));
+        ASSERT_TRUE(ha_media_player_play("http://ha:8123/stream.mp3", false));
         EXPECT_TRUE(ha_media_player_active());
-        run(pending);
+        run(*pending);
         EXPECT_FALSE(ha_media_player_active());
         EXPECT_EQ(consumer, nullptr);
     }
-    EXPECT_EQ(changes, 4u);
 }
 
 TEST_F(MediaPlayerTest, ReplacementCancelsOldDownloadWithoutStoppingNewOwner) {
-    ASSERT_TRUE(ha_media_player_play("/first.mp3", false));
-    const Job first = pending;
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/first.mp3", false));
+    const Job first = *pending;
     test_http_on_read = replace_on_read;
     run(first);
     ASSERT_TRUE(ha_media_player_active());
     EXPECT_NE(ha_media_player_generation(), first.generation);
     service_consumer();
-    run(pending);
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
 }
 
@@ -235,56 +232,56 @@ TEST_F(MediaPlayerTest, RecoversFromStarvationAndStopsOnStallOrCancellation) {
     test_http_length = -1;
     test_http_paused = test_http_open = true;
     delay_hook = recover_stream;
-    ASSERT_TRUE(ha_media_player_play("/live.mp3", false));
-    run(pending);
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/live.mp3", false));
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
     EXPECT_EQ(consumer, nullptr);
 
     test_http_paused = test_http_open = true;
     const uint32_t started = now_ms;
-    ASSERT_TRUE(ha_media_player_play("/stalled.mp3", false));
-    run(pending);
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/stalled.mp3", false));
+    run(*pending);
     EXPECT_GE(now_ms - started, 15000u);
     EXPECT_FALSE(ha_media_player_active());
     service_consumer();
 
     test_http_paused = test_http_open = false;
     test_http_on_read = stop_on_read;
-    ASSERT_TRUE(ha_media_player_play("/cancel.mp3", false));
-    run(pending);
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/cancel.mp3", false));
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
     service_consumer();
 }
 
 TEST_F(MediaPlayerTest, FailuresStopPlaybackAndAnnouncementBlocksOrdinaryMedia) {
-    ASSERT_TRUE(ha_media_player_play("/announcement.mp3", true));
-    EXPECT_FALSE(ha_media_player_play("/ordinary.mp3", false));
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/announcement.mp3", true));
+    EXPECT_FALSE(ha_media_player_play("http://ha:8123/ordinary.mp3", false));
     accept_audio = false;
-    run(pending);
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
 
     accept_audio = true;
     test_http_status = 500;
-    ASSERT_TRUE(ha_media_player_play("/broken.mp3", false));
-    run(pending);
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/broken.mp3", false));
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
     service_consumer();
 
-    ASSERT_TRUE(ha_media_player_play("/stopped.mp3", false));
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/stopped.mp3", false));
     ha_media_player_stop();
     EXPECT_FALSE(ha_media_player_active());
 }
 
 TEST_F(MediaPlayerTest, ConnectionAndOtaFailuresReleaseTheOwner) {
-    ASSERT_TRUE(ha_media_player_play("/wifi.mp3", false));
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/wifi.mp3", false));
     test_http_on_read = disconnect_on_read;
-    run(pending);
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
     service_consumer();
     test_wifi_status = WL_CONNECTED;
-    ASSERT_TRUE(ha_media_player_play("/ota.mp3", false));
+    ASSERT_TRUE(ha_media_player_play("http://ha:8123/ota.mp3", false));
     test_http_on_read = ota_on_read;
-    run(pending);
+    run(*pending);
     EXPECT_FALSE(ha_media_player_active());
     service_consumer();
 }

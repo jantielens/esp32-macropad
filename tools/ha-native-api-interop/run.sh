@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Opt-in ESPHome native API interoperability check for the HA Assist satellite.
+# Opt-in ESPHome native API interoperability check for connection and Assist profiles.
 # Requires a C++ compiler, libsodium development files, and Python 3 with venv.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-WORK="${HA_SATELLITE_INTEROP_DIR:-$ROOT/build/ha-satellite-interop}"
+WORK="${HA_NATIVE_API_INTEROP_DIR:-$ROOT/build/ha-native-api-interop}"
 AIOESPHOMEAPI_VERSION=46.30.0 # Required by Home Assistant 2026.12.2.
 NOISE="$ROOT/libraries/MacropadNoise/src"
 
@@ -13,11 +13,11 @@ mkdir -p "$WORK"
 cat > "$WORK/harness_config.h" <<'EOF'
 #ifndef BOARD_CONFIG_H
 #define BOARD_CONFIG_H
-#define HAS_HA_ASSIST_SATELLITE 1
+#define HAS_HA_NATIVE_API 1
 #endif
 EOF
 
-sources=("$HERE/server.cpp" "$ROOT/src/app/ha_satellite_api.cpp" "$ROOT/src/app/ha_satellite_proto.cpp")
+sources=("$HERE/server.cpp" "$ROOT/src/app/ha_native_api.cpp" "$ROOT/src/app/ha_native_proto.cpp")
 objects=()
 for source in "$NOISE"/protocol/*.c "$NOISE"/backend/sodium/*.c; do
     object="$WORK/$(basename "$source" .c).o"

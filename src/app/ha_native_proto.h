@@ -2,14 +2,14 @@
 
 #include "board_config.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_NATIVE_API
 #include <stddef.h>
 #include <stdint.h>
 
-// Bounded encoder/decoder for the ESPHome native API messages this satellite
+// Bounded encoder/decoder for the ESPHome native API messages this firmware
 // implements. Message IDs and field numbers follow the MIT-licensed api.proto
 // of ESPHome 2026.12.1; this is an independent implementation of that subset.
-namespace ha_satellite_proto {
+namespace ha_native_proto {
 
 enum MessageType : uint16_t {
     HelloRequest = 1,
@@ -21,8 +21,20 @@ enum MessageType : uint16_t {
     DeviceInfoRequest = 9,
     DeviceInfoResponse = 10,
     ListEntitiesRequest = 11,
+    ListEntitiesSensorResponse = 16,
+    ListEntitiesSwitchResponse = 17,
     ListEntitiesDoneResponse = 19,
     SubscribeStatesRequest = 20,
+    SensorStateResponse = 25,
+    SwitchStateResponse = 26,
+    SwitchCommandRequest = 33,
+    SubscribeHomeassistantServicesRequest = 34,
+    HomeassistantActionRequest = 35,
+    ListEntitiesSelectResponse = 52,
+    SelectStateResponse = 53,
+    SelectCommandRequest = 54,
+    ListEntitiesButtonResponse = 61,
+    ButtonCommandRequest = 62,
     ListEntitiesMediaPlayerResponse = 63,
     MediaPlayerStateResponse = 64,
     MediaPlayerCommandRequest = 65,
@@ -71,6 +83,8 @@ constexpr uint32_t media_player_feature_stop = 1u << 12;
 constexpr uint32_t media_player_feature_browse_media = 1u << 17;
 constexpr uint32_t media_player_feature_announce = 1u << 20;
 constexpr uint32_t media_format_purpose_announcement = 1;
+constexpr uint32_t sensor_state_class_measurement = 1;
+constexpr uint32_t entity_category_diagnostic = 2;
 
 class Writer {
 public:
@@ -156,6 +170,15 @@ bool decode_voice_response(const uint8_t* data, size_t size, VoiceResponse& out)
 bool decode_announcement(const uint8_t* data, size_t size, Announcement& out);
 bool decode_media_player_command(const uint8_t* data, size_t size, MediaPlayerCommand& out);
 
+// Switch, select, and button commands share key = 1; field 2 is the switch state or select option.
+struct EntityCommand {
+    uint32_t key = 0;
+    bool state = false;
+    char option[32]{};
+};
+// Rejects a missing key and select options that do not fit.
+bool decode_entity_command(const uint8_t* data, size_t size, EntityCommand& out);
+
 // Calls visit(name, name_size, value, value_size) for each data pair.
 using EventDataVisitor = void (*)(void* context, const char* name, size_t name_size,
                                   const char* value, size_t value_size);
@@ -176,11 +199,69 @@ struct DeviceInfo {
 bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const char* server_info,
                            const char* name);
 bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
-                        bool allow_start_conversation = false);
-bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
-                              const char* object_id, const char* name);
+                        uint32_t voice_feature_flags);
+
+struct SensorInfo {
+    uint32_t key;
+    const char* object_id;
+    const char* name;
+    const char* unit;
+    const char* device_class;
+    uint32_t state_class;
+    uint32_t entity_category;
+    uint32_t accuracy_decimals;
+    bool disabled_by_default;
+};
+
+bool encode_sensor_info(uint8_t* out, size_t capacity, size_t& size, const SensorInfo& info);
+// A missing state reports the sensor as unknown in Home Assistant.
+bool encode_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, float value, bool missing);
+
+// Switch and button entities share these list fields.
+struct EntityInfo {
+    uint32_t key;
+    const char* object_id;
+    const char* name;
+    const char* icon;
+    const char* device_class;
+    uint32_t entity_category;
+};
+bool encode_switch_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
+bool encode_switch_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, bool state);
+bool encode_button_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
+bool encode_select_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info,
+                        const char* const* options, size_t option_count);
+// A null or missing option reports the select as unknown in Home Assistant.
+bool encode_select_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, const char* option);
+
+// Device entities. Keys are stable; changing one creates a new entity in Home Assistant.
+constexpr SensorInfo wifi_signal_sensor{
+    0x52535349, // "RSSI"
+    "wifi_signal", "Wi-Fi signal", "dBm", "signal_strength",
+    sensor_state_class_measurement, entity_category_diagnostic, 0, false};
+constexpr SensorInfo internal_heap_sensor{
+    0x48454150, // "HEAP"
+    "internal_heap_free", "Internal heap free", "B", "data_size",
+    sensor_state_class_measurement, entity_category_diagnostic, 0, true};
+constexpr EntityInfo screen_on_switch{0x5343524e, "screen_on", "Screen", "mdi:monitor", nullptr, 0}; // "SCRN"
+constexpr EntityInfo active_screen_select{0x50414745, "active_screen", "Active screen", "mdi:view-grid", nullptr,
+                                          0}; // "PAGE"
+constexpr EntityInfo restart_button{0x52535452, "restart", "Restart", nullptr, "restart",
+                                    entity_category_diagnostic}; // "RSTR"
+constexpr EntityInfo speaker_media_player{0x4d505331, "speaker", "Speaker", nullptr, nullptr, 0}; // "MPS1"
+bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
 bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,
                                float volume);
+// One action data entry. Parsed values go in data_template, which HA renders
+// to native numbers and booleans; other values stay plain strings in data.
+struct ActionField {
+    const char* key;
+    const char* value;
+    bool parsed;
+};
+// `action` is "domain.service".
+bool encode_action_request(uint8_t* out, size_t capacity, size_t& size, const char* action,
+                           const ActionField* fields, size_t count);
 bool encode_voice_start(uint8_t* out, size_t capacity, size_t& size, const char* conversation_id);
 bool encode_voice_stop(uint8_t* out, size_t capacity, size_t& size);
 bool encode_voice_audio(uint8_t* out, size_t capacity, size_t& size, const uint8_t* pcm, size_t pcm_size,
@@ -190,5 +271,5 @@ bool encode_announce_finished(uint8_t* out, size_t capacity, size_t& size, bool 
 // Decodes ESPHome's padded standard-base64 API key; rejects any other length or syntax.
 bool decode_key(const char* text, uint8_t (&key)[32]);
 
-} // namespace ha_satellite_proto
+} // namespace ha_native_proto
 #endif

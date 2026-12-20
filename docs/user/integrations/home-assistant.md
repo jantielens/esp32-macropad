@@ -1,19 +1,27 @@
 ---
 title: Set up Home Assistant
-description: Choose MQTT, direct HA, or BTHome Bluetooth integration, display live state, and configure actions.
+description: Connect through ESPHome, MQTT, direct HA, or BTHome, display live state, and configure actions.
 ---
 
 Home Assistant integration works in both directions: HA can monitor or control
 the device, and device actions can call HA services or broadcast Bluetooth
-button events. MQTT, direct HA access, and BTHome Bluetooth are separate
+button events. ESPHome, MQTT, direct HA access, and BTHome Bluetooth are separate
 connection paths. Configure only the ones your workflow uses.
 
 ## Choose a connection path
 
+On firmware that shows **ESPHome Connection**, HA's built-in ESPHome
+integration can read the device's Wi-Fi signal, and pad buttons send
+[service actions](#add-a-service-action) through it. On the JC4880P433 and its
+Darkroom Timer variant it can also control the screen, play media on the
+speaker, and restart the device. Pairing does not require a broker, HA URL, or
+access token.
+
 MQTT supports discovery, device controls, telemetry, and MQTT bindings.
 It needs a [broker](mqtt.md) and HA's MQTT integration, not an HA access token.
 
-Direct live bindings, service actions, and Sparkline history share HA URL/token settings.
+Direct live bindings, Sparkline history, and service actions on boards
+without the ESPHome connection share HA URL/token settings.
 They do not require MQTT. Either path can be used independently.
 Discovery does not enable service calls, and saving an HA token does not create
 an MQTT broker.
@@ -21,6 +29,82 @@ an MQTT broker.
 BTHome broadcasts button events over Bluetooth. It needs HA's Bluetooth and
 BTHome integrations, but no MQTT broker, HA URL/token, or BLE keyboard pairing.
 Sensor telemetry can keep using MQTT.
+
+## Pair through ESPHome
+
+1. Connect the device to Wi-Fi in **Always-On** mode. In the device portal,
+   open **Connectivity > Home Assistant > ESPHome Connection**.
+2. Select **Generate** or enter your own key (32 random bytes in standard
+   base64, for example from `openssl rand -base64 32`). Copy the key, select
+   **Save**, and restart the device. The portal cannot show the saved key.
+   Keep it private.
+3. In HA, go to **Settings > Devices & services** and add the discovered
+   ESPHome device. If it isn't listed, add **ESPHome** using the device's IP
+   address and port `6053`. Enter the same encryption key.
+4. Open the paired device and check **Wi-Fi signal** under Diagnostics. The
+   firmware sends the current reading when HA subscribes and checks for
+   changes once a minute.
+
+Reload the portal section to check the current connection status. If HA
+cannot connect, confirm the device is on Wi-Fi, HA can reach port `6053`,
+and both are using the same key. Use a trusted local network and don't expose
+the port to the internet.
+
+To let pad buttons run HA actions, open the device's ESPHome entry in HA,
+select **Configure**, and turn on **Allow the device to perform Home Assistant
+actions**. HA ignores action calls from the device until this is enabled.
+
+### ESPHome entities
+
+Every ESPHome-capable board reports **Wi-Fi signal** (Diagnostics), the
+signal strength in dBm. The JC4880P433 and its Darkroom Timer variant add
+these entities:
+
+| Entity | Type | Behavior |
+|---|---|---|
+| **Screen** | Switch | Turns the display on or puts it to sleep, like the screen saver. |
+| **Active screen** | Select | Shows a pad (`pad_0` to `pad_15`) or a system screen and wakes the display. |
+| **Speaker** | Media player | Plays MP3 media from HA. See [Play media on the speaker](#play-media-on-the-speaker). |
+| **Restart** | Button (Diagnostics) | Restarts the device. |
+| **Internal heap free** | Sensor (Diagnostics) | Free internal RAM in bytes. Disabled by default; enable it in HA when troubleshooting. |
+
+HA shows the state the device reports. Touch, the screen saver, and other
+controls update **Screen** and **Active screen** too. While the device shows
+a screen outside the list, such as Wi-Fi setup, **Active screen** is unknown.
+Diagnostic sensors are checked once a minute.
+
+### Play media on the speaker
+
+The **Speaker** media player is available on the JC4880P433, its Darkroom
+Timer variant, and boards with satellite mode. It needs no microphone or
+voice assistant. Use `media_player.play_media` for a supported local file or
+live radio source, or use `tts.speak` with the speaker as the media player.
+Home Assistant must convert the source to MP3 through its ESPHome FFmpeg
+proxy.
+
+Play, replace, stop, and set volume are supported. Pause, seek, queue, and
+mute controls are not available. The volume control changes the device master
+volume immediately; it does not save that value as the default. Playback does
+not show title or artist metadata, wake the screen, or switch pads.
+
+The speaker appears in Home Assistant's Media browser. The browser
+shows Home Assistant audio sources, not a media library stored on the device.
+
+The latest ordinary play request between Home Assistant media and local Music
+stops the other. Neither resumes automatically. Alarms, Assist, satellite
+announcements, and local alerts take priority over ordinary Home Assistant
+media. A media-player announcement, such as `tts.speak`, pauses local Music and
+interrupts an active Assist conversation and ordinary playback or alerts, but
+not an alarm or a satellite announcement.
+The announcement waits for an interrupted Assist session to release its
+microphone; if that does not happen, playback fails. Stop all audio also cancels
+pending and active Home Assistant media. Wake-word detection pauses while Home
+Assistant media plays and resumes when playback ends; you can still start
+Assist by touch to interrupt it.
+
+The device downloads the plain `http://` URL that Home Assistant sends over
+the encrypted connection; no HA URL or token is needed. HTTPS, embedded
+credentials, unsafe paths, redirects, and non-MP3 responses are not supported.
 
 ## Send a BTHome button event
 
@@ -202,7 +286,7 @@ mode is a prototype; check your board's firmware support in the
 1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
    Satellite mode uses only the URL, to download audio; it does not need the
    token. Downloads must come from that local HTTP address and port.
-2. Open **Connectivity > Home Assistant** and find **Voice Assistant Transport**.
+2. Open **Connectivity > Home Assistant** and find **ESPHome Connection**.
    Select **Generate**, or paste your own key. A key is 32 random bytes in
    base64, such as the output of `openssl rand -base64 32`. Copy it before you
    save, because the portal cannot show a saved key again.
@@ -252,38 +336,6 @@ Both audio URLs must be relative paths or HTTP URLs on the configured HA host
 and port. HTTPS, other origins, embedded credentials, and non-MP3 audio are
 not supported. Check the HA URL, TTS provider, satellite connection, and master
 volume if an announcement fails or is silent.
-
-### Play media on the Assist speaker
-
-The existing Assist speaker is also a Home Assistant media player. Use
-`media_player.play_media` for a supported local file or live radio source, or
-use `tts.speak` with the Assist speaker as the media player. Home Assistant
-must convert the source to MP3 through its ESPHome FFmpeg proxy.
-
-Play, replace, stop, and set volume are supported. Pause, seek, queue, and
-mute controls are not available. The volume control changes the device master
-volume immediately; it does not save that value as the default. Playback does
-not show title or artist metadata, wake the screen, or switch pads.
-
-The Assist speaker appears in Home Assistant's Media browser. The browser
-shows Home Assistant audio sources, not a media library stored on the device.
-
-The latest ordinary play request between Home Assistant media and local Music
-stops the other. Neither resumes automatically. Alarms, Assist, satellite
-announcements, and local alerts take priority over ordinary Home Assistant
-media. A media-player announcement, such as `tts.speak`, pauses local Music and
-interrupts an active Assist conversation and ordinary playback or alerts, but
-not an alarm or a satellite announcement.
-The announcement waits for an interrupted Assist session to release its
-microphone; if that does not happen, playback fails. Stop all audio also cancels
-pending and active Home Assistant media. Wake-word detection pauses while Home
-Assistant media plays and resumes when playback ends; you can still start
-Assist by touch to interrupt it.
-
-Downloads are restricted to the configured Home Assistant HTTP host and port.
-HTTPS, embedded credentials, unsafe paths, and redirects are not supported.
-Music Assistant's Home Assistant player provider can bypass the Home Assistant
-proxy and send a different origin, so Music Assistant playback is not supported.
 
 ### Customize an Assist control
 
@@ -578,6 +630,14 @@ digits, and underscores, not `light.turn_on`.
 These fields are literal: entity, service, and JSON do not resolve bindings.
 Do not insert `[mqtt:...]` and expect a live value.
 Save the host/pad, test a harmless call, and inspect the HA result/log.
+
+On boards with the ESPHome connection, the device sends the call through it
+and needs no HA URL or token. HA must be connected and allow device actions
+(see [Pair through ESPHome](#pair-through-esphome)); otherwise the action
+fails. Service Data values must be strings, numbers, or booleans; nested
+objects, arrays, and `null` are rejected when saved. A successful button means
+the call reached HA, not that the service ran. Check the HA log for service
+errors. Other boards call HA's REST API with the HA URL and token.
 
 Requests can be queued; a displayed button response is not a remote completion
 receipt. MCP can track eligible calls with

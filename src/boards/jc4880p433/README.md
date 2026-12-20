@@ -42,6 +42,10 @@ speaker/MP3 playback, and an OV02C10 camera when fitted.
 Keyboard output starts Off; select the supported transport in the portal and
 reboot. Hardware camera availability depends on the attached module.
 
+Pair with Home Assistant through its built-in ESPHome integration to control
+the screen, play media on the speaker, run HA actions from pad buttons,
+restart the device, and read diagnostics. Follow the [ESPHome pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome).
+
 BOOT can also host runtime tap/hold actions. It is a boot-strapping input:
 holding it during reset enters download mode, not an ordinary button action.
 

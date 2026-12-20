@@ -478,9 +478,9 @@ Run the focused mock API and catalog snapshot tests:
 python3 tests/test_portal_dev_server.py
 ```
 
-## tools/ha-satellite-interop/run.sh
+## tools/ha-native-api-interop/run.sh
 
-**Purpose:** Check the HA Assist satellite's ESPHome native API against the
+**Purpose:** Check the sensor-only and Assist profiles of the ESPHome native API against the
 `aioesphomeapi` client used by Home Assistant, without a device. It builds a
 host server from the firmware's protocol and connection sources, then drives it
 with a pinned client over encrypted and rejected plaintext connections.
@@ -488,8 +488,8 @@ with a pinned client over encrypted and rejected plaintext connections.
 **Usage:**
 
 ```bash
-tools/ha-satellite-interop/run.sh
-HA_SATELLITE_INTEROP_DIR=/tmp/ha-satellite-interop tools/ha-satellite-interop/run.sh
+tools/ha-native-api-interop/run.sh
+HA_NATIVE_API_INTEROP_DIR=/tmp/ha-native-api-interop tools/ha-native-api-interop/run.sh
 ```
 
 **Notes:**
@@ -497,7 +497,7 @@ HA_SATELLITE_INTEROP_DIR=/tmp/ha-satellite-interop tools/ha-satellite-interop/ru
 * Requires a C/C++ compiler, libsodium development files (for example,
   `libsodium-dev`), and Python 3 with `venv`. The first run downloads the pinned
   client into a virtual environment under the work directory.
-* The default work directory is `build/ha-satellite-interop`.
+* The default work directory is `build/ha-native-api-interop`.
 * The check is opt-in and not part of `ctest` or CI. It does not exercise the
   firmware task, Wi-Fi, audio, or Home Assistant itself.
 

@@ -41,9 +41,12 @@
 #include "web_mcp.h"
 #include "ha_live.h"
 #include "ha_assist.h"
+#if HAS_HA_NATIVE_API
+#include "ha_native.h"
+#include "ha_native_proto.h"
+#endif
 #if HAS_HA_ASSIST_SATELLITE
 #include "ha_satellite.h"
-#include "ha_satellite_proto.h"
 #endif
 #if HAS_EXTERNAL_DATA
 #include "external_data.h"
@@ -278,12 +281,15 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["ha_url"] = current_config->ha_url;
 				(*doc)["ha_token"] = "";
 				(*doc)["ha_token_set"] = (strlen(current_config->ha_token) > 0);
+#if HAS_HA_NATIVE_API
+				(*doc)["ha_api_key"] = "";
+				(*doc)["ha_api_key_set"] = current_config->ha_api_key_set;
+				(*doc)["ha_api_status"] = ha_native_status_text();
+#endif
 #if HAS_HA_ASSIST_SATELLITE
 				(*doc)["ha_assist_transport"] =
 						current_config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct";
 				(*doc)["ha_assist_transport_active"] = ha_satellite_selected() ? "satellite" : "direct";
-				(*doc)["ha_satellite_key"] = "";
-				(*doc)["ha_satellite_key_set"] = current_config->ha_satellite_key_set;
 				(*doc)["ha_satellite_allow_start_conversation"] = current_config->ha_satellite_allow_start_conversation;
 				(*doc)["ha_satellite_allow_start_conversation_active"] = ha_satellite_allows_start_conversation();
 				if (ha_satellite_selected()) {
@@ -530,40 +536,51 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		}
 #endif
 
+#if HAS_HA_NATIVE_API
+		uint8_t api_key[CONFIG_HA_API_KEY_LEN];
+		memcpy(api_key, current_config->ha_api_key, sizeof(api_key));
+		bool api_key_set = current_config->ha_api_key_set;
 #if HAS_HA_ASSIST_SATELLITE
 		uint8_t satellite_transport = current_config->ha_assist_transport;
-		uint8_t satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
-		memcpy(satellite_key, current_config->ha_satellite_key, sizeof(satellite_key));
-		bool satellite_key_set = current_config->ha_satellite_key_set;
 		bool satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
+#endif
 		{
-				const char* satellite_error = nullptr;
-				if (doc.containsKey("ha_satellite_allow_start_conversation")) {
+				const char* ha_error = nullptr;
+				const bool clear_key = doc["ha_api_key_clear"] | false;
+				const char* key_text = doc["ha_api_key"] | "";
+				if (doc.containsKey("ha_api_key_clear") && !doc["ha_api_key_clear"].is<bool>()) {
+						ha_error = "ha_api_key_clear must be a boolean";
+				} else if (doc.containsKey("ha_api_key") && !doc["ha_api_key"].is<const char*>()) {
+						ha_error = "ha_api_key must be a string";
+				} else if (clear_key && *key_text) {
+						ha_error = "Enter a new encryption key or remove the saved key, not both";
+				} else if (clear_key) {
+						memset(api_key, 0, sizeof(api_key));
+						api_key_set = false;
+				} else if (*key_text) {
+						if (ha_native_proto::decode_key(key_text, api_key)) api_key_set = true;
+						else ha_error = "ha_api_key must be a base64 encoded 32-byte key";
+				}
+#if HAS_HA_ASSIST_SATELLITE
+				if (!ha_error && doc.containsKey("ha_satellite_allow_start_conversation")) {
 						if (!doc["ha_satellite_allow_start_conversation"].is<bool>())
-								satellite_error = "ha_satellite_allow_start_conversation must be a boolean";
+								ha_error = "ha_satellite_allow_start_conversation must be a boolean";
 						else satellite_allow_start = doc["ha_satellite_allow_start_conversation"].as<bool>();
 				}
-				if (doc.containsKey("ha_assist_transport")) {
+				if (!ha_error && doc.containsKey("ha_assist_transport")) {
 						const char* mode = doc["ha_assist_transport"] | "";
 						if (!strcmp(mode, "direct")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
 						else if (!strcmp(mode, "satellite")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_SATELLITE;
-						else satellite_error = "ha_assist_transport must be direct or satellite";
+						else ha_error = "ha_assist_transport must be direct or satellite";
 				}
-				if (!satellite_error && (doc["ha_satellite_key_clear"] | false)) {
-						memset(satellite_key, 0, sizeof(satellite_key));
-						satellite_key_set = false;
-				}
-				const char* key_text = doc["ha_satellite_key"] | "";
-				if (!satellite_error && *key_text) {
-						if (ha_satellite_proto::decode_key(key_text, satellite_key)) satellite_key_set = true;
-						else satellite_error = "ha_satellite_key must be a base64 encoded 32-byte key";
-				}
-				if (!satellite_error && satellite_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE && !satellite_key_set)
-						satellite_error = "Satellite mode needs an encryption key";
-				if (satellite_error) {
+				if (!ha_error && satellite_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE && !api_key_set &&
+						(doc.containsKey("ha_assist_transport") || clear_key))
+						ha_error = "Satellite mode needs an encryption key";
+#endif
+				if (ha_error) {
 						StaticJsonDocument<160> response;
 						response["success"] = false;
-						response["message"] = satellite_error;
+						response["message"] = ha_error;
 						String response_body;
 						serializeJson(response, response_body);
 						request->send(400, "application/json", response_body);
@@ -1327,14 +1344,16 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 #endif
 #if HAS_HA_ASSIST_SATELLITE
 		const uint8_t previous_satellite_transport = current_config->ha_assist_transport;
-		uint8_t previous_satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];
-		memcpy(previous_satellite_key, current_config->ha_satellite_key, sizeof(previous_satellite_key));
-		const bool previous_satellite_key_set = current_config->ha_satellite_key_set;
 		const bool previous_satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
 		current_config->ha_assist_transport = satellite_transport;
-		memcpy(current_config->ha_satellite_key, satellite_key, sizeof(satellite_key));
-		current_config->ha_satellite_key_set = satellite_key_set;
 		current_config->ha_satellite_allow_start_conversation = satellite_allow_start;
+#endif
+#if HAS_HA_NATIVE_API
+		uint8_t previous_api_key[CONFIG_HA_API_KEY_LEN];
+		memcpy(previous_api_key, current_config->ha_api_key, sizeof(previous_api_key));
+		const bool previous_api_key_set = current_config->ha_api_key_set;
+		memcpy(current_config->ha_api_key, api_key, sizeof(api_key));
+		current_config->ha_api_key_set = api_key_set;
 #endif
 #if HAS_EXTERNAL_DATA
 		if (config_manager_save(current_config, external_candidate.get())) {
@@ -1396,9 +1415,11 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				LOGE("Portal", "Config save failed");
 #if HAS_HA_ASSIST_SATELLITE
 				current_config->ha_assist_transport = previous_satellite_transport;
-				memcpy(current_config->ha_satellite_key, previous_satellite_key, sizeof(previous_satellite_key));
-				current_config->ha_satellite_key_set = previous_satellite_key_set;
 				current_config->ha_satellite_allow_start_conversation = previous_satellite_allow_start;
+#endif
+#if HAS_HA_NATIVE_API
+				memcpy(current_config->ha_api_key, previous_api_key, sizeof(previous_api_key));
+				current_config->ha_api_key_set = previous_api_key_set;
 #endif
 #if HAS_AUDIO_INPUT
 				current_config->microphone_gain_db = previous_mic_gain;

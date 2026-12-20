@@ -1,12 +1,12 @@
-#include "ha_satellite_api.h"
+#include "ha_native_api.h"
 
-#if HAS_HA_ASSIST_SATELLITE
-#include "ha_satellite_proto.h"
+#if HAS_HA_NATIVE_API
+#include "ha_native_proto.h"
 #include "MacropadNoise.h"
 #include <string.h>
 
-namespace ha_satellite_api {
-namespace proto = ha_satellite_proto;
+namespace ha_native_api {
+namespace proto = ha_native_proto;
 
 namespace {
 constexpr size_t inner_header_size = 4;
@@ -33,6 +33,8 @@ bool Connection::begin(const uint8_t* psk, const Identity& identity, Handler& ha
     tx_capacity_ = tx_capacity;
     rx_size_ = 0;
     hello_ = false;
+    states_subscribed_ = false;
+    actions_subscribed_ = false;
     close_ = Close::None;
     state_ = State::Hello;
     return true;
@@ -49,8 +51,14 @@ void Connection::end() {
     for (size_t i = 0; i < psk_size; ++i) key[i] = 0;
     if (rx_) memset(rx_, 0, rx_capacity_);
     if (tx_) memset(tx_, 0, tx_capacity_);
+    rx_ = nullptr;
+    tx_ = nullptr;
+    rx_capacity_ = 0;
+    tx_capacity_ = 0;
     rx_size_ = 0;
     hello_ = false;
+    states_subscribed_ = false;
+    actions_subscribed_ = false;
     if (state_ != State::Idle) state_ = State::Closed;
 }
 
@@ -93,13 +101,6 @@ bool Connection::send(uint16_t type, const uint8_t* payload, size_t size) {
     tx_[1] = static_cast<uint8_t>(buffer.size >> 8);
     tx_[2] = static_cast<uint8_t>(buffer.size);
     return transport_->write(tx_, frame_header_size + buffer.size) || fail(Close::Write);
-}
-
-bool Connection::send_media_player_state() {
-    size_t size = 0;
-    return proto::encode_media_player_state(payload_buffer(), payload_capacity(), size, media_player_key,
-                                            handler_->media_player_state(), handler_->media_player_volume()) &&
-        send(proto::MediaPlayerStateResponse, payload_buffer(), size);
 }
 
 bool Connection::receive(const uint8_t* data, size_t size) {
@@ -244,51 +245,21 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
             const Identity& id = *c.identity_;
             const proto::DeviceInfo info{id.name, id.friendly_name, id.mac_pretty, id.version,
                                          id.compilation_time, id.model, id.manufacturer};
-            return proto::encode_device_info(out, capacity, n, info, c.handler_->allow_start_conversation());
+            return proto::encode_device_info(out, capacity, n, info, c.handler_->voice_feature_flags());
         });
     case proto::ListEntitiesRequest:
-        return reply(proto::ListEntitiesMediaPlayerResponse,
-                     [](Connection&, uint8_t* out, size_t capacity, size_t& n) {
-                         return proto::encode_media_player_info(out, capacity, n, media_player_key,
-                                                                "assist_speaker", "Assist speaker");
-                     }) &&
+        return (handler_->list_entities(*this) || fail(Close::Protocol)) &&
             send(proto::ListEntitiesDoneResponse, nullptr, 0);
     case proto::SubscribeStatesRequest:
-        return send_media_player_state();
-    case proto::SubscribeVoiceAssistantRequest: {
-        proto::VoiceSubscription subscription;
-        if (!proto::decode_voice_subscription(payload, size, subscription)) return fail(Close::Protocol);
-        handler_->on_voice_subscription(subscription.subscribe,
-                                        (subscription.flags & proto::subscribe_flag_api_audio) != 0);
+        states_subscribed_ = true;
+        return handler_->send_states(*this) || fail(Close::Protocol);
+    case proto::SubscribeHomeassistantServicesRequest:
+        actions_subscribed_ = true;
         return true;
-    }
-    case proto::VoiceAssistantResponse: {
-        proto::VoiceResponse response;
-        if (!proto::decode_voice_response(payload, size, response)) return fail(Close::Protocol);
-        handler_->on_voice_response(response.error);
-        return true;
-    }
-    case proto::VoiceAssistantEventResponse:
-        handler_->on_voice_event(payload, size);
-        return true;
-    case proto::VoiceAssistantAnnounceRequest:
-        handler_->on_announcement(payload, size);
-        return true;
-    case proto::MediaPlayerCommandRequest:
-        handler_->on_media_command(payload, size);
-        return true;
-    case proto::VoiceAssistantConfigurationRequest: {
-        proto::Reader reader(payload, size);
-        proto::Field field;
-        while (reader.next(field)) {}
-        if (reader.error()) return fail(Close::Protocol);
-        return send(proto::VoiceAssistantConfigurationResponse, nullptr, 0);
-    }
     default:
-        // Requests for unadvertised features (logs and HA states/actions) are ignored.
-        return true;
+        return handler_->on_message(*this, type, payload, size) || fail(Close::Protocol);
     }
 }
 
-} // namespace ha_satellite_api
+} // namespace ha_native_api
 #endif

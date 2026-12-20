@@ -205,15 +205,18 @@ The microphone is not reserved for a plain announcement; a start-conversation
 request reserves it after playback and uses the existing capture pipeline.
 Cancellation, OTA, connection loss, and a busy microphone terminate the request.
 
-The Assist speaker also accepts ESPHome media-player requests. A separate
+`HAS_HA_MEDIA_PLAYER` exposes an ESPHome media player that is independent of
+Assist and the microphone; `AUDIO_MP3_STREAMING` enables the shared network
+MP3 path for Assist replies, the media player, or both. A separate
 PSRAM-stack worker owns each download independently of an Assist run, feeding
 the same audio worker through a 64 KB PSRAM ring. It supports fixed-length,
 chunked, and connection-delimited MP3 responses, checks cancellation during
 network reads and ring backpressure, and stops on a 15-second network stall.
-Downloads are limited to the configured HTTP origin without redirects. A
+It downloads any plain `http://` URL sent by the authenticated HA connection,
+without redirects, credentials, or unsafe paths. A
 generation guard invalidates replaced downloads and decoder commands; local
-wake-word detection remains paused while a media request is active. A
-media-player announcement cancels an active Assist conversation on the media
+wake-word detection remains paused while a media request is active. On
+satellite builds, a media-player announcement cancels an active Assist conversation on the media
 worker, not the native API task, and waits for the Assist worker to finish
 releasing the microphone before playback. A failed release or a five-second
 timeout rejects the announcement. Native satellite announcements run on the

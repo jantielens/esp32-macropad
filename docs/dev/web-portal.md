@@ -2879,14 +2879,16 @@ timezone and alarm session.
   Assistant credentials. The e-paper service endpoint follows the same
   write-only pattern with `epaper_service_token_set`.
 - `ha_url` is the Home Assistant base URL used by the **Home Assistant Service** button action. `ha_token` (the long-lived access token) is never returned by `GET /api/config`.
+- With `HAS_HA_NATIVE_API`, `GET /api/config` returns `ha_api_status` for this
+  boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
+  `get_config` reports only `ha_api_key_set` for the connection.
 - With `HAS_HA_ASSIST_SATELLITE`, `GET /api/config` also returns
   `ha_assist_transport` (`direct` or `satellite`, saved),
-  `ha_assist_transport_active` (this boot's transport), `ha_satellite_key_set`,
+  `ha_assist_transport_active` (this boot's transport),
   saved `ha_satellite_allow_start_conversation` and boot-latched
-  `ha_satellite_allow_start_conversation_active` booleans, and an always-empty
-  `ha_satellite_key`. `ha_satellite_status` is present only
-  while Satellite is active and holds a user-facing connection message. MCP
-  `get_config` exposes only the saved transport and `ha_satellite_key_set`.
+  `ha_satellite_allow_start_conversation_active` booleans.
+  `ha_satellite_status` is present only while Satellite is active. MCP
+  `get_config` also reports the saved transport.
 - `ble_burst_count` and `ble_adv_interval_ms` are present only when `HAS_BLE`
   is enabled. These timings remain sensor-only, stored in NVS and also
   exposed by MCP `get_config`.
@@ -3307,14 +3309,15 @@ Save new configuration. Device reboots after successful save.
   not override radio power. Sensor timing and HID transport are unchanged.
 - Write-only credentials use the same preservation rule: an empty string keeps
   the existing value, while a non-empty value replaces it. `POST /api/config`
-  cannot clear a stored credential.
+  cannot clear a stored credential unless the API documents a clear field.
 - `ha_url` is always updated when present. Other Voice Assistant fields update
   only when present.
-- With `HAS_HA_ASSIST_SATELLITE`, `POST /api/config` accepts
-  `ha_assist_transport` (`direct` or `satellite`), `ha_satellite_key` (exactly
-  32 bytes as padded standard base64; empty keeps the saved key), and
-  `ha_satellite_key_clear: true`, which removes the saved key before any new
-  key in the same request applies, and the boolean
+- With `HAS_HA_NATIVE_API`, `POST /api/config` accepts `ha_api_key` (32 bytes
+  as padded standard base64; empty keeps the saved key) or
+  `ha_api_key_clear: true` to remove it. A replacement and removal in one
+  request return HTTP 400. Saved changes take effect after restart.
+- With `HAS_HA_ASSIST_SATELLITE`, `POST /api/config` also accepts
+  `ha_assist_transport` (`direct` or `satellite`) and the boolean
   `ha_satellite_allow_start_conversation` (default `true`). Invalid values, or a
   result of Satellite without a key, return HTTP 400 without changing settings.
   Transport, key, and permission changes take effect after restart; the portal

@@ -887,7 +887,8 @@ target_compile_options(test_ha_live PRIVATE
     -Wno-deprecated-declarations)
 
 add_host_gtest(test_ha_assist_pipeline
-    test_ha_assist_pipeline.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp)
+    test_ha_assist_pipeline.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
 target_include_directories(test_ha_assist_pipeline PRIVATE ${HOST_ARDUINOJSON_DIR})
 target_compile_definitions(test_ha_assist_pipeline PRIVATE HAS_HA_ASSIST=1)
 target_compile_options(test_ha_assist_pipeline PRIVATE
@@ -895,20 +896,19 @@ target_compile_options(test_ha_assist_pipeline PRIVATE
 
 add_host_gtest(test_ha_satellite
     test_ha_satellite.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/ha_satellite_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
 target_include_directories(test_ha_satellite PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_ASSIST=1 HAS_HA_ASSIST_SATELLITE=1)
+target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_ASSIST=1 HAS_HA_ASSIST_SATELLITE=1 HAS_HA_NATIVE_API=1)
 target_compile_options(test_ha_satellite PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
 
 add_host_gtest(test_ha_media_player test_ha_media_player.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp
     ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp)
 target_include_directories(test_ha_media_player BEFORE PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/ha_media_player_overrides ${HOST_ARDUINOJSON_DIR})
 target_compile_definitions(test_ha_media_player PRIVATE HAS_AUDIO=1 HAS_HA_ASSIST=1 HAS_SOUND_PLAYER=1
-    HAS_HA_ASSIST_SATELLITE=1 TEST_HEAP_CAPS_ALLOCATOR=1)
+    HAS_HA_ASSIST_SATELLITE=1 HAS_HA_MEDIA_PLAYER=1 HAS_HA_NATIVE_API=1 TEST_HEAP_CAPS_ALLOCATOR=1)
 target_compile_options(test_ha_media_player PRIVATE
     -Wno-narrowing # Host unsigned long is wider than Arduino millis().
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -1549,11 +1549,12 @@ add_host_legacy_test(test_sound_player_loop
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES m)
 
-foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_assist mp3_satellite)
+foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_assist mp3_satellite mp3_media_player)
     set(profile_audio 1)
     set(profile_mp3 0)
     set(profile_assist 0)
     set(profile_satellite 0)
+    set(profile_media 0)
     if(audio_profile STREQUAL "disabled")
         set(profile_audio 0)
     elseif(audio_profile STREQUAL "mp3" OR audio_profile STREQUAL "mp3_satellite")
@@ -1561,16 +1562,21 @@ foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_assist mp3_satellite)
         set(profile_assist 1)
         if(audio_profile STREQUAL "mp3_satellite")
             set(profile_satellite 1)
+            set(profile_media 1)
         endif()
     elseif(audio_profile STREQUAL "mp3_no_assist")
         set(profile_mp3 1)
+    elseif(audio_profile STREQUAL "mp3_media_player")
+        # Speaker-only playback: streaming without Assist or a microphone.
+        set(profile_mp3 1)
+        set(profile_media 1)
     endif()
     add_host_legacy_test(test_audio_worker_${audio_profile}
         SOURCES test_audio_worker.cpp ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
             ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/audio_worker_overrides ${HOST_ARDUINOJSON_DIR}
-        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_ASSIST=${profile_assist} HAS_HA_ASSIST_SATELLITE=${profile_satellite} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
-            $<$<BOOL:${profile_assist}>:TEST_HEAP_CAPS_ALLOCATOR>
+        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_ASSIST=${profile_assist} HAS_HA_ASSIST_SATELLITE=${profile_satellite} HAS_HA_MEDIA_PLAYER=${profile_media} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
+            $<$<OR:$<BOOL:${profile_assist}>,$<BOOL:${profile_media}>>:TEST_HEAP_CAPS_ALLOCATOR>
         PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/Arduino.h
         LIBRARIES m)
 endforeach()

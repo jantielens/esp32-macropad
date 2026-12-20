@@ -2,7 +2,7 @@
 
 #include "board_config.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_NATIVE_API
 #include <stddef.h>
 #include <stdint.h>
 
@@ -12,7 +12,7 @@ struct NoiseCipherState_s;
 // One encrypted ESPHome native API connection (Noise_NNpsk0_25519_ChaChaPoly_SHA256).
 // Portable: the caller supplies buffers, the byte transport, and serialization.
 // receive() and send() must not run concurrently.
-namespace ha_satellite_api {
+namespace ha_native_api {
 
 constexpr size_t psk_size = 32;
 constexpr size_t frame_header_size = 3;
@@ -20,7 +20,6 @@ constexpr size_t mac_size = 16;
 constexpr size_t max_frame_size = 32 * 1024;
 constexpr size_t receive_buffer_size = frame_header_size + max_frame_size;
 constexpr size_t max_hello_size = 64;
-constexpr uint32_t media_player_key = 0x4d505331; // Stable entity key ("MPS1").
 
 struct Identity {
     const char* name;          // Stable hostname-style name, at most 31 bytes.
@@ -41,17 +40,19 @@ public:
     virtual bool write(const uint8_t* data, size_t size) = 0;
 };
 
+class Connection;
+
+// Supplies entities and optional features. Return false to close the connection.
 class Handler {
 public:
     virtual ~Handler() = default;
-    virtual void on_voice_subscription(bool subscribed, bool api_audio) = 0;
-    virtual void on_voice_response(bool error) = 0;
-    virtual void on_voice_event(const uint8_t* payload, size_t size) = 0;
-    virtual void on_announcement(const uint8_t* payload, size_t size) = 0;
-    virtual void on_media_command(const uint8_t* payload, size_t size) = 0;
-    virtual bool allow_start_conversation() const = 0;
-    virtual uint32_t media_player_state() = 0;
-    virtual float media_player_volume() = 0;
+    virtual uint32_t voice_feature_flags() = 0;
+    // Sends one ListEntities*Response per entity; the connection sends the done message.
+    virtual bool list_entities(Connection& connection) = 0;
+    // Sends every entity's current state after Home Assistant subscribes.
+    virtual bool send_states(Connection& connection) = 0;
+    // Receives authenticated messages other than the core connection messages.
+    virtual bool on_message(Connection& connection, uint16_t type, const uint8_t* payload, size_t size) = 0;
 };
 
 enum class Close : uint8_t {
@@ -69,8 +70,15 @@ public:
     bool receive(const uint8_t* data, size_t size);
     // Sends one encrypted message once the client has completed hello.
     bool send(uint16_t type, const uint8_t* payload, size_t size);
-    bool send_media_player_state();
+    // Encodes into payload_buffer() and sends; returns false if encoding or sending fails.
+    template <typename Encode>
+    bool send_encoded(uint16_t type, Encode encode) {
+        size_t size = 0;
+        return encode(payload_buffer(), payload_capacity(), size) && send(type, payload_buffer(), size);
+    }
     bool ready() const { return state_ == State::Ready && hello_; }
+    bool states_subscribed() const { return states_subscribed_; }
+    bool actions_subscribed() const { return actions_subscribed_; }
     Close close_reason() const { return close_; }
     // Space available for one send() payload.
     size_t payload_capacity() const;
@@ -90,6 +98,8 @@ private:
     State state_ = State::Idle;
     Close close_ = Close::None;
     bool hello_ = false;
+    bool states_subscribed_ = false;
+    bool actions_subscribed_ = false;
     uint8_t psk_[psk_size]{};
     const Identity* identity_ = nullptr;
     Handler* handler_ = nullptr;
@@ -104,5 +114,5 @@ private:
     NoiseCipherState_s* receive_cipher_ = nullptr;
 };
 
-} // namespace ha_satellite_api
+} // namespace ha_native_api
 #endif

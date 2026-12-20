@@ -3,7 +3,7 @@
 #if HAS_HA_ASSIST
 #include "utf8_fit.h"
 #if HAS_HA_ASSIST_SATELLITE
-#include "ha_satellite_proto.h"
+#include "ha_native_proto.h"
 #endif
 #include <string.h>
 #include <strings.h>
@@ -184,7 +184,7 @@ void SatelliteRun::accept(bool refused) {
 }
 
 void SatelliteRun::apply(const SatelliteEvent& event, uint32_t now) {
-    namespace proto = ha_satellite_proto;
+    namespace proto = ha_native_proto;
     if (!accepted || error || speech_warning) return;
     if (event.type == proto::EventError) {
         char code[48]{};
@@ -301,40 +301,6 @@ const char* satellite_media_path(const char* url, const char* host, uint16_t por
     }
     return url_port == port ? tts_path(path) : nullptr;
 }
-
-const char* satellite_player_path(const char* url, const char* host, uint16_t port) {
-    const char* path = satellite_media_path(url, host, port);
-    if (!path) return nullptr;
-    const char* segment = path + 1;
-    bool query = false;
-    for (const char* p = path + 1;; ++p) {
-        const char c = *p;
-        if (!query && (c == '/' || c == '?' || c == '\0')) {
-            const size_t length = p - segment;
-            if ((length == 1 && segment[0] == '.') ||
-                (length == 2 && segment[0] == '.' && segment[1] == '.')) return nullptr;
-            if (c == '/') segment = p + 1;
-            if (c == '?') query = true;
-        }
-        if (!c) break;
-        if (c == '%') {
-            auto hex = [](char value) -> int {
-                if (value >= '0' && value <= '9') return value - '0';
-                if (value >= 'a' && value <= 'f') return value - 'a' + 10;
-                if (value >= 'A' && value <= 'F') return value - 'A' + 10;
-                return -1;
-            };
-            if (!p[1] || !p[2]) return nullptr;
-            const int high = hex(p[1]), low = hex(p[2]);
-            if (high < 0 || low < 0) return nullptr;
-            const int decoded = high * 16 + low;
-            if (decoded <= 0x20 || decoded == 0x7f ||
-                (!query && (decoded == '.' || decoded == '/' || decoded == '\\'))) return nullptr;
-            p += 2;
-        }
-    }
-    return path;
-}
 #endif
 
 bool Run::finished(uint32_t now) const {
@@ -383,26 +349,5 @@ const char* tts_path(const char* url) {
     return path;
 }
 
-bool mp3_mime(const char* mime) {
-    if (!mime) return false;
-    size_t len = strcspn(mime, ";");
-    while (len && mime[len - 1] == ' ') --len;
-    return (len == 10 && !strncasecmp(mime, "audio/mpeg", len)) ||
-        (len == 9 && !strncasecmp(mime, "audio/mp3", len));
-}
-
-bool mp3_http_mime(const char* mime, const char* path, bool satellite_announcement) {
-    if (mp3_mime(mime)) return true;
-    if (!satellite_announcement || !mime || !path) return false;
-    constexpr char proxy[] = "/api/esphome/ffmpeg_proxy/";
-    size_t mime_len = strcspn(mime, ";");
-    while (mime_len && mime[mime_len - 1] == ' ') --mime_len;
-    const size_t path_len = strcspn(path, "?");
-    return mime_len == sizeof("application/octet-stream") - 1 &&
-        !strncasecmp(mime, "application/octet-stream", mime_len) &&
-        path_len > sizeof(proxy) - 1 + 4 &&
-        !strncmp(path, proxy, sizeof(proxy) - 1) &&
-        !strncmp(path + path_len - 4, ".mp3", 4);
-}
 } // namespace ha_assist_pipeline
 #endif

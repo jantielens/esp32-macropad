@@ -75,9 +75,11 @@
 #define KEY_MQTT_PASS      "mqtt_pass"
 #define KEY_HA_URL         "ha_url"
 #define KEY_HA_TOKEN       "ha_token"
+#if HAS_HA_NATIVE_API
+#define KEY_HA_API_KEY     "ha_api_key"
+#endif
 #if HAS_HA_ASSIST_SATELLITE
 #define KEY_HA_ASSIST_MODE "ha_asst_mode"
-#define KEY_HA_SAT_KEY     "ha_sat_key"
 #define KEY_HA_SAT_START   "ha_sat_start"
 #endif
 #define KEY_OPERATING_MODE "op_mode"
@@ -410,9 +412,11 @@ bool config_manager_load(DeviceConfig *config) {
 #endif
 #if HAS_HA_ASSIST_SATELLITE
 		config->ha_assist_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
-		memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
-		config->ha_satellite_key_set = false;
 		config->ha_satellite_allow_start_conversation = true;
+#endif
+#if HAS_HA_NATIVE_API
+		memset(config->ha_api_key, 0, sizeof(config->ha_api_key));
+		config->ha_api_key_set = false;
 #endif
 #if HAS_EXTERNAL_DATA
 		config->external_data = {};
@@ -599,11 +603,18 @@ bool config_manager_load(DeviceConfig *config) {
 #if HAS_HA_ASSIST_SATELLITE
 		config->ha_assist_transport = preferences.getUChar(KEY_HA_ASSIST_MODE, CONFIG_HA_ASSIST_TRANSPORT_DIRECT) ==
 				CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? CONFIG_HA_ASSIST_TRANSPORT_SATELLITE : CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
-		config->ha_satellite_key_set = preferences.getBytesLength(KEY_HA_SAT_KEY) == CONFIG_HA_SATELLITE_KEY_LEN &&
-				preferences.getBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
-						CONFIG_HA_SATELLITE_KEY_LEN;
-		if (!config->ha_satellite_key_set) memset(config->ha_satellite_key, 0, sizeof(config->ha_satellite_key));
 		config->ha_satellite_allow_start_conversation = preferences.getBool(KEY_HA_SAT_START, true);
+#endif
+#if HAS_HA_NATIVE_API
+		if (preferences.isKey(KEY_HA_API_KEY)) {
+				config->ha_api_key_set = preferences.getBytesLength(KEY_HA_API_KEY) == sizeof(config->ha_api_key) &&
+						preferences.getBytes(KEY_HA_API_KEY, config->ha_api_key, sizeof(config->ha_api_key)) ==
+								sizeof(config->ha_api_key);
+				if (!config->ha_api_key_set) {
+						memset(config->ha_api_key, 0, sizeof(config->ha_api_key));
+						LOGE("Config", "Could not load the ESPHome encryption key");
+				}
+		}
 #endif
 
 		// Load power settings
@@ -944,11 +955,13 @@ static bool save_config_locked(const DeviceConfig *config) {
 #if HAS_HA_ASSIST_SATELLITE
 		writes_ok = save_UChar(KEY_HA_ASSIST_MODE, config->ha_assist_transport) && writes_ok;
 		writes_ok = save_Bool(KEY_HA_SAT_START, config->ha_satellite_allow_start_conversation) && writes_ok;
-		if (config->ha_satellite_key_set)
-				writes_ok = preferences.putBytes(KEY_HA_SAT_KEY, config->ha_satellite_key, CONFIG_HA_SATELLITE_KEY_LEN) ==
-						CONFIG_HA_SATELLITE_KEY_LEN && writes_ok;
-		else if (preferences.isKey(KEY_HA_SAT_KEY))
-				writes_ok = preferences.remove(KEY_HA_SAT_KEY) && writes_ok;
+#endif
+#if HAS_HA_NATIVE_API
+		if (config->ha_api_key_set)
+				writes_ok = preferences.putBytes(KEY_HA_API_KEY, config->ha_api_key, sizeof(config->ha_api_key)) ==
+						sizeof(config->ha_api_key) && writes_ok;
+		else if (preferences.isKey(KEY_HA_API_KEY))
+				writes_ok = preferences.remove(KEY_HA_API_KEY) && writes_ok;
 #endif
 
 		// Save power settings
@@ -1447,9 +1460,8 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 				LOGI("Config", "HA REST: disabled");
 		}
 #if HAS_HA_ASSIST_SATELLITE
-		LOGI("Config", "HA Assist transport: %s, satellite key set=%u",
-				config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct",
-				unsigned(config->ha_satellite_key_set));
+		LOGI("Config", "HA Assist transport: %s",
+				config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct");
 #endif
 
 #if HAS_BLE_HID || HAS_USB_HID

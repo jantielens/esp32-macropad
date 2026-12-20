@@ -49,8 +49,6 @@ void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t cha
                uint8_t stereo_channel);
 
 const char* tts_path(const char* url);
-bool mp3_mime(const char* mime);
-bool mp3_http_mime(const char* mime, const char* path, bool satellite_announcement);
 
 inline bool current(uint32_t epoch, uint32_t current_epoch, bool busy, bool connected) {
     return !busy && connected && epoch == current_epoch;
@@ -102,7 +100,6 @@ struct SatelliteRun {
 void merge_satellite(Run& run, const SatelliteRun& satellite);
 // Returns the path of an http media URL on the configured origin, or nullptr.
 const char* satellite_media_path(const char* url, const char* host, uint16_t port);
-const char* satellite_player_path(const char* url, const char* host, uint16_t port);
 #endif
 
 } // namespace ha_assist_pipeline

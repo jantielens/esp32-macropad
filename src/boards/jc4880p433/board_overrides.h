@@ -24,6 +24,15 @@
 #define HAS_TOUCH true
 #define HAS_BACKLIGHT true
 #define HAS_NATIVE_EXTENSIONS true
+#ifndef HAS_HA_NATIVE_API
+#define HAS_HA_NATIVE_API true
+#endif
+#ifndef HAS_HA_NATIVE_DEVICE_ENTITIES
+#define HAS_HA_NATIVE_DEVICE_ENTITIES true
+#endif
+#ifndef HAS_HA_MEDIA_PLAYER
+#define HAS_HA_MEDIA_PLAYER true
+#endif
 #define HAS_CAMERA true
 #define CAMERA_DRIVER CAMERA_DRIVER_OV02C10_P4
 #define CAMERA_SCCB_ADDR 0x36  // OV02C10 sensor, shared I2C bus with GT911

@@ -3,6 +3,7 @@
 #if HAS_HA_ASSIST
 #include "ha_assist_audio_queue.h"
 #include "ha_assist_pipeline.h"
+#include "ha_media_http.h"
 #include "ha_http_origin.h"
 #include "ha_live_state.h"
 #include "audio.h"
@@ -31,7 +32,7 @@
 #include "audio_decimator.h"
 #include "ha_media_player.h"
 #include "ha_satellite.h"
-#include "ha_satellite_proto.h"
+#include "ha_native_proto.h"
 #endif
 
 namespace {
@@ -108,7 +109,7 @@ struct SatelliteSession : Session {
     SatelliteCapture capture;
     SatelliteRun progress;
     bool begun = false;
-    ha_satellite_proto::Announcement announcement;
+    ha_native_proto::Announcement announcement;
 };
 #endif
 
@@ -130,7 +131,7 @@ struct State {
     Context context;
 #if HAS_HA_ASSIST_SATELLITE
     Context satellite_context; // HA owns Satellite conversations; never mixed with Direct IDs.
-    ha_satellite_proto::Announcement pending_announcement;
+    ha_native_proto::Announcement pending_announcement;
     uint32_t pending_announcement_id = 0;
     bool microphone_release_failed = false;
 #endif
@@ -601,7 +602,7 @@ bool poll_playback(Session& session) {
         ++run.view.revision;
         publish(session);
 #if HAS_HA_ASSIST_SATELLITE
-        if (run.view.source == HaAssistSource::Announcement) ha_satellite_set_playing(true);
+        if (run.view.source == HaAssistSource::Announcement) ha_media_player_set_assist_playing(true);
 #endif
         log_memory("playback started");
     }
@@ -671,7 +672,7 @@ const char* download_reply(Session& session, AudioByteStream& stream, const char
 #if HAS_HA_ASSIST_SATELLITE
     satellite_announcement = session.announcement_id != 0;
 #endif
-    if (!mp3_http_mime(http.header("Content-Type").c_str(), path, satellite_announcement))
+    if (!ha_media_mp3_http_mime(http.header("Content-Type").c_str(), path, satellite_announcement))
         return "Speech reply is not MP3.";
     const String encoding = http.header("Content-Encoding");
     if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return "Unsupported speech download encoding.";
@@ -722,7 +723,7 @@ void play_reply(Session& session, const char* path, Service service, void* conte
     // A failed download aborts playback; its reason is more useful than the resulting playback failure.
     if (warning) run.speech_warning = warning;
 #if HAS_HA_ASSIST_SATELLITE
-    if (run.view.source == HaAssistSource::Announcement) ha_satellite_set_playing(false);
+    if (run.view.source == HaAssistSource::Announcement) ha_media_player_set_assist_playing(false);
 #endif
     if (run.view.playing) {
         run.view.playing = false;
@@ -740,7 +741,7 @@ void speak_reply(Session& session) {
     }
     const char* path = tts_path(run.tts_url);
     if (!path) run.speech_warning = "Home Assistant returned a missing or unsafe speech URL.";
-    else if (run.tts_mime[0] && !mp3_mime(run.tts_mime)) run.speech_warning = "Speech reply is not MP3.";
+    else if (run.tts_mime[0] && !ha_media_mp3_mime(run.tts_mime)) run.speech_warning = "Speech reply is not MP3.";
     else play_reply(session, path, nullptr, nullptr);
 }
 #endif
@@ -931,7 +932,7 @@ void satellite_pipeline(SatelliteSession& session) {
 void satellite_reply_service(void* context) {
     auto& session = *static_cast<SatelliteSession*>(context);
     satellite_service(&session);
-    if (session.run.view.playing) ha_satellite_set_playing(true);
+    if (session.run.view.playing) ha_media_player_set_assist_playing(true);
 }
 
 void speak_satellite_reply(SatelliteSession& session) {
@@ -953,7 +954,7 @@ void speak_satellite_reply(SatelliteSession& session) {
     }
     strlcpy(path, media, sizeof(path));
     play_reply(session, path, satellite_reply_service, &session);
-    ha_satellite_set_playing(false);
+    ha_media_player_set_assist_playing(false);
 }
 
 void finish_satellite(SatelliteSession& session) {
@@ -1284,23 +1285,6 @@ bool ha_assist_start(HaAssistOptions options) {
 }
 
 #if HAS_HA_ASSIST_SATELLITE
-bool ha_assist_media_origin(char* host, size_t capacity, uint16_t& port, uint32_t& revision) {
-    if (!host || !capacity || !ready.load(std::memory_order_acquire)) return false;
-    Lock lock;
-    const Settings& settings = state->settings;
-    if (settings.error || strlen(settings.host) >= capacity) return false;
-    strcpy(host, settings.host);
-    port = settings.port;
-    revision = settings.revision;
-    return true;
-}
-
-bool ha_assist_media_origin_current(uint32_t revision) {
-    if (!ready.load(std::memory_order_acquire)) return false;
-    Lock lock;
-    return !state->settings.error && state->settings.revision == revision;
-}
-
 bool ha_assist_preempt_for_media(uint32_t generation) {
     if (!ready.load(std::memory_order_acquire)) return false;
     const uint32_t now = millis();
@@ -1335,7 +1319,7 @@ bool ha_assist_preempt_for_media(uint32_t generation) {
     return !state->microphone_release_failed && ha_media_player_generation() == generation;
 }
 
-bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id) {
+bool ha_assist_announce(const ha_native_proto::Announcement& request, uint32_t request_id) {
     if (!request_id || !ready.load(std::memory_order_acquire) || !satellite_mode() ||
         ota_activity_is_busy() || WiFi.status() != WL_CONNECTED) return false;
     const uint32_t epoch = ota_activity_epoch();

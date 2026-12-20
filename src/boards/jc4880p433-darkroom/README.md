@@ -40,7 +40,9 @@ test-strip timers, metering, and print logs. Persistent files use internal flash
 
 USB HID is disabled; native USB is configured for hardware CDC serial.
 BLE keyboard support, Wi-Fi/MQTT, audio, and inherited camera/Extension features
-remain configured. First flash/recovery use this target's full image and the
+remain configured. The base board's ESPHome connection, including screen
+controls and the speaker, is also available; follow the
+[ESPHome pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome). First flash/recovery use this target's full image and the
 base board's download procedure. Later updates can use OTA.
 
 ## References

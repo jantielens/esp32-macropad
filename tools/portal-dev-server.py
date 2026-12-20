@@ -41,8 +41,10 @@ SD_PROFILE_BASES = {
     "esp32-p4-lcd4b-sd": "esp32-p4-lcd4b",
     "reterminal-sticky-interactive-sd": "reterminal-sticky-interactive",
 }
+JC4880P433_PROFILES = ("jc4880p433", "jc4880p433-sd")
 PROFILES = ("esp32-p4-lcd4b", "jc3248w535", "reterminal-e1003-frame", "crowpanel-4.2-interactive",
-            "reterminal-sticky-interactive", *SD_PROFILE_BASES)
+            "reterminal-sticky-interactive", *JC4880P433_PROFILES, *SD_PROFILE_BASES)
+HA_API_PROFILES = ("esp32-p4-lcd4b-sd", *JC4880P433_PROFILES)
 SCENARIOS = ("normal", "load-error", "save-error", "invalid-bindings")
 
 
@@ -647,7 +649,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def _profile(self):
         profile = self._selected_profile()
+        if profile in JC4880P433_PROFILES:
+            return "esp32-p4-lcd4b"
         return SD_PROFILE_BASES.get(profile, profile)
+
+    def _ha_assist_capable(self):
+        return self._selected_profile() in ("esp32-p4-lcd4b", "esp32-p4-lcd4b-sd")
+
+    def _microphone_capable(self):
+        return self._ha_assist_capable() or self._profile() == "reterminal-sticky-interactive"
 
     def _bthome_capable(self):
         return self._profile() == "reterminal-sticky-interactive"
@@ -756,12 +766,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
             else:
                 self._serve_json({"error": "Power savings is unavailable"}, 404)
         elif path == "/portal-live-microphone.js":
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 self._serve_file(APP_WEB_DIR / "portal_live_microphone.js")
             else:
                 self._serve_json({"error": "Live Microphone is unavailable"}, 404)
         elif path == "/portal-microphone.js":
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 self._serve_file(APP_WEB_DIR / "portal_microphone.js")
             else:
                 self._serve_json({"error": "Microphone unavailable"}, 404)
@@ -834,7 +844,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"success": False, "message": "Mock configuration load failed"}, 503)
                 return
             config = copy.deepcopy(self.server.mock_config)
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 config.setdefault("microphone_gain_db", 0)
                 config.setdefault("microphone_reduce_rumble", False)
                 config.setdefault("current_microphone_gain_db", config["microphone_gain_db"])
@@ -868,16 +878,19 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("ha_url", "")
             config["ha_token"] = ""
             config.setdefault("ha_token_set", False)
+            if self._selected_profile() in HA_API_PROFILES:
+                config["ha_api_key"] = ""
+                config.setdefault("ha_api_key_set", False)
+                config["ha_api_status"] = "Mock connection: no Home Assistant session."
+            else:
+                config.pop("ha_api_key_set", None)
             if self._selected_profile() == "esp32-p4-lcd4b-sd":
                 config.setdefault("ha_assist_transport", "direct")
                 config["ha_assist_transport_active"] = "direct"
-                config["ha_satellite_key"] = ""
-                config.setdefault("ha_satellite_key_set", False)
                 config.setdefault("ha_satellite_allow_start_conversation", True)
                 config["ha_satellite_allow_start_conversation_active"] = True
             else:
-                for key in ("ha_assist_transport", "ha_satellite_key_set",
-                            "ha_satellite_allow_start_conversation"):
+                for key in ("ha_assist_transport", "ha_satellite_allow_start_conversation"):
                     config.pop(key, None)
             display_available = self._profile() in (
                 "esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive")
@@ -1352,7 +1365,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             else:
                 self._serve_json({"error": "Unknown voice notes action"}, 404)
         elif path == "/api/component/microphone/levels":
-            if self._profile() not in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if not self._microphone_capable():
                 self._serve_json({"error": "Microphone unavailable"}, 404)
             elif not self.headers.get("X-Microphone-Test"):
                 self._serve_json({"error": "Browser request required"}, 403)
@@ -1377,7 +1390,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if provider and self._file_manager_descriptor(provider) is None:
                 self.send_error(404, "File provider unavailable")
                 return
-            if fragment == "microphone" and self._profile() not in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if fragment == "microphone" and not self._microphone_capable():
                 self.send_error(404, "Microphone unavailable")
                 return
             if fragment in ("voice-notes", "voice-notes-settings") and not self._voice_notes_capable():
@@ -1409,7 +1422,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                                   "dev-mock", self._profile() != "esp32-p4-lcd4b",
                                   has_binding_help=False,
                                   widget_flags=self._portal_flags(),
-                                  has_microphone_streaming=self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"))
+                                  has_microphone_streaming=self._microphone_capable())
                     self._serve_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
                     return
             self.send_error(404, f"Fragment not found: {fragment}")
@@ -2014,33 +2027,43 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         saved.append({"name": name, "url": url, "refresh_seconds": interval,
                                       "state": "healthy" if name == "weather" else "waiting"})
                     update["external_data"] = saved
-                satellite_keys = ("ha_assist_transport", "ha_satellite_key", "ha_satellite_key_clear",
-                                  "ha_satellite_allow_start_conversation")
-                if any(key in update for key in satellite_keys):
+                api_keys = ("ha_api_key", "ha_api_key_clear")
+                satellite_keys = ("ha_assist_transport", "ha_satellite_allow_start_conversation")
+                voice_update = any(key in update for key in satellite_keys)
+                if voice_update or any(key in update for key in api_keys):
+                    profile = self._selected_profile()
+                    if profile not in HA_API_PROFILES or (voice_update and profile != "esp32-p4-lcd4b-sd"):
+                        self._serve_json({"success": False, "message": "Unsupported Home Assistant settings"}, 400)
+                        return
                     mode = update.pop("ha_assist_transport", self.server.mock_config.get("ha_assist_transport", "direct"))
-                    key = update.pop("ha_satellite_key", "") or ""
-                    key_set = self.server.mock_config.get("ha_satellite_key_set", False)
+                    key = update.pop("ha_api_key", "")
+                    clear = update.pop("ha_api_key_clear", False)
+                    key_set = self.server.mock_config.get("ha_api_key_set", False)
                     allow_start = update.pop("ha_satellite_allow_start_conversation",
                                              self.server.mock_config.get("ha_satellite_allow_start_conversation", True))
                     if not isinstance(allow_start, bool):
                         self._serve_json({"success": False, "message": "ha_satellite_allow_start_conversation must be a boolean"}, 400)
                         return
-                    if update.pop("ha_satellite_key_clear", False) is True:
+                    if not isinstance(clear, bool) or not isinstance(key, str) or (clear and key):
+                        self._serve_json({"success": False, "message": "Invalid encryption key settings"}, 400)
+                        return
+                    if clear:
                         key_set = False
                     if key:
                         if not re.fullmatch(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=", key):
-                            self._serve_json({"success": False, "message": "ha_satellite_key must be a base64 encoded 32-byte key"}, 400)
+                            self._serve_json({"success": False, "message": "ha_api_key must be a base64 encoded 32-byte key"}, 400)
                             return
                         key_set = True
-                    if self._selected_profile() != "esp32-p4-lcd4b-sd" or mode not in ("direct", "satellite"):
+                    if mode not in ("direct", "satellite"):
                         self._serve_json({"success": False, "message": "ha_assist_transport must be direct or satellite"}, 400)
                         return
-                    if mode == "satellite" and not key_set:
+                    if profile == "esp32-p4-lcd4b-sd" and mode == "satellite" and not key_set and (voice_update or clear):
                         self._serve_json({"success": False, "message": "Satellite mode needs an encryption key"}, 400)
                         return
-                    self.server.mock_config["ha_assist_transport"] = mode
-                    self.server.mock_config["ha_satellite_key_set"] = key_set
-                    self.server.mock_config["ha_satellite_allow_start_conversation"] = allow_start
+                    self.server.mock_config["ha_api_key_set"] = key_set
+                    if voice_update:
+                        self.server.mock_config["ha_assist_transport"] = mode
+                        self.server.mock_config["ha_satellite_allow_start_conversation"] = allow_start
                 if update.pop("ha_token", ""):
                     self.server.mock_config["ha_token_set"] = True
                 if update.pop("save_current_volume", False):
@@ -2273,7 +2296,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def _portal_flags(self):
         flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS", "HAS_MQTT"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME", "HAS_MQTT"}
         if self._profile() == "esp32-p4-lcd4b":
-            flags.update(("HAS_HA_LIVE", "HAS_HA_ASSIST"))
+            flags.add("HAS_HA_LIVE")
+        if self._ha_assist_capable():
+            flags.add("HAS_HA_ASSIST")
+        if self._selected_profile() in HA_API_PROFILES:
+            flags.add("HAS_HA_NATIVE_API")
         if self._selected_profile() == "esp32-p4-lcd4b-sd":
             flags.add("HAS_HA_ASSIST_SATELLITE")
         if self._profile() == "crowpanel-4.2-interactive":
@@ -2381,7 +2408,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 category["items"].append({"id": "storage", "display_name": "Storage"})
             if category["id"] == "display" and profile in ("esp32-p4-lcd4b", "esp32-p4-lcd4b-sd"):
                 category["items"].append({"id": "image-library", "display_name": "Image Library"})
-            if category["id"] == "audio" and profile in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if category["id"] == "audio" and self._microphone_capable():
                 category["items"].append({"id": "microphone", "display_name": "Microphone",
                                           "portal_script": "/portal-microphone.js"})
             if category["id"] == "audio":
@@ -2482,6 +2509,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 info.update(chip_model="ESP32-S3", has_audio=False, has_sound_player=False,
                             has_alarm=False, has_image_fetch=False, has_image_library=False,
                             display_coord_width=480, display_coord_height=320)
+            if self._selected_profile() in JC4880P433_PROFILES:
+                info.update(has_camera=True, has_ble=True, has_ble_hid=True,
+                            display_coord_width=480, display_coord_height=800)
             if self._profile() == "crowpanel-4.2-interactive":
                 info.update(chip_model="ESP32-S3", has_touch=False, has_audio=False, has_sound_player=False,
                             has_backlight=False, has_usb_hid=False, has_native_extensions=False,
@@ -2494,7 +2524,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                             display_coord_width=384, display_coord_height=472)
             if include_catalog:
                 enabled = {
-                    "ha_assist": self._profile() == "esp32-p4-lcd4b",
+                    "ha_assist": self._ha_assist_capable(),
                     "alarm": info["has_alarm"], "alarm_tone": info["has_alarm"] and info["has_audio"],
                     "alarm_mp3": info["has_alarm"] and info["has_sound_player"],
                     "volume": info["has_audio"], "save_volume": info["has_audio"],
@@ -2525,7 +2555,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 info["widget_catalog"] = [
                     widget for widget in self.server.pad_fixture["widget_catalog"]
                     if widget.get("type") != "slider" or info["has_touch"]
-                    if widget.get("type") != "ha_assist" or self._profile() == "esp32-p4-lcd4b"
+                    if widget.get("type") != "ha_assist" or self._ha_assist_capable()
                 ]
                 if self._template_catalog_available():
                     info["widget_catalog"].append({"type": "template", "name": "Template", "icon": "widgets"})

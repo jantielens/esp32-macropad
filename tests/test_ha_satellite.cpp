@@ -3,14 +3,14 @@
 #include "audio_decimator.h"
 #include "ha_assist_pipeline.h"
 #include "ha_media_http.h"
-#include "ha_satellite_proto.h"
+#include "ha_native_proto.h"
 
 #include <algorithm>
 #include <string.h>
 #include <string>
 #include <vector>
 
-namespace proto = ha_satellite_proto;
+namespace proto = ha_native_proto;
 using namespace ha_assist_pipeline;
 
 namespace {
@@ -217,26 +217,26 @@ TEST(HaSatelliteProto, RejectsInvalidMediaPlayerCommandsWithoutChangingOutput) {
     EXPECT_EQ(command.key, 42u);
 }
 
-TEST(HaSatelliteProto, AdvertisesOnlyAllowedStartConversation) {
+TEST(HaSatelliteProto, AdvertisesOnlyProvidedVoiceFeatures) {
     const proto::DeviceInfo info{"test", "Test", "00:00:00:00:00:00", "1", "now", "board", "maker"};
-    for (bool allowed : {false, true}) {
+    const uint32_t announce = proto::voice_feature_voice_assistant | proto::voice_feature_announce;
+    for (uint32_t requested : {0u, announce, announce | proto::voice_feature_start_conversation}) {
         uint8_t payload[256];
         size_t size = 0;
-        ASSERT_TRUE(proto::encode_device_info(payload, sizeof(payload), size, info, allowed));
+        ASSERT_TRUE(proto::encode_device_info(payload, sizeof(payload), size, info, requested));
         proto::Reader reader(payload, size);
         proto::Field field;
         uint32_t flags = 0;
         while (reader.next(field)) if (field.number == 17) flags = static_cast<uint32_t>(field.value);
         EXPECT_FALSE(reader.error());
-        EXPECT_NE(flags & proto::voice_feature_announce, 0u);
-        EXPECT_EQ((flags & proto::voice_feature_start_conversation) != 0, allowed);
+        EXPECT_EQ(flags, requested);
     }
 }
 
 TEST(HaSatelliteProto, AdvertisesImplementedMediaFormatsAndFeatures) {
     uint8_t payload[256];
     size_t size = 0;
-    ASSERT_TRUE(proto::encode_media_player_info(payload, sizeof(payload), size, 1, "assist", "Assist"));
+    ASSERT_TRUE(proto::encode_media_player_info(payload, sizeof(payload), size, proto::speaker_media_player));
     proto::Reader reader(payload, size);
     proto::Field field;
     std::vector<uint32_t> purposes;
@@ -393,16 +393,25 @@ TEST(HaSatelliteRun, AcceptsOnlyConfiguredHttpOrigin) {
     EXPECT_EQ(satellite_media_path("//ha.local/a.mp3", "ha.local", 80), nullptr);
 }
 
-TEST(HaSatelliteRun, MediaPlayerPreservesSafeQueriesAndRejectsUnsafePaths) {
+TEST(HaMediaUrl, PreservesSafeQueriesAndRejectsUnsafeUrls) {
+    char host[32];
+    uint16_t port = 0;
     const char* url = "http://ha.local:8123/api/esphome/ffmpeg_proxy/device/stream.mp3?token=a%2Fb";
-    EXPECT_STREQ(satellite_player_path(url, "ha.local", 8123),
+    EXPECT_STREQ(ha_media_parse_url(url, host, sizeof(host), port),
                  "/api/esphome/ffmpeg_proxy/device/stream.mp3?token=a%2Fb");
-    for (const char* bad : {"http://other:8123/audio.mp3", "https://ha.local:8123/audio.mp3",
-                            "http://user@ha.local:8123/audio.mp3", "/audio/../secret",
-                            "/audio/%2e%2e/secret", "/audio%2fsecret", "/audio%5csecret",
-                            "/audio?token=%00", "/audio?token=%xx", "/audio#fragment"}) {
-        EXPECT_EQ(satellite_player_path(bad, "ha.local", 8123), nullptr) << bad;
+    EXPECT_STREQ(host, "ha.local");
+    EXPECT_EQ(port, 8123);
+    EXPECT_STREQ(ha_media_parse_url("http://10.0.0.2/a.mp3", host, sizeof(host), port), "/a.mp3");
+    EXPECT_EQ(port, 80);
+    for (const char* bad : {"https://ha.local:8123/audio.mp3", "http://user@ha.local:8123/audio.mp3",
+                            "/audio.mp3", "http://ha.local:0/a", "http://ha.local:65536/a", "http://:80/a",
+                            "http://ha.local/audio/../secret", "http://ha.local/audio/%2e%2e/secret",
+                            "http://ha.local/audio%2fsecret", "http://ha.local/audio%5csecret",
+                            "http://ha.local/audio?token=%00", "http://ha.local/audio?token=%xx",
+                            "http://ha.local/audio#fragment", "http://ha.local//other/a"}) {
+        EXPECT_EQ(ha_media_parse_url(bad, host, sizeof(host), port), nullptr) << bad;
     }
+    EXPECT_EQ(ha_media_parse_url("http://a-very-long-host-name-beyond-limit.local/a", host, 16, port), nullptr);
 }
 
 TEST(AudioDecimator, PartialReadsMatchAlignedBlocks) {

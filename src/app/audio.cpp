@@ -1,8 +1,8 @@
 #include "audio.h"
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 #include "audio_byte_stream.h"
 #endif
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
 #include "ha_media_player.h"
 #endif
 #include "ota_activity.h"
@@ -70,7 +70,7 @@ struct AudioCommand {
     bool is_memory_sound;
     uint8_t* mp3;
     size_t mp3_size;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     AudioMp3Observer mp3_observer;
     bool mp3_started;
     bool is_media;
@@ -83,7 +83,7 @@ struct AudioCommand {
 #if HAS_SOUND_PLAYER
 enum MusicWorkKind : uint8_t {
     MUSIC_WORK_TRANSPORT, MUSIC_WORK_REFRESH,
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     MUSIC_WORK_PAUSE,
 #endif
 };
@@ -94,7 +94,7 @@ struct MusicWorkCommand {
     uint32_t generation = 0;
     uint32_t ota_epoch = 0;
     uint32_t stop_epoch = 0;
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     uint32_t media_sequence = 0;
 #endif
 };
@@ -123,7 +123,7 @@ static void audio_command_dispose(AudioCommand* command) {
     if (command->finished) command->finished(command->generation);
 #if HAS_SOUND_PLAYER
     if (command->is_memory_sound && command->mp3) heap_caps_free(command->mp3);
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (command->mp3_stream) {
         command->mp3_stream->close_consumer();
         command->mp3_stream->release();
@@ -561,7 +561,7 @@ static void audio_task(void* param) {
                 && (!music_work.guard || music_work.guard(music_work.generation));
             if (music_work.kind == MUSIC_WORK_TRANSPORT) {
                 if (valid
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
                     && (music_work.transport == MUSIC_COMMAND_STOP ||
                         music_work.media_sequence == ha_media_player_sequence())
 #endif
@@ -571,7 +571,7 @@ static void audio_task(void* param) {
                     apply_music(music_work.transport);
                 }
             }
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
             else if (music_work.kind == MUSIC_WORK_PAUSE) {
                 if (valid && music_transport.state() == MUSIC_TRANSPORT_PLAYING)
                     apply_music(MUSIC_COMMAND_PLAY_PAUSE);
@@ -608,7 +608,7 @@ static void audio_task(void* param) {
                 audio_command_dispose(&cmd);
                 continue;
             }
-#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
             if (cmd.is_media && !cmd.is_announcement && g_playing.load() && !active.is_media) {
                 audio_command_dispose(&cmd);
                 continue;
@@ -642,7 +642,7 @@ static void audio_task(void* param) {
             }
 #if HAS_SOUND_PLAYER
             close_music();
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
             if (cmd.is_media && !cmd.is_announcement) {
                 music_transport.apply(MUSIC_TRANSPORT_STOP, 0);
                 music_guard = nullptr;
@@ -661,7 +661,7 @@ static void audio_task(void* param) {
             g_playback_generation = cmd.generation;
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
                 alert_player = cmd.mp3_stream ? sound_player_begin_stream(output_driver, cmd.mp3_stream) :
                     sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
                 // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
@@ -776,7 +776,7 @@ static void audio_task(void* param) {
                     vTaskDelay(pdMS_TO_TICKS(5));
                     continue;
                 }
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
                 if (active.mp3_observer && !active.mp3_started && step != SOUND_PLAYER_STEP_ERROR) {
                     uint64_t total = 0, elapsed = 0;
                     // A very short reply can reach the end before elapsed time advances.
@@ -1097,12 +1097,12 @@ void audio_stop() {
 }
 
 void audio_stop_all() {
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     const uint32_t media_generation = ha_media_player_generation();
 #endif
     audio_stop();
     g_all_stop_epoch.fetch_add(1);
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     ha_media_player_stop_generation(media_generation);
 #endif
     portENTER_CRITICAL(&g_feedback_mux);
@@ -1145,7 +1145,7 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command, AudioPlaybackGu
     const bool mutating = g_music_storage_mutating;
     portEXIT_CRITICAL(&g_music_storage_mux);
     if (mutating) return AUDIO_MUSIC_SUBMIT_BUSY;
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     uint32_t media_sequence = 0;
     bool media_announcement = false;
     ha_media_player_music_snapshot(media_sequence, media_announcement);
@@ -1156,17 +1156,17 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command, AudioPlaybackGu
     work.generation = generation;
     work.ota_epoch = ota_activity_epoch();
     work.stop_epoch = g_all_stop_epoch.load();
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     work.media_sequence = media_sequence;
 #endif
     if (xQueueSend(music_work_queue, &work, 0) != pdTRUE) return AUDIO_MUSIC_SUBMIT_BUSY;
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     if (command == MUSIC_COMMAND_PLAY_PAUSE) ha_media_player_stop_generation(media_sequence);
 #endif
     return AUDIO_MUSIC_SUBMIT_QUEUED;
 }
 
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation) {
     if (!audio_initialized || !music_work_queue || ota_activity_is_active()) return false;
     MusicWorkCommand work{MUSIC_WORK_PAUSE, MUSIC_COMMAND_PLAY_PAUSE};
@@ -1305,7 +1305,7 @@ void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overrid
     cmd.stop_epoch = g_alert_stop_epoch.load();
     if (xQueueSend(audio_queue, &cmd, 0) != pdTRUE) heap_caps_free(mp3);
 }
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer, bool media, bool announcement) {
     if (!stream || !audio_initialized || ota_activity_is_active()) return false;

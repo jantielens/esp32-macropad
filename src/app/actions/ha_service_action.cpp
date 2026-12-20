@@ -54,7 +54,17 @@ const char* validate_ha_service_name(const char* service) {
 const char* validate_ha_service_data(const char* data) {
     if (!data[0]) return nullptr;
     if (strlen(data) >= sizeof(((HaServicePayload*)nullptr)->data_json)) return "ha_service data_json too long";
-    return action_json_object_valid(data) ? nullptr : "ha_service data_json must contain a JSON object";
+    if (!action_json_object_valid(data)) return "ha_service data_json must contain a JSON object";
+#if HAS_HA_NATIVE_API
+    JsonDocument doc;
+    deserializeJson(doc, data);
+    for (JsonPairConst pair : doc.as<JsonObjectConst>()) {
+        const JsonVariantConst value = pair.value();
+        if (value.isNull() || value.is<JsonObjectConst>() || value.is<JsonArrayConst>())
+            return "ha_service data_json values must be strings, numbers, or booleans";
+    }
+#endif
+    return nullptr;
 }
 const ActionArgumentDef kHaServiceCallArguments[] = {
     {"entity_id", "Entity ID", ACTION_ARGUMENT_STRING, 0, 0,
@@ -68,7 +78,7 @@ const ActionArgumentDef kHaServiceCallArguments[] = {
     {"data_json", "Service data (JSON object)", ACTION_ARGUMENT_STRING, 0, 0,
      sizeof(((HaServicePayload*)nullptr)->data_json) - 1, true, "{}", "json_object",
      nullptr, 0, true, validate_ha_service_data, nullptr, 0, nullptr, 0, false, nullptr,
-     "Service data encoded as a JSON object string, such as {} or {\"volume_level\":0.5}. Empty means no extra service data."},
+     "Service data encoded as a JSON object string, such as {} or {\"volume_level\":0.5}. Empty means no extra service data. Over ESPHome, values must be strings, numbers, or booleans."},
 };
 ActionResult dispatch_ha_service_call(const ActionResolvedArgument* arguments, const char* label,
                                       uint32_t token) {

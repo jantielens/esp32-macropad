@@ -11,7 +11,7 @@
 #include <string.h>
 #include "log_manager.h"
 #include "sound_store.h"
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 #include "audio_byte_stream.h"
 #endif
 
@@ -170,7 +170,7 @@ struct SoundPlayer {
     File file;
     const uint8_t* memory;
     size_t memory_size;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     AudioByteStream* stream;
     size_t stream_skip; // Remaining ID3v2 tag bytes to discard.
 #endif
@@ -201,7 +201,7 @@ static void* sound_player_alloc(size_t size) {
     return heap_caps_calloc(1, size, region | MALLOC_CAP_8BIT);
 }
 
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 // Decode a stream once this much is buffered when no frame header is at the start.
 #define SOUND_PLAYER_STREAM_DECODE_MIN (8 * 1024)
 // Bytes kept after skipping leading junk, so a split real frame is not discarded.
@@ -245,7 +245,7 @@ static bool sound_player_stream_ready(const SoundPlayer* player) {
 #endif
 
 static void sound_player_refill(SoundPlayer* player) {
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (player->stream) {
         sound_player_compact(player);
         player->buf_filled += player->stream->read(player->read_buf + player->buf_filled,
@@ -286,7 +286,7 @@ static int sound_player_decode(SoundPlayer* player, int16_t* pcm,
 }
 
 static void sound_player_reset_decode(SoundPlayer* player) {
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (player->stream) {
         player->buf_filled = 0;
         player->stream_skip = 0;
@@ -302,7 +302,7 @@ static void sound_player_reset_decode(SoundPlayer* player) {
     }
     player->buf_consumed = 0;
     player->eof = player->buf_filled < MP3_READ_BUF_SIZE;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (player->stream) player->eof = false;
 #endif
     player->resampler_initialized = false;
@@ -322,7 +322,7 @@ static void sound_player_record_accepted_output(SoundPlayer* player, int out_fra
 
 bool sound_player_restart(SoundPlayer* player) {
     if (!player || !player->elapsed_output_frames || ota_activity_is_active()) return false;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (player->stream) return false;
 #endif
     player->elapsed_output_frames = 0;
@@ -403,7 +403,7 @@ static SoundPlayer* sound_player_begin_buffered(AudioOutputDriver* output_driver
     player->output_driver = output_driver;
     player->memory = data;
     player->memory_size = size;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     player->stream = stream;
 #else
     (void)stream;
@@ -434,7 +434,7 @@ SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver, const u
     return sound_player_begin_buffered(output_driver, data, size, nullptr);
 }
 
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 SoundPlayer* sound_player_begin_stream(AudioOutputDriver* output_driver, AudioByteStream* stream) {
     if (!output_driver || !stream) return nullptr;
     return sound_player_begin_buffered(output_driver, nullptr, 0, stream);
@@ -445,7 +445,7 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
     if (ota_activity_is_active()) return SOUND_PLAYER_STEP_ERROR;
     if (!player) return SOUND_PLAYER_STEP_ERROR;
     sound_player_refill(player);
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     if (player->stream) {
         if (player->stream->aborted()) return SOUND_PLAYER_STEP_ERROR;
         if (sound_player_stream_skip_tag(player)) return SOUND_PLAYER_STEP_PLAYING;
@@ -453,7 +453,7 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
     }
 #endif
     if (player->buf_filled == 0) {
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
         if (player->stream && !player->elapsed_output_frames) return SOUND_PLAYER_STEP_ERROR;
 #endif
         return SOUND_PLAYER_STEP_COMPLETE;
@@ -465,7 +465,7 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
         if (player->eof && player->buf_filled == 0) {
             return SOUND_PLAYER_STEP_COMPLETE;
         }
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
         if (player->stream && !player->eof && player->buf_filled < MP3_READ_BUF_SIZE)
             return SOUND_PLAYER_STEP_WAITING;
 #endif
@@ -473,7 +473,7 @@ SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
         return SOUND_PLAYER_STEP_ERROR;
     }
     size_t consumed = frame_info.frame_bytes;
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
     // Skipped junk (no decoded header) may end in the first part of a real frame.
     if (player->stream && !player->eof && frame_info.hz == 0 &&
         consumed + SOUND_PLAYER_STREAM_TAIL > player->buf_filled) {

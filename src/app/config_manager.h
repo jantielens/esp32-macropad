@@ -55,7 +55,9 @@
 #if HAS_HA_ASSIST_SATELLITE
 #define CONFIG_HA_ASSIST_TRANSPORT_DIRECT 0
 #define CONFIG_HA_ASSIST_TRANSPORT_SATELLITE 1
-#define CONFIG_HA_SATELLITE_KEY_LEN 32
+#endif
+#if HAS_HA_NATIVE_API
+#define CONFIG_HA_API_KEY_LEN 32
 #endif
 
 // Operating mode (always_on | duty_cycle_mqtt | duty_cycle_ble | duty_cycle_epaper_frame). Sized to fit longest value + NUL.
@@ -145,10 +147,12 @@ struct DeviceConfig {
 		// Home Assistant REST API (for ha_service button actions; independent of MQTT)
 		char ha_url[CONFIG_HA_URL_MAX_LEN];      // e.g. http://192.168.1.50:8123 (empty = disabled)
 		char ha_token[CONFIG_HA_TOKEN_MAX_LEN];  // HA long-lived access token
+#if HAS_HA_NATIVE_API
+		uint8_t ha_api_key[CONFIG_HA_API_KEY_LEN]; // ESPHome API encryption key; never exported
+		bool ha_api_key_set;
+#endif
 #if HAS_HA_ASSIST_SATELLITE
 		uint8_t ha_assist_transport;                                 // CONFIG_HA_ASSIST_TRANSPORT_*; applied at boot
-		uint8_t ha_satellite_key[CONFIG_HA_SATELLITE_KEY_LEN];       // ESPHome API encryption key; never exported
-		bool ha_satellite_key_set;
 		bool ha_satellite_allow_start_conversation;                   // Applied at boot
 #endif
 

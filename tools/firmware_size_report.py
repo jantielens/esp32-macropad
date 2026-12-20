@@ -56,6 +56,8 @@ FEATURES = {
         ("logs_fragment_html_gz", "portal_logs_js_gz"),
     ),
     "HA Assist satellite (HAS_HA_ASSIST_SATELLITE)": (("ha_satellite*.cpp.o",), ()),
+    "HA media player (HAS_HA_MEDIA_PLAYER)": (("ha_media_player*.cpp.o", "ha_media_http*.cpp.o"), ()),
+    "HA native API (HAS_HA_NATIVE_API)": (("ha_native*.cpp.o",), ()),
     "HA Assist (HAS_HA_ASSIST)": (("ha_assist*.cpp.o", "audio_byte_stream.cpp.o"), ()),
     "Wake word (HAS_WAKE_WORD)": (("wake_word*.cpp.o",), ("wake_word_fragment_html_gz",)),
     "Home Assistant": (("ha_*.cpp.o",), ()),
@@ -135,7 +137,7 @@ FEATURES = {
 }
 LIBRARIES = {
     "Home Assistant": ("WebSockets",),
-    "HA Assist satellite (HAS_HA_ASSIST_SATELLITE)": ("MacropadNoise",),
+    "HA native API (HAS_HA_NATIVE_API)": ("MacropadNoise",),
     "Monochrome fonts (HAS_FREETYPE_FONTS)": ("MacropadFreeType",),
     "LVGL": ("lvgl", "liblvgl.a"),
     "Display / touch (HAS_DISPLAY / HAS_TOUCH)": (
@@ -198,6 +200,7 @@ FLAG_SUBSYSTEMS = {
     "HAS_ES7210_MIC": "Audio input (HAS_AUDIO_INPUT)",
     "HAS_HA_HISTORY": "Home Assistant",
     "HAS_HA_LIVE": "Home Assistant",
+    "HAS_HA_NATIVE_DEVICE_ENTITIES": "HA native API (HAS_HA_NATIVE_API)",
     "HAS_LVGL_EPAPER": "LVGL",
     "HAS_MUSIC_ANALYSIS": "Music playback / analysis",
     "HAS_SD_CARD": "Storage",

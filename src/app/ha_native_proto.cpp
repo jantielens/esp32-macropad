@@ -1,10 +1,10 @@
-#include "ha_satellite_proto.h"
+#include "ha_native_proto.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_NATIVE_API
 #include <math.h>
 #include <string.h>
 
-namespace ha_satellite_proto {
+namespace ha_native_proto {
 namespace {
 constexpr uint8_t wire_varint = 0;
 constexpr uint8_t wire_fixed64 = 1;
@@ -306,7 +306,7 @@ bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const ch
 }
 
 bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
-                        bool allow_start_conversation) {
+                        uint32_t voice_feature_flags) {
     return encode(out, capacity, size, [&](Writer& w) {
         w.string(2, info.name);
         w.string(3, info.mac_address);
@@ -315,14 +315,104 @@ bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const Devic
         w.string(6, info.model);
         w.string(12, info.manufacturer);
         w.string(13, info.friendly_name);
-        w.uint(17, voice_feature_voice_assistant | voice_feature_api_audio | voice_feature_announce |
-                       (allow_start_conversation ? voice_feature_start_conversation : 0));
+        w.uint(17, voice_feature_flags);
         w.boolean(19, true);
     });
 }
 
-bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
-                              const char* object_id, const char* name) {
+bool encode_sensor_info(uint8_t* out, size_t capacity, size_t& size, const SensorInfo& info) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, info.object_id);
+        w.fixed32(2, info.key);
+        w.string(3, info.name);
+        w.string(6, info.unit);
+        w.uint(7, info.accuracy_decimals);
+        w.string(9, info.device_class);
+        w.uint(10, info.state_class);
+        w.boolean(12, info.disabled_by_default);
+        w.uint(13, info.entity_category);
+    });
+}
+
+bool encode_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, float value, bool missing) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        if (!missing) w.float32(2, value);
+        w.boolean(3, missing);
+    });
+}
+
+namespace {
+void entity_header(Writer& w, const EntityInfo& info) {
+    w.string(1, info.object_id);
+    w.fixed32(2, info.key);
+    w.string(3, info.name);
+    w.string(5, info.icon);
+}
+} // namespace
+
+bool encode_switch_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        entity_header(w, info);
+        w.uint(8, info.entity_category);
+        w.string(9, info.device_class);
+    });
+}
+
+bool encode_switch_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, bool state) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        w.boolean(2, state);
+    });
+}
+
+bool encode_button_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        entity_header(w, info);
+        w.uint(7, info.entity_category);
+        w.string(8, info.device_class);
+    });
+}
+
+bool encode_select_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info,
+                        const char* const* options, size_t option_count) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        entity_header(w, info);
+        for (size_t i = 0; i < option_count; ++i)
+            w.bytes(6, reinterpret_cast<const uint8_t*>(options[i]), strlen(options[i]));
+        w.uint(8, info.entity_category);
+    });
+}
+
+bool encode_select_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, const char* option) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        w.string(2, option);
+        w.boolean(3, !option || !option[0]);
+    });
+}
+
+bool decode_entity_command(const uint8_t* data, size_t size, EntityCommand& out) {
+    out = {};
+    bool has_key = false;
+    Reader reader(data, size);
+    Field field;
+    while (reader.next(field)) {
+        if (field.number == 1 && field.wire == wire_fixed32) {
+            out.key = static_cast<uint32_t>(field.value);
+            has_key = true;
+        } else if (field.number == 2 && field.wire == wire_varint) {
+            out.state = field.value != 0;
+        } else if (field.number == 2 && field.wire == wire_length) {
+            if (field.size >= sizeof(out.option)) return false;
+            memcpy(out.option, field.data, field.size);
+            out.option[field.size] = '\0';
+        }
+    }
+    return !reader.error() && has_key;
+}
+
+bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info) {
     uint8_t default_format[16];
     size_t default_size = 0;
     if (!encode(default_format, sizeof(default_format), default_size, [](Writer& w) {
@@ -337,15 +427,33 @@ bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, uint3
         }))
         return false;
     return encode(out, capacity, size, [&](Writer& w) {
-        w.string(1, object_id);
-        w.fixed32(2, key);
-        w.string(3, name);
+        w.string(1, info.object_id);
+        w.fixed32(2, info.key);
+        w.string(3, info.name);
         w.bytes(9, default_format, default_size);
         w.bytes(9, format, format_size);
         w.uint(11, media_player_feature_volume_set | media_player_feature_play_media |
                        media_player_feature_stop | media_player_feature_browse_media |
                        media_player_feature_announce);
     });
+}
+
+bool encode_action_request(uint8_t* out, size_t capacity, size_t& size, const char* action,
+                           const ActionField* fields, size_t count) {
+    bool entries_fit = true;
+    const bool fits = encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, action);
+        for (size_t i = 0; i < count && entries_fit; ++i) {
+            uint8_t entry[160];
+            size_t entry_size = 0;
+            entries_fit = encode(entry, sizeof(entry), entry_size, [&](Writer& e) {
+                e.string(1, fields[i].key);
+                e.string(2, fields[i].value);
+            });
+            w.bytes(fields[i].parsed ? 3 : 2, entry, entry_size);
+        }
+    });
+    return fits && entries_fit;
 }
 
 bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,
@@ -417,5 +525,5 @@ bool decode_key(const char* text, uint8_t (&key)[32]) {
     return true;
 }
 
-} // namespace ha_satellite_proto
+} // namespace ha_native_proto
 #endif

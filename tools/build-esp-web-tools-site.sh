@@ -111,6 +111,7 @@ get_capability_label() {
     microphone) echo "Microphone" ;;
     extensions) echo "Extensions" ;;
     sd_card) echo "SD card" ;;
+    esphome) echo "ESPHome" ;;
     mqtt) echo "MQTT / HA" ;;
     rtc) echo "RTC" ;;
   esac
@@ -128,6 +129,7 @@ get_capability_tooltip() {
     microphone) echo "Captures microphone audio for voice features." ;;
     extensions) echo "Runs installable native visual extensions." ;;
     sd_card) echo "Stores files and media on a microSD card." ;;
+    esphome) echo "Pairs with Home Assistant through its ESPHome integration." ;;
     mqtt) echo "Connects to MQTT and Home Assistant for telemetry and control." ;;
     rtc) echo "Restores time from a hardware clock at boot for offline operation after initial synchronization." ;;
   esac

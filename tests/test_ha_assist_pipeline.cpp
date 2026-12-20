@@ -1,5 +1,6 @@
 #include "ha_assist_pipeline.h"
 #include "ha_assist_audio_queue.h"
+#include "ha_media_http.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -206,21 +207,21 @@ TEST(HaAssistPipeline, TtsUrlUsesOnlyASafePathAndMimeIsMp3) {
                             "ftp://ha/api/tts_proxy/x", "/api/tts_proxy/x#frag",
                             "/api/tts_proxy/x\r\nHost: elsewhere"})
         EXPECT_EQ(tts_path(url), nullptr) << url;
-    EXPECT_TRUE(mp3_mime("audio/mpeg"));
-    EXPECT_TRUE(mp3_mime("audio/mp3; charset=binary"));
-    EXPECT_FALSE(mp3_mime("audio/wav"));
-    EXPECT_FALSE(mp3_mime("audio/mpegurl"));
+    EXPECT_TRUE(ha_media_mp3_mime("audio/mpeg"));
+    EXPECT_TRUE(ha_media_mp3_mime("audio/mp3; charset=binary"));
+    EXPECT_FALSE(ha_media_mp3_mime("audio/wav"));
+    EXPECT_FALSE(ha_media_mp3_mime("audio/mpegurl"));
 }
 
 TEST(HaAssistPipeline, AcceptsBinaryMimeOnlyForSatelliteMp3Proxy) {
     const char* proxy = "/api/esphome/ffmpeg_proxy/device/clip.mp3";
-    EXPECT_TRUE(mp3_http_mime("application/octet-stream", proxy, true));
-    EXPECT_TRUE(mp3_http_mime("Application/Octet-Stream; charset=binary",
-                              "/api/esphome/ffmpeg_proxy/device/clip.mp3?token=x", true));
-    EXPECT_FALSE(mp3_http_mime("application/octet-stream", proxy, false));
-    EXPECT_FALSE(mp3_http_mime("application/octet-stream", "/api/tts_proxy/clip.mp3", true));
-    EXPECT_FALSE(mp3_http_mime("application/octet-stream", "/api/esphome/ffmpeg_proxy/device/clip.wav", true));
-    EXPECT_FALSE(mp3_http_mime("audio/wav", proxy, true));
-    EXPECT_TRUE(mp3_http_mime("audio/mpeg", "/api/tts_proxy/clip", false));
+    EXPECT_TRUE(ha_media_mp3_http_mime("application/octet-stream", proxy, true));
+    EXPECT_TRUE(ha_media_mp3_http_mime("Application/Octet-Stream; charset=binary",
+                                       "/api/esphome/ffmpeg_proxy/device/clip.mp3?token=x", true));
+    EXPECT_FALSE(ha_media_mp3_http_mime("application/octet-stream", proxy, false));
+    EXPECT_FALSE(ha_media_mp3_http_mime("application/octet-stream", "/api/tts_proxy/clip.mp3", true));
+    EXPECT_FALSE(ha_media_mp3_http_mime("application/octet-stream", "/api/esphome/ffmpeg_proxy/device/clip.wav", true));
+    EXPECT_FALSE(ha_media_mp3_http_mime("audio/wav", proxy, true));
+    EXPECT_TRUE(ha_media_mp3_http_mime("audio/mpeg", "/api/tts_proxy/clip", false));
 }
 } // namespace

@@ -42,7 +42,7 @@ static int64_t now_us = 1;
 static bool amplifier_wake_pending = false;
 static bool owner_guard(uint32_t generation) { return generation == owner_generation; }
 static void owner_finished(uint32_t generation) { finished_generation = generation; }
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
 static uint32_t media_sequence = 0;
 static bool media_active = false;
 static bool media_announcement = false;
@@ -216,7 +216,7 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver*, const char* path,
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* driver, const uint8_t*, size_t) {
     return sound_player_begin_path(driver, "memory", nullptr, nullptr);
 }
-#if HAS_HA_ASSIST
+#if AUDIO_MP3_STREAMING
 SoundPlayer* sound_player_begin_stream(AudioOutputDriver* driver, AudioByteStream*) {
     return sound_player_begin_path(driver, "stream", nullptr, nullptr);
 }
@@ -263,7 +263,7 @@ static void reset() {
     finished_generation = 0;
     audio_set_volume(70);
     audio_set_amplifier_policy(true, AUDIO_WAKE_DELAY_DEFAULT_MS);
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     media_sequence = 0;
     media_active = false;
     media_announcement = false;
@@ -275,7 +275,7 @@ static void reset() {
 #endif
 }
 
-#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
 static int live_blocks = 0;
 static std::vector<AudioMp3Event> mp3_events;
 void* heap_caps_malloc(size_t size, uint32_t) {
@@ -535,7 +535,7 @@ static void test_media_arbitration() {
     assert(live_blocks == 0 && decoder_count == 0);
 }
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
 static void test_media_music_commands() {
     reset();
     media_sequence = 1;
@@ -687,10 +687,10 @@ int main() {
     test_sound_operations();
     run_worker();
     assert(output.writes == 0 && output.muted);
-#if HAS_HA_ASSIST && HAS_SOUND_PLAYER
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
     test_stream_mp3();
     test_media_arbitration();
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
     test_media_music_commands();
     test_media_stop_all();
 #endif

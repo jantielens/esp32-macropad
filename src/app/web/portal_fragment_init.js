@@ -925,104 +925,123 @@ window.init_hid_fragment = function () {
 // Home Assistant
 // ============================================================================
 
-// @portal-if HAS_HA_ASSIST_SATELLITE
-var HA_SATELLITE_FIELDS = ['ha_assist_transport', 'ha_satellite_key', 'ha_satellite_key_clear',
-    'ha_satellite_allow_start_conversation'];
+// @portal-if HAS_HA_NATIVE_API
+var HA_API_FIELDS = ['ha_api_key', 'ha_api_key_clear',
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    'ha_assist_transport', 'ha_satellite_allow_start_conversation',
+    // @portal-endif
+];
 
-function updateHaSatelliteSettings(config) {
+function updateHaApiSettings(config) {
+    if (typeof config.ha_api_status !== 'string') return;
+    createHaApiSection(config.ha_assist_transport_active !== undefined);
+    var status = document.getElementById('ha-api-status');
+    if (!status) return;
+    status.textContent = config.ha_api_status;
+    document.getElementById('ha_api_key_clear').checked = false;
+    document.getElementById('ha_api_key').type = 'password';
+    updateWriteOnlySecretField('ha_api_key', 'ha_api_key_status', config.ha_api_key_set === true,
+        'No key saved.', 'key');
+    // @portal-if HAS_HA_ASSIST_SATELLITE
     var active = document.getElementById('ha-satellite-active');
     if (!active) return;
     var mode = document.getElementById('ha_assist_transport');
-    if (mode) mode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
+    mode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
     var allowStart = document.getElementById('ha_satellite_allow_start_conversation');
-    if (allowStart) allowStart.checked = config.ha_satellite_allow_start_conversation !== false;
-    var clear = document.getElementById('ha_satellite_key_clear');
-    if (clear) clear.checked = false;
-    var key = document.getElementById('ha_satellite_key');
-    if (key) key.type = 'password';
-    updateWriteOnlySecretField('ha_satellite_key', 'ha_satellite_key_status', config.ha_satellite_key_set === true,
-        'No key saved. Satellite mode needs one.', 'key');
+    allowStart.checked = config.ha_satellite_allow_start_conversation !== false;
     var text = 'Active transport: ' + (config.ha_assist_transport_active === 'satellite' ? 'Satellite' : 'Direct') + '.';
     if (config.ha_assist_transport && config.ha_assist_transport !== config.ha_assist_transport_active) {
         text += ' The saved transport applies after restart.';
     }
     if (config.ha_satellite_status) text += ' ' + config.ha_satellite_status;
     active.textContent = text;
+    // @portal-endif
 }
 
-function validateHaSatelliteFields(config) {
-    var key = (config.ha_satellite_key || '').trim();
-    config.ha_satellite_key = key;
+function validateHaApiFields(config) {
+    var key = config.ha_api_key.trim();
+    config.ha_api_key = key;
     if (key && !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) {
         return { valid: false, message: 'The encryption key must be 32 bytes in base64 (44 characters ending in =).' };
     }
+    if (key && config.ha_api_key_clear) {
+        return { valid: false, message: 'Enter a new encryption key or remove the saved key, not both.' };
+    }
+    // @portal-if HAS_HA_ASSIST_SATELLITE
     var saved = window.deviceConfig || {};
-    var hasKey = key ? true : (!config.ha_satellite_key_clear && saved.ha_satellite_key_set === true);
+    var hasKey = key || (!config.ha_api_key_clear && saved.ha_api_key_set === true);
     if (config.ha_assist_transport === 'satellite' && !hasKey) {
         return { valid: false, message: 'Satellite mode needs an encryption key.' };
     }
+    // @portal-endif
     return { valid: true };
 }
 
-// Records the saved settings and reports whether they differ from this boot's transport.
-function haSatelliteSaved(config) {
+function haApiSaved(config) {
     var saved = window.deviceConfig || {};
-    var keyChanged = !!config.ha_satellite_key || config.ha_satellite_key_clear === true;
-    saved.ha_assist_transport = config.ha_assist_transport;
-    saved.ha_satellite_allow_start_conversation = config.ha_satellite_allow_start_conversation;
-    if (config.ha_satellite_key) saved.ha_satellite_key_set = true;
-    else if (config.ha_satellite_key_clear) saved.ha_satellite_key_set = false;
-    updateHaSatelliteSettings(saved);
-    return config.ha_assist_transport !== saved.ha_assist_transport_active ||
-        config.ha_satellite_allow_start_conversation !== saved.ha_satellite_allow_start_conversation_active ||
-        (keyChanged && config.ha_assist_transport === 'satellite');
+    var changed = !!config.ha_api_key || (config.ha_api_key_clear && saved.ha_api_key_set === true);
+    if (config.ha_api_key) saved.ha_api_key_set = true;
+    else if (config.ha_api_key_clear) saved.ha_api_key_set = false;
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    if (config.ha_assist_transport !== undefined) {
+        saved.ha_assist_transport = config.ha_assist_transport;
+        saved.ha_satellite_allow_start_conversation = config.ha_satellite_allow_start_conversation;
+        changed = changed || config.ha_assist_transport !== saved.ha_assist_transport_active ||
+            config.ha_satellite_allow_start_conversation !== saved.ha_satellite_allow_start_conversation_active;
+    }
+    // @portal-endif
+    updateHaApiSettings(saved);
+    return changed;
 }
 
-function createHaSatelliteSection() {
+function createHaApiSection(showVoice) {
     var anchor = document.getElementById('ha-rest-section');
-    if (!anchor || document.getElementById('ha-satellite-section')) return;
+    if (!anchor || document.getElementById('ha-api-section')) return;
     var card = document.createElement('div');
     card.className = 'card mb-3';
-    card.id = 'ha-satellite-section';
+    card.id = 'ha-api-section';
     card.innerHTML =
-        '<div class="card-header"><h5 class="mb-0">Voice Assistant Transport</h5></div>' +
+        '<div class="card-header"><h5 class="mb-0">ESPHome Connection</h5></div>' +
         '<div class="card-body">' +
-        '<p class="text-muted small">Direct runs Assist through the URL and token above. Satellite lets Home Assistant ' +
-        'add this device through the ESPHome integration and runs the pipeline selected there. Both use the URL above.</p>' +
+        '<p class="small">Generate or enter an encryption key, save, and restart the device. ' +
+        'In Home Assistant, add the discovered ESPHome device or enter its IP address (port 6053). ' +
+        'Use the same key. Pairing does not need a broker, Home Assistant URL, or access token.</p>' +
+        '<p class="small" id="ha-api-status" role="status">Reading connection status...</p>' +
+        '<div class="mb-3"><label class="form-label" for="ha_api_key">Encryption key</label>' +
+        '<div class="input-group"><input type="password" class="form-control" id="ha_api_key" ' +
+        'name="ha_api_key" maxlength="44" autocomplete="off" spellcheck="false">' +
+        '<button type="button" class="btn btn-outline-secondary" id="ha-api-generate">Generate</button></div>' +
+        '<div class="form-text" id="ha_api_key_status"></div>' +
+        '<div class="form-text">Copy a generated key before saving. Keep it private.</div>' +
+        '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ha_api_key_clear" ' +
+        'name="ha_api_key_clear"><label class="form-check-label" for="ha_api_key_clear">Remove the saved key</label></div></div>' +
+        // @portal-if HAS_HA_ASSIST_SATELLITE
+        (showVoice ? '<p class="small">Direct Assist uses the URL and token. Satellite Assist runs the pipeline selected in ' +
+        'Home Assistant. Both use the configured URL for audio; use it only on a trusted local network.</p>' +
         '<div class="mb-3"><label class="form-label" for="ha_assist_transport">Transport</label>' +
         '<select class="form-select" id="ha_assist_transport" name="ha_assist_transport">' +
         '<option value="direct">Direct (URL and token)</option>' +
         '<option value="satellite">Satellite (ESPHome integration)</option></select>' +
         '<div class="form-text" id="ha-satellite-active" role="status" aria-live="polite"></div></div>' +
-        '<div class="mb-3"><label class="form-label" for="ha_satellite_key">Encryption key</label>' +
-        '<div class="input-group"><input type="password" class="form-control" id="ha_satellite_key" ' +
-        'name="ha_satellite_key" maxlength="44" autocomplete="off" spellcheck="false">' +
-        '<button type="button" class="btn btn-outline-secondary" id="ha-satellite-generate">Generate</button></div>' +
-        '<div class="form-text" id="ha_satellite_key_status"></div>' +
-        '<div class="form-text">Enter the same base64 key when Home Assistant asks for the encryption key. ' +
-        'Generate shows a new key so you can copy it.</div>' +
-        '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ha_satellite_key_clear" ' +
-        'name="ha_satellite_key_clear"><label class="form-check-label" for="ha_satellite_key_clear">Remove the saved key</label></div></div>' +
         '<div class="form-check mb-3"><input class="form-check-input" type="checkbox" ' +
         'id="ha_satellite_allow_start_conversation" name="ha_satellite_allow_start_conversation">' +
         '<label class="form-check-label" for="ha_satellite_allow_start_conversation">Allow Home Assistant to start conversations</label>' +
         '<div class="form-text">When enabled, Home Assistant can start the microphone after an announcement. ' +
-        'Plain announcements remain available when disabled. This setting applies after restart.</div></div>' +
-        '<p class="text-muted small">Transport and key changes apply after restart. Satellite replies are fetched over local HTTP ' +
-        'from the URL above. Use it only on a trusted local network.</p>' +
-        '<div class="save-bar"><button type="button" class="btn btn-primary btn-sm" id="ha-satellite-save-btn">Save</button></div>' +
+        'Plain announcements remain available when disabled. This setting applies after restart.</div></div>' : '') +
+        // @portal-endif
+        '<div class="save-bar"><button type="button" class="btn btn-primary btn-sm" id="ha-api-save-btn">Save</button></div>' +
         '</div>';
-    anchor.insertAdjacentElement('afterend', card);
-    document.getElementById('ha-satellite-generate').addEventListener('click', function () {
+    anchor.insertAdjacentElement('beforebegin', card);
+    document.getElementById('ha-api-generate').addEventListener('click', function () {
         var bytes = new Uint8Array(32);
         crypto.getRandomValues(bytes);
-        var key = document.getElementById('ha_satellite_key');
+        var key = document.getElementById('ha_api_key');
         key.type = 'text';
         key.value = btoa(String.fromCharCode.apply(null, bytes));
         key.dispatchEvent(new Event('input'));
     });
-    document.getElementById('ha-satellite-save-btn').addEventListener('click', function () {
-        return saveFragmentConfig(haSatelliteSaved, HA_SATELLITE_FIELDS, validateHaSatelliteFields);
+    document.getElementById('ha-api-save-btn').addEventListener('click', function () {
+        return saveFragmentConfig(haApiSaved, HA_API_FIELDS, validateHaApiFields);
     });
 }
 // @portal-endif
@@ -1032,9 +1051,6 @@ window.init_ha_discovery_fragment = function () {
     if (typeof registerConfigFields === 'function') {
         registerConfigFields(['ha_url', 'ha_token']);
     }
-    // @portal-if HAS_HA_ASSIST_SATELLITE
-    createHaSatelliteSection();
-    // @portal-endif
     initConfigFragment('ha-save-btn', false);
     // @portal-if HAS_HA_ASSIST
     var assistHelp = document.createElement('p');

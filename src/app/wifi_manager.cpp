@@ -11,8 +11,8 @@
 #include "version.h"
 #if HAS_DISPLAY
 #include "time_binding.h"
-#if HAS_HA_ASSIST_SATELLITE
-#include "ha_satellite.h"
+#if HAS_HA_NATIVE_API
+#include "ha_native.h"
 #endif
 #endif
 
@@ -981,8 +981,8 @@ void wifi_manager_start_mdns(const DeviceConfig *config) {
 				MDNS.addServiceTxt("http", "tcp", "url", config_url.c_str());
 
 				LOGI("mDNS", "TXT records: version, model, mac, ty, features");
-#if HAS_HA_ASSIST_SATELLITE
-				ha_satellite_add_mdns();
+#if HAS_HA_NATIVE_API
+				ha_native_add_mdns();
 #endif
 		} else {
 				LOGE("mDNS", "Failed to start");

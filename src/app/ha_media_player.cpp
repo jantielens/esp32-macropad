@@ -1,13 +1,12 @@
 #include "ha_media_player.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_MEDIA_PLAYER
 #include "audio.h"
 #include "audio_byte_stream.h"
-#include "config_manager.h"
+#if HAS_HA_ASSIST
 #include "ha_assist.h"
-#include "ha_assist_pipeline.h"
+#endif
 #include "ha_media_http.h"
-#include "ha_satellite.h"
 #include "log_manager.h"
 #include "ota_activity.h"
 #include "rtos_task_utils.h"
@@ -15,6 +14,8 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <atomic>
+#include <esp_heap_caps.h>
+#include <new>
 #include <freertos/semphr.h>
 #include <string.h>
 
@@ -26,10 +27,9 @@ constexpr uint32_t stall_timeout_ms = 15000;
 struct Job {
     uint32_t generation = 0;
     uint32_t epoch = 0;
-    uint32_t origin_revision = 0;
     uint16_t port = 0;
     bool announcement = false;
-    char host[CONFIG_HA_URL_MAX_LEN]{};
+    char host[128]{};
     char path[512]{};
 };
 
@@ -39,7 +39,8 @@ TaskHandle_t task = nullptr;
 RtosTaskPsramAlloc task_storage{};
 std::atomic<bool> initialized{false};
 std::atomic<bool> active{false};
-Job pending;
+std::atomic<bool> assist_playing{false};
+Job* pending = nullptr; // PSRAM; allocated by init and never freed.
 uint32_t generation = 0;
 
 class Lock {
@@ -53,14 +54,21 @@ bool current(uint32_t id) {
     return active.load(std::memory_order_relaxed) && generation == id;
 }
 
+bool assist_active() {
+#if HAS_HA_ASSIST
+    return ha_assist_is_active();
+#else
+    return false;
+#endif
+}
+
 bool playback_guard(uint32_t id) {
-    return current(id) && !ha_assist_is_active() && !ota_activity_is_active();
+    return current(id) && !assist_active() && !ota_activity_is_active();
 }
 
 bool checkpoint(const Job& job, AudioByteStream* stream = nullptr) {
     return current(job.generation) && !ota_activity_is_busy() &&
         ota_activity_epoch() == job.epoch && WiFi.status() == WL_CONNECTED &&
-        ha_assist_media_origin_current(job.origin_revision) &&
         (!stream || !stream->consumer_closed());
 }
 
@@ -134,7 +142,7 @@ bool download(const Job& job, AudioByteStream& stream) {
     const char* headers[] = {"Content-Type", "Content-Encoding", "Transfer-Encoding"};
     http.collectHeaders(headers, 3);
     if (http.GET() != HTTP_CODE_OK || !checkpoint(job, &stream)) return false;
-    if (!ha_assist_pipeline::mp3_http_mime(http.header("Content-Type").c_str(), job.path, true)) return false;
+    if (!ha_media_mp3_http_mime(http.header("Content-Type").c_str(), job.path, true)) return false;
     const String encoding = http.header("Content-Encoding");
     if (encoding.length() && !encoding.equalsIgnoreCase("identity")) return false;
     const String transfer = http.header("Transfer-Encoding");
@@ -162,11 +170,13 @@ void run(const Job& job) {
         ha_media_player_stop_generation(job.generation);
         return;
     }
+#if HAS_HA_ASSIST_SATELLITE
     if (job.announcement && !ha_assist_preempt_for_media(job.generation)) {
         if (current(job.generation)) LOGW(TAG, "Could not preempt the active Assist session");
         ha_media_player_stop_generation(job.generation);
         return;
     }
+#endif
     AudioByteStream* stream = AudioByteStream::create(stream_capacity);
     if (!stream) {
         LOGE(TAG, "Not enough PSRAM for media playback");
@@ -211,8 +221,8 @@ void worker(void*) {
         Job job;
         {
             Lock lock;
-            if (!active.load(std::memory_order_relaxed) || pending.generation == handled) continue;
-            job = pending;
+            if (!active.load(std::memory_order_relaxed) || pending->generation == handled) continue;
+            job = *pending;
             handled = job.generation;
         }
         run(job);
@@ -222,7 +232,15 @@ void worker(void*) {
 
 bool ha_media_player_init() {
     if (initialized.load(std::memory_order_acquire)) return true;
-    mutex = xSemaphoreCreateMutexStatic(&mutex_storage);
+    if (!pending) {
+        void* memory = heap_caps_malloc(sizeof(Job), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) {
+            LOGE(TAG, "Not enough PSRAM for the media player");
+            return false;
+        }
+        pending = new (memory) Job;
+    }
+    if (!mutex) mutex = xSemaphoreCreateMutexStatic(&mutex_storage);
     if (!mutex || !rtos_create_task_psram_stack(worker, "ha_media", 8192, nullptr, 1, &task, &task_storage)) {
         LOGE(TAG, "Could not start media worker");
         return false;
@@ -231,14 +249,15 @@ bool ha_media_player_init() {
     return true;
 }
 
+bool ha_media_player_ready() { return initialized.load(std::memory_order_acquire); }
+
 bool ha_media_player_play(const char* url, bool announcement) {
     if (!initialized.load(std::memory_order_acquire) || !url || ota_activity_is_busy() ||
-        WiFi.status() != WL_CONNECTED || (!announcement && ha_assist_is_active())) return false;
+        WiFi.status() != WL_CONNECTED || (!announcement && assist_active())) return false;
     Job job;
-    if (!ha_assist_media_origin(job.host, sizeof(job.host), job.port, job.origin_revision)) return false;
-    const char* path = ha_assist_pipeline::satellite_player_path(url, job.host, job.port);
+    const char* path = ha_media_parse_url(url, job.host, sizeof(job.host), job.port);
     if (!path || strlen(path) >= sizeof(job.path)) {
-        LOGW(TAG, "Rejected an invalid or off-origin media URL");
+        LOGW(TAG, "Rejected an unsupported media URL; only http:// URLs are supported");
         return false;
     }
     strcpy(job.path, path);
@@ -246,28 +265,20 @@ bool ha_media_player_play(const char* url, bool announcement) {
     job.epoch = ota_activity_epoch();
     {
         Lock lock;
-        if (active.load(std::memory_order_relaxed) && pending.announcement && !announcement) return false;
+        if (active.load(std::memory_order_relaxed) && pending->announcement && !announcement) return false;
         if (!++generation) ++generation;
         job.generation = generation;
-        pending = job;
+        *pending = job;
         active.store(true, std::memory_order_release);
     }
-    ha_satellite_media_changed();
     xTaskNotifyGive(task);
     return true;
 }
 
 void ha_media_player_stop_generation(uint32_t id) {
     if (!initialized.load(std::memory_order_acquire) || !id) return;
-    bool changed = false;
-    {
-        Lock lock;
-        if (active.load(std::memory_order_relaxed) && generation == id) {
-            active.store(false, std::memory_order_release);
-            changed = true;
-        }
-    }
-    if (changed) ha_satellite_media_changed();
+    Lock lock;
+    if (active.load(std::memory_order_relaxed) && generation == id) active.store(false, std::memory_order_release);
 }
 
 void ha_media_player_stop() {
@@ -294,6 +305,12 @@ void ha_media_player_music_snapshot(uint32_t& sequence, bool& announcement) {
     if (!initialized.load(std::memory_order_acquire)) return;
     Lock lock;
     sequence = generation;
-    announcement = active.load(std::memory_order_relaxed) && pending.announcement;
+    announcement = active.load(std::memory_order_relaxed) && pending->announcement;
+}
+
+void ha_media_player_set_assist_playing(bool playing) { assist_playing.store(playing, std::memory_order_release); }
+
+bool ha_media_player_playing() {
+    return active.load(std::memory_order_acquire) || assist_playing.load(std::memory_order_acquire);
 }
 #endif

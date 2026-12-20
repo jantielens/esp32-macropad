@@ -52,10 +52,8 @@ void ha_assist_configure(const char* url, const char* token);
 void ha_assist_service_loop();
 bool ha_assist_start(HaAssistOptions options);
 #if HAS_HA_ASSIST_SATELLITE
-namespace ha_satellite_proto { struct Announcement; }
-bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id);
-bool ha_assist_media_origin(char* host, size_t capacity, uint16_t& port, uint32_t& revision);
-bool ha_assist_media_origin_current(uint32_t revision);
+namespace ha_native_proto { struct Announcement; }
+bool ha_assist_announce(const ha_native_proto::Announcement& request, uint32_t request_id);
 bool ha_assist_preempt_for_media(uint32_t generation);
 #endif
 void ha_assist_cancel();

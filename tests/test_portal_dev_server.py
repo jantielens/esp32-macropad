@@ -131,6 +131,30 @@ class PortalDevServerTest(unittest.TestCase):
         finally:
             self.server.mock_config = previous
 
+    def test_esphome_key_without_voice(self):
+        path = "/api/config?no_reboot=1"
+        previous = copy.deepcopy(self.server.mock_config)
+        for profile in ("jc4880p433", "jc4880p433-sd"):
+            with self.subTest(profile=profile):
+                self.server.mock_config = copy.deepcopy(previous)
+                try:
+                    config = self.request("/api/config", profile=profile)[1]
+                    self.assertFalse(config["ha_api_key_set"])
+                    self.assertNotIn("ha_assist_transport", config)
+                    mock_key = "A" * 43 + "="
+                    self.assertEqual(self.request(path, "POST", {"ha_api_key": mock_key}, profile=profile)[0], 200)
+                    self.assertEqual(self.request(path, "POST", {"ha_api_key": ""}, profile=profile)[0], 200)
+                    self.assertEqual(self.request(path, "POST", {"ha_api_key": mock_key, "ha_api_key_clear": True},
+                                                  profile=profile)[0], 400)
+                    config = self.request("/api/config", profile=profile)[1]
+                    self.assertTrue(config["ha_api_key_set"])
+                    self.assertEqual(config["ha_api_key"], "")
+                    self.assertNotIn("ha_api_key", self.request("/api/config", profile="jc3248w535")[1])
+                    self.assertEqual(self.request(path, "POST", {"ha_api_key_clear": True}, profile=profile)[0], 200)
+                    self.assertFalse(self.request("/api/config", profile=profile)[1]["ha_api_key_set"])
+                finally:
+                    self.server.mock_config = previous
+
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",
                      "/portal-live-microphone.js?v=dev-mock", "/api/section/welcome"):

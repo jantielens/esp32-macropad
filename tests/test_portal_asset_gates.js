@@ -194,6 +194,7 @@ try {
         ['m5stack-stopwatch', 'ESP32S3', true, ['HAS_HA_ASSIST=0']],
         ['jc3248w535', 'ESP32S3', true],
         ['jc4880p433-shutter', 'ESP32P4', true],
+        ['jc4880p433', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['ALARM_ENABLED=0', 'HAS_USB_HID=0', 'HAS_BLE_HID=0']]
     ];
     for (const [index, [board, target, psram, overrides = []]] of profiles.entries()) {
@@ -250,6 +251,8 @@ try {
             ['HAS_MCP', 'init_mcp_fragment'],
             ['HAS_SOUND_PLAYER', 'init_sounds_fragment'],
             ['HAS_HA_LIVE', 'function haBindingBuilderHTML('],
+            // Config load renders the ESPHome card; boards may have it without voice.
+            ['HAS_HA_NATIVE_API', 'typeof updateHaApiSettings'],
             ['HAS_NATIVE_EXTENSIONS', 'init_extensions_fragment'],
             ['HAS_IMAGE_LIBRARY', 'init_image_library_fragment'],
             ['IS_COFFEE_SCALE', 'function actionEditorLoadBrewTemplates(']
