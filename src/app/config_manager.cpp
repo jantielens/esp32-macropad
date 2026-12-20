@@ -69,10 +69,6 @@
 #define KEY_GATEWAY        "gateway"
 #define KEY_DNS1           "dns1"
 #define KEY_DNS2           "dns2"
-#define KEY_MQTT_HOST      "mqtt_host"
-#define KEY_MQTT_PORT      "mqtt_port"
-#define KEY_MQTT_USER      "mqtt_user"
-#define KEY_MQTT_PASS      "mqtt_pass"
 #define KEY_HA_URL         "ha_url"
 #define KEY_HA_TOKEN       "ha_token"
 #if HAS_HA_NATIVE_API
@@ -84,13 +80,11 @@
 #endif
 #define KEY_OPERATING_MODE "op_mode"
 #define KEY_DC_WAKE        "dc_wake_s"
-#define KEY_MQTT_PUB       "mqtt_pub_s"
 #define KEY_PORTAL_IDLE    "portal_idle"
 #if HAS_AUTO_SHUTDOWN
 #define KEY_AUTO_SHUTDOWN "auto_shutdown"
 #endif
 #define KEY_WIFI_BACKOFF_MAX "wifi_bomax"
-#define KEY_MQTT_SCOPE     "mqtt_scope"
 #define KEY_BACKLIGHT_BRIGHTNESS "bl_bright"
 #define KEY_DISPLAY_ROTATION "disp_rot"
 #if HAS_DISPLAY
@@ -150,7 +144,6 @@
 #define KEY_SCREEN_SAVER_FADE_OUT "ss_fo"
 #define KEY_SCREEN_SAVER_FADE_IN "ss_fi"
 #define KEY_SCREEN_SAVER_WAKE_TOUCH "ss_wt"
-#define KEY_SCREEN_SAVER_WAKE_BINDING "ss_wb"
 #define KEY_IDLE_SCREEN_ENABLED "idle_en"
 #define KEY_IDLE_SCREEN_TIMEOUT "idle_to"
 #define KEY_IDLE_SCREEN_PAD "idle_pad"
@@ -461,18 +454,14 @@ bool config_manager_load(DeviceConfig *config) {
 
 		// Defaults must also apply when the NVS namespace does not exist yet.
 		config->backlight_brightness = 100;
-		config->mqtt_port = 0;
-
 		strlcpy(config->operating_mode, "always_on", CONFIG_OPERATING_MODE_MAX_LEN);
 		config->duty_cycle_wake_seconds = 120;
-		config->mqtt_publish_interval_seconds = 120;
 		config->portal_idle_timeout_seconds = CONFIG_DEFAULT_PORTAL_IDLE_SECONDS;
 #if HAS_AUTO_SHUTDOWN
 		config->auto_shutdown_timeout_seconds = AUTO_SHUTDOWN_DEFAULT_SECONDS;
 #endif
 		config->wifi_backoff_max_seconds = 900;
 
-		strlcpy(config->mqtt_publish_scope, "sensors_only", CONFIG_MQTT_SCOPE_MAX_LEN);
 
 		config->basic_auth_enabled = false;
 		config->basic_auth_username[0] = '\0';
@@ -493,7 +482,6 @@ bool config_manager_load(DeviceConfig *config) {
 		config->screen_saver_fade_out_ms = SCREENSAVER_DEFAULT_FADE_OUT_MS;
 		config->screen_saver_fade_in_ms = SCREENSAVER_DEFAULT_FADE_IN_MS;
 		config->screen_saver_wake_on_touch = HAS_TOUCH;
-		config->screen_saver_wake_binding[0] = '\0';
 		config->idle_screen_enabled = false;
 		config->idle_screen_timeout_seconds = 300;
 		config->idle_screen_pad[0] = '\0';
@@ -591,12 +579,6 @@ bool config_manager_load(DeviceConfig *config) {
 		preferences.getString(KEY_DNS1, config->dns1, CONFIG_IP_STR_MAX_LEN);
 		preferences.getString(KEY_DNS2, config->dns2, CONFIG_IP_STR_MAX_LEN);
 
-		// Load MQTT settings (all optional)
-		preferences.getString(KEY_MQTT_HOST, config->mqtt_host, CONFIG_MQTT_HOST_MAX_LEN);
-		config->mqtt_port = preferences.getUShort(KEY_MQTT_PORT, 0);
-		preferences.getString(KEY_MQTT_USER, config->mqtt_username, CONFIG_MQTT_USERNAME_MAX_LEN);
-		preferences.getString(KEY_MQTT_PASS, config->mqtt_password, CONFIG_MQTT_PASSWORD_MAX_LEN);
-
 		// Load Home Assistant REST API settings (optional)
 		preferences.getString(KEY_HA_URL, config->ha_url, CONFIG_HA_URL_MAX_LEN);
 		preferences.getString(KEY_HA_TOKEN, config->ha_token, CONFIG_HA_TOKEN_MAX_LEN);
@@ -624,17 +606,12 @@ bool config_manager_load(DeviceConfig *config) {
 		}
 
 		config->duty_cycle_wake_seconds = preferences.getUShort(KEY_DC_WAKE, 120);
-		config->mqtt_publish_interval_seconds = preferences.getUShort(KEY_MQTT_PUB, 120);
 		config->portal_idle_timeout_seconds = preferences.getUShort(KEY_PORTAL_IDLE, CONFIG_DEFAULT_PORTAL_IDLE_SECONDS);
 #if HAS_AUTO_SHUTDOWN
 		config->auto_shutdown_timeout_seconds = preferences.getUShort(KEY_AUTO_SHUTDOWN, AUTO_SHUTDOWN_DEFAULT_SECONDS);
 #endif
 		config->wifi_backoff_max_seconds = preferences.getUShort(KEY_WIFI_BACKOFF_MAX, 900);
 
-		preferences.getString(KEY_MQTT_SCOPE, config->mqtt_publish_scope, CONFIG_MQTT_SCOPE_MAX_LEN);
-		if (strlen(config->mqtt_publish_scope) == 0) {
-				strlcpy(config->mqtt_publish_scope, "sensors_only", CONFIG_MQTT_SCOPE_MAX_LEN);
-		}
 
 		#if HAS_BLE
 		config->ble_burst_count = preferences.getUChar(KEY_BLE_BURST_COUNT, BLE_TELEMETRY_DEFAULT_BURST_COUNT);
@@ -743,7 +720,6 @@ bool config_manager_load(DeviceConfig *config) {
 		config->screen_saver_fade_out_ms = preferences.getUShort(KEY_SCREEN_SAVER_FADE_OUT, config->screen_saver_fade_out_ms);
 		config->screen_saver_fade_in_ms = preferences.getUShort(KEY_SCREEN_SAVER_FADE_IN, config->screen_saver_fade_in_ms);
 		config->screen_saver_wake_on_touch = preferences.getBool(KEY_SCREEN_SAVER_WAKE_TOUCH, config->screen_saver_wake_on_touch);
-		preferences.getString(KEY_SCREEN_SAVER_WAKE_BINDING, config->screen_saver_wake_binding, CONFIG_SS_WAKE_BINDING_MAX_LEN);
 		config->idle_screen_enabled = preferences.getBool(KEY_IDLE_SCREEN_ENABLED, false);
 		config->idle_screen_timeout_seconds = preferences.getUShort(KEY_IDLE_SCREEN_TIMEOUT, 300);
 		preferences.getString(KEY_IDLE_SCREEN_PAD, config->idle_screen_pad, CONFIG_IDLE_SCREEN_PAD_MAX_LEN);
@@ -943,12 +919,6 @@ static bool save_config_locked(const DeviceConfig *config) {
 		writes_ok = save_String(KEY_DNS1, config->dns1) && writes_ok;
 		writes_ok = save_String(KEY_DNS2, config->dns2) && writes_ok;
 
-		// Save MQTT settings
-		writes_ok = save_String(KEY_MQTT_HOST, config->mqtt_host) && writes_ok;
-		writes_ok = save_UShort(KEY_MQTT_PORT, config->mqtt_port) && writes_ok;
-		writes_ok = save_String(KEY_MQTT_USER, config->mqtt_username) && writes_ok;
-		writes_ok = save_String(KEY_MQTT_PASS, config->mqtt_password) && writes_ok;
-
 		// Save Home Assistant REST API settings
 		writes_ok = save_String(KEY_HA_URL, config->ha_url) && writes_ok;
 		writes_ok = save_String(KEY_HA_TOKEN, config->ha_token) && writes_ok;
@@ -967,7 +937,6 @@ static bool save_config_locked(const DeviceConfig *config) {
 		// Save power settings
 		writes_ok = save_String(KEY_OPERATING_MODE, config->operating_mode) && writes_ok;
 		writes_ok = save_UShort(KEY_DC_WAKE, config->duty_cycle_wake_seconds) && writes_ok;
-		writes_ok = save_UShort(KEY_MQTT_PUB, config->mqtt_publish_interval_seconds) && writes_ok;
 		writes_ok = save_UShort(KEY_PORTAL_IDLE, config->portal_idle_timeout_seconds) && writes_ok;
 #if HAS_AUTO_SHUTDOWN
 		if (preferences.putUShort(KEY_AUTO_SHUTDOWN, config->auto_shutdown_timeout_seconds) != sizeof(uint16_t)) {
@@ -978,7 +947,6 @@ static bool save_config_locked(const DeviceConfig *config) {
 #endif
 		writes_ok = save_UShort(KEY_WIFI_BACKOFF_MAX, config->wifi_backoff_max_seconds) && writes_ok;
 
-		writes_ok = save_String(KEY_MQTT_SCOPE, config->mqtt_publish_scope) && writes_ok;
 
 		#if HAS_BLE
 		writes_ok = save_UChar(KEY_BLE_BURST_COUNT, config->ble_burst_count) && writes_ok;
@@ -1046,7 +1014,6 @@ static bool save_config_locked(const DeviceConfig *config) {
 		writes_ok = save_UShort(KEY_SCREEN_SAVER_FADE_OUT, config->screen_saver_fade_out_ms) && writes_ok;
 		writes_ok = save_UShort(KEY_SCREEN_SAVER_FADE_IN, config->screen_saver_fade_in_ms) && writes_ok;
 		writes_ok = save_Bool(KEY_SCREEN_SAVER_WAKE_TOUCH, config->screen_saver_wake_on_touch) && writes_ok;
-		writes_ok = save_String(KEY_SCREEN_SAVER_WAKE_BINDING, config->screen_saver_wake_binding) && writes_ok;
 		writes_ok = save_Bool(KEY_IDLE_SCREEN_ENABLED, config->idle_screen_enabled) && writes_ok;
 		writes_ok = save_UShort(KEY_IDLE_SCREEN_TIMEOUT, config->idle_screen_timeout_seconds) && writes_ok;
 		writes_ok = save_String(KEY_IDLE_SCREEN_PAD, config->idle_screen_pad) && writes_ok;
@@ -1420,7 +1387,6 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 			(unsigned)config->wifi_backoff_max_seconds
 		);
 
-		LOGI("Config", "MQTT scope: %s", config->mqtt_publish_scope);
 #if HAS_AUTO_SHUTDOWN
 		LOGI("Config", "Battery auto-shutdown: %us (0 disables)", unsigned(config->auto_shutdown_timeout_seconds));
 #endif
@@ -1436,24 +1402,7 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 			(unsigned)config->ble_adv_interval_ms);
 #endif
 
-#if HAS_MQTT
-		if (strlen(config->mqtt_host) > 0) {
-				uint16_t port = config->mqtt_port > 0 ? config->mqtt_port : 1883;
-				if (config->mqtt_publish_interval_seconds > 0) {
-						LOGI("Config", "MQTT: %s:%d (publish interval %us)", config->mqtt_host, port, (unsigned)config->mqtt_publish_interval_seconds);
-				} else {
-						LOGI("Config", "MQTT: %s:%d (publish disabled)", config->mqtt_host, port);
-				}
-				LOGD("Config", "MQTT authentication: user=%u password=%u", unsigned(config->mqtt_username[0] != 0), unsigned(config->mqtt_password[0] != 0));
-		} else {
-				LOGI("Config", "MQTT: disabled");
-		}
-#else
-		// MQTT config can still exist in NVS, but the firmware has MQTT support compiled out.
-		LOGI("Config", "MQTT: disabled (feature not compiled into firmware)");
-#endif
-
-		// Home Assistant REST API (independent of MQTT)
+		// Home Assistant REST API for optional functions that still use HTTP.
 		if (strlen(config->ha_url) > 0) {
 				LOGD("Config", "HA REST: configured token=%u", unsigned(config->ha_token[0] != 0));
 		} else {
@@ -1499,9 +1448,6 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 		if (config->idle_screen_enabled) {
 			LOGI("Config", "Idle Screen: %s after %us", config->idle_screen_pad[0] ? config->idle_screen_pad : "(unset)",
 					(unsigned)config->idle_screen_timeout_seconds);
-		}
-		if (strlen(config->screen_saver_wake_binding) > 0) {
-				LOGI("Config", "SS wake binding: %s", config->screen_saver_wake_binding);
 		}
 #endif
 

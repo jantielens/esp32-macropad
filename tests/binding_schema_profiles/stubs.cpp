@@ -56,7 +56,6 @@ const char* voice_notes_processing_state_name(VoiceNotesProcessingState) { retur
 #include "timer_engine.h"
 #include "alarm_manager.h"
 #include "log_manager.h"
-#include "mqtt_sub_store.h"
 #include "ha_live.h"
 #include "binding_value.h"
 #include "sensors/sensor_manager.h"
@@ -391,16 +390,6 @@ int timer_format(uint8_t, char* out, size_t out_len) {
 uint32_t net_activity_age_ms(net_channel_t) { return NET_ACTIVITY_NEVER; }
 uint32_t net_activity_age_any_ms() { return NET_ACTIVITY_NEVER; }
 
-bool mqtt_sub_store_active() { return false; }
-bool mqtt_sub_store_get(const char*, char* buf, size_t buf_len, bool* changed, bool* truncated) {
-    if (buf && buf_len) buf[0] = '\0';
-    if (changed) *changed = false;
-    if (truncated) *truncated = false;
-    return false;
-}
-void mqtt_sub_store_collect_topic(void*, const char*) {}
-void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-uint32_t net_activity_age_mqtt_ms() { return NET_ACTIVITY_NEVER; }
 #include "../../src/app/item_binding_scheme.h"
 
 #if HAS_DISPLAY && HAS_PSRAM

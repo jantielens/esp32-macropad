@@ -8,7 +8,7 @@
 // Binding Template Engine
 // ============================================================================
 // Labels can contain binding tokens: [scheme:params]
-//   "prefix [mqtt:topic;path;fmt] suffix" — mixed static + binding
+//   "prefix [ha:entity_id;attribute] suffix" — mixed static + binding
 //
 // Schemes register a resolver plus metadata and user-facing docs via
 // binding_template_register(). GET /api/bindings?docs=1 and the MCP
@@ -57,13 +57,6 @@ struct BindingTextView {
     void (*release)(void*) = nullptr;
 };
 typedef BindingResolverStatus (*binding_text_resolver_fn)(const char* params, BindingTextView* out);
-
-// ----------------------------------------------------------------------------
-// Topic collector callback
-// ----------------------------------------------------------------------------
-// Called for each [scheme:params] token during topic scanning.
-// params = everything between "scheme:" and "]"
-typedef void (*binding_topic_collector_fn)(const char* params, void* user_data);
 
 // A scheme either enumerates finite first-parameter values or explicitly
 // declares the first parameter free-form. Dynamic finite sets provide their
@@ -286,7 +279,6 @@ BindingResolverStatus binding_template_acquire_text(const char* templ, BindingTe
 // is consumed by firmware validation, the portal API, and MCP capabilities.
 // Returns false if the registry is full or the spec is incomplete.
 bool binding_template_register(const char* scheme, binding_resolver_fn resolver,
-                               binding_topic_collector_fn collector,
                                const BindingSchemeSpec& spec);
 
 // Number of registered binding schemes (for registry-driven enumeration, e.g.
@@ -345,7 +337,7 @@ BindingResolverStatus binding_template_resolve_status(const char* templ, char* o
                                                       size_t out_len);
 
 // Resolve a template only when it is exactly one binding token with no
-// surrounding static text, e.g. "[mqtt:devices/table;.]".
+// surrounding static text, e.g. "[ha:sensor.devices_table]".
 // This bypasses the small internal token scratch buffer used by the generic
 // resolver and forwards out_len directly to the scheme resolver.
 // Returns true when templ matched the exact single-token shape. Output is
@@ -365,10 +357,6 @@ bool binding_template_single_token(const char* templ, BindingTokenView* token);
 // Report source identity when the scheme can distinguish text from numbers.
 // Unknown preserves the normal expression resolver's numeric inference.
 BindingResolvedValueKind binding_template_value_kind(const char* templ);
-
-// Scan a template string and call the collector for each binding token.
-// Used by mqtt_sub_store to discover topics to subscribe.
-void binding_template_collect_topics(const char* templ, void* user_data);
 
 // Visit tokens (including expression children) without invoking transport-owned
 // collectors. The scan has no shared state; callbacks must be thread-safe.

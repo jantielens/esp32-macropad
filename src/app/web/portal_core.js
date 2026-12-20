@@ -574,7 +574,7 @@ function escAttr(s) {
 // Pending-reboot banner
 // ---------------------------------------------------------------------------
 // Fragments that change reboot-required settings (wifi, network including
-// the security/auth card, device name, mode, mqtt, ble) save with
+// the security/auth card, device name, mode, BLE) save with
 // no_reboot=1 and call setPendingReboot().
 // The banner survives fragment navigation (the shell is a SPA, fragments load
 // via XHR so JS state persists) but is intentionally NOT persisted to

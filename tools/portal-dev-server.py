@@ -87,7 +87,7 @@ MOCK_NOW_EPOCH = 1791370589
 SCREENSAVER_DEFAULTS = {
     "screen_saver_enabled": True, "screen_saver_timeout_seconds": 300,
     "screen_saver_fade_out_ms": 800, "screen_saver_fade_in_ms": 400,
-    "screen_saver_wake_on_touch": True, "screen_saver_wake_binding": "",
+    "screen_saver_wake_on_touch": True,
     "idle_screen_enabled": False, "idle_screen_timeout_seconds": 60, "idle_screen_pad": "",
 }
 EPAPER_PRESENTATION_DEFAULTS = {
@@ -137,8 +137,6 @@ def reset_pad_fixtures(server, scenario="normal"):
     server.scenario = scenario
     server.mock_ha_lookup_job = 0
     server.mock_ha_lookup_result = None
-    server.mock_mqtt_inspections = {}
-    server.mock_mqtt_next_handle = 1
     server.mock_screen = "pad_0"
     server.mock_icons = {}
     server.mock_icon_metadata = {}
@@ -874,7 +872,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 config.setdefault("external_data", [])
             else:
                 config.pop("external_data", None)
-            config.setdefault("mqtt_host", "broker.example.test" if self._mqtt_enabled() else "")
             config.setdefault("ha_url", "")
             config["ha_token"] = ""
             config.setdefault("ha_token_set", False)
@@ -947,22 +944,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("timezone", "Europe/Brussels")
             config["screen_saver_keeps_panel_awake"] = self._profile() == "jc3248w535"
             self._serve_json(config)
-        elif path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            handle_text = query.get("handle", [""])[0]
-            if not handle_text.isdecimal() or int(handle_text) <= 0:
-                self._serve_json({"error": "invalid_handle"}, 400)
-                return
-            inspection = self.server.mock_mqtt_inspections.get(int(handle_text))
-            if inspection is None:
-                self._serve_json({"error": "unknown_handle"}, 404)
-            elif inspection["status"] == "expired":
-                self._serve_json({"handle": int(handle_text), "status": "expired",
-                                  "error": "expired", "cleanup_failed": False}, 410)
-            else:
-                self._serve_json(copy.deepcopy(inspection))
         elif path == "/api/ha/lookup":
             if self._profile() != "esp32-p4-lcd4b":
                 self._serve_json({"error": "HA lookup unavailable"}, 404)
@@ -1168,8 +1149,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 schema["schemes"].append({"name": "voice_note", "min_params": 1, "max_params": 1,
                     "widget_max_params": 1, "format_param": -1, "validation_mode": 0,
                     "free_form": False, "keys": voice_keys})
-            if not self._mqtt_capable():
-                schema["schemes"] = [scheme for scheme in schema["schemes"] if scheme["name"] != "mqtt"]
             if self._profile() != "esp32-p4-lcd4b":
                 schema["schemes"] = [scheme for scheme in schema["schemes"] if scheme["name"] != "ha"]
             if self._profile() == "reterminal-e1003-frame":
@@ -1177,12 +1156,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if "docs" in query:
                 available = {scheme["name"] for scheme in schema["schemes"]}
                 docs["schemes"] = [s for s in docs["schemes"] if s["name"] not in ("alarm", "ha", "ext", "voice_note") or s["name"] in available]
-                mqtt_scheme = next((scheme for scheme in docs["schemes"] if scheme["name"] == "mqtt"), None)
-                if mqtt_scheme:
-                    if not self._mqtt_configured():
-                        mqtt_scheme["status"] = "No MQTT broker configured"
-                    else:
-                        mqtt_scheme.pop("status", None)
                 self._serve_json(docs)
             else:
                 self._serve_json(schema)
@@ -1521,77 +1494,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     self.server.mock_voice_chain = path.endswith("/process")
                 self.server.mock_voice_transcription_started = time.monotonic()
                 self._serve_json({"success": True, "note_id": clip_id, "state": "accepted"}, 202)
-            return
-
-        if path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            if not self._mqtt_configured():
-                self._serve_json({"error": "broker_unconfigured"}, 503)
-                return
-            if len(body) > 826:
-                self._serve_json({"error": "body_too_large"}, 400)
-                return
-            try:
-                data = json.loads(body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            topic = data.get("topic") if isinstance(data, dict) and len(data) == 1 else None
-            if not isinstance(topic, str):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            try:
-                topic_bytes = topic.encode("utf-8")
-            except UnicodeEncodeError:
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            if (not 1 <= len(topic_bytes) <= 127 or "\0" in topic or
-                    any(char in topic for char in "+#;[]|")):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            scenario = topic.rsplit("/", 1)[-1] if topic.startswith("mock/") else "received"
-            if scenario == "disconnected":
-                self._serve_json({"error": "broker_disconnected"}, 503)
-                return
-            if scenario == "capacity":
-                self._serve_json({"error": "capacity_exhausted"}, 429)
-                return
-
-            handle = self.server.mock_mqtt_next_handle
-            self.server.mock_mqtt_next_handle += 1
-            inspection = {
-                "handle": handle, "status": "waiting", "received": False,
-                "truncated": False, "cached": False,
-            }
-            if scenario == "failed":
-                inspection.update(status="failed", error="subscribe_failed")
-            elif scenario == "expired":
-                inspection.update(status="expired", error="expired")
-            elif scenario == "empty":
-                inspection.update(status="received", received=True, sample="")
-            elif scenario == "zero":
-                inspection.update(status="received", received=True, sample="0")
-            elif scenario == "timeout":
-                inspection.update(status="failed", error="timeout")
-            elif scenario == "placeholder":
-                inspection.update(status="received", received=True, sample="---")
-            elif scenario == "error":
-                inspection.update(status="received", received=True, sample="ERR:mock")
-            elif scenario == "malformed":
-                inspection.update(status="received", received=True, sample='{"temperature":')
-            elif scenario == "truncated":
-                inspection.update(status="received", received=True,
-                                  truncated=True, sample="x" * 2047)
-            elif scenario == "received":
-                inspection.update(status="received", received=True,
-                                  sample='{"temperature":21.37,"active":true,"nested":{"value":"ok"}}')
-            elif scenario != "waiting":
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            self.server.mock_mqtt_inspections[handle] = inspection
-            self._serve_json({"handle": handle, "status": "queued"}, 202)
             return
 
         if path == "/api/icons/source":
@@ -2171,23 +2073,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self.server.mock_voice_enrichments.pop(clip_id, None)
                 self._serve_json({"success": True})
             return
-        if parsed.path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            handle_text = parse_qs(parsed.query).get("handle", [""])[0]
-            if not handle_text.isdecimal() or int(handle_text) <= 0:
-                self._serve_json({"error": "invalid_handle"}, 400)
-                return
-            handle = int(handle_text)
-            inspection = self.server.mock_mqtt_inspections.get(handle)
-            if inspection is None:
-                self._serve_json({"error": "unknown_handle"}, 404)
-                return
-            inspection.update(status="released", received=False)
-            inspection.pop("sample", None)
-            self._serve_json({"handle": handle, "status": "released"}, 202)
-            return
         if parsed.path == "/api/boot-logo":
             if self._profile() not in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                 self._serve_json({"message": "Boot logo unavailable"}, 404)
@@ -2294,7 +2179,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self._serve_bundle("portal.js.bundle", "application/javascript; charset=utf-8")
 
     def _portal_flags(self):
-        flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS", "HAS_MQTT"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME", "HAS_MQTT"}
+        flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME"}
         if self._profile() == "esp32-p4-lcd4b":
             flags.add("HAS_HA_LIVE")
         if self._ha_assist_capable():
@@ -2304,9 +2189,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._selected_profile() == "esp32-p4-lcd4b-sd":
             flags.add("HAS_HA_ASSIST_SATELLITE")
         if self._profile() == "crowpanel-4.2-interactive":
-            flags = {"HAS_DISPLAY", "HAS_MQTT"}
+            flags = {"HAS_DISPLAY"}
         if self._profile() == "reterminal-sticky-interactive":
-            flags = {"HAS_DISPLAY", "HAS_MQTT", "HAS_AUTO_SHUTDOWN"}
+            flags = {"HAS_DISPLAY", "HAS_AUTO_SHUTDOWN"}
         flags.update(("HAS_FILESYSTEM", "HAS_STORAGE_BROWSER"))
         info = self._device_info()
         if info.get("has_camera"):
@@ -2491,7 +2376,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             "chip_model": "ESP32-P4", "chip_revision": 100, "chip_cores": 2,
             "cpu_freq": 360, "flash_chip_size": 16 * 1024 * 1024,
             "psram_size": 32 * 1024 * 1024, "device_class": "E-paper Frame",
-            "ap_active": False, "has_mqtt": True, "has_alarm": False,
+            "ap_active": False, "has_alarm": False,
             "has_audio_amplifier_mute": self._profile() == "esp32-p4-lcd4b",
             "has_touch": True, "has_usb_hid": True, "has_ttf_fonts": self._fonts_available()}
         if self._profile() in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive", "reterminal-sticky-interactive"):
@@ -2572,7 +2457,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "cpu_cores": 2, "uptime_seconds": 93752, "reset_reason": "Power-on",
             "cpu_temperature": 38.2, "flash_used": 41, "flash_total": 100,
                 "filesystem_used": 18, "filesystem_total": 100, "ip_address": "127.0.0.1",
-                "wifi_rssi": -42, "mqtt_connected": False, "mqtt_enabled": False,
+                "wifi_rssi": -42,
                 "keyboard_transport": transport, "keyboard_status": "disabled" if transport == "none" else "ready",
                 "keyboard_layout": self.server.mock_config["keyboard_active_layout"],
                 "keyboard_output_status": "idle", "keyboard_completed_bytes": 0, "keyboard_total_bytes": 0,
@@ -2593,8 +2478,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "last_result": "updated", "sidecar_http_status": 200,
                 "battery_mv": 3920, "battery_pct": 76, "last_crc32": 305419896,
                 "timing": {"wifi_rssi": -42, "total_active_ms": 8420,
-                           "boot_to_wifi_ms": 2100, "crc_to_draw_ms": 3900,
-                           "draw_to_mqtt_ms": 710}}
+                           "boot_to_wifi_ms": 2100, "crc_to_draw_ms": 3900}}
 
     def _serve_file(self, filepath: Path):
         try:
@@ -2611,22 +2495,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def _serve_json(self, payload, status=200):
         headers = {"Cache-Control": "no-store"} if self.path.startswith("/api/files/") else None
         self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status, headers)
-
-    def _mqtt_enabled(self):
-        return self._mqtt_capable() and self._mqtt_configured()
-
-    def _mqtt_capable(self):
-        available_profiles = {
-            "esp32-p4-lcd4b", "jc3248w535", "reterminal-e1003-frame",
-            "crowpanel-4.2-interactive"
-        }
-        config = getattr(self.server, "mock_config", {})
-        caps = config.get("caps", {})
-        return self._profile() in available_profiles and caps.get("mqtt") is True
-
-    def _mqtt_configured(self):
-        config = getattr(self.server, "mock_config", {})
-        return isinstance(config.get("mqtt_host"), str) and bool(config["mqtt_host"].strip())
 
     def _serve_bytes(self, data, content_type, status=200, headers=None):
         self.send_response(status)
@@ -2674,7 +2542,6 @@ def main():
         },
         **SCREENSAVER_DEFAULTS,
         "device_name": "Kitchen Pad",
-        "mqtt_host": "broker.example.test",
         "ha_url": "http://ha.example.test",
         "ha_token_set": True,
         "wifi_failure_mode": "ap",
@@ -2688,7 +2555,7 @@ def main():
         "bluetooth_tx_power_dbm": 9,
         "bluetooth_active_tx_power_dbm": 9,
         **BTHOME_EVENT_DEFAULTS,
-        "caps": {"ble": True, "mqtt": True, "ble_hid": True, "usb_hid": True},
+        "caps": {"ble": True, "ble_hid": True, "usb_hid": True},
         "keyboard_transport": "none",
         "keyboard_layout": "us",
         "keyboard_active_layout": "us",
@@ -2713,8 +2580,6 @@ def main():
         "epaper_frame_wake_wifi_budget_ms": 5500,
         "epaper_frame_wake_fetch_target_ms": 2000,
         "epaper_frame_wake_fetch_budget_ms": 3500,
-        "epaper_frame_wake_mqtt_target_ms": 750,
-        "epaper_frame_wake_mqtt_budget_ms": 1500,
         "epaper_frame_wake_cutoff_retry_seconds": 0,
         "ep_sch_hrs": (1 << 24) - 1,
         "ep_sch_tz": 0,

@@ -17,7 +17,7 @@ core firmware through three independent mechanisms:
 1. **Branding** — a `DeviceClass` enum value + descriptor row used to derive
    the device name, AP SSID, web portal title, and HA model string.
 2. **Runtime hooks** — a `DeviceClass` struct of optional function pointers
-   (lifecycle, power, config, MQTT) registered into a fixed-size static
+   (lifecycle, power, config) registered into a fixed-size static
    registry. Core code calls `device_class_dispatch_*` at well-defined
    points; only the hooks the class fills in actually run.
 3. **Compilation aggregation** — because `arduino-cli` only compiles `.cpp`
@@ -231,12 +231,14 @@ fill in only what you need.
 | `config_defaults` | When no valid config exists | Populate device-class fields with defaults |
 | `config_load` / `config_save` | NVS load/save | Bridge to a module-local config singleton |
 | `config_api_get` / `config_api_set` | REST `/api/config` | Append/parse device-class fields |
-| `mqtt_on_discovery` | HA discovery publish | Publish device-class entities; set `*skip_generic` to suppress core discovery |
-| `mqtt_publish_state` | Discovery bootstrap | Publish initial state snapshot |
 
 Keep setup-only registration in `on_setup_late`; it also runs during AP setup.
 Use `on_normal_runtime` for workers needed after connected boot, offline boot,
 or live AP exit. Duty-cycle pipelines do not invoke this normal-runtime hook.
+
+ESPHome Native API entities are not `DeviceClass` hooks. Add supported entity
+definitions and state callbacks in `src/app/ha_native_entities.cpp`, guarded by
+`HAS_HA_NATIVE_API` and the owning device-class selector where appropriate.
 
 ### 3.3 Bind to the Aggregator
 

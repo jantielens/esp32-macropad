@@ -38,7 +38,7 @@ The maximum pad grid is 5 x 5. Keep important controls inside the visible circle
 Brightness and screen-saver controls operate the AMOLED itself; there is no
 backlight GPIO. Use low brightness and avoid long-lived static content.
 
-Wi-Fi/MQTT, remote images, remote diagnostics, ES8311 speaker/MP3 playback,
+Wi-Fi, remote images, remote diagnostics, ES8311 speaker/MP3 playback,
 and microphone capture are enabled. You can use the microphone with the
 [Home Assistant Voice Assistant](../../../docs/user/integrations/home-assistant.md#home-assistant-voice-assistant).
 Microphone capture and voice assistant operation require physical validation.

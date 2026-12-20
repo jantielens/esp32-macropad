@@ -17,7 +17,7 @@ their binding controls inside the color dialog. Mix tokens and ordinary text
 in labels:
 
 ```text
-Solar [mqtt:home/solar;power;%.0f] W
+Solar [ha:sensor.solar_power;;%.0f] W
 [time:%H:%M]
 ```
 
@@ -40,10 +40,9 @@ generic structural checks are not a substitute for device save validation.
 
 Open **Edit binding...**. Empty fields open directly in source selection.
 For an existing simple binding, choose **Change source** instead.
-Sources include **On-device bindings**,
-**Home Assistant**, **MQTT**, and configured **External Data**.
-Select a source using the options above the search or topic
-input. Unconfigured integrations are muted and marked **Setup needed**;
+Sources include **On-device bindings**, **Home Assistant**, and configured
+**External Data**. Select a source using the options above the search input.
+Unconfigured integrations are muted and marked **Setup needed**;
 select one to see its configuration link. Integrations unsupported by the
 firmware are hidden. Local device values do not need an integration configured.
 
@@ -51,13 +50,6 @@ firmware are hidden. Local device values do not need an integration configured.
   state, attributes, or a custom path. Follow the
   [HA lookup workflow](../integrations/home-assistant.md#build-an-ha-binding)
   for token permissions and unavailable states.
-* **MQTT** inspects one exact topic after you configure a broker. Choose
-  **Read topic**, wait for a received message, then click the raw payload
-  or a suggested scalar field. A scalar payload is selected automatically.
-  There is no wildcard or broker-wide discovery.
-  No message is different from an empty payload or zero. Failure or timeout
-  leaves you in source selection; retry or edit the topic. Cached received
-  messages are identified. See [MQTT data](../integrations/mqtt.md#feed-labels-and-widgets).
 * In **On-device bindings**, type at least three characters of a key or description
   and click a result. Complete any required parameters. Static local values,
   including device-class values and listed format presets, supply declared
@@ -77,7 +69,7 @@ Units are retained for the same value or matching known source units; otherwise
 they are cleared with an explanation. Unsupported display formats return to
 **As received**.
 Raw-value widget fields omit display formatting and units. Source browsing may
-read entity details or inspect an MQTT message; it does not test the draft.
+read entity details; it does not test the draft.
 Reopening an HA binding restores its friendly name and attribute suggestions
 through a details lookup, without evaluating it. Details are cached for the open
 dialog. A failed lookup offers **Retry details** and does not prevent editing.
@@ -101,16 +93,6 @@ discarded or reformatted by switching modes.
 Validation errors appear beside the relevant input. Correct them before
 applying; device-test failures remain separate from local syntax errors.
 
-MQTT units start empty and are display text, not conversion. Inspection can
-expose up to 2,047 payload bytes, but a selected MQTT value must fit the
-resolver's 127-byte output. Truncated payloads do not supply JSON suggestions
-or numeric evidence; the builder explains output limits rather than promising
-a complete sample. Topic input is limited to 127 UTF-8 bytes, scalar paths to
-47, and generated tokens and labels to 191. Use shorter values when needed.
-Closing or changing the source releases temporary inspection; abandoned handles
-expire after 30 seconds. A subscribe request being accepted is not proof the
-broker acknowledged it.
-
 **Cancel**, the close button, and Escape leave the field unchanged.
 **Start over** clears the dialog's draft, formatting, fallback, and test result
 and returns to source selection without changing the originating field.
@@ -122,7 +104,7 @@ together instead, use the
 unsaved draft. Catalog entries without explicit numeric authoring metadata
 offer value labels only, even if a preview looks numeric. Numeric scenarios
 also need suitable samples and runtime widgets.
-Local labels and live history work on display firmware without HA or MQTT;
+Local labels and live history work on display firmware without HA;
 history starts collecting while the device runs, not from an invented backfill.
 
 ## Preview and save
@@ -141,8 +123,8 @@ The button inspector and pad binding definitions have no automatic live previews
 After an edit, the previous result stays visible but is marked **Draft changed**.
 Handwritten expressions and custom paths need the refresh icon to test the new
 value. Unavailable data and failed requests are separate
-from syntax errors. A first test can establish an HA or MQTT subscription before
-data arrives; wait for the source, then test again. There are no automatic retries.
+from syntax errors. A first test can establish an HA subscription before data
+arrives; wait for the source, then test again. There are no automatic retries.
 Rapid committed changes are combined, and only one test runs at a time.
 Testing returns values, not final rendered pixels.
 
@@ -160,9 +142,9 @@ Use `[scheme:params|fallback]` to replace an unavailable result.
 The pipe belongs at the token's outermost bracket depth:
 
 ```text
-[mqtt:home/solar;power|0]
+[ha:sensor.solar_power|0]
 [pad:power|N/A]
-[expr:[mqtt:room;temp]>30?"#FF4444":"#4CAF50"|#333333]
+[expr:[ha:sensor.room_temperature]>30?"#FF4444":"#4CAF50"|#333333]
 ```
 
 Choose fallbacks intentionally. Zero is convenient for presentation but is not
@@ -173,11 +155,11 @@ an actual measurement. Invalid scheme syntax still needs correction.
 
 For schemes that support printf-style formatting, typical formats are `%.0f`,
 `%.1f`, `%.2f`, `%d`, and `%s`. Escape a literal percent as `%%`.
-For raw MQTT payload with formatting, leave the path empty:
+For a Home Assistant state value with formatting, leave the path empty:
 
 ```text
-[mqtt:home/solar/power;;%.0f W]
-[mqtt:room;humidity;%.0f%%]
+[ha:sensor.solar_power;;%.0f W]
+[ha:sensor.room_humidity;;%.0f%%]
 ```
 
 Time and timer formats have their own language; see
@@ -199,8 +181,8 @@ empty string is different from an unset name. An unset name is unavailable and
 shows `---` unless the token supplies a fallback, for example
 `[var:counter|0]`. Stored text is returned literally; it is not evaluated again.
 There is no formatting parameter. Use an [expression](expressions.md) when a
-value needs calculation or presentation logic. Runtime variables need no MQTT
-or Home Assistant configuration.
+value needs calculation or presentation logic. Runtime variables need no
+Home Assistant configuration.
 
 Unlike `[pad:name]`, a runtime variable is mutable device-wide state, not a
 saved name-to-binding definition in one pad.
@@ -208,7 +190,7 @@ saved name-to-binding definition in one pad.
 ## Name a source on the pad
 
 Open Pad **Bindings**, select Add, and enter a Name and Binding.
-For example, name `power` with `[mqtt:home/solar;power]`.
+For example, name `power` with `[ha:sensor.solar_power]`.
 Reference it as `[pad:power]`, `[pad:power;%.0f W]`, or inside an expression.
 
 Names start with an ASCII letter and contain only ASCII letters, digits, or
@@ -231,8 +213,8 @@ Template bindings merge with local bindings; the local name wins.
 Use globals, not `[pad:name]`, in shared device defaults or context-free hosts.
 For previews, select that pad's context and save its definitions first.
 
-For example, define `grid` as `[mqtt:energy;grid_kw]` and `month_peak` as
-`[mqtt:energy;month_peak_kw]`, with both readings in **kW**. Define
+For example, define `grid` as `[ha:sensor.energy_grid]` and `month_peak` as
+`[ha:sensor.energy_month_peak]`, with both entity states in **kW**. Define
 `energy_state` once:
 
 ```text
@@ -259,9 +241,8 @@ calling task lacks stack space. All schemes also share a limit of ten active
 resolver calls and 256 evaluations per root lookup, including schemes that
 resolve additional templates internally.
 
-Composition is not MQTT-specific: a source such as `[ha:sensor.grid_power]`,
-`[health:cpu]` or `[var:v_target]` can be reused in the same way. MQTT topic
-discovery and Home Assistant entity discovery follow the same bounded chains.
+Sources such as `[ha:sensor.grid_power]`, `[health:cpu]`, and `[var:v_target]`
+can be composed in the same way.
 
 Saving still checks syntax and input limits, but does not check the dependency
 graph. Circular references stop at the first repeated active name; they do not

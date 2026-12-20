@@ -21,6 +21,10 @@ namespace {
 namespace api = ha_native_api;
 namespace proto = ha_native_proto;
 
+constexpr proto::TextSensorInfo epaper_refresh_result_sensor{
+    0x45505253, "epaper_refresh_result", "E-paper refresh result",
+    "mdi:monitor-dashboard", false, proto::entity_category_diagnostic, nullptr};
+
 class SocketTransport : public api::Transport {
 public:
     int fd = -1;
@@ -74,6 +78,9 @@ public:
                    conn.send_encoded(proto::ListEntitiesSelectResponse, [](uint8_t* out, size_t cap, size_t& size) {
                        return proto::encode_select_info(out, cap, size, proto::active_screen_select, screens, 3);
                    }) &&
+                   conn.send_encoded(proto::ListEntitiesTextSensorResponse, [](uint8_t* out, size_t cap, size_t& size) {
+                       return proto::encode_text_sensor_info(out, cap, size, epaper_refresh_result_sensor);
+                   }) &&
                    list_speaker(conn);
         }
         return list_speaker(conn);
@@ -87,7 +94,12 @@ public:
                    conn.send_encoded(proto::SensorStateResponse, [](uint8_t* out, size_t cap, size_t& size) {
                        return proto::encode_sensor_state(out, cap, size, proto::internal_heap_sensor.key, 0, true);
                    }) &&
-                   send_screen_on(conn, true) && send_screen(conn, "pad_0") && send_speaker(conn);
+                   send_screen_on(conn, true) && send_screen(conn, "pad_0") &&
+                   conn.send_encoded(proto::TextSensorStateResponse, [](uint8_t* out, size_t cap, size_t& size) {
+                       return proto::encode_text_sensor_state(out, cap, size,
+                           epaper_refresh_result_sensor.key, "updated", false);
+                   }) &&
+                   send_speaker(conn);
         }
         return send_speaker(conn);
     }

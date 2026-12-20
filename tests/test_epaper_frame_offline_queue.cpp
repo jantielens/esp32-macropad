@@ -112,17 +112,3 @@ TEST(EpaperOfflineQueue, IdentityCoversQueueInvalidationInputs) {
 		EXPECT_NE(base, epaper_frame_offline_config_identity(
 				1, "https://frame", "token", true, 6));
 }
-
-TEST(EpaperOfflineQueue, ResetsTelemetryOnlyAfterSuccessfulPublish) {
-		EpaperOfflineTelemetryAggregate aggregate = {};
-		epaper_frame_offline_telemetry_record(&aggregate, 1, 2500, 3800,
-				0x12345678, "rendered-image");
-		EXPECT_EQ(aggregate.count, 1u);
-		EXPECT_STREQ(aggregate.latest_image_key, "rendered-image");
-		epaper_frame_offline_telemetry_publish_complete(&aggregate, false);
-		EXPECT_EQ(aggregate.count, 1u);
-		epaper_frame_offline_telemetry_publish_complete(&aggregate, true);
-		EXPECT_EQ(aggregate.count, 0u);
-		EXPECT_EQ(aggregate.latest_content_crc32, 0u);
-		EXPECT_STREQ(aggregate.latest_image_key, "");
-}

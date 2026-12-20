@@ -35,9 +35,6 @@ portal_expression_builder.js
 # [chunk:catalog_bindings HAS_DISPLAY]
 portal_binding_builder_catalog.js
 
-# [chunk:mqtt_bindings HAS_MQTT && HAS_DISPLAY]
-portal_binding_builder_mqtt.js
-
 # [chunk:ha_bindings HAS_HA_LIVE]
 portal_binding_builder_ha.js
 

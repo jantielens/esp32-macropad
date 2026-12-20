@@ -18,8 +18,6 @@ inline void* heap_caps_calloc(size_t count, size_t size, uint32_t caps) {
 }
 #include "../board_config.h"
 #include "../log_manager.h"
-#undef HAS_MQTT
-#define HAS_MQTT 0
 #undef HAS_BLE_HID
 #define HAS_BLE_HID 0
 #undef IS_SHUTTER_TESTER

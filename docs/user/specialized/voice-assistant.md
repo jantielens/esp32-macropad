@@ -37,13 +37,16 @@ It waits for speech, then requires a quiet interval, default 1000 ms with
 silence threshold 2/100 of the microphone RMS scale.
 Configure input gain first; otherwise quiet rooms may never count as quiet.
 
-Add **Publish MQTT message** next, with your request topic and:
+Add **Call Home Assistant service** next. Set its Service Data to include the
+transcript:
 
 ```text
-[stt:text]
+{"message":"[stt:text]"}
 ```
 
-Save Pad and test a short non-sensitive phrase.
+Choose an entity and service supported by your Home Assistant setup (for
+example, a notification service), then save the pad. Test a short
+non-sensitive phrase.
 The list pauses until transcription succeeds. Stop and transcribe ends recording
 early; Cancel discards it.
 An error or cloud timeout stops the remaining list rather than publishing stale
@@ -54,17 +57,15 @@ States include idle, recording, listening, transcribing, ready, and error;
 text is the latest transcript or error. Do not assume a previous ready value
 belongs to a new recording.
 
-## Speak a response
+## Speak text
 
 Add **Speak text** with a literal or binding, optional voice, and volume override.
-For an automation reply, subscribe to a distinct MQTT response topic through a
-[trigger](../device/triggers.md) and speak its message binding.
-Keep request and reply topics separate to prevent feedback loops.
+This feature does not receive arbitrary Home Assistant response text. Use a
+local binding or literal text for speech.
 
 TTS download/playback is best-effort and does not pause later actions until
 speech finishes. A new request supersedes earlier speech and stale downloads.
 TTS errors appear in logs, not the STT status/text bindings.
-Your external automation owns response ordering/correlation; delayed older
-replies are not automatically matched to a recording.
+Cloud TTS errors appear in logs, not the STT status/text bindings.
 
 [Specialized workflows](README.md) | [User guides](../README.md)

@@ -29,11 +29,6 @@ static std::mutex g_registry_mutex;
 using SensorCacheLock = std::lock_guard<std::mutex>;
 #endif
 
-#if HAS_MQTT
-#include "mqtt_manager.h"
-#include "ha_discovery.h"
-#endif
-
 static std::atomic<bool> g_sensor_manager_initialized{false};
 static std::atomic<bool> g_sensor_registry_built{false};
 
@@ -227,18 +222,9 @@ static void append_battery_locked(JsonObject &doc) {
 	}
 }
 
-void sensor_manager_append_battery_mqtt(JsonObject &doc) {
-	ensure_registry_built();
-#ifdef ARDUINO_ARCH_ESP32
-	SensorCacheLock lock;
-#else
-	SensorCacheLock lock(g_cache_mutex);
-#endif
-	append_battery_locked(doc);
-}
 #endif
 
-static void append_cached(JsonObject &doc, bool mqtt) {
+static void append_cached(JsonObject &doc) {
 	ensure_registry_built();
 #ifdef ARDUINO_ARCH_ESP32
 	SensorCacheLock lock;
@@ -250,7 +236,6 @@ static void append_cached(JsonObject &doc, bool mqtt) {
 #endif
 	for (size_t index = 0; index < g_sensor_count; ++index) {
 		const SensorEntry &sensor = g_sensors[index];
-		if (mqtt && !sensor.callbacks.include_in_mqtt) continue;
 		for (size_t field = 0; field < sensor.callbacks.field_count; ++field) {
 			const char *key = sensor.callbacks.fields[field].key;
 			doc[key] = sensor.readings[key];
@@ -258,7 +243,7 @@ static void append_cached(JsonObject &doc, bool mqtt) {
 	}
 }
 
-void sensor_manager_append_api(JsonObject &doc) { append_cached(doc, false); }
+void sensor_manager_append_api(JsonObject &doc) { append_cached(doc); }
 
 #if HAS_BATTERY_INFO
 void sensor_manager_get_battery(BatterySnapshot &snapshot) {
@@ -287,10 +272,6 @@ void sensor_manager_record_battery(const BatterySample &sample) {
 	g_battery_cache.update(sample);
 }
 #endif
-
-void sensor_manager_append_mqtt(JsonObject &doc) {
-	append_cached(doc, true);
-}
 
 bool sensor_manager_get_number(const char *key, double *value, bool *is_bool) {
 	if (!key || !value) return false;
@@ -351,74 +332,3 @@ void sensor_manager_set_bool(JsonObject &doc, const char *key, bool value, bool 
 				doc[key] = nullptr;
 		}
 }
-
-
-#if HAS_MQTT
-void sensor_manager_publish_ha_discovery(MqttManager &mqtt) {
-		sensor_manager_init();
-
-		for (size_t i = 0; i < g_sensor_count; i++) {
-#if HAS_BATTERY_INFO
-				if (g_sensors[i].callbacks.battery) {
-					const uint32_t supported = battery_supported_fields(g_sensors[i].callbacks.battery->fields);
-					static const char *names[] = {"Battery Voltage", "Battery", "Battery Current",
-						"Battery Power", "Battery Discharge Power", "Battery Status", "External Power",
-						"Battery Time Remaining", "Battery Time To Full"};
-					for (size_t field_index = 0; field_index < BATTERY_FIELD_COUNT; ++field_index) {
-						const BatteryField field = static_cast<BatteryField>(field_index);
-						if (!(supported & battery_field_mask(field))) continue;
-						const BatteryFieldInfo &info = battery_field_info(field);
-						char value_template[160];
-						if (field == BatteryField::ExternalPowerPresent) {
-							snprintf(value_template, sizeof(value_template),
-								"{{ 'None' if value_json.%s is none else ('ON' if value_json.%s else 'OFF') }}",
-								info.json_key, info.json_key);
-							ha_discovery_publish_binary_sensor_config(mqtt, info.json_key, names[field_index],
-								value_template, "power", "diagnostic");
-						} else {
-							snprintf(value_template, sizeof(value_template), "{{ value_json.%s }}", info.json_key);
-							const char *device_class = field == BatteryField::Voltage ? "voltage" :
-								field == BatteryField::Percentage ? "battery" :
-								field == BatteryField::Current ? "current" :
-								field == BatteryField::Power || field == BatteryField::DischargePower ? "power" :
-								field == BatteryField::TimeRemaining || field == BatteryField::TimeToFull ? "duration" : nullptr;
-							ha_discovery_publish_sensor_config(mqtt, info.json_key, names[field_index], value_template,
-								field == BatteryField::Status ? nullptr : info.unit, device_class,
-								field == BatteryField::Status ? nullptr : "measurement", "diagnostic");
-						}
-					}
-				}
-#endif
-				if (g_sensors[i].callbacks.publish_ha) {
-						g_sensors[i].callbacks.publish_ha(mqtt);
-				}
-		}
-}
-
-// MQTT helpers keep sensor adapters DRY (topic building + ON/OFF payloads).
-bool sensor_manager_build_state_topic(const char *state_topic_suffix, char *out_topic, size_t out_len) {
-		if (!state_topic_suffix || !out_topic || out_len == 0) return false;
-		const char *base = mqtt_manager.baseTopic();
-		if (!base || strlen(base) == 0) return false;
-
-		if (state_topic_suffix[0] == '/') {
-				return snprintf(out_topic, out_len, "%s%s", base, state_topic_suffix) < (int)out_len;
-		}
-
-		return snprintf(out_topic, out_len, "%s/%s", base, state_topic_suffix) < (int)out_len;
-}
-
-bool sensor_manager_publish_binary_state(const char *state_topic_suffix, bool on, bool retained) {
-		if (!mqtt_manager.connected()) return false;
-
-		char topic[160];
-		if (!sensor_manager_build_state_topic(state_topic_suffix, topic, sizeof(topic))) {
-				return false;
-		}
-
-		// Binary sensors publish ON/OFF payloads on their dedicated topic.
-		const char *payload = on ? "ON" : "OFF";
-		return mqtt_manager.publishImmediate(topic, payload, retained);
-}
-
-#endif

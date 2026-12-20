@@ -111,16 +111,16 @@ and blocks input to it.
 For example, set **Button State** on the up-icon Main button to:
 
 ```text
-[expr:[mqtt:market;change]>0?"enabled":"hidden"|hidden]
+[expr:[ha:sensor.market_change]>0?"enabled":"hidden"|hidden]
 ```
 
 Set **Button State** on the down-icon Overlay button to:
 
 ```text
-[expr:[mqtt:market;change]<0?"enabled":"hidden"|hidden]
+[expr:[ha:sensor.market_change]<0?"enabled":"hidden"|hidden]
 ```
 
-Replace the MQTT binding with your numeric change value. These conditions hide
+Replace the HA entity with your numeric change value. These conditions hide
 both buttons at zero or when the value is unavailable. Test positive, negative,
 zero, and unavailable values before relying on the result. See
 [expressions](expressions.md) for conditional syntax and fallback behavior.
@@ -158,8 +158,8 @@ For a single field rather than a complete button, use the
    Configured buttons and positions occupied by inherited buttons do not offer
    the builder. On mobile, the empty position stays on the canvas; choose
    **Edit manually** below the builder link instead to open its normal inspector.
-2. Select **On-device bindings**, **Home Assistant**, or **MQTT** above the search
-   or topic input. Muted options marked **Setup needed** remain selectable
+2. Select **On-device bindings** or **Home Assistant** above the search input.
+   Muted options marked **Setup needed** remain selectable
    and show a settings link. Unsupported integrations are hidden.
    Configuring an integration is not required to use built-in values.
 3. Load the value:
@@ -171,17 +171,6 @@ For a single field rather than a complete button, use the
      State is selected by default. **Attribute or path** opens with a compact
      list of values and samples; click an attribute or expand **Custom path**
      for a dotted path. The list stays open after selection.
-   * For **MQTT**, [configure a broker](../integrations/mqtt.md#configure-the-broker),
-     enter one exact topic, and choose **Read topic**. Wildcards and
-     broker-wide discovery are not supported. After a JSON message arrives,
-     click the raw payload or a scalar field, or enter a **Custom path**.
-     A scalar payload is selected automatically.
-     Inspection waits up to ten seconds and releases
-     its temporary interest after copying the sample. A received empty payload
-     is valid text; a received zero can support numeric widgets. No message,
-     timeout, or subscription failure cannot create a button. Retry or correct
-     the topic. A truncated selection cannot create a guided draft; choose
-     a shorter scalar value or use manual binding entry.
    * For **On-device bindings**, type at least three characters to search by
      scheme, key, or description, then select an entry. You can also enter a
      complete binding and press Enter. Its registered key or preset
@@ -222,7 +211,7 @@ For a single field rather than a complete button, use the
    unit below. Set a minimum and maximum, orientation, formatting, and unit.
    Catalog values with explicit integer metadata omit decimal controls.
    Local catalog units come from declared metadata and stay outside the
-   binding token. MQTT units start empty; the builder does not infer them.
+   binding token. Unknown source units remain empty; the builder does not infer them.
    Percentage entities start with a range of 0 to 100. Other readings get a
    suggested rounded range with headroom: 21.4 starts at 0 to 50, while -12
    starts at -50 to 50. A zero reading starts at 0 to 100. Check and adjust
@@ -251,22 +240,22 @@ For a single field rather than a complete button, use the
    **Cancel**, the close button, and Escape close the entire builder without
    creating a button. An unavailable Home Assistant reading with a reported unit
    can also be selected; its sample value shows `---` rather than zero. This
-   exception does not apply to MQTT or catalog values.
+   exception does not apply to catalog values.
    Choose a shared time range (1 hour, 5 hours, 6 hours, 24 hours, 7 days, or
    30 days)
    and requested sample interval in seconds. The builder shows the actual
    interval after the 1024-point capacity limit is applied.
    **Automatic (based on source units)** uses a shared scale only when every
    value has the same known, nonempty provider-reported unit. Unknown units,
-   including MQTT units, use independent scales even when you enter matching
+   including unknown units, use independent scales even when you enter matching
    display text. You can explicitly choose either scale mode. Independent
    scales show trends, but line heights are not directly comparable.
    Changing display units does not convert or normalize readings.
    The chart starts with 24 hours, a requested five-minute interval, a green
    first line, and latest-value dots. Additional lines start blue and purple.
    Devices with Home Assistant history support load recorded history using
-   the mean statistic for eligible HA series only. MQTT and built-in series
-   collect live values while the device runs. Statistics, reference lines,
+   the mean statistic for eligible HA series only. Built-in series collect live
+   values while the device runs. Statistics, reference lines,
    and other styling remain available in the
    normal editor.
    **Show a value with icon and history** uses the same source and sampling
@@ -275,8 +264,8 @@ For a single field rather than a complete button, use the
    from available source metadata; you can change the icon and independently
    adjust its color and the line color in the editor. Catalog artwork must be
    available when you save the pad.
-   Only supported Home Assistant lights and switches offer a toggle; MQTT and
-   built-in sources never infer commands from their values.
+   Only supported Home Assistant lights and switches offer a toggle; built-in
+   sources never infer commands from their values.
    Toggle buttons have a Material Symbol, on/off colors, and a toggle tap action.
    Lights default to a lightbulb icon; switches default to a switch icon.
    Select an on/off color badge to open the shared color picker. Choose a palette

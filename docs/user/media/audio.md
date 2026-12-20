@@ -65,7 +65,7 @@ immediately; select **Save** to retain the current volume across reboots.
 The device volume applies to feedback, alerts, and Music.
 On a fresh device, volume starts at 50% unless the board defines another
 default. Existing saved volume settings, including 0%, are preserved.
-Volume actions and MQTT volume commands change the current volume without
+Volume actions and Home Assistant volume commands change the current volume without
 saving it. Add a **Save volume** action to retain it across reboots. Each save
 action stores only its own level.
 

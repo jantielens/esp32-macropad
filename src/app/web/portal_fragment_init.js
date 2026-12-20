@@ -29,10 +29,7 @@ async function saveFragmentConfig(requiresReboot, fieldNames, validateFields) {
         'wifi_ssid', 'wifi_password', 'wifi_failure_mode', 'ap_password',
         'device_name', 'timezone', 'fixed_ip',
         'subnet_mask', 'gateway', 'dns1', 'dns2',
-        // @portal-if HAS_MQTT
-        'mqtt_host', 'mqtt_port', 'mqtt_username', 'mqtt_password', 'mqtt_publish_scope',
-        // @portal-endif
-        'operating_mode', 'duty_cycle_wake_seconds', 'mqtt_publish_interval_seconds',
+        'operating_mode', 'duty_cycle_wake_seconds',
         'portal_idle_timeout_seconds', 'wifi_backoff_max_seconds',
         // @portal-if HAS_BLE
         'ble_burst_count', 'ble_adv_interval_ms',
@@ -51,7 +48,7 @@ async function saveFragmentConfig(requiresReboot, fieldNames, validateFields) {
         'backlight_brightness', 'display_rotation',
         'screen_saver_enabled', 'screen_saver_timeout_seconds',
         'screen_saver_fade_out_ms', 'screen_saver_fade_in_ms',
-        'screen_saver_wake_on_touch', 'screen_saver_wake_binding',
+        'screen_saver_wake_on_touch',
         'idle_screen_enabled', 'idle_screen_timeout_seconds', 'idle_screen_pad',
         // @portal-endif
     ];
@@ -106,15 +103,6 @@ async function saveFragmentConfig(requiresReboot, fieldNames, validateFields) {
     if (!validation.valid) {
         showMessage(validation.message, 'error');
         return;
-    }
-
-    // Validate binding fields if available
-    if (typeof bindingValidateHomeConfig === 'function') {
-        var bv = bindingValidateHomeConfig();
-        if (!bv.valid) {
-            showMessage(bv.count + ' binding error' + (bv.count > 1 ? 's' : '') + ' — check highlighted fields', 'error');
-            return;
-        }
     }
 
     try {
@@ -214,10 +202,6 @@ window.init_welcome_fragment = function () {
         if (el) el.textContent = h.ip_address || 'Not connected';
         el = document.getElementById('welcome-ip-detail');
         if (el) el.textContent = h.ip_address ? 'Network address' : '';
-        el = document.getElementById('welcome-mqtt-status');
-        if (el) el.textContent = h.mqtt_connected ? 'Connected' : 'Disconnected';
-        el = document.getElementById('welcome-mqtt-detail');
-        if (el) el.textContent = h.mqtt_enabled ? '' : 'Not enabled';
         el = document.getElementById('welcome-uptime');
         if (el && h.uptime_seconds != null) {
             var s = h.uptime_seconds;
@@ -512,16 +496,16 @@ window.init_mode_fragment = function () {
 
     function updateModeVisibility() {
         var mode = getSelectedMode();
-        var isDutyMqtt = (mode === 'duty_cycle_mqtt');
+        var isDutyHa = (mode === 'duty_cycle_ha');
         var isDutyBle = (mode === 'duty_cycle_ble');
         var isDutyEpaper = (mode === 'duty_cycle_epaper_frame');
-        var isAnyDuty = isDutyMqtt || isDutyBle || isDutyEpaper;
+        var isAnyDuty = isDutyHa || isDutyBle || isDutyEpaper;
 
         var dc = document.getElementById('duty-cycle-settings');
         if (dc) dc.style.display = isAnyDuty ? '' : 'none';
         // Wi-Fi backoff is meaningless for BLE.
         var backoff = document.getElementById('wifi-backoff-row');
-        if (backoff) backoff.style.display = (isDutyMqtt || isDutyEpaper) ? '' : 'none';
+        if (backoff) backoff.style.display = (isDutyHa || isDutyEpaper) ? '' : 'none';
         var ble = document.getElementById('ble-telemetry-settings');
         if (ble) ble.style.display = isDutyBle ? '' : 'none';
     }
@@ -880,16 +864,6 @@ window.init_hw_buttons_fragment = function () {
 // @portal-endif
 
 // ============================================================================
-// MQTT Triggers
-// ============================================================================
-
-// @portal-if HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)
-window.init_mqtt_triggers_fragment = function () {
-    if (typeof initMqttTriggers === 'function') initMqttTriggers();
-};
-// @portal-endif
-
-// ============================================================================
 // Timers
 // ============================================================================
 
@@ -898,16 +872,6 @@ window.init_timers_fragment = async function () {
     if (typeof timerConfigInitEditors === 'function') await timerConfigInitEditors();
     if (typeof loadTimerConfig === 'function') loadTimerConfig();
     actionEditorWireFragment(TIMER_EXPIRE_PREFIXES);
-};
-// @portal-endif
-
-// ============================================================================
-// MQTT
-// ============================================================================
-
-// @portal-if HAS_MQTT
-window.init_mqtt_fragment = function () {
-    initConfigFragment('mqtt-save-btn', true);
 };
 // @portal-endif
 
@@ -1005,7 +969,7 @@ function createHaApiSection(showVoice) {
         '<div class="card-body">' +
         '<p class="small">Generate or enter an encryption key, save, and restart the device. ' +
         'In Home Assistant, add the discovered ESPHome device or enter its IP address (port 6053). ' +
-        'Use the same key. Pairing does not need a broker, Home Assistant URL, or access token.</p>' +
+        'Use the same key. Pairing does not need a Home Assistant URL or access token.</p>' +
         '<p class="small" id="ha-api-status" role="status">Reading connection status...</p>' +
         '<div class="mb-3"><label class="form-label" for="ha_api_key">Encryption key</label>' +
         '<div class="input-group"><input type="password" class="form-control" id="ha_api_key" ' +
@@ -1046,7 +1010,7 @@ function createHaApiSection(showVoice) {
 }
 // @portal-endif
 
-// @portal-if HAS_MQTT || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
+// @portal-if HAS_HA_NATIVE_API || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
 window.init_ha_discovery_fragment = function () {
     if (typeof registerConfigFields === 'function') {
         registerConfigFields(['ha_url', 'ha_token']);
@@ -1078,8 +1042,8 @@ window.init_ha_discovery_fragment = function () {
     document.getElementById('ha-live-help').innerHTML = 'Home Assistant forwards these values over the ' +
         'ESPHome connection. An empty path, <code>.</code>, or <code>state</code> reads the state; ' +
         '<code>attributes.&lt;name&gt;</code> reads one top-level attribute as text.';
-    document.getElementById('ha-live-limits').textContent = 'Formatting and fallbacks follow MQTT binding ' +
-        'rules. Unknown, unavailable, removed, or disconnected values use the fallback. Limits: 64 entity ' +
+    document.getElementById('ha-live-limits').textContent = 'Unknown, unavailable, removed, or disconnected values ' +
+        'use the fallback. Limits: 64 entity ' +
         'states or attributes, 255 characters each; lists and nested attribute paths are not supported.';
     // @portal-endif
     var disposed = false;

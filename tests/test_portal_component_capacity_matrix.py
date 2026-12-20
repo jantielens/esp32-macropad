@@ -54,9 +54,6 @@ def board_macros(board: str) -> dict[str, str]:
         match = DEFINE.match(line)
         if match:
             macros[match.group(1)] = match.group(2) or "1"
-    # Defined in mqtt_triggers.h rather than board_config.h, but it gates a
-    # component aggregated by portal_components.cpp.
-    macros["MQTT_TRIGGERS_ENABLED"] = "(HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON))"
     return macros
 
 

@@ -442,10 +442,7 @@ static BindingResolverStatus health_binding_resolve(const char* params, char* ou
 // No-op topic collector — health data is local, no subscriptions needed
 // ============================================================================
 
-static void health_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 // ============================================================================
 // Init — register the "health" scheme
@@ -519,7 +516,7 @@ static const BindingExampleDoc kHealthExamples[] = {
     {"CPU [health:cpu]%", "Text around a token is kept."},
     {"[health:heap_free;%d B]", "Number with a unit inside the format."},
     {"[health:wifi_ssid|off] ([health:wifi_rssi|n/a] dBm)", "Active network name; signal strength is available only while connected to a network."},
-    {"[health:wifi_state]", "Overall Wi-Fi state, including AP operation; not internet or MQTT readiness."},
+    {"[health:wifi_state]", "Overall Wi-Fi state, including AP operation; not internet or Home Assistant API readiness."},
     {"[health:wifi_ip|off]", "Active network or AP address with an explicit inactive fallback."},
     {"[expr:[health:wifi_connected]==\"ON\"?\"#16a34a\":\"#dc2626\"]", "Green or red color for WiFi state."},
 };
@@ -630,7 +627,7 @@ static bool health_key_known(const char* key) {
 }
 
 void health_binding_init() {
-    if (!binding_template_register("health", health_binding_resolve, health_binding_collect,
+    if (!binding_template_register("health", health_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     health_binding_key_count, health_binding_key_at, &kHealthDoc,
                                     &kHealthAuthoring})) {

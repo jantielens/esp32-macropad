@@ -147,7 +147,7 @@ static const BindingAuthoringKey kAlarmAuthoringKeys[] = {
 };
 static const BindingAuthoringSpec kAlarmAuthoring = {BINDING_DOC_LIST(kAlarmAuthoringKeys)};
 void alarm_binding_init() {
-    binding_template_register("alarm", alarm_resolve, nullptr,
+    binding_template_register("alarm", alarm_resolve,
         {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, false, alarm_key_count, alarm_key_at,
          &kAlarmDoc, &kAlarmAuthoring});
 }

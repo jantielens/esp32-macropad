@@ -384,7 +384,7 @@
         },
         {
           "code": "[health:wifi_state]",
-          "desc": "Overall Wi-Fi state, including AP operation; not internet or MQTT readiness."
+          "desc": "Overall Wi-Fi state, including AP operation; not internet or service readiness."
         },
         {
           "code": "[health:wifi_ip|off]",
@@ -1436,7 +1436,7 @@
         "presence"
       ],
       "category": "Device",
-      "summary": "Latest local sensor readings, without an MQTT broker.",
+      "summary": "Latest local sensor readings from the shared sampling cache.",
       "note": "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
       "params": [
         {
@@ -2191,54 +2191,6 @@
       }
     },
     {
-      "name": "mqtt",
-      "min_params": 1,
-      "max_params": 3,
-      "widget_max_params": 2,
-      "format_param": 2,
-      "validation_mode": 0,
-      "free_form": true,
-      "category": "Data",
-      "summary": "Live values from MQTT topics, optionally from a JSON field.",
-      "note": "Topics are subscribed when the pad is saved. Values show --- until the first message.",
-      "status": "No MQTT broker configured",
-      "params": [
-        {
-          "name": "topic",
-          "desc": "MQTT topic to subscribe to.",
-          "required": true
-        },
-        {
-          "name": "path",
-          "desc": "JSON field such as temperature or a.b; empty or . for the raw payload.",
-          "required": false
-        },
-        {
-          "name": "format",
-          "desc": "printf format: %d, %.1f, %s, with units inside, e.g. %.1f °C.",
-          "required": false
-        }
-      ],
-      "examples": [
-        {
-          "code": "[mqtt:sensors/temp]",
-          "desc": "Raw payload of a topic."
-        },
-        {
-          "code": "[mqtt:sensors/state;temperature;%.1f °C]",
-          "desc": "JSON field formatted with a unit."
-        },
-        {
-          "code": "[mqtt:solar/power;watts|0]",
-          "desc": "Show 0 until the first message arrives."
-        },
-        {
-          "code": "Power: [mqtt:grid;power;%d] W",
-          "desc": "Text around a token is kept."
-        }
-      ]
-    },
-    {
       "name": "ha",
       "min_params": 1,
       "max_params": 3,
@@ -2269,7 +2221,7 @@
       "examples": [
         {
           "code": "[ha:sensor.solar_power]",
-          "desc": "Live entity state without MQTT."
+          "desc": "Live Home Assistant entity state."
         },
         {
           "code": "[ha:sensor.solar_power;;%.2f kW]",
@@ -4815,9 +4767,6 @@
       "keys": [
         "portal",
         "mcp",
-        "mqtt_rx",
-        "mqtt_tx",
-        "mqtt",
         "http",
         "ble",
         "ota",
@@ -4848,18 +4797,6 @@
           "desc": "Inbound MCP calls"
         },
         {
-          "key": "mqtt_rx",
-          "desc": "Inbound MQTT messages"
-        },
-        {
-          "key": "mqtt_tx",
-          "desc": "Outbound MQTT publishes"
-        },
-        {
-          "key": "mqtt",
-          "desc": "Either MQTT direction"
-        },
-        {
           "key": "http",
           "desc": "Outbound HTTP, e.g. image fetch or Home Assistant"
         },
@@ -4880,10 +4817,6 @@
         {
           "code": "[expr:[net:any]?\"#22c55e\":\"#334155\"]",
           "desc": "Icon color that pulses on any traffic."
-        },
-        {
-          "code": "[expr:[net:mqtt_rx]?\"#f59e0b\":\"#1e293b\"]",
-          "desc": "Flash when an MQTT message arrives."
         },
         {
           "code": "[expr:[net:portal;age] < 1000 ? \"ACTIVE\" : \"idle\"]",
@@ -4907,30 +4840,6 @@
             "sample": "125",
             "desc": "Time since an MCP call",
             "example": "[net:mcp;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt_rx;age",
-            "sample": "125",
-            "desc": "Time since an MQTT message",
-            "example": "[net:mqtt_rx;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt_tx;age",
-            "sample": "125",
-            "desc": "Time since an MQTT publish",
-            "example": "[net:mqtt_tx;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt;age",
-            "sample": "125",
-            "desc": "Time since either MQTT direction",
-            "example": "[net:mqtt;age]",
             "unit": "ms",
             "kind": "integer"
           },
@@ -4989,57 +4898,6 @@
           },
           {
             "key": "mcp",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt_rx",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt_tx",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt",
             "kind": "integer",
             "unit": "",
             "example_value": "1",

@@ -186,7 +186,7 @@ BindingResolverStatus resolve(const char* key, char* out, size_t size) {
 }
 
 void voice_notes_binding_init() {
-    if (!binding_template_register("voice_note", resolve, nullptr,
+    if (!binding_template_register("voice_note", resolve,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
          key_count, key_at, &kRecorderDoc, &kAuthoring, nullptr,
 #if HAS_PSRAM

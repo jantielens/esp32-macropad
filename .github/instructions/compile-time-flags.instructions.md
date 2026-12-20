@@ -9,7 +9,7 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 
 | Category | Pattern | Example |
 |---|---|---|
-| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_MQTT`, `HAS_AUDIO` |
+| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_HA_NATIVE_API`, `HAS_AUDIO` |
 | Product / device-class identity | `IS_*` | `IS_SHUTTER_TESTER` |
 | Driver selectors | `*_DRIVER` | `DISPLAY_DRIVER`, `TOUCH_DRIVER` |
 | Hardware geometry | `DISPLAY_*` | `DISPLAY_WIDTH`, `DISPLAY_HEIGHT`, `DISPLAY_ROTATION` |
@@ -18,7 +18,7 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 
 ### `HAS_*` vs `IS_*`
 
-- **`HAS_*`** describes a **hardware capability** ("this board has a display / MQTT stack / sound codec"). Multiple boards across different product classes can share the same `HAS_*` flag.
+- **`HAS_*`** describes a **hardware capability** ("this board has a display / ESPHome API / sound codec"). Multiple boards across different product classes can share the same `HAS_*` flag.
 - **`IS_*`** declares a **product / device-class identity** ("this build is a shutter tester"). It selects which feature-specific modules link in, drives device-class registry routing, and gates large subsystems that are meaningless on other boards.
 - When porting a feature branch back to main, pick the `IS_*` name on the feature branch from day 1 — renaming `HAS_X` → `IS_X` later touches every guard in the subsystem.
 

@@ -10,7 +10,7 @@ ESP32, 4 MB flash, 4 MB PSRAM, and a 5.17-inch 720 x 1280 grayscale panel.
 
 This is a sleep-first E-Paper Frame, not an interactive Macropad. It wakes,
 connects to Wi-Fi, refreshes a configured image, and returns to deep sleep.
-MQTT and MCP controls are available while it is awake and connected.
+MCP controls are available while it is awake and connected.
 There are no interactive pads, touch controls, audio, or BLE keyboard output.
 The board has no frontlight.
 

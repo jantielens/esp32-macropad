@@ -1,7 +1,4 @@
 #define BOARD_CONFIG_H
-#ifndef HAS_MQTT
-#define HAS_MQTT 0
-#endif
 #define HAS_DISPLAY 1
 #define HAS_SENSOR_BATTERY_ADC HAS_BATTERY_INFO
 #define BATTERY_ADC_PIN 1
@@ -10,16 +7,6 @@
 #define BATTERY_ADC_SAMPLE_COUNT 4
 #define INPUT 0
 #define ADC_11db 3
-#if HAS_MQTT
-#define MQTT_MANAGER_H
-class MqttManager {
-public:
-	bool connected() { return true; }
-	const char *baseTopic() const { return "test"; }
-	bool publishImmediate(const char *, const char *, bool) { return true; }
-};
-MqttManager mqtt_manager;
-#endif
 #include "log_manager.h"
 #include "../src/app/sensors/sensor_manager.cpp"
 #include "../src/app/sensor_binding.cpp"
@@ -148,7 +135,6 @@ void sensor_manager_register_all(SensorRegistry &registry) {
 		previous = event_state;
 		return changed;
 	};
-	event.include_in_mqtt = false;
 	event.sample = [](JsonObject &doc) {
 		++event_samples;
 		sensor_manager_set_bool(doc, "presence", event_state, true);
@@ -198,23 +184,22 @@ int main(int argc, char **argv) {
 	if (battery_frame_profile) {
 		battery_binding_init();
 		sensor_manager_sample_once();
-		JsonDocument telemetry;
-		JsonObject object = telemetry.to<JsonObject>();
-		telemetry["battery_mv"] = 3800;
-		telemetry["battery_pct"] = 65;
-		sensor_manager_append_battery_mqtt(object);
-		assert(telemetry["battery_voltage"].isNull());
-		assert(telemetry["battery_percentage"].isNull());
+		JsonDocument api;
+		JsonObject api_object = api.to<JsonObject>();
+		api["battery_mv"] = 3800;
+		api["battery_pct"] = 65;
+		sensor_manager_append_api(api_object);
+		assert(api["battery_voltage"].isNull());
+		assert(api["battery_percentage"].isNull());
 		BatterySample sample;
 		sample.set(BatteryField::Voltage, 3.8f);
 		sample.set(BatteryField::Percentage, 65);
 		sensor_manager_record_battery(sample);
-		sensor_manager_append_battery_mqtt(object);
-		assert(telemetry["battery_voltage"].as<float>() == 3.8f);
-		assert(telemetry["battery_percentage"].as<int>() == 65);
-		assert(telemetry["battery_mv"].as<int>() == 3800);
-		assert(telemetry["battery_pct"].as<int>() == 65);
-		assert(telemetry["temperature"].isUnbound());
+		sensor_manager_append_api(api_object);
+		assert(api["battery_voltage"].as<float>() == 3.8f);
+		assert(api["battery_percentage"].as<int>() == 65);
+		assert(api["battery_mv"].as<int>() == 3800);
+		assert(api["battery_pct"].as<int>() == 65);
 		now_ms = 179999;
 		sensor_manager_loop();
 		char resolved[64];
@@ -222,9 +207,9 @@ int main(int argc, char **argv) {
 		assert(strcmp(resolved, "3.80") == 0);
 		assert(battery_samples == 0 && adc_samples == 0);
 		++now_ms;
-		sensor_manager_append_battery_mqtt(object);
-		assert(telemetry["battery_voltage"].isNull());
-		assert(telemetry["battery_percentage"].isNull());
+		sensor_manager_append_api(api_object);
+		assert(api["battery_voltage"].isNull());
+		assert(api["battery_percentage"].isNull());
 		binding_template_resolve("[battery:percentage|N/A]", resolved, sizeof(resolved));
 		assert(strcmp(resolved, "N/A") == 0);
 		sensor_manager_record_battery(sample);
@@ -312,7 +297,7 @@ int main(int argc, char **argv) {
 		++now_ms;
 		binding_template_resolve("[battery:current|N/A]", resolved, sizeof(resolved));
 		assert(strcmp(resolved, "N/A") == 0);
-		sensor_manager_append_mqtt(object);
+		sensor_manager_append_api(object);
 		assert(telemetry["battery_current"].isNull());
 
 		BatteryCache cache;
@@ -359,7 +344,7 @@ int main(int argc, char **argv) {
 			sensor_manager_sample_once();
 			sensor_manager_append_api(object);
 			assert(telemetry["temperature"].isNull());
-			sensor_manager_append_mqtt(object);
+			sensor_manager_append_api(object);
 			assert(telemetry["temperature"].isNull());
 		}
 		assert(fast_samples == 1 && slow_samples == 1 && event_samples == 1);
@@ -404,11 +389,8 @@ int main(int argc, char **argv) {
 	JsonObject api_object = api.to<JsonObject>();
 	sensor_manager_append_api(api_object);
 	assert(api["temperature"].as<double>() == value);
-	JsonDocument mqtt;
-	JsonObject mqtt_object = mqtt.to<JsonObject>();
-	sensor_manager_append_mqtt(mqtt_object);
-	assert(mqtt["temperature"].as<double>() == value);
-	assert(!mqtt.containsKey("presence"));
+	assert(api["temperature"].as<double>() == value);
+	assert(api["presence"].as<bool>() == false);
 	assert(fast_samples == 1 && slow_samples == 1);
 	now_ms = 1999;
 	sensor_manager_loop();
@@ -430,8 +412,7 @@ int main(int argc, char **argv) {
 	assert(slow_samples == 2);
 	assert(sensor_manager_get_number("temperature", &value) && value == 24.5);
 	sensor_manager_append_api(api_object);
-	sensor_manager_append_mqtt(mqtt_object);
-	assert(api["temperature"].as<double>() == 24.5 && mqtt["temperature"].as<double>() == 24.5);
+	assert(api["temperature"].as<double>() == 24.5);
 	ota_active = true;
 	event_state = false;
 	now_ms = 20000;

@@ -289,11 +289,6 @@ static BindingResolverStatus expose_resolve(const char* params, char* out, size_
     return BINDING_RESOLVER_UNAVAILABLE;
 }
 
-// No MQTT topics to collect
-static void expose_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
 
 static const char* const kExposeBindingKeys[] = {
     "time", "remaining", "elapsed", "state", "relay", "dry_down", "effective_time",
@@ -461,7 +456,7 @@ static const BindingAuthoringKey kExposeAuthoringKeys[] = {
 static const BindingAuthoringSpec kExposeAuthoring = {BINDING_DOC_LIST(kExposeAuthoringKeys)};
 
 void expose_timer_init() {
-    if (!binding_template_register("expose", expose_resolve, expose_collect,
+    if (!binding_template_register("expose", expose_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     expose_binding_key_count, expose_binding_key_at, &kExposeDoc,
                                     &kExposeAuthoring})) {

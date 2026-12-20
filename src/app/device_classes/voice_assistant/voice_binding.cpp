@@ -47,7 +47,7 @@ BindingResolverStatus voice_binding_resolve(const char* params, char* out, size_
             return BINDING_RESOLVER_UNKNOWN;
 }
 
-void voice_binding_collect(const char*, void*) {}
+
 
 uint8_t voice_binding_key_count() {
     return sizeof(kVoiceBindingKeys) / sizeof(kVoiceBindingKeys[0]);
@@ -84,7 +84,7 @@ const BindingAuthoringSpec kVoiceAuthoring = {BINDING_DOC_LIST(kVoiceAuthoringKe
 } // namespace
 
 void voice_binding_init() {
-    binding_template_register("stt", voice_binding_resolve, voice_binding_collect,
+    binding_template_register("stt", voice_binding_resolve,
                               {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                voice_binding_key_count, voice_binding_key_at, &kVoiceDoc,
                                &kVoiceAuthoring});

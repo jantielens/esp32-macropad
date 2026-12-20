@@ -22,8 +22,7 @@ struct NetBindingKeyDef {
 };
 
 static const NetBindingKeyDef kNetBindingKeys[] = {
-    {"portal", NET_CH_PORTAL}, {"mcp", NET_CH_MCP}, {"mqtt_rx", NET_CH_MQTT_RX},
-    {"mqtt_tx", NET_CH_MQTT_TX}, {"mqtt", NET_CH_AGG_MQTT}, {"http", NET_CH_HTTP},
+    {"portal", NET_CH_PORTAL}, {"mcp", NET_CH_MCP}, {"http", NET_CH_HTTP},
     {"ble", NET_CH_BLE}, {"ota", NET_CH_OTA}, {"any", NET_CH_AGG_ANY},
 };
 
@@ -81,8 +80,6 @@ static BindingResolverStatus net_binding_resolve(const char* params, char* out, 
     uint32_t age;
     if (key->channel == NET_CH_AGG_ANY) {
         age = net_activity_age_any_ms();
-    } else if (key->channel == NET_CH_AGG_MQTT) {
-        age = net_activity_age_mqtt_ms();
     } else {
         age = net_activity_age_ms((net_channel_t)key->channel);
     }
@@ -100,14 +97,7 @@ static BindingResolverStatus net_binding_resolve(const char* params, char* out, 
     return BINDING_RESOLVER_RESOLVED;
 }
 
-// ============================================================================
-// Topic collector — net activity is local, no MQTT subscriptions needed
-// ============================================================================
 
-static void net_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
 
 // ============================================================================
 // Binding metadata
@@ -133,9 +123,6 @@ static const BindingParamDoc kNetParams[] = {
 static const BindingKeyDoc kNetKeyDocs[] = {
     {"portal", "Inbound web portal requests", nullptr},
     {"mcp", "Inbound MCP calls", nullptr},
-    {"mqtt_rx", "Inbound MQTT messages", nullptr},
-    {"mqtt_tx", "Outbound MQTT publishes", nullptr},
-    {"mqtt", "Either MQTT direction", nullptr},
     {"http", "Outbound HTTP, e.g. image fetch or Home Assistant", nullptr},
     {"ble", "BLE HID reports", nullptr},
     {"ota", "Firmware update flash writes", nullptr},
@@ -144,16 +131,12 @@ static const BindingKeyDoc kNetKeyDocs[] = {
 
 static const BindingExampleDoc kNetExamples[] = {
     {"[expr:[net:any]?\"#22c55e\":\"#334155\"]", "Icon color that pulses on any traffic."},
-    {"[expr:[net:mqtt_rx]?\"#f59e0b\":\"#1e293b\"]", "Flash when an MQTT message arrives."},
     {"[expr:[net:portal;age] < 1000 ? \"ACTIVE\" : \"idle\"]", "Label for a second after a portal request."},
 };
 
 static const BindingReferenceDoc kNetVariants[] = {
     {nullptr, "portal;age", "125", "Time since a portal request", "[net:portal;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
     {nullptr, "mcp;age", "125", "Time since an MCP call", "[net:mcp;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
-    {nullptr, "mqtt_rx;age", "125", "Time since an MQTT message", "[net:mqtt_rx;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
-    {nullptr, "mqtt_tx;age", "125", "Time since an MQTT publish", "[net:mqtt_tx;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
-    {nullptr, "mqtt;age", "125", "Time since either MQTT direction", "[net:mqtt;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
     {nullptr, "http;age", "125", "Time since an outbound HTTP request", "[net:http;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
     {nullptr, "ble;age", "125", "Time since a BLE report", "[net:ble;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
     {nullptr, "ota;age", "125", "Time since a firmware flash write", "[net:ota;age]", "ms", BINDING_AUTHORING_KIND_INTEGER},
@@ -170,9 +153,6 @@ static const BindingSchemeDoc kNetDoc = {
 static const BindingAuthoringKey kNetAuthoringKeys[] = {
     binding_authoring_integer("portal", "", "1"),
     binding_authoring_integer("mcp", "", "1"),
-    binding_authoring_integer("mqtt_rx", "", "1"),
-    binding_authoring_integer("mqtt_tx", "", "1"),
-    binding_authoring_integer("mqtt", "", "1"),
     binding_authoring_integer("http", "", "1"),
     binding_authoring_integer("ble", "", "1"),
     binding_authoring_integer("ota", "", "1"),
@@ -181,7 +161,7 @@ static const BindingAuthoringKey kNetAuthoringKeys[] = {
 static const BindingAuthoringSpec kNetAuthoring = {BINDING_DOC_LIST(kNetAuthoringKeys)};
 
 void net_binding_init() {
-    if (!binding_template_register("net", net_binding_resolve, net_binding_collect,
+    if (!binding_template_register("net", net_binding_resolve,
                                    {1, 2, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     net_binding_key_count, net_binding_key_at, &kNetDoc,
                                     &kNetAuthoring})) {

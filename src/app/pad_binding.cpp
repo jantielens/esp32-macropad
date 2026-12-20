@@ -4,9 +4,6 @@
 
 #include "binding_template.h"
 #include "log_manager.h"
-#if HAS_MQTT
-#include "mqtt_sub_store.h"
-#endif
 #include "binding_value.h"
 #include "expr_binding.h"
 
@@ -185,7 +182,7 @@ static BindingResolverStatus pad_binding_resolve(const char* params, char* out, 
 }
 
 // ============================================================================
-// Topic collector — called by binding_template_collect_topics() for [pad:...]
+// Dependency visitor — called by HA entity collection for [pad:...]
 // ============================================================================
 
 void pad_binding_visit_dependencies(const char* params,
@@ -209,9 +206,7 @@ void pad_binding_visit_dependencies(const char* params,
         LOGW(TAG, "Dependency collection stopped at pad binding cycle/nesting/work limit");
 }
 
-static void pad_binding_collect(const char* params, void* user_data) {
-    pad_binding_visit_dependencies(params, binding_template_collect_topics, user_data);
-}
+
 
 // ============================================================================
 // Expand utility — text substitution of [pad:name] to underlying templates
@@ -299,13 +294,6 @@ void pad_resolve(const char* const* inputs, size_t count,
         char* dst = out + i * stride;
         const char* in = inputs[i];
         if (!in) { dst[0] = '\0'; continue; }
-        // Live-preview aid: if this input references an MQTT topic the device is
-        // not yet subscribed to (e.g. a binding the user is typing that isn't
-        // saved), subscribe now so it resolves on a subsequent refresh once the
-        // (retained) message arrives. Reconciled by the next subscribe_all().
-#if HAS_MQTT
-        mqtt_sub_store_ensure_binding_subscribed(in);
-#endif
         binding_template_resolve(in, dst, stride);
     }
 }
@@ -352,7 +340,7 @@ static const BindingSchemeDoc kPadDoc = {
 };
 
 void pad_binding_init() {
-    if (!binding_template_register("pad", pad_binding_resolve, pad_binding_collect,
+    if (!binding_template_register("pad", pad_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
                                     &kPadDoc, &kPadAuthoring, nullptr, nullptr, pad_binding_value_kind})) {
         LOGE(TAG, "Failed to register pad binding scheme");

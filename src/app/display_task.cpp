@@ -418,7 +418,7 @@ void DisplayManager::lvglTask(void* pvParameter) {
 				}
 #endif
 
-#if HAS_MUSIC_ANALYSIS && !HAS_MQTT && !HAS_HA_LIVE
+#if HAS_MUSIC_ANALYSIS && !HAS_HA_LIVE
 				{
 						static uint32_t s_music_generation = UINT32_MAX;
 						const uint32_t generation = pad_config_get_generation();

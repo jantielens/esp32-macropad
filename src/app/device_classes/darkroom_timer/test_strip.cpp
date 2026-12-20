@@ -588,10 +588,7 @@ static BindingResolverStatus strip_resolve(const char* params, char* out, size_t
                                                       : BINDING_RESOLVER_UNAVAILABLE;
 }
 
-static void strip_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 static const char* const kStripBindingKeys[] = {
     "state", "segment", "segments", "remaining", "elapsed", "seg_inc", "base_time", "step",
@@ -827,7 +824,7 @@ void test_strip_tick() {
 
 void test_strip_init() {
     recalculate_segments();
-    if (!binding_template_register("strip", strip_resolve, strip_collect,
+    if (!binding_template_register("strip", strip_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     strip_binding_key_count, strip_binding_key_at, &kStripDoc,
                                     &kStripAuthoring})) {

@@ -137,6 +137,7 @@ bool decode_hello(const uint8_t* data, size_t size, Hello& out) {
         if (field.wire != wire_varint) continue;
         if (field.number == 2) out.major = static_cast<uint32_t>(field.value);
         else if (field.number == 3) out.minor = static_cast<uint32_t>(field.value);
+        else if (field.number == 4) out.outgoing_connection_target = field.value != 0;
     }
     return !reader.error();
 }
@@ -296,12 +297,13 @@ bool decode_voice_event(const uint8_t* data, size_t size, uint32_t& type, EventD
 }
 
 bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const char* server_info,
-                           const char* name) {
+                           const char* name, bool outgoing_connection_supported) {
     return encode(out, capacity, size, [&](Writer& w) {
         w.uint(1, api_version_major);
         w.uint(2, api_version_minor);
         w.string(3, server_info);
         w.string(4, name);
+        w.boolean(27, outgoing_connection_supported);
     });
 }
 
@@ -313,6 +315,7 @@ bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const Devic
         w.string(4, info.version);
         w.string(5, info.compilation_time);
         w.string(6, info.model);
+        w.uint(10, info.webserver_port);
         w.string(12, info.manufacturer);
         w.string(13, info.friendly_name);
         w.uint(17, voice_feature_flags);
@@ -338,6 +341,27 @@ bool encode_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t k
     return encode(out, capacity, size, [&](Writer& w) {
         w.fixed32(1, key);
         if (!missing) w.float32(2, value);
+        w.boolean(3, missing);
+    });
+}
+
+bool encode_text_sensor_info(uint8_t* out, size_t capacity, size_t& size, const TextSensorInfo& info) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, info.object_id);
+        w.fixed32(2, info.key);
+        w.string(3, info.name);
+        w.string(5, info.icon);
+        w.boolean(6, info.disabled_by_default);
+        w.uint(7, info.entity_category);
+        w.string(8, info.device_class);
+    });
+}
+
+bool encode_text_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
+                              const char* state, bool missing) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        if (!missing) w.string(2, state);
         w.boolean(3, missing);
     });
 }

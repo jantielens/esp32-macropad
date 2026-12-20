@@ -7,9 +7,9 @@
 extern "C" {
 #endif
 
-// Split entity/topic;path;format at the first two semicolons. Outputs are always
+// Split entity/path/format at the first two semicolons. Outputs are always
 // terminated when buffers are valid. Returns false for invalid arguments or
-// overflow; truncated outputs remain available for legacy MQTT consumers.
+// overflow; truncated outputs remain available to callers for diagnostics.
 bool binding_value_parse_params(const char* params,
                                 char* entity, size_t entity_len,
                                 char* path, size_t path_len,

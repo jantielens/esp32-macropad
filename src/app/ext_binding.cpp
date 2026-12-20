@@ -74,7 +74,7 @@ static const BindingSchemeDoc kExternalDoc = {
 };
 
 void external_binding_init() {
-    if (!binding_template_register("ext", resolve_external, nullptr,
+    if (!binding_template_register("ext", resolve_external,
                                    {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true, nullptr,
                                     nullptr, &kExternalDoc, nullptr, external_data_valid_name})) {
         LOGE("ExtData", "Failed to register external data binding");

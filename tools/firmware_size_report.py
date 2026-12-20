@@ -20,10 +20,6 @@ FEATURES = {
         ("alarm*.cpp.o", "web_portal_alarm*.cpp.o"),
         ("alarm_schedule_fragment_html_gz", "alarm_behavior_fragment_html_gz", "portal_alarms_js_gz"),
     ),
-    "MQTT (HAS_MQTT)": (
-        ("mqtt*.cpp.o", "ha_discovery*.cpp.o", "web_portal_mqtt*.cpp.o"),
-        ("mqtt_fragment_html_gz", "ha_discovery_fragment_html_gz"),
-    ),
     "Audio (HAS_AUDIO)": (
         ("audio.cpp.o", "audio_output_drivers.cpp.o", "web_portal_audio*.cpp.o"),
         ("volume_fragment_html_gz",),
@@ -153,7 +149,6 @@ LIBRARIES = {
     "TLS / cryptography (shared)": (
         "NetworkClientSecure", "Hash", "libmbed*.a", "libesp-tls.a", "libespressif__libsodium.a",
     ),
-    "MQTT (HAS_MQTT)": ("PubSubClient", "libmqtt.a"),
     "Bluetooth stack / telemetry (HAS_BLE_HID / HAS_BLE)": ("BLE", "NimBLE-Arduino", "libbt.a"),
     "USB HID (HAS_USB_HID)": ("USB", "libarduino_tinyusb.a", "libusb.a"),
     "Shared HID": ("libesp_hid.a",),

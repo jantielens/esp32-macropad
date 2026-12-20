@@ -44,10 +44,6 @@ static BindingResolverStatus test_resolve(const char* params, char* out, size_t 
     return BINDING_RESOLVER_RESOLVED;
 }
 
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {
-    assert(g_in_display_task);
-}
-
 static void drain_on_wait(SemaphoreHandle_t, TickType_t ticks) {
     if (ticks) drain_display();
 }
@@ -63,7 +59,7 @@ static PadResolveStatus submit_timeout_request() {
 int main() {
     assert(g_display_slot.init());
     const BindingSchemeSpec spec{1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true};
-    assert(binding_template_register("test", test_resolve, nullptr, spec));
+    assert(binding_template_register("test", test_resolve, spec));
     pad_binding_init();
     expr_binding_init();
     assert(submit_timeout_request() == PAD_RESOLVE_ERROR);

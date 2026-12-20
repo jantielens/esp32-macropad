@@ -405,10 +405,7 @@ static BindingResolverStatus meter_resolve(const char* params, char* out, size_t
     return BINDING_RESOLVER_UNAVAILABLE;
 }
 
-static void meter_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 static const char* const kMeterBindingKeys[] = {
     "lref", "zone5_time", "l_bright", "l_dark", "sbr", "grade", "grade_label", "time",
@@ -599,7 +596,7 @@ static const BindingAuthoringKey kMeterAuthoringKeys[] = {
 static const BindingAuthoringSpec kMeterAuthoring = {BINDING_DOC_LIST(kMeterAuthoringKeys)};
 
 void meter_init() {
-    if (!binding_template_register("meter", meter_resolve, meter_collect,
+    if (!binding_template_register("meter", meter_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     meter_binding_key_count, meter_binding_key_at, &kMeterDoc,
                                     &kMeterAuthoring})) {

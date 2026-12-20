@@ -1,7 +1,6 @@
 #include "../sticky_hardware.h"
 #include "sensors/sensor_manager.h"
 #include "i2c_bus.h"
-#include "ha_discovery.h"
 #include "log_manager.h"
 #include <SensirionI2cSht4x.h>
 #include <Wire.h>
@@ -120,13 +119,6 @@ void gauge_sample(BatterySample &sample) {
 }
 #endif
 
-#if HAS_MQTT
-void sht_discovery(MqttManager &mqtt) {
-    ha_discovery_publish_sensor_config(mqtt, "temperature", "Temperature", "{{ value_json.temperature }}", "°C", "temperature", "measurement", nullptr);
-    ha_discovery_publish_sensor_config(mqtt, "humidity", "Humidity", "{{ value_json.humidity }}", "%", "humidity", "measurement", nullptr);
-}
-
-#endif
 }
 
 void board_register_sensors(SensorRegistry &registry) {
@@ -141,9 +133,6 @@ void board_register_sensors(SensorRegistry &registry) {
     env.sample_interval_ms = 5000;
     env.fields = environmental;
     env.field_count = sizeof(environmental) / sizeof(environmental[0]);
-#if HAS_MQTT
-    env.publish_ha = sht_discovery;
-#endif
     registry.add(env);
 
 #if HAS_BATTERY_INFO

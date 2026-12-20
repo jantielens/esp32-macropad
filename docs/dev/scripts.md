@@ -184,7 +184,7 @@ not the static variable RAM column.
 
 The explicit module mapping in `FEATURES` and library mapping in `LIBRARIES`
 cover major application subsystems and shared infrastructure. Examples include
-MCP, alarms, MQTT, audio, display/touch, LVGL, custom fonts, image decoding,
+MCP, alarms, Home Assistant, audio, display/touch, LVGL, custom fonts, image decoding,
 pads/screens, widgets, bindings, actions, storage, OTA, and native extensions.
 Wi-Fi/networking, TLS/cryptography, Arduino/ESP-IDF core, C/C++ runtime, and
 shared web assets have separate rows. Each section belongs to only one row;
@@ -447,14 +447,12 @@ http://localhost:8765/?profile=jc3248w535&fragment=screensaver
 * The action catalog includes typed operation metadata and is filtered by the
   selected profile's capabilities. Alarm hooks accept legacy actions and typed
   synchronous operations; the mock does not execute them or resolve bindings.
-* In Button Builder, use MQTT topic `sensors/room/state` (or `mock/received`)
-  for JSON with `temperature: 21.37`, `active: true`, and `nested.value: "ok"`.
-  Use `mock/zero` for a scalar numeric value.
 * Home Assistant is preconfigured in the P4 profile. Search for `living` or enter
   `sensor.living_room_temperature` for `21.37` degrees Celsius; `light.kitchen`
   has state `on` and attribute `attributes.brightness` set to `128`.
-  These lookups are fixtures and do not contact a broker or HA server.
-* Binding previews use fixed sample values, not MQTT, Home Assistant, expressions, or device execution. Icon font height is approximate.
+  These lookups are fixtures and do not contact an HA server.
+* Binding previews use declared sample values, not live device readings or
+  expression evaluation. Icon font height is approximate.
 * The `esp32-p4-lcd4b-sd` profile adds the Home Assistant **Voice Assistant
   Transport** card. Its mock validates the transport and key like the firmware
   and always reports Direct as the active transport.

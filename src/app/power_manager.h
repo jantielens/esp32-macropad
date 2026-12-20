@@ -24,8 +24,6 @@ bool power_manager_request_setup_ap_restart();
 
 bool power_manager_is_deep_sleep_wake();
 bool power_manager_is_duty_cycle_recovery();
-bool power_manager_should_publish_mqtt_discovery();
-
 // WiFi backoff tracking (RTC retained)
 void power_manager_note_wifi_success();
 uint32_t power_manager_note_wifi_failure(uint32_t base_seconds, uint32_t max_seconds);

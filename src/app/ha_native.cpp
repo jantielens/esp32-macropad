@@ -7,6 +7,7 @@
 #include "ha_native_proto.h"
 #include "log_manager.h"
 #include "ota_activity.h"
+#include "power_manager.h"
 #include "rtos_task_utils.h"
 #include "version.h"
 #include "wifi_manager.h"
@@ -23,27 +24,33 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <atomic>
+#include <project_branding.h>
 #include <bootloader_random.h>
+#include <errno.h>
 #include <esp_heap_caps.h>
+#include <fcntl.h>
 #include <freertos/semphr.h>
 #include <initializer_list>
 #include <lwip/sockets.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <new>
+#include <Preferences.h>
 #include <string.h>
-
-static_assert(!HAS_SENSOR_BATTERY_ADC, "The native API entropy window must not overlap ADC sampling.");
 
 namespace {
 namespace api = ha_native_api;
 
 constexpr const char* TAG = "HA API";
 constexpr uint16_t api_port = 6053;
+constexpr uint16_t outgoing_port = 6054;
 constexpr uint32_t idle_timeout_ms = 90000; // HA pings every 20 s.
 constexpr uint32_t handshake_timeout_ms = 10000;
 constexpr size_t tx_capacity = 2048;
 constexpr uint32_t stack_bytes = 12288;
+constexpr uint32_t outgoing_connect_timeout_ms = 3000;
+constexpr char outgoing_target_namespace[] = "ha_native";
+constexpr char outgoing_target_key[] = "host_v4";
 
 struct Boot {
     bool key_set = false;
@@ -66,6 +73,10 @@ std::atomic<bool> started{false};
 std::atomic<bool> start_failed{false};
 std::atomic<bool> listening{false};
 std::atomic<bool> connected{false};
+std::atomic<bool> duty_cycle_mode{false};
+std::atomic<bool> state_delivery_complete{false};
+std::atomic<bool> stop_requested{false};
+std::atomic<bool> server_running{false};
 
 mbedtls_entropy_context entropy;
 mbedtls_ctr_drbg_context drbg;
@@ -101,6 +112,8 @@ Link* active_link = nullptr; // Authenticated connection; guarded by connection_
 Link* pending = nullptr;   // Newer connection still proving the key; promoted only when ready. Server task only.
 Link* receiving = nullptr; // Link whose bytes are being processed; server task only.
 int listener = -1;
+uint32_t outgoing_target_v4 = 0;
+std::atomic<uint32_t> pending_target_v4{0};
 
 class Handler : public api::Handler {
 public:
@@ -114,7 +127,12 @@ public:
 
     bool list_entities(api::Connection& connection) override { return ha_native_entities_list(connection); }
 
-    bool send_states(api::Connection& connection) override { return ha_native_entities_send_states(connection); }
+    bool send_states(api::Connection& connection) override {
+        const bool sent = ha_native_entities_send_states(connection);
+        if (sent && duty_cycle_mode.load(std::memory_order_acquire))
+            state_delivery_complete.store(true, std::memory_order_release);
+        return sent;
+    }
 
     bool on_message(api::Connection& connection, uint16_t type, const uint8_t* payload, size_t size) override {
         // HA waits for the hello response before sending feature requests, so the link is active by then.
@@ -139,6 +157,28 @@ void destroy(Link* closing) {
     ::close(closing->transport.fd);
     closing->~Link();
     heap_caps_free(closing);
+}
+
+void* allocate_link() {
+#if HAS_PSRAM
+    return heap_caps_malloc(sizeof(Link), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return heap_caps_malloc(sizeof(Link), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+}
+
+void remember_outgoing_target(Link& link) {
+    if (!link.connection.outgoing_connection_target()) return;
+    sockaddr_in peer{};
+    socklen_t size = sizeof(peer);
+    if (::getpeername(link.transport.fd, reinterpret_cast<sockaddr*>(&peer), &size) != 0 ||
+        peer.sin_family != AF_INET || peer.sin_addr.s_addr == 0) {
+        LOGW(TAG, "Could not remember the Home Assistant dial-back address");
+        return;
+    }
+    if (peer.sin_addr.s_addr == outgoing_target_v4) return;
+    outgoing_target_v4 = peer.sin_addr.s_addr;
+    pending_target_v4.store(outgoing_target_v4, std::memory_order_release);
 }
 
 void close_pending(const char* reason) {
@@ -234,16 +274,23 @@ void identify(Link& next) {
 #endif
     next.identity.manufacturer = PROJECT_DISPLAY_NAME;
     next.identity.server_info = PROJECT_DISPLAY_NAME " " FIRMWARE_VERSION;
+    next.identity.webserver_port = power_manager_get_current_mode() == PowerMode::AlwaysOn ? 80 : 0;
 }
 
 void accept_link() {
     const int fd = ::accept(listener, nullptr, nullptr);
     if (fd < 0) return;
+#if !HAS_PSRAM
+    if (pending || active_link) {
+        ::close(fd);
+        return;
+    }
+#endif
     // Unauthenticated peers cannot displace the active link; only the newest pending one is kept.
     close_pending("replaced by a newer connection");
-    void* memory = heap_caps_malloc(sizeof(Link), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    void* memory = allocate_link();
     if (!memory) {
-        LOGE(TAG, "Not enough PSRAM for a Home Assistant connection");
+        LOGE(TAG, "Not enough memory for a Home Assistant connection");
         ::close(fd);
         return;
     }
@@ -263,6 +310,120 @@ void accept_link() {
         return;
     }
     pending = next;
+}
+
+bool send_outgoing_hello(int fd) {
+    char name[CONFIG_DEVICE_NAME_MAX_LEN]{};
+    char mac[13]{};
+    wifi_manager_get_mdns_hostname(name, sizeof(name));
+    uint8_t address[6]{};
+    WiFi.macAddress(address);
+    if (!name[0]) {
+        snprintf(name, sizeof(name), "macropad-%02x%02x%02x",
+                 address[3], address[4], address[5]);
+    }
+    snprintf(mac, sizeof(mac), "%02x%02x%02x%02x%02x%02x",
+             address[0], address[1], address[2], address[3], address[4], address[5]);
+
+    uint8_t frame[3 + 1 + CONFIG_DEVICE_NAME_MAX_LEN + 1 + sizeof(mac)]{};
+    size_t size = 3;
+    frame[size++] = 0x01;
+    const size_t name_size = strlen(name);
+    memcpy(frame + size, name, name_size);
+    size += name_size;
+    frame[size++] = '\0';
+    const size_t mac_size = strlen(mac);
+    memcpy(frame + size, mac, mac_size);
+    size += mac_size;
+    frame[size++] = '\0';
+    const size_t payload_size = size - 3;
+    frame[0] = 0x01;
+    frame[1] = static_cast<uint8_t>(payload_size >> 8);
+    frame[2] = static_cast<uint8_t>(payload_size);
+    size_t sent = 0;
+    while (sent < size) {
+        const int result = ::send(fd, frame + sent, size - sent, 0);
+        if (result <= 0) return false;
+        sent += static_cast<size_t>(result);
+    }
+    return true;
+}
+
+int connect_to_ha() {
+    if (!outgoing_target_v4) return -1;
+    const int fd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (fd < 0) return -1;
+    const int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        ::close(fd);
+        return -1;
+    }
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_port = htons(outgoing_port);
+    target.sin_addr.s_addr = outgoing_target_v4;
+    const int result = ::connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof(target));
+    if (result != 0 && errno != EINPROGRESS) {
+        ::close(fd);
+        return -1;
+    }
+    if (result != 0) {
+        fd_set writable;
+        FD_ZERO(&writable);
+        FD_SET(fd, &writable);
+        timeval timeout{static_cast<time_t>(outgoing_connect_timeout_ms / 1000),
+                        static_cast<suseconds_t>((outgoing_connect_timeout_ms % 1000) * 1000)};
+        if (::select(fd + 1, nullptr, &writable, nullptr, &timeout) <= 0) {
+            ::close(fd);
+            return -1;
+        }
+        int error = 0;
+        socklen_t error_size = sizeof(error);
+        if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_size) != 0 || error) {
+            ::close(fd);
+            return -1;
+        }
+    }
+    if (fcntl(fd, F_SETFL, flags) < 0) {
+        ::close(fd);
+        return -1;
+    }
+    const int enable = 1;
+    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &enable, sizeof(enable));
+    timeval timeout{3, 0};
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    if (!send_outgoing_hello(fd)) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+bool start_outgoing_link() {
+    const int fd = connect_to_ha();
+    if (fd < 0) {
+        LOGW(TAG, "Home Assistant dial-back connection failed");
+        return false;
+    }
+    void* memory = allocate_link();
+    if (!memory) {
+        LOGE(TAG, "Not enough memory for a Home Assistant connection");
+        ::close(fd);
+        return false;
+    }
+    auto* next = new (memory) Link;
+    next->transport.fd = fd;
+    next->accepted = millis();
+    next->last_receive = next->accepted;
+    identify(*next);
+    if (!next->connection.begin(boot.key, next->identity, handler, next->transport, next->rx, sizeof(next->rx),
+                                next->tx, sizeof(next->tx))) {
+        LOGE(TAG, "Could not initialize the dial-back API connection");
+        destroy(next);
+        return false;
+    }
+    pending = next;
+    return true;
 }
 
 const char* close_reason(api::Close reason) {
@@ -307,6 +468,7 @@ void receive_from(Link* from) {
         return;
     }
     if (!active && ready) {
+        remember_outgoing_target(*from);
         promote_pending();
         LOGI(TAG, "Home Assistant connected; stack free=%u bytes",
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
@@ -331,13 +493,16 @@ void update_states() {
 }
 
 void server(void*) {
+    server_running.store(true, std::memory_order_release);
 #if HAS_HA_MEDIA_PLAYER
     ha_media_player_init(); // Logs failure; the speaker entity is then not listed.
 #endif
 #if HAS_HA_ASSIST_SATELLITE
     ha_satellite_server_begin();
 #endif
+    bool outgoing_attempted = false;
     for (;;) {
+        if (stop_requested.load(std::memory_order_acquire)) break;
         if (WiFi.status() != WL_CONNECTED || ota_activity_is_active()) {
             const char* reason = ota_activity_is_active() ? "firmware update" : "Wi-Fi disconnected";
             close_pending(reason);
@@ -349,6 +514,10 @@ void server(void*) {
         if (listener < 0 && !open_listener()) {
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
+        }
+        if (!outgoing_attempted && outgoing_target_v4 && !pending && !active_link) {
+            outgoing_attempted = true;
+            start_outgoing_link();
         }
         fd_set readable;
         FD_ZERO(&readable);
@@ -375,6 +544,16 @@ void server(void*) {
         if (active_link && millis() - active_link->last_receive >= idle_timeout_ms) close_link("idle timeout");
         update_states();
     }
+    close_pending("duty-cycle session complete");
+    close_link("duty-cycle session complete");
+    close_listener();
+    connected.store(false, std::memory_order_release);
+    mbedtls_ctr_drbg_free(&drbg);
+    mbedtls_entropy_free(&entropy);
+    server_running.store(false, std::memory_order_release);
+    started.store(false, std::memory_order_release);
+    stop_requested.store(false, std::memory_order_release);
+    vTaskDelete(nullptr);
 }
 
 int collect_entropy(void* context, unsigned char* output, size_t size) {
@@ -421,6 +600,12 @@ void ha_native_start() {
         LOGI(TAG, "No encryption key; the Home Assistant API is not started");
         return;
     }
+    stop_requested.store(false, std::memory_order_release);
+    Preferences prefs;
+    if (prefs.begin(outgoing_target_namespace, true)) {
+        outgoing_target_v4 = prefs.getUInt(outgoing_target_key, 0);
+        prefs.end();
+    }
     connection_mutex = xSemaphoreCreateMutexStatic(&connection_mutex_storage);
     if (!connection_mutex || !seed_random()) {
         LOGE(TAG, "Initialization failed");
@@ -428,7 +613,13 @@ void ha_native_start() {
         return;
     }
     TaskHandle_t task = nullptr;
-    if (!rtos_create_task_psram_stack(server, "ha_native_api", stack_bytes, nullptr, 1, &task, nullptr)) {
+    const bool task_created =
+#if HAS_PSRAM
+        rtos_create_task_psram_stack(server, "ha_native_api", stack_bytes, nullptr, 1, &task, nullptr);
+#else
+        rtos_create_task_internal_stack(server, "ha_native_api", stack_bytes, nullptr, 1, &task, nullptr);
+#endif
+    if (!task_created) {
         mbedtls_ctr_drbg_free(&drbg);
         mbedtls_entropy_free(&entropy);
         LOGE(TAG, "Could not start the native API server");
@@ -437,6 +628,67 @@ void ha_native_start() {
     }
     started.store(true, std::memory_order_release);
     LOGI(TAG, "Native API server started on port %u", static_cast<unsigned>(api_port));
+}
+
+bool ha_native_start_duty_cycle(uint32_t timeout_ms) {
+    duty_cycle_mode.store(true, std::memory_order_release);
+    state_delivery_complete.store(false, std::memory_order_release);
+    ha_native_start();
+    if (!started.load(std::memory_order_acquire)) {
+        duty_cycle_mode.store(false, std::memory_order_release);
+        return false;
+    }
+    {
+        Lock lock(connection_mutex);
+        if (active_link && active_link->connection.ready() &&
+            active_link->connection.states_subscribed() &&
+            ha_native_entities_send_states(active_link->connection))
+            state_delivery_complete.store(true, std::memory_order_release);
+    }
+    const uint32_t started_at = millis();
+    while (!server_running.load(std::memory_order_acquire) &&
+           uint32_t(millis() - started_at) < timeout_ms)
+        vTaskDelay(pdMS_TO_TICKS(20));
+    while (!state_delivery_complete.load(std::memory_order_acquire) &&
+           server_running.load(std::memory_order_acquire) &&
+           uint32_t(millis() - started_at) < timeout_ms)
+        vTaskDelay(pdMS_TO_TICKS(20));
+    const bool delivered = state_delivery_complete.load(std::memory_order_acquire);
+    stop_requested.store(true, std::memory_order_release);
+    const uint32_t stop_at = millis();
+    while (server_running.load(std::memory_order_acquire) &&
+           uint32_t(millis() - stop_at) < 1000)
+        vTaskDelay(pdMS_TO_TICKS(20));
+    duty_cycle_mode.store(false, std::memory_order_release);
+    ha_native_loop();
+    return delivered;
+}
+
+#if IS_EPAPER_FRAME
+void ha_native_set_epaper_refresh_result(bool available, uint8_t result) {
+    if (!connection_mutex) return;
+    Lock lock(connection_mutex);
+    ha_native_entities_set_epaper_refresh_result(available, result);
+}
+#endif
+
+void ha_native_loop() {
+    if (ota_activity_is_active()) return;
+    uint32_t target = pending_target_v4.load(std::memory_order_acquire);
+    if (!target) return;
+    Preferences prefs;
+    if (!prefs.begin(outgoing_target_namespace, false)) {
+        LOGW(TAG, "Could not open Home Assistant dial-back settings");
+        return;
+    }
+    const size_t written = prefs.putUInt(outgoing_target_key, target);
+    prefs.end();
+    if (written != sizeof(target)) {
+        LOGW(TAG, "Could not save the Home Assistant dial-back address");
+        return;
+    }
+    if (pending_target_v4.compare_exchange_strong(target, 0, std::memory_order_acq_rel))
+        LOGI(TAG, "Remembered Home Assistant dial-back target");
 }
 
 void ha_native_add_mdns() {

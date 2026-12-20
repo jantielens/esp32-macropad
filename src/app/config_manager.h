@@ -44,11 +44,6 @@
 #define CONFIG_TIMEZONE_MAX_LEN 64
 #define CONFIG_IP_STR_MAX_LEN 16
 
-// MQTT settings
-#define CONFIG_MQTT_HOST_MAX_LEN 64
-#define CONFIG_MQTT_USERNAME_MAX_LEN 32
-#define CONFIG_MQTT_PASSWORD_MAX_LEN 64
-
 // Home Assistant REST API (for ha_service button actions)
 #define CONFIG_HA_URL_MAX_LEN 48
 #define CONFIG_HA_TOKEN_MAX_LEN 184
@@ -60,15 +55,12 @@
 #define CONFIG_HA_API_KEY_LEN 32
 #endif
 
-// Operating mode (always_on | duty_cycle_mqtt | duty_cycle_ble | duty_cycle_epaper_frame). Sized to fit longest value + NUL.
+// Operating mode (always_on | duty_cycle_ha | duty_cycle_ble | duty_cycle_epaper_frame). Sized to fit longest value + NUL.
 #define CONFIG_OPERATING_MODE_MAX_LEN 32
-#define CONFIG_MQTT_SCOPE_MAX_LEN 20
 #define CONFIG_DEFAULT_BLUETOOTH_TX_POWER_DBM 9
 #define CONFIG_BOOT_COLOR_INHERIT 0xFFFFFFFFUL
 #define CONFIG_BOOT_LOGO_SLOT_NONE 255
 
-// Screen saver MQTT wake binding
-#define CONFIG_SS_WAKE_BINDING_MAX_LEN 192
 // Stored identifier for an idle screen. Legacy configurations use pad_N IDs.
 #define CONFIG_IDLE_SCREEN_PAD_MAX_LEN 32
 
@@ -138,13 +130,7 @@ struct DeviceConfig {
 		char dns1[CONFIG_IP_STR_MAX_LEN];
 		char dns2[CONFIG_IP_STR_MAX_LEN];
 
-		// MQTT / Home Assistant integration settings (all optional)
-		char mqtt_host[CONFIG_MQTT_HOST_MAX_LEN];
-		uint16_t mqtt_port; // default to 1883 when mqtt_host set and mqtt_port is 0
-		char mqtt_username[CONFIG_MQTT_USERNAME_MAX_LEN];
-		char mqtt_password[CONFIG_MQTT_PASSWORD_MAX_LEN];
-
-		// Home Assistant REST API (for ha_service button actions; independent of MQTT)
+		// Optional Home Assistant REST API for features that still require it.
 		char ha_url[CONFIG_HA_URL_MAX_LEN];      // e.g. http://192.168.1.50:8123 (empty = disabled)
 		char ha_token[CONFIG_HA_TOKEN_MAX_LEN];  // HA long-lived access token
 #if HAS_HA_NATIVE_API
@@ -156,15 +142,14 @@ struct DeviceConfig {
 		bool ha_satellite_allow_start_conversation;                   // Applied at boot
 #endif
 
-		// Operating mode (user-selectable transport / wake behaviour)
-		char operating_mode[CONFIG_OPERATING_MODE_MAX_LEN];    // always_on | duty_cycle_mqtt | duty_cycle_ble | duty_cycle_epaper_frame
+		// Operating mode (user-selectable wake behaviour)
+		char operating_mode[CONFIG_OPERATING_MODE_MAX_LEN];    // always_on | duty_cycle_ha | duty_cycle_ble | duty_cycle_epaper_frame
 		uint16_t duty_cycle_wake_seconds;                      // default 120; deep-sleep duration in any duty-cycle mode (0 = wake immediately)
-		uint16_t mqtt_publish_interval_seconds;                // default 120; periodic MQTT publish cadence in Always-On (0 = disabled)
 		uint16_t portal_idle_timeout_seconds;                  // default 120; auto-sleep timeout in Config/AP mode
 #if HAS_AUTO_SHUTDOWN
 		uint16_t auto_shutdown_timeout_seconds;
 #endif
-		uint16_t wifi_backoff_max_seconds;                     // default 900; max exponential backoff in duty_cycle_mqtt
+		uint16_t wifi_backoff_max_seconds;                     // default 900; max exponential backoff in duty-cycle modes
 #if HAS_BLE
 		uint8_t ble_burst_count;                               // default BLE_TELEMETRY_DEFAULT_BURST_COUNT; advertising packets per wake
 		uint16_t ble_adv_interval_ms;                          // default BLE_TELEMETRY_DEFAULT_ADV_INTERVAL_MS; ms between adv packets in a burst
@@ -174,8 +159,6 @@ struct DeviceConfig {
 		bthome::EventSettings bthome_event;
 #endif
 
-		// MQTT scope
-		char mqtt_publish_scope[CONFIG_MQTT_SCOPE_MAX_LEN];    // sensors_only | diagnostics_only | all
 		
 		// Display settings
 		uint8_t backlight_brightness;  // 0-100%, default 100
@@ -223,7 +206,6 @@ struct DeviceConfig {
 		uint16_t screen_saver_fade_out_ms;       // default 800
 		uint16_t screen_saver_fade_in_ms;        // default 400
 		bool screen_saver_wake_on_touch;         // default true (when HAS_TOUCH)
-		char screen_saver_wake_binding[CONFIG_SS_WAKE_BINDING_MAX_LEN]; // binding expression; wake on "ON"
 		bool idle_screen_enabled;                // default false
 		uint16_t idle_screen_timeout_seconds;    // default 300 (5 min)
 		char idle_screen_pad[CONFIG_IDLE_SCREEN_PAD_MAX_LEN]; // transient pad shown while idle

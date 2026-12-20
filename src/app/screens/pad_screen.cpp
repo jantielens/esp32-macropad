@@ -18,10 +18,6 @@ extern DeviceConfig device_config;
 #include "../pad_binding.h"
 #include <ArduinoJson.h>
 #endif
-#if HAS_MQTT
-#include "../mqtt_manager.h"
-#include "../mqtt_sub_store.h"
-#endif
 #if HAS_IMAGE_FETCH
 #include "../image_fetch.h"
 #endif
@@ -419,14 +415,11 @@ void PadScreen::pollLiveData(bool force) {
     pad_binding_set_bindings(pageBindings, pageBindingCount);
 #endif
     pollBtnStateBindings();   // Visibility/interactivity first
-    pollMqttBindings(refreshPassive, force);
+    pollBindings(refreshPassive, force);
     if (refreshPassive) {
         pollColorBindings();
         pollNumberBindings();
     }
-    #if HAS_MQTT
-    mqtt_sub_store_clear_dirty();
-#endif
 #if HAS_DISPLAY
     pad_binding_set_bindings(nullptr, 0);
 #endif

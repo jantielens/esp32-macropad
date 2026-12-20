@@ -4,10 +4,8 @@
 #include "board_config.h"
 #include "log_manager.h"
 #undef HAS_USB_HID
-#undef HAS_MQTT
 #undef IS_SHUTTER_TESTER
 #define HAS_USB_HID 1
-#define HAS_MQTT 0
 #define IS_SHUTTER_TESTER 0
 #define HAS_TOUCH 1
 #define HAS_MCP 0

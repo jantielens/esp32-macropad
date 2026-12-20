@@ -47,7 +47,6 @@
       "display_name": "Connectivity",
       "icon": "🌐",
       "items": [
-        { "id": "mqtt", "display_name": "MQTT" },
         { "id": "ble", "display_name": "BLE Keyboard" },
         { "id": "ha-discovery", "display_name": "HA Discovery" }
       ]

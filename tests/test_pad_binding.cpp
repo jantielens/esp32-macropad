@@ -2,12 +2,11 @@
 // Integration tests for pad binding scheme — [pad:name] and [pad:name;fmt]
 // ============================================================================
 // Host-native test (no ESP32 needed). Exercises:
-//   - Basic [pad:name] resolution through mock MQTT/health
+//   - Basic [pad:name] resolution through test-only and health schemes
 //   - Per-usage format override [pad:name;fmt]
 //   - Nested inside [expr:...]
 //   - Error cases (unknown name, no page context, recursive)
 //   - pad_binding_expand() text substitution for data streams
-//   - Topic collection through [pad:] bindings
 
 #include <cstdio>
 #include <cstring>
@@ -21,20 +20,14 @@
 #include "expr_eval.h"
 
 // ============================================================================
-// Mock MQTT resolver
+// Test-only source resolver
 // ============================================================================
 
-static std::map<std::string, std::string> g_mqtt_values;
-static std::vector<std::string> g_collected_topics;
-static std::vector<std::string> g_subscription_checks;
+static std::map<std::string, std::string> g_test_values;
 
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char* binding_template) {
-    g_subscription_checks.emplace_back(binding_template ? binding_template : "");
-}
-
-static BindingResolverStatus mock_mqtt_resolve(const char* params, char* out, size_t out_len) {
+static BindingResolverStatus mock_test_resolve(const char* params, char* out, size_t out_len) {
     if (!params) return BINDING_RESOLVER_UNAVAILABLE;
-    // Parse "topic;path;format" — key is "topic;path"
+    // Parse "source;path;format" — key is "source;path"
     char buf[256];
     snprintf(buf, sizeof(buf), "%s", params);
     // Find last ';' for format
@@ -43,7 +36,7 @@ static BindingResolverStatus mock_mqtt_resolve(const char* params, char* out, si
     for (char* p = buf; *p; p++) {
         if (*p == ';') { last_semi = p; semi_count++; }
     }
-    // Build lookup key (topic;path — first two segments)
+    // Build lookup key (source;path — first two segments)
     std::string key;
     if (semi_count >= 2 && last_semi) {
         *last_semi = '\0';
@@ -51,17 +44,10 @@ static BindingResolverStatus mock_mqtt_resolve(const char* params, char* out, si
     } else {
         key = buf;
     }
-    auto it = g_mqtt_values.find(key);
-    if (it == g_mqtt_values.end()) return BINDING_RESOLVER_UNAVAILABLE;
+    auto it = g_test_values.find(key);
+    if (it == g_test_values.end()) return BINDING_RESOLVER_UNAVAILABLE;
     snprintf(out, out_len, "%s", it->second.c_str());
     return BINDING_RESOLVER_RESOLVED;
-}
-
-static void mock_mqtt_collect(const char* params, void* user_data) {
-    (void)user_data;
-    if (!params) return;
-    const char* separator = strchr(params, ';');
-    g_collected_topics.emplace_back(params, separator ? (size_t)(separator - params) : strlen(params));
 }
 
 // ============================================================================
@@ -88,10 +74,6 @@ static BindingResolverStatus mock_loaded_resolve(const char* params, char* out, 
         return BINDING_RESOLVER_OVERFLOW;
     snprintf(out, out_len, "%s", value.c_str());
     return BINDING_RESOLVER_RESOLVED;
-}
-
-static void mock_health_collect(const char* params, void* user_data) {
-    (void)params; (void)user_data;
 }
 
 // ============================================================================
@@ -156,14 +138,6 @@ static BindingResolverStatus expr_test_resolve(const char* params, char* out, si
         snprintf(out, out_len, "%s", eval_result);
     }
     return BINDING_RESOLVER_RESOLVED;
-}
-
-static void expr_test_collect(const char* params, void* user_data) {
-    if (!params) return;
-    char buf[BINDING_TEMPLATE_MAX_LEN];
-    snprintf(buf, sizeof(buf), "%s", params);
-    split_format(buf);
-    binding_template_collect_topics(buf, user_data);
 }
 
 // ============================================================================
@@ -250,10 +224,10 @@ static void check_true(bool value, const char* label) {
 
 static void test_composition_limits() {
     auto page = make_page({
-        {"a", "[pad:b]"}, {"b", "[mqtt:bounded;value]"}, {"too_deep", "[pad:a]"},
+        {"a", "[pad:b]"}, {"b", "[test:bounded;value]"}, {"too_deep", "[pad:a]"},
         {"missing", "[pad:unknown]"},
     });
-    g_mqtt_values["bounded;value"] = "21";
+    g_test_values["bounded;value"] = "21";
     pad_binding_set_page(&page);
     check("[pad:a]", "21", "two names per chain work");
     check("[pad:too_deep]", "---", "third name is unavailable");
@@ -264,44 +238,29 @@ static void test_composition_limits() {
                "checked resolution rejects excessive depth");
     check_true(pad_binding_expand(&page, "[pad:a]", out, sizeof(out)) == PadBindingExpandStatus::EXPANDED,
                "history expands exactly two names");
-    check_str(out, "[mqtt:bounded;value]", "history expands composed sources");
+    check_str(out, "[test:bounded;value]", "history expands composed sources");
     check_true(pad_binding_expand(&page, "[pad:too_deep]", out, sizeof(out)) == PadBindingExpandStatus::UNAVAILABLE,
                "history rejects third name");
-    g_collected_topics.clear();
-    binding_template_collect_topics("[pad:a] [pad:too_deep]", nullptr);
-    check_true(g_collected_topics == std::vector<std::string>{"bounded"},
-               "topic collection uses the same depth limit");
     pad_binding_set_page(nullptr);
 }
 
 static void test_shared_dependencies_and_work_limit() {
     auto page = make_page({
         {"sum", "[expr:[pad:source]+[pad:source]]"},
-        {"source", "[mqtt:shared;value]"},
+        {"source", "[test:shared;value]"},
     });
-    g_mqtt_values["shared;value"] = "2";
+    g_test_values["shared;value"] = "2";
     pad_binding_set_page(&page);
     check("[pad:sum]", "4", "shared dependency is not a cycle");
     check("[pad:source] [pad:source]", "2 2", "repeated references reset depth");
-    g_collected_topics.clear();
-    binding_template_collect_topics("[pad:sum]", nullptr);
-    check_true(g_collected_topics == std::vector<std::string>({"shared", "shared"}),
-               "collector follows both shared dependencies");
     char out[512];
     check_true(pad_binding_expand(&page, "[pad:sum]", out, sizeof(out)) == PadBindingExpandStatus::EXPANDED,
                "shared dependencies expand");
-    check_str(out, "[expr:[mqtt:shared;value]+[mqtt:shared;value]]", "history expansion preserves expression");
+    check_str(out, "[expr:[test:shared;value]+[test:shared;value]]", "history expansion preserves expression");
     check_true(pad_binding_expand(&page, "[pad:sum]", out, 16) == PadBindingExpandStatus::UNAVAILABLE,
                "oversized expansion is not registered as partial data");
     check_str(out, "[pad:sum]", "failed expansion restores original");
 
-    g_collected_topics.clear();
-    pad_binding_visit_dependencies("sum", +[](const char*, void*) {
-        for (unsigned i = 0; i < PAD_BINDING_MAX_EVALUATIONS; ++i)
-            binding_template_collect_topics("[pad:source]", nullptr);
-    }, nullptr);
-    check_true(g_collected_topics.size() == PAD_BINDING_MAX_EVALUATIONS - 1,
-               "collector bounds total work, not only recursion depth");
     check("[pad:source]", "2", "work budget resets for the next lookup");
     pad_binding_set_page(nullptr);
 }
@@ -312,12 +271,12 @@ static void test_shared_dependencies_and_work_limit() {
 
 static void test_basic_resolution() {
     printf("--- Basic [pad:name] resolution ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
-    g_mqtt_values["grid/power;$.watts"] = "1100";
+    g_test_values["solar/power;$.value"] = "3200";
+    g_test_values["grid/power;$.watts"] = "1100";
 
     auto page = make_page({
-        {"power",      "[mqtt:solar/power;$.value]"},
-        {"grid_power", "[mqtt:grid/power;$.watts]"},
+        {"power",      "[test:solar/power;$.value]"},
+        {"grid_power", "[test:grid/power;$.watts]"},
     });
     pad_binding_set_page(&page);
 
@@ -329,10 +288,10 @@ static void test_basic_resolution() {
 
 static void test_format_override() {
     printf("--- Per-usage format override ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200.567";
+    g_test_values["solar/power;$.value"] = "3200.567";
 
     auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
+        {"power", "[test:solar/power;$.value]"},
     });
     pad_binding_set_page(&page);
 
@@ -345,10 +304,10 @@ static void test_format_override() {
 
 static void test_with_static_text() {
     printf("--- Mixed static text + [pad:] ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
+    g_test_values["solar/power;$.value"] = "3200";
 
     auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
+        {"power", "[test:solar/power;$.value]"},
     });
     pad_binding_set_page(&page);
 
@@ -360,12 +319,12 @@ static void test_with_static_text() {
 
 static void test_inside_expr() {
     printf("--- [pad:] inside [expr:] ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
-    g_mqtt_values["grid/power;$.watts"] = "1100";
+    g_test_values["solar/power;$.value"] = "3200";
+    g_test_values["grid/power;$.watts"] = "1100";
 
     auto page = make_page({
-        {"power",      "[mqtt:solar/power;$.value]"},
-        {"grid_power", "[mqtt:grid/power;$.watts]"},
+        {"power",      "[test:solar/power;$.value]"},
+        {"grid_power", "[test:grid/power;$.watts]"},
     });
     pad_binding_set_page(&page);
 
@@ -373,7 +332,7 @@ static void test_inside_expr() {
     check("[expr:[pad:power] - [pad:grid_power]]", "2100", "two pads in expr");
     check("[expr:[pad:power] > 3000 ? \"High\" : \"Low\"]", "High", "pad in ternary");
 
-    g_mqtt_values["solar/power;$.value"] = "500";
+    g_test_values["solar/power;$.value"] = "500";
     check("[expr:[pad:power] > 3000 ? \"High\" : \"Low\"]", "Low", "pad ternary low");
 
     pad_binding_set_page(nullptr);
@@ -381,10 +340,10 @@ static void test_inside_expr() {
 
 static void test_expr_format_with_pad() {
     printf("--- [expr:] with format and [pad:] ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
+    g_test_values["solar/power;$.value"] = "3200";
 
     auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
+        {"power", "[test:solar/power;$.value]"},
     });
     pad_binding_set_page(&page);
 
@@ -396,7 +355,7 @@ static void test_expr_format_with_pad() {
 static void test_unknown_binding_name() {
     printf("--- Unknown binding name ---\n");
     auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
+        {"power", "[test:solar/power;$.value]"},
     });
     pad_binding_set_page(&page);
 
@@ -416,7 +375,7 @@ static void test_no_page_context() {
 
 static void test_empty_params() {
     printf("--- Empty params ---\n");
-    auto page = make_page({{"power", "[mqtt:solar/power;$.value]"}});
+    auto page = make_page({{"power", "[test:solar/power;$.value]"}});
     pad_binding_set_page(&page);
 
     check("[pad:]", "---", "empty name");
@@ -428,7 +387,7 @@ static void test_recursive_guard() {
     printf("--- Composed [pad:] and runtime guard ---\n");
     auto page = make_page({
         {"a", "[pad:b]"},
-        {"b", "[mqtt:x;$.v]"},
+        {"b", "[test:x;$.v]"},
         {"cycle", "[pad:other]"},
         {"other", "[pad:cycle]"},
         {"self", "[pad:self]"},
@@ -436,11 +395,11 @@ static void test_recursive_guard() {
         {"mutual_a", "[expr:[pad:mutual_b]+1]"},
         {"mutual_b", "[expr:[pad:mutual_a]+1]"},
         {"defaulted", "[expr:[pad:defaulted|0]+1]"},
-        {"source_cycle", "[expr:[pad:source_cycle]+[mqtt:cycle/tail;$.v]]"},
+        {"source_cycle", "[expr:[pad:source_cycle]+[test:cycle/tail;$.v]]"},
     });
     pad_binding_set_page(&page);
 
-    g_mqtt_values["x;$.v"] = "42";
+    g_test_values["x;$.v"] = "42";
     check("[pad:a]", "42", "composed pad ref");
     check("[pad:cycle]", "---", "indirect cycle is unavailable");
     check("[pad:self|cycle]", "cycle", "direct cycle uses explicit fallback");
@@ -455,27 +414,22 @@ static void test_recursive_guard() {
     check_true(g_expression_evaluations == 2, "mutual cycle never re-enters an active expression");
     check("[pad:defaulted]", "1", "cycle fallback is used at the first repeated name");
     check("[pad:a]", "42", "valid lookup succeeds after expression cycles");
-    g_collected_topics.clear();
-    binding_template_collect_topics("[pad:source_cycle]", nullptr);
-    check_true(g_collected_topics == std::vector<std::string>{"cycle/tail"},
-               "cycle collection visits the non-cyclic source only once");
-
     pad_binding_set_page(nullptr);
 }
 
 static void test_set_bindings_api() {
     printf("--- set_bindings lightweight API ---\n");
-    g_mqtt_values["solar/power;$.value"] = "5000";
+    g_test_values["solar/power;$.value"] = "5000";
 
     PadBinding bindings[2];
     strlcpy(bindings[0].name, "power", PAD_BINDING_NAME_MAX_LEN);
-    strlcpy(bindings[0].value, "[mqtt:solar/power;$.value]", CONFIG_LABEL_MAX_LEN);
+    strlcpy(bindings[0].value, "[test:solar/power;$.value]", CONFIG_LABEL_MAX_LEN);
     strlcpy(bindings[1].name, "temp", PAD_BINDING_NAME_MAX_LEN);
     strlcpy(bindings[1].value, "25.5", CONFIG_LABEL_MAX_LEN);
 
     pad_binding_set_bindings(bindings, 2);
 
-    check("[pad:power]", "5000", "set_bindings: mqtt");
+    check("[pad:power]", "5000", "set_bindings: test");
     check("[pad:temp]", "25.5", "set_bindings: static value");
 
     pad_binding_set_bindings(nullptr, 0);
@@ -484,12 +438,12 @@ static void test_set_bindings_api() {
 
 static void test_multiple_pad_tokens() {
     printf("--- Multiple [pad:] tokens in one label ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
-    g_mqtt_values["grid/power;$.watts"] = "1100";
+    g_test_values["solar/power;$.value"] = "3200";
+    g_test_values["grid/power;$.watts"] = "1100";
 
     auto page = make_page({
-        {"solar", "[mqtt:solar/power;$.value]"},
-        {"grid",  "[mqtt:grid/power;$.watts]"},
+        {"solar", "[test:solar/power;$.value]"},
+        {"grid",  "[test:grid/power;$.watts]"},
     });
     pad_binding_set_page(&page);
 
@@ -513,26 +467,6 @@ static void test_health_in_pad_binding() {
     pad_binding_set_page(nullptr);
 }
 
-static void test_pad_topic_collection() {
-    printf("--- MQTT topic collection via [pad:] ---\n");
-    auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
-    });
-    pad_binding_set_page(&page);
-    g_collected_topics.clear();
-
-    binding_template_collect_topics("[pad:power]", nullptr);
-
-    if (g_collected_topics.size() != 1 || g_collected_topics[0] != "solar/power") {
-        printf("  FAIL [pad topic collection]: expected solar/power, got %zu topic(s)\n",
-               g_collected_topics.size());
-        g_fail++;
-    } else {
-        g_pass++;
-    }
-    pad_binding_set_page(nullptr);
-}
-
 // ============================================================================
 // pad_binding_expand() tests (text substitution for data streams)
 // ============================================================================
@@ -540,15 +474,15 @@ static void test_pad_topic_collection() {
 static void test_expand_basic() {
     printf("--- pad_binding_expand: basic ---\n");
     auto page = make_page({
-        {"power", "[mqtt:solar/power;$.value]"},
-        {"grid",  "[mqtt:grid/power;$.watts]"},
+        {"power", "[test:solar/power;$.value]"},
+        {"grid",  "[test:grid/power;$.watts]"},
     });
 
     char out[256];
     PadBindingExpandStatus expanded;
 
     expanded = pad_binding_expand(&page, "[pad:power]", out, sizeof(out));
-    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[mqtt:solar/power;$.value]") != 0) {
+    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[test:solar/power;$.value]") != 0) {
         printf("  FAIL [expand basic]: got \"%s\" (expanded=%d)\n", out, static_cast<int>(expanded));
         g_fail++;
     } else {
@@ -557,7 +491,7 @@ static void test_expand_basic() {
 
     expanded = pad_binding_expand_bindings(page.bindings, page.binding_count,
                                            "[pad:power]", out, sizeof(out));
-    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[mqtt:solar/power;$.value]") != 0) {
+    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[test:solar/power;$.value]") != 0) {
         printf("  FAIL [expand explicit bindings]: got \"%s\" (expanded=%d)\n", out, static_cast<int>(expanded));
         g_fail++;
     } else {
@@ -565,7 +499,7 @@ static void test_expand_basic() {
     }
 
     expanded = pad_binding_expand(&page, "Prefix [pad:grid] suffix", out, sizeof(out));
-    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "Prefix [mqtt:grid/power;$.watts] suffix") != 0) {
+    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "Prefix [test:grid/power;$.watts] suffix") != 0) {
         printf("  FAIL [expand with text]: got \"%s\"\n", out);
         g_fail++;
     } else {
@@ -575,11 +509,11 @@ static void test_expand_basic() {
 
 static void test_expand_no_pad_tokens() {
     printf("--- pad_binding_expand: no pad tokens ---\n");
-    auto page = make_page({{"power", "[mqtt:solar/power;$.value]"}});
+    auto page = make_page({{"power", "[test:solar/power;$.value]"}});
 
     char out[256];
-    auto expanded = pad_binding_expand(&page, "[mqtt:solar/power;$.value]", out, sizeof(out));
-    if (expanded != PadBindingExpandStatus::UNCHANGED || strcmp(out, "[mqtt:solar/power;$.value]") != 0) {
+    auto expanded = pad_binding_expand(&page, "[test:solar/power;$.value]", out, sizeof(out));
+    if (expanded != PadBindingExpandStatus::UNCHANGED || strcmp(out, "[test:solar/power;$.value]") != 0) {
         printf("  FAIL [expand no tokens]: got \"%s\" (expanded=%d)\n", out, static_cast<int>(expanded));
         g_fail++;
     } else {
@@ -589,7 +523,7 @@ static void test_expand_no_pad_tokens() {
 
 static void test_expand_unknown_binding() {
     printf("--- pad_binding_expand: unknown binding ---\n");
-    auto page = make_page({{"power", "[mqtt:solar/power;$.value]"}});
+    auto page = make_page({{"power", "[test:solar/power;$.value]"}});
 
     char out[256];
     auto expanded = pad_binding_expand(&page, "[pad:unknown]", out, sizeof(out));
@@ -604,7 +538,7 @@ static void test_expand_unknown_binding() {
 
 static void test_expand_with_format() {
     printf("--- pad_binding_expand: with format suffix ---\n");
-    auto page = make_page({{"power", "[mqtt:solar/power;$.value]"}});
+    auto page = make_page({{"power", "[test:solar/power;$.value]"}});
 
     char out[256];
     // [pad:power;%.2f] has format — should NOT be expanded (kept for runtime)
@@ -637,15 +571,15 @@ static void test_expand_recursive_guard() {
 static void test_expand_multiple_tokens() {
     printf("--- pad_binding_expand: multiple tokens ---\n");
     auto page = make_page({
-        {"solar", "[mqtt:solar/power;$.value]"},
-        {"grid",  "[mqtt:grid/power;$.watts]"},
+        {"solar", "[test:solar/power;$.value]"},
+        {"grid",  "[test:grid/power;$.watts]"},
     });
 
     char out[512];
     auto expanded = pad_binding_expand(&page,
         "[expr:[pad:solar] - [pad:grid]]",
         out, sizeof(out));
-    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[expr:[mqtt:solar/power;$.value] - [mqtt:grid/power;$.watts]]") != 0) {
+    if (expanded != PadBindingExpandStatus::EXPANDED || strcmp(out, "[expr:[test:solar/power;$.value] - [test:grid/power;$.watts]]") != 0) {
         printf("  FAIL [expand multiple]: got \"%s\"\n", out);
         g_fail++;
     } else {
@@ -671,11 +605,11 @@ static void test_expand_null_page() {
 
 static void test_pad_resolve_batch() {
     printf("--- pad_resolve() batch helper ---\n");
-    g_mqtt_values["solar/power;$.value"] = "3200";
+    g_test_values["solar/power;$.value"] = "3200";
 
     PadBinding binds[1] = {};
     strlcpy(binds[0].name,  "power", PAD_BINDING_NAME_MAX_LEN);
-    strlcpy(binds[0].value, "[mqtt:solar/power;$.value]", CONFIG_LABEL_MAX_LEN);
+    strlcpy(binds[0].value, "[test:solar/power;$.value]", CONFIG_LABEL_MAX_LEN);
 
     const char* inputs[3] = {
         "[pad:power] W",                      // pad context applied
@@ -689,23 +623,11 @@ static void test_pad_resolve_batch() {
     strlcpy(live[0].value, "[health:preview_test]", CONFIG_LABEL_MAX_LEN);
     g_health_values["preview_test"] = "77";
     pad_binding_set_bindings(live, 1);
-    g_subscription_checks.clear();
     pad_resolve(inputs, 3, binds, 1, out, stride);
 
-    check_str(out + 0 * stride, "3200 W", "pad_resolve mqtt + suffix");
+    check_str(out + 0 * stride, "3200 W", "pad_resolve test + suffix");
     check_str(out + 1 * stride, "3.2",    "pad_resolve expr format");
     check_str(out + 2 * stride, "plain text", "pad_resolve literal passthrough");
-
-    if (g_subscription_checks.size() != 3 ||
-        g_subscription_checks[0] != inputs[0] ||
-        g_subscription_checks[1] != inputs[1] ||
-        g_subscription_checks[2] != inputs[2]) {
-        printf("  FAIL [pad_resolve subscription checks]: got %zu call(s)\n",
-               g_subscription_checks.size());
-        g_fail++;
-    } else {
-        g_pass++;
-    }
 
     char one[BINDING_TEMPLATE_MAX_LEN];
     binding_template_resolve("[pad:power]", one, sizeof(one));
@@ -723,10 +645,10 @@ int main() {
     // Register schemes (order: inner before outer)
     const BindingSchemeSpec free_form = {1, 3, 2, -1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr, nullptr};
     const BindingSchemeSpec expression = {1, 2, 1, 1, BINDING_VALIDATION_EXPRESSION, true, nullptr, nullptr, nullptr};
-    binding_template_register("mqtt",   mock_mqtt_resolve,   mock_mqtt_collect, free_form);
-    binding_template_register("health", mock_health_resolve, mock_health_collect, free_form);
-    binding_template_register("expr",   expr_test_resolve,   expr_test_collect, expression);
-    binding_template_register("loaded", mock_loaded_resolve, nullptr, free_form);
+    binding_template_register("test",   mock_test_resolve, free_form);
+    binding_template_register("health", mock_health_resolve, free_form);
+    binding_template_register("expr",   expr_test_resolve, expression);
+    binding_template_register("loaded", mock_loaded_resolve, free_form);
     pad_binding_init();  // registers "pad" scheme
 
     // Resolution tests
@@ -745,7 +667,6 @@ int main() {
     test_set_bindings_api();
     test_multiple_pad_tokens();
     test_health_in_pad_binding();
-    test_pad_topic_collection();
     test_pad_resolve_batch();
 
     // Expand tests

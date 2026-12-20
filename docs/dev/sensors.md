@@ -10,19 +10,21 @@ Key points:
 - Each sensor adapter is a small wrapper around a library or the board hardware
   facade; board-specific register transactions stay in that facade.
 - Adapters declare their fields and sampling interval, and produce one JSON sample.
-- The manager schedules sampling and shares cached readings with the API, MQTT,
+- The manager schedules sampling and shares cached readings with the API,
   and `[sensor:key;format]` or `[battery:key;format]` bindings; consumers never
   trigger hardware reads.
-- Home Assistant discovery is still supported via the adapter.
+- ESPHome Native API entities are registered separately; sensor fields are not
+  automatically published as Home Assistant entities.
 - Only enabled sensors are compiled (guarded in `src/app/sensors.cpp`).
 
 Optional testing helper:
-- A dummy sensor can be enabled to emit a synthetic `dummy_value` for UI/MQTT/BLE testing.
+- A dummy sensor can be enabled to emit a synthetic `dummy_value` for UI/API/BLE testing.
 
 Battery-powered boards can enable the reusable ADC battery adapter. It averages
 calibrated ADC millivolt readings, applies the board's divider and calibration
 factor, and publishes voltage plus an approximate resting single-cell LiPo
-percentage through the API, MQTT/Home Assistant, and BTHome BLE telemetry.
+percentage through the API and BTHome BLE telemetry. Supported battery fields
+are also exposed as ESPHome entities when the Native API is enabled.
 
 ## Sampling Contract
 
@@ -34,8 +36,8 @@ No new task or user-facing sampling setting is required.
   interval in the adapter registration for slower hardware.
 - The first normal loop samples each sensor immediately. Later loops sample
   only sensors whose intervals have elapsed.
-- MQTT/BLE duty-cycle wakes call `sensor_manager_sample_once()` before
-  publishing. It samples every sensor once, regardless of interval; repeated
+- Duty-cycle wakes call `sensor_manager_sample_once()` before reporting. It
+  samples every sensor once, regardless of interval; repeated
   consumer reads and one-shot calls do not sample again in that wake.
 - An event sensor sets `event_driven = true` and supplies a `loop` callback
   returning `true` when its sampled fields changed. Existing event publishing
@@ -53,16 +55,16 @@ No new task or user-facing sampling setting is required.
 - Duplicate flat keys use the later registered sensor, even if it has never
   produced a valid sample. Prefer unique names for new measurements.
 
-API and MQTT retain their existing field names and native JSON booleans.
-Sensors that publish only dedicated event topics can set
-`include_in_mqtt = false`; their values remain available in the API and bindings.
+The API retains field names and native JSON booleans. Cached readings remain
+available to bindings even when a sensor is not represented by an ESPHome
+entity.
 
 ## Shared battery contract
 
 `HAS_BATTERY_INFO` defaults to false. Enable it in board overrides only when
 the firmware has a battery provider, including inherited board variants.
-It gates the typed cache, battery sampling integration, API/MQTT serialization,
-Home Assistant discovery, binding resolver and generated reference metadata.
+It gates the typed cache, battery sampling integration, API serialization,
+ESPHome battery entities, binding resolver and generated reference metadata.
 Ordinary sensor support is independent. `HAS_SENSOR_BATTERY_ADC` requires
 `HAS_BATTERY_INFO`; native frame battery reads used for low-battery control
 remain independent of telemetry.
@@ -72,8 +74,8 @@ instead of generic sensor fields. A board has one battery provider. It declares
 supported `BatteryField` values, a persistent measurement description, and a
 callback that fills a `BatterySample`. The sensor manager owns scheduling,
 one typed battery cache, and its existing cache lock; there is no second polling
-task or duplicate JSON reading cache. API/MQTT serialization and Home Assistant
-discovery use the shared field definitions.
+task or duplicate JSON reading cache. API serialization and ESPHome battery
+entities use the shared field definitions.
 
 ```cpp
 static void sample_battery(BatterySample &sample) {
@@ -131,7 +133,7 @@ unavailable. Disabled builds omit the scheme, its metadata and cache entirely;
 battery tokens produce `ERR:unknown` even with a fallback. Supported
 and unsupported keys are grouped in generated binding metadata, with text status
 and numeric measurement authoring types. Battery fields are not duplicated as
-`[sensor:...]` aliases. API/MQTT include only supported battery fields, using
+`[sensor:...]` aliases. The API includes only supported battery fields, using
 the shared JSON names such as `battery_voltage`, `battery_power`,
 `battery_status` (string), and `external_power_present` (boolean).
 
@@ -169,12 +171,9 @@ Create:
 The adapter should:
 - `begin()` → library init
 - `appendJson(JsonObject &doc)` → write values into the JSON object
-- `publishHaDiscovery()` → register HA discovery (optional)
 
 Tip: use the sensor framework helpers to keep adapters small:
 - `sensor_manager_set_number()` / `sensor_manager_set_bool()` for JSON values
-- `ha_discovery_publish_sensor_config()` for numeric HA discovery
-- `ha_discovery_publish_binary_sensor_config_with_topic_suffix()` for binary HA discovery
 
 ### 3) Register the sensor
 
@@ -204,8 +203,7 @@ void register_bme280_sensor(SensorRegistry &registry) {
 }
 ```
 
-Omit the interval assignment to use two seconds. Add `publish_ha` under
-`#if HAS_MQTT` when the adapter provides discovery. Sampling callbacks run on
+Omit the interval assignment to use two seconds. Sampling callbacks run on
 the main task, outside the cache lock; use the owning hardware facade's bus
 lock when hardware is shared with another task. API and binding callbacks must
 not call the adapter directly.
@@ -234,8 +232,9 @@ For a simple presence-only LD2410 setup, use its **OUT** pin as a digital input:
 - Add `HAS_SENSOR_LD2410_OUT` and `LD2410_OUT_PIN` in your board override.
 - Implement an interrupt-based adapter that updates a cached `presence` boolean.
 - Expose it in JSON as `sensors.presence` (true/false/null).
-- Publish a **dedicated MQTT event topic** (e.g. `devices/<sanitized>/presence/state`) on changes only.
-- Publish HA discovery as a `binary_sensor` with device_class `presence` and `stat_t` pointing to that event topic.
+- Expose the reading through the sensor registry and `/api/health`.
+- Add a separate ESPHome Native API entity in `ha_native_entities.*` only if
+  the sensor should appear in Home Assistant.
 
 ### Example: AHT10 (I2C temperature and humidity)
 
@@ -248,8 +247,8 @@ Enable it in your board override:
 ```
 
 The adapter supports AHT10 and AHT20 devices at address `0x38`. It publishes
-`temperature` and `humidity`, registers Home Assistant sensors, and advertises
-BTHome temperature and humidity objects when `HAS_BLE` is enabled.
+`temperature` and `humidity` through `/api/health` and local bindings, and
+advertises BTHome temperature and humidity objects when `HAS_BLE` is enabled.
 
 ### Example: Battery ADC
 
@@ -286,8 +285,9 @@ active-low charger-status GPIO determine charging state.
 
 It publishes `battery_voltage` (volts), `battery_percentage` (the shared
 approximate single-cell LiPo voltage curve), and `battery_status` (text)
-plus `external_power_present` (boolean) in `/api/health`'s `sensors` object and
-the normal MQTT state/discovery path. PMIC input voltage above 4 V establishes
+plus `external_power_present` (boolean) in `/api/health`'s `sensors` object.
+Supported voltage and percentage readings also appear as ESPHome entities.
+PMIC input voltage above 4 V establishes
 external power; a non-charging signal does not establish Discharging, Idle or Full.
 Invalid readings produce `null` until a successful sample; subsequent failures
 expire according to the shared battery contract. Percentage is not a fuel-gauge measurement and can vary under load or
@@ -300,7 +300,8 @@ Enable it in your board override:
 ```cpp
 #define HAS_SENSOR_DUMMY true
 ```
-The dummy adapter publishes `dummy_value` (0.00–99.99) and registers a diagnostic HA sensor.
+The dummy adapter publishes `dummy_value` (0.00–99.99) through `/api/health`
+and local bindings.
 
 ### 4) Ensure library dependency
 Add the library to `arduino-libraries.txt`:
@@ -317,7 +318,7 @@ Adafruit Unified Sensor
 ```
 
 
-## Sensor JSON Schema (API + MQTT)
+## Sensor JSON Schema (API)
 ### `/api/health`
 Sensor values are nested under `sensors`:
 ```json
@@ -351,38 +352,9 @@ or `1`, making them usable directly in expressions and numeric widgets.
 Formatting accepts one float conversion such as `%.0f`, `%.2f`, or `%g`;
 omit it for the default numeric representation. Invalid formats use the default.
 
-The binding reads the shared cache without MQTT, hardware I/O, or sampling
-side effects. Available keys and examples come from each adapter's field
+The binding reads the shared cache without network I/O, hardware I/O, or
+sampling side effects. Available keys and examples come from each adapter's field
 catalog. Current-value bindings do not change existing history feature gates.
-
-### MQTT state payload
-Sensor fields are **flat** in the MQTT JSON state:
-```json
-{
-  "temperature": 21.7,
-  "humidity": 39.6,
-  "pressure": 995.4
-}
-```
-
-
-## Instant Publishing (Event Sensors)
-Some sensors need immediate updates (e.g., motion/presence) rather than waiting for the next MQTT interval.
-
-Recommended pattern:
-- Keep periodic telemetry as-is (the existing MQTT interval).
-- Publish events to a dedicated topic when a state change occurs.
-- Defer ISR work to normal context (e.g., `sensor_manager_loop()`), then publish there.
-
-Note: The template already calls `sensor_manager_loop()` in `app.ino`.
-
-Example:
-```cpp
-sensor_manager_publish_binary_state("presence/state", presence, true);
-```
-
-In Home Assistant, register a **binary_sensor** that points to this event topic (`stat_t`) and uses `pl_on`/`pl_off`.
-
 
 ## Troubleshooting
 - **Sensor missing**: `/api/health` shows `null` before the first successful

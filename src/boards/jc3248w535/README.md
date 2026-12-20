@@ -10,7 +10,7 @@ diagonal. Firmware starts in landscape orientation.
 
 ## Firmware support
 
-The target supports Wi-Fi/MQTT, USB keyboard/mouse/gamepad output, MCP, remote
+The target supports Wi-Fi, USB keyboard/mouse/gamepad output, MCP, remote
 images, and native Extensions. BLE keyboard output, alarms, and audio are
 disabled. Keyboard output starts Off; select USB in the portal and reboot.
 The touch driver supports up to two contacts.

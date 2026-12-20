@@ -286,7 +286,7 @@ these transitions.
 Button State accepts `enabled`, `disabled`, or `hidden`, including a binding:
 
 ```text
-[expr:[mqtt:printer/state]=="online"?"enabled":"hidden"]
+[expr:[ha:binary_sensor.printer_online;state]=="on"?"enabled":"hidden"]
 ```
 
 Disabled buttons are visible but not interactive. Hidden buttons leave their

@@ -667,7 +667,7 @@ function padButtonBuilderOfferValues(session, candidate) {
         button.className = 'binding-builder-suggestion';
         button.innerHTML = '<span class="binding-builder-suggestion-info"><strong>' +
             _bhEsc(field.displayName) + '</strong><code>' +
-            _bhEsc(mqttBindingVisibleSample(field.sample ?? '')) + '</code></span>';
+            _bhEsc(field.sample ?? '') + '</code></span>';
         button.onclick = () => {
             try {
                 padButtonBuilderAcceptCandidate(session, session.provider.selectField(candidate, field.path));

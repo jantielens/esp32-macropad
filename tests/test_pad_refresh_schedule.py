@@ -34,7 +34,6 @@ harness = r'''
 #include <cstring>
 #include <cstdlib>
 #include <sys/time.h>
-#define HAS_MQTT 1
 #define HAS_DISPLAY 1
 #define HAS_PSRAM 1
 #define HAS_IMAGE_LIBRARY 1
@@ -146,7 +145,6 @@ struct EpaperRefreshSettings {
 }
 static bool context_active = false;
 static void pad_binding_set_bindings(const void* bindings, uint8_t) { context_active = bindings; }
-static void mqtt_sub_store_clear_dirty() { assert(context_active); }
 struct DisplayManager {
     uint16_t getActiveWidth() const { return 320; }
     uint16_t getActiveHeight() const { return 240; }
@@ -194,7 +192,7 @@ struct PadScreen {
     void pollLiveData(bool force = false);
     static void onWidgetPressFeedback(lv_event_t* event);
     void pollBtnStateBindings() { assert(context_active); ++visibility; }
-    void pollMqttBindings(bool refresh, bool = false) {
+    void pollBindings(bool refresh, bool = false) {
         assert(context_active);
         if (tileCount) reader_shows_at_poll = tiles[0].widget_state.shows;
         ++live;

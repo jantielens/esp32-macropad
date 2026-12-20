@@ -731,7 +731,7 @@ function bindingEditorLoadDraft(session, value, candidate) {
         const key = scheme.name + ':' + params[0];
         candidate ||= session.sourceCandidates.get(key);
         const path = session.dialog.querySelector('#binding-editor-path');
-        session.simple.pathIndex = ['ha', 'mqtt', 'ext'].includes(scheme.name) ? 1 : -1;
+        session.simple.pathIndex = ['ha', 'ext'].includes(scheme.name) ? 1 : -1;
         const pathOptions = session.dialog.querySelector('[data-editor-path-options]');
         pathOptions.hidden = session.simple.pathIndex < 0;
         pathOptions.open = session.simple.pathIndex >= 0;
@@ -957,7 +957,7 @@ function bindingEditorSimpleUpdate(session) {
             next[scheme.format_param] = selection.mode === 'integer' ? session.simple.metadata.integer_format :
                 bindingBuilderFormat(selection.mode, Number(selection.decimals),
                     selection.mode === 'raw' || catalogFormat ? '' : bindingBuilderUnitSuffix(selection.unit));
-            if (['mqtt', 'ext'].includes(scheme.name) &&
+            if (scheme.name === 'ext' &&
                 new TextEncoder().encode(next[scheme.format_param]).length >= 24) {
                 throw new Error('The format must be shorter than 24 UTF-8 bytes.');
             }

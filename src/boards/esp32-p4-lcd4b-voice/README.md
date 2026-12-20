@@ -24,7 +24,7 @@ keyboard. The base board's standard-target USB serial assumptions do not
 describe this variant's build settings; use USB TO UART for diagnostics and
 recovery.
 
-Wi-Fi/MQTT, BLE keyboard support, MCP, remote images, native Extensions,
+Wi-Fi, BLE keyboard support, MCP, remote images, native Extensions,
 speaker playback, and microphone/music-analysis support remain configured.
 Files use internal flash; no primary SD backend is enabled.
 

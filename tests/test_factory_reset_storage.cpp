@@ -18,16 +18,13 @@
 class Preferences;
 struct DeviceConfig;
 enum class PowerMode { AlwaysOn, Offline, DutyCycle, DutyCycleBle, DutyCycleEpaperFrame, Config, Ap };
-enum class MqttPublishScope { SensorsOnly };
 
 const char* device_class_get_full_name() { return "ESP32 Macropad"; }
 void device_class_dispatch_config_defaults(DeviceConfig*) {}
 void device_class_dispatch_config_load(DeviceConfig*, Preferences&) {}
 bool device_class_dispatch_config_save(const DeviceConfig*, Preferences&) { return true; }
 PowerMode power_config_parse_power_mode(const DeviceConfig*);
-MqttPublishScope power_config_parse_mqtt_publish_scope(const DeviceConfig*) { return MqttPublishScope::SensorsOnly; }
 const char* power_config_power_mode_to_string(PowerMode) { return "always_on"; }
-const char* power_config_mqtt_scope_to_string(MqttPublishScope) { return "sensors_only"; }
 
 void log_write(...) {}
 #define LOGE(...) ((void)0)

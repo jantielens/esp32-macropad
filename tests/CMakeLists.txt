@@ -222,15 +222,6 @@ add_host_legacy_test(test_image_fetch
 set(HOST_ARDUINOJSON_DIR "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
 set(HOST_LVGL_DIR "$ENV{HOME}/Arduino/libraries/lvgl/src")
 
-add_host_legacy_test(test_mqtt_triggers
-    SOURCES test_mqtt_triggers.cpp
-    INCLUDES ${PROJECT_SOURCE_DIR}/tests/font_store_overrides ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS MAX_MQTT_TRIGGERS=8 HAS_FILESYSTEM=1 USE_SD_STORAGE=0
-        TEST_FREERTOS_MUTEX_LIFECYCLE=1
-    LIBRARIES GTest::gtest_main
-    OPTIONS -Wno-deprecated-declarations
-)
-
 foreach(diagnostics 0 1)
   set(sticky_target test_sticky_epaper_driver)
   if(diagnostics)
@@ -349,13 +340,6 @@ add_host_legacy_test(test_sensor_manager_no_battery
         ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
     DEFINITIONS HAS_BATTERY_INFO=0
-    OPTIONS -Wno-deprecated-declarations
-)
-add_host_legacy_test(test_sensor_manager_no_battery_mqtt
-    SOURCES test_sensor_manager.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
-        ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
-    INCLUDES ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS HAS_BATTERY_INFO=0 HAS_MQTT=1
     OPTIONS -Wno-deprecated-declarations
 )
 add_host_command_test(test_sensor_manager_duty_cycle $<TARGET_FILE:test_sensor_manager> --duty-cycle)
@@ -625,37 +609,6 @@ target_compile_options(test_slider_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
 target_link_libraries(test_slider_widget PRIVATE host_lvgl m)
 
-add_host_gtest(test_mqtt_subscription_registry test_mqtt_subscription_registry.cpp)
-
-add_host_gtest(test_mqtt_sub_store
-    test_mqtt_sub_store.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/mqtt_sub_store.cpp)
-target_compile_definitions(test_mqtt_sub_store PRIVATE TEST_HEAP_CAPS_ALLOCATOR)
-target_compile_options(test_mqtt_sub_store PRIVATE
-    -Werror=frame-larger-than=1536
-    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/mqtt_sub_store_test_support.h")
-
-add_host_gtest(test_mqtt_sub_store_headless
-    test_mqtt_sub_store.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/mqtt_sub_store.cpp)
-target_compile_definitions(test_mqtt_sub_store_headless PRIVATE
-    TEST_HEAP_CAPS_ALLOCATOR TEST_HAS_DISPLAY=0)
-target_compile_options(test_mqtt_sub_store_headless PRIVATE
-    -Werror=frame-larger-than=1536
-    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/mqtt_sub_store_test_support.h")
-
-foreach(profile IN ITEMS psram internal)
-    add_host_legacy_test(test_mqtt_inspection_${profile}
-        SOURCES test_mqtt_inspection.cpp
-        INCLUDES ${HOST_ARDUINOJSON_DIR}
-        DEFINITIONS TEST_HEAP_CAPS_ALLOCATOR TEST_FREERTOS_MUTEX_LIFECYCLE
-        OPTIONS -Wno-deprecated-declarations -Wno-class-memaccess
-        LIBRARIES GTest::gtest_main)
-    if(profile STREQUAL internal)
-        target_compile_definitions(test_mqtt_inspection_${profile} PRIVATE HAS_PSRAM=0)
-    endif()
-endforeach()
-
 foreach(profile display_only history)
     set(history_enabled 0)
     if(profile STREQUAL history)
@@ -670,7 +623,7 @@ foreach(profile display_only history)
         ${HOST_ARDUINOJSON_DIR}
         ${HOST_LVGL_DIR})
     target_compile_definitions(test_data_stream_${profile} PRIVATE
-        HAS_DISPLAY=1 HAS_MQTT=0 HAS_HA_LIVE=0 HAS_HA_HISTORY=${history_enabled} HAS_PSRAM=0)
+        HAS_DISPLAY=1 HAS_HA_LIVE=0 HAS_HA_HISTORY=${history_enabled} HAS_PSRAM=0)
     target_compile_options(test_data_stream_${profile} PRIVATE
         -Wno-deprecated-declarations -Wno-unused-parameter -Wno-unused-variable
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
@@ -1184,7 +1137,7 @@ add_host_legacy_test(test_action_bindings
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
         ${PROJECT_SOURCE_DIR}/src/app/music_analysis.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR} ${PROJECT_SOURCE_DIR}/tests/audio_input_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 HAS_HA_LIVE=1 AUDIO_SAMPLE_RATE=48000
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/freertos/portmacro.h
@@ -1824,7 +1777,7 @@ function(add_binding_schema_profile name definition)
             ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/camera_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
             ${PROJECT_SOURCE_DIR}/src/app/time_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
-            ${PROJECT_SOURCE_DIR}/src/app/mqtt_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/var_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/color_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ext_binding.cpp
@@ -1839,7 +1792,7 @@ function(add_binding_schema_profile name definition)
 endfunction()
 
 add_binding_schema_profile(baseline "")
-add_binding_schema_profile(display_only "HAS_MQTT=0;HAS_HA_LIVE=0")
+add_binding_schema_profile(display_only "HAS_HA_LIVE=0")
 add_binding_schema_profile(alarm_disabled "ALARM_ENABLED=0")
 add_binding_schema_profile(camera BINDING_SCHEMA_PROFILE_CAMERA)
 add_binding_schema_profile(full "BINDING_SCHEMA_PROFILE_FULL;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
@@ -1849,7 +1802,7 @@ add_test(NAME test_binding_docs_fixture
     COMMAND sh -c "$<TARGET_FILE:test_binding_schema_full> --emit-json | diff -u tools/mock-data/binding-docs.json -")
 set_tests_properties(test_binding_docs_fixture PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=0;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
-add_binding_schema_profile(ha_only "HAS_HA_LIVE=1;HAS_MQTT=0")
+add_binding_schema_profile(ha_only "HAS_HA_LIVE=1")
 add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
 function(add_coffee_scale_config_test target backend)

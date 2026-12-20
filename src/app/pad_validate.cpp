@@ -156,7 +156,7 @@ static const char* validate_icon(JsonObjectConst button) {
 
 // Return `msg` if b[key] would be truncated on store (>= cap, since strlcpy
 // needs room for the NUL). Fields that hold binding templates can overflow when
-// an LLM inlines a long [expr:..]/[mqtt:..]; the message steers it to factor the
+// an LLM inlines a long [expr:..]/[ha:..]; the message steers it to factor the
 // expression into a reusable pad-level [pad:name] binding.
 static const char* check_max(JsonObjectConst b, const char* key, size_t cap, const char* msg) {
     const char* v = b[key] | "";

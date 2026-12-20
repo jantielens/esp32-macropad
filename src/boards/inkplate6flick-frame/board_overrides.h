@@ -28,8 +28,6 @@
 #define HAS_IMAGE_FETCH false
 #define HAS_BUTTON false  // see HAS_EPAPER_FRAME_WAKE_BUTTON below for the e-paper-specific wake handler
 
-// Keep MQTT optional for the user; transport defaults remain available.
-#define HAS_MQTT true
 
 // --- E-Paper Frame product class -------------------------------------------
 #define HAS_EPAPER_PANEL true

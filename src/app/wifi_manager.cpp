@@ -11,9 +11,9 @@
 #include "version.h"
 #if HAS_DISPLAY
 #include "time_binding.h"
+#endif
 #if HAS_HA_NATIVE_API
 #include "ha_native.h"
-#endif
 #endif
 
 #include <atomic>

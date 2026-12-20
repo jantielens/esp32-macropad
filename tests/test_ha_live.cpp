@@ -10,10 +10,6 @@
 #include "ha_binding.h"
 #include "ha_live.h"
 #include "pad_binding.h"
-#include "mqtt_sub_store.h"
-
-void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-
 static bool thermostat_connected = true;
 static std::string thermostat_snapshot;
 
@@ -254,12 +250,7 @@ void init_bindings() {
         ha_binding_init();
         expr_binding_init();
         pad_binding_init();
-        return binding_template_register("mqtt",
-            [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; },
-            [](const char* params, void* context) {
-                if (context)
-                    static_cast<std::vector<std::string>*>(context)->emplace_back(params, strcspn(params, ";"));
-            }, {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true});
+        return true;
     }();
     ASSERT_TRUE(initialized);
 }
@@ -358,14 +349,14 @@ TEST(HaLive, ComposedAliasesDiscoverEntitiesAndResolveWithTheEffectiveContext) {
               (std::vector<std::string>{"climate.bureau_boven_thermostaat"}));
 }
 
-TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanoutLikeMqtt) {
+TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanout) {
     init_bindings();
     PadBinding bindings[] = {
-        {"a", "[pad:b]"}, {"b", "[expr:[ha:climate.bureau_boven_thermostaat]+[mqtt:energy]]"},
+        {"a", "[pad:b]"}, {"b", "[expr:[ha:climate.bureau_boven_thermostaat]+[ha:sensor.energy]]"},
         {"third", "[pad:a]"}, {"cycle", "[pad:cycle]"},
     };
     PadBindingScope scope(bindings, 4);
-    EXPECT_EQ(collected_entities("[pad:a]").size(), 1u);
+    EXPECT_EQ(collected_entities("[pad:a]").size(), 2u);
     EXPECT_TRUE(collected_entities("[pad:third]").empty());
     EXPECT_TRUE(collected_entities("[pad:cycle]").empty());
     EXPECT_TRUE(collected_entities("[pad:missing]").empty());
@@ -375,14 +366,10 @@ TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanoutLikeMqtt) {
     nested = "[expr:" + nested + "]";
     EXPECT_TRUE(collected_entities(nested.c_str()).empty());
     snprintf(bindings[0].value, sizeof(bindings[0].value), "[pad:b][pad:b][pad:b][pad:b][pad:b]");
-    const auto ha = collected_entities("[pad:a]");
-    EXPECT_GT(ha.size(), 0u);
-    EXPECT_LE(ha.size(), PAD_BINDING_MAX_EVALUATIONS);
-    std::vector<std::string> mqtt;
-    binding_template_collect_topics("[pad:a]", &mqtt);
-    EXPECT_EQ(ha.size(), mqtt.size());
-    for (const auto& topic : mqtt) EXPECT_EQ(topic, "energy");
-    EXPECT_EQ(collected_entities("[pad:b]").size(), 1u);
+    const auto entities = collected_entities("[pad:a]");
+    EXPECT_GT(entities.size(), 0u);
+    EXPECT_LE(entities.size(), PAD_BINDING_MAX_EVALUATIONS);
+    EXPECT_EQ(collected_entities("[pad:b]").size(), 2u);
 }
 
 const char* apply(JsonDocument& state, const std::string& payload) {

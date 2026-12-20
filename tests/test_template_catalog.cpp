@@ -34,10 +34,6 @@ bool probe_binding_stack(const char*, size_t) {
 BindingResolverStatus unavailable(const char*, char*, size_t) {
     return BINDING_RESOLVER_UNAVAILABLE;
 }
-void collect_test_topic(const char* params, void* context) {
-    static_cast<std::vector<std::string>*>(context)->emplace_back(params);
-}
-
 uint8_t health_key_count() { return 1; }
 const char* health_key_at(uint8_t index) { return index == 0 ? "heap_free" : nullptr; }
 
@@ -62,19 +58,19 @@ class CatalogEnvironment : public ::testing::Environment {
         static const ListSourceDescriptor pads{"[pad:pads]", "Pads", pad_fields, 2};
         ASSERT_TRUE(list_source_register(&health));
         ASSERT_TRUE(list_source_register(&pads));
-        ASSERT_TRUE(binding_template_register("health", unavailable, nullptr,
+        ASSERT_TRUE(binding_template_register("health", unavailable,
             {1, 2, 2, 1, BINDING_VALIDATION_STANDARD, false, health_key_count, health_key_at}));
-        ASSERT_TRUE(binding_template_register("time", unavailable, nullptr,
+        ASSERT_TRUE(binding_template_register("time", unavailable,
             {1, 2, 2, -1, BINDING_VALIDATION_STANDARD, true}));
-        ASSERT_TRUE(binding_template_register("var", unavailable, nullptr,
+        ASSERT_TRUE(binding_template_register("var", unavailable,
             {1, 2, 2, 1, BINDING_VALIDATION_STANDARD, true}));
-        ASSERT_TRUE(binding_template_register("mqtt", unavailable, collect_test_topic,
+        ASSERT_TRUE(binding_template_register("ha", unavailable,
             {1, 3, 3, 2, BINDING_VALIDATION_STANDARD, true}));
-        ASSERT_TRUE(binding_template_register("color", unavailable, nullptr,
+        ASSERT_TRUE(binding_template_register("color", unavailable,
             {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
         BindingSchemeSpec probe{1, 1, 1, -1, BINDING_VALIDATION_STRUCTURAL_ONLY, true};
         probe.validate_first_param = probe_binding_stack;
-        ASSERT_TRUE(binding_template_register("stack_probe", unavailable, nullptr, probe));
+        ASSERT_TRUE(binding_template_register("stack_probe", unavailable, probe));
         expr_binding_init();
         pad_binding_init();
         item_binding_init();
@@ -151,8 +147,6 @@ void heap_caps_free(void* pointer) {
 }
 bool psramFound() { return true; }
 size_t heap_caps_get_total_size(uint32_t) { return 1024 * 1024; }
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-
 TEST(TemplateCatalog, ApprovedExamplesHaveValidJsonSyntax) {
     std::ifstream file(TEMPLATE_CATALOG_SAMPLE, std::ios::binary);
     ASSERT_TRUE(file.is_open());
@@ -574,7 +568,7 @@ TEST(TemplateCatalog, DrawingPrimitivesValidateAndDiscoverBindings) {
         R"({"type":"column","children":[{"type":"line","points":[[0,0],[1,1]],"color":"#ffffff"}]})"))));
 
     const std::string input = wrap(
-        R"({"type":"line","points":[["[mqtt:chart/x]","50%"],[1,2]],"color":"[pad:ink]","angle":"[pad:angle]"})");
+        R"({"type":"line","points":[["[ha:sensor.chart_x]","50%"],[1,2]],"color":"[pad:ink]","angle":"[pad:angle]"})");
     TemplateCatalogError error;
     TemplateCatalog* result = template_catalog_prepare(input.data(), input.size(), &error);
     ASSERT_NE(result, nullptr) << error.message;
@@ -940,13 +934,13 @@ TEST(TemplateCatalog, ReferencedConsumersVisitTheirOwnResourcesOnly) {
     const std::string input = catalog(
         definition("visible", R"({"type":"column","children":[{"type":"label","text":"[pad:topic]"}]})") + "," +
         definition("hidden", R"({"type":"column","children":[{"type":"label","text":"[expr:[pad:topic]]"}]})") + "," +
-        definition("unused", R"({"type":"column","children":[{"type":"label","text":"[mqtt:unused]"}]})"));
+        definition("unused", R"({"type":"column","children":[{"type":"label","text":"[ha:sensor.unused]"}]})"));
     TemplateCatalogError error;
     TemplateCatalog* prepared_catalog = template_catalog_prepare(input.data(), input.size(), &error);
     ASSERT_NE(prepared_catalog, nullptr) << error.message;
-    std::vector<std::string> topics;
-    for (const auto& consumer : {std::pair<const char*, const char*>{"visible", "[mqtt:visible]"},
-                                 {"hidden", "[mqtt:hidden]"}}) {
+    std::vector<std::string> entities;
+    for (const auto& consumer : {std::pair<const char*, const char*>{"visible", "[ha:sensor.visible]"},
+                                 {"hidden", "[ha:sensor.hidden]"}}) {
         JsonDocument pad;
         pad["bindings"]["topic"] = consumer.second;
         PadComposedContext context;
@@ -958,10 +952,17 @@ TEST(TemplateCatalog, ReferencedConsumersVisitTheirOwnResourcesOnly) {
         ASSERT_TRUE(template_catalog_visit_bindings(prepared_catalog, definition,
             [](const char* value, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
                const char*, void* context) {
-                binding_template_collect_topics(value, context);
-            }, &topics));
+                binding_template_visit_tokens(value,
+                    [](const char* scheme, size_t length, const char* params, void* nested) {
+                        if (length == 2 && !strncmp(scheme, "ha", length)) {
+                            const size_t entity_length = strcspn(params, ";");
+                            static_cast<std::vector<std::string>*>(nested)->emplace_back(
+                                params, entity_length);
+                        }
+                    }, context);
+            }, &entities));
     }
-    EXPECT_EQ(topics, (std::vector<std::string>{"visible", "hidden"}));
+    EXPECT_EQ(entities, (std::vector<std::string>{"sensor.visible", "sensor.hidden"}));
     template_catalog_destroy(prepared_catalog);
 }
 

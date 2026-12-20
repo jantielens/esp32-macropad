@@ -28,7 +28,7 @@ reset selects download mode.
 
 ## Firmware support and storage
 
-The standard firmware supports Wi-Fi/MQTT, USB/BLE keyboard output, MCP,
+The standard firmware supports Wi-Fi, USB/BLE keyboard output, MCP,
 remote images, native Extensions, ES8311 speaker/MP3 playback, and ES7210
 microphone input, including music analysis. It does not enable a camera.
 Persistent files use internal flash. Voice Notes requires the

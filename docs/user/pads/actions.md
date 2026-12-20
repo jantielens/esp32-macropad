@@ -46,8 +46,8 @@ still applies, so a widget value is not necessarily valid for every argument.
 
 Choose **Set variable** and enter a **Name** and a **Value**. Fixed values
 are stored literally; choose **Dynamic** beside an argument to resolve its
-binding or expression when the action runs. The action does not require MQTT
-or Home Assistant.
+binding or expression when the action runs. The action is local and does not
+require a network integration.
 
 1. Add **Set variable** to a button's Tap actions. Set **Name** to `counter`
 	and select **Dynamic** for **Value**. Enter `[expr:[var:counter|0] + 1]`.
@@ -123,12 +123,12 @@ device is already in setup mode, use its displayed credentials and portal URL.
 ## Choose the feature owner
 
 * [Keyboard, mouse, and gamepad actions](../integrations/keyboard-mouse-gamepad.md)
-* [MQTT publishing](../integrations/mqtt.md) and [Home Assistant calls](../integrations/home-assistant.md)
+* [Home Assistant service actions](../integrations/home-assistant.md#add-a-service-action)
 * [BTHome Bluetooth button events](../integrations/home-assistant.md#send-a-bthome-button-event)
   use device-wide event timing in **Connectivity > Bluetooth**, not
   per-action radio settings.
 * [Timers](../device/timers.md), [alarms](../device/alarms.md), and [audio](../media/audio.md)
-* [Boot, swipe, physical-button, and MQTT-trigger hosts](../device/triggers.md)
+* [Boot, swipe, and physical-button hosts](../device/triggers.md)
 * [Voice capture and speech](../specialized/voice-assistant.md)
 
 Validate bindings and test harmless actions before adding external effects.

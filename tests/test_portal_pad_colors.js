@@ -29,7 +29,7 @@ assert.strictEqual(context.padColorValue('[color:media-bg]'), '[color:media-bg]'
 context.namedColors['media-bg'] = '#123456';
 assert.strictEqual(context.padColorPreview('[color:media-bg]'), '#123456');
 context.namedColors = Object.create(null);
-for (const bad of ['', 'red', '#12', '#1234', '#GGGGGG', '#FF000080', '[mqtt:a]']) {
+for (const bad of ['', 'red', '#12', '#1234', '#GGGGGG', '#FF000080', '[ha:sensor.invalid]']) {
     assert.strictEqual(norm(bad), null, bad);
 }
 
@@ -44,7 +44,7 @@ for (const value of ['', '0', '50', '100']) {
     assert.strictEqual(result.error, '');
     assert.strictEqual(result.value, value === '' ? null : Number(value));
 }
-for (const value of ['-1', '101', '1.5', 'no', '[mqtt:x]']) assert(context.padOpacityCheck(value).error);
+for (const value of ['-1', '101', '1.5', 'no', '[ha:sensor.invalid]']) assert(context.padOpacityCheck(value).error);
 assert.match(context.padOpacitySwatchBackground('#123456', 50), /rgba\(18,52,86,0.5\).*conic-gradient/);
 assert.strictEqual(check('[expr:1]', 0).error, '');
 assert.match(check('[expr:1]', 0, false).error, /requires a color/);
@@ -53,9 +53,9 @@ assert.strictEqual(check('#abc', 0, false).error, '');
 assert.doesNotMatch(check('red', 0, false).error, /binding/);
 assert.strictEqual(check('[expr:1]', 0, true).error, '');
 assert.strictEqual(check('[bad:x]', 0).error, 'Unknown binding scheme');
-assert.match(check('[expr:threshold([mqtt:t],"#000000",1,"#FFFFFF")]', 20).error, /Too long/);
+assert.match(check('[expr:threshold([ha:sensor.t],"#000000",1,"#FFFFFF")]', 20).error, /Too long/);
 
-const expr = '[expr:threshold([mqtt:sensor;$.a,b], "#4CAF50", 25, "#ff9800", [pad:hi], "#F44336")]';
+const expr = '[expr:threshold([ha:sensor.sensor;attributes.a,b], "#4CAF50", 25, "#ff9800", [pad:hi], "#F44336")]';
 assert.deepStrictEqual({ ...check(expr, 191) }, { value: expr, error: '' });
 
 const elements = {};

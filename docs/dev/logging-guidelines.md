@@ -34,7 +34,7 @@ Initialize once:
 
 ## Module Tags
 Recommended tags:
-- `SYS`, `WIFI`, `MQTT`, `PORTAL`, `API`, `DISPLAY`, `TOUCH`, `MEM`, `OTA`, `IMG`, `SAVER`, `TELEM`
+- `SYS`, `WIFI`, `HA API`, `PORTAL`, `API`, `DISPLAY`, `TOUCH`, `MEM`, `OTA`, `IMG`, `SAVER`, `TELEM`
 Additional tags used:
 - `DIRIMG`, `STRIP`, `STRIPDEC`, `GFX`
 
@@ -61,7 +61,7 @@ Keep the same definitions across compilation units, including the logger
 implementation.
 
 Normal INFO output reports operational outcomes and state transitions.
-Secrets, notification text, key sequences, MQTT payloads, and source URLs
+Secrets, notification text, key sequences, service data, and source URLs
 must not be dumped into routine logs. Use byte counts, slots, entity names,
 HTTP status, error codes, and recovery counts instead.
 
@@ -122,7 +122,7 @@ This is flood protection, not a durable error ledger.
 Changing counters defeat exact-message suppression. Owners must pace their
 attempts and aggregate these failures: camera capture and shutter ADC report
 the first failure, changed error, and periodic totals; radar reports per scan.
-Camera and MQTT health failures advance their retry deadlines. Selected owners
+Camera health failures advance their retry deadlines. Selected owners
 report recovery counts when operations resume. E-paper drivers emit periodic
 refresh summaries rather than one INFO line per partial refresh. Audio reports
 nonzero starvation and per-playback truncation counts, not successful zeroes.
@@ -167,7 +167,7 @@ the selected widget.
 
 ## Examples
 - `LOGI("WIFI", "Connected ssid=%s rssi=%d", ssid, rssi);`
-- `LOGW("MQTT", "Reconnect failed state=%d", state);`
+- `LOGW("HA API", "Could not initialize the native API connection");`
 - `LOGE("IMG", "Decode failed err=%d", err);`
 
 ## Notes

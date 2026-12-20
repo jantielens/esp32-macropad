@@ -127,7 +127,7 @@ context.padWidgetEditorBuild(automaticDraft, editor);
 assert.strictEqual(automaticDraft.widget_progress_units, 'auto');
 assert.strictEqual(automaticDraft.widget_progress_auto_fit, true);
 const saved = {
-    widget_type: 'progress', widget_data_binding: '[mqtt:work/progress]',
+    widget_type: 'progress', widget_data_binding: '[ha:sensor.work_progress]',
     widget_progress_min: '2', widget_progress_max: '100',
     widget_progress_units: '[pad:count]', widget_progress_invert: true,
     widget_progress_gap_x: 3, widget_progress_gap_y: 7,
@@ -183,7 +183,7 @@ context.padWidgetEditorBuild(draft, editor);
 assert.strictEqual(draft.widget_progress_shape, 'block');
 assert.strictEqual(draft.widget_progress_units, '[pad:count]');
 assert.strictEqual(draft.widget_progress_invert, true);
-assert.strictEqual(draft.widget_data_binding, '[mqtt:work/progress]');
+assert.strictEqual(draft.widget_data_binding, '[ha:sensor.work_progress]');
 assert.strictEqual(draft.widget_progress_min, '2');
 assert.strictEqual(draft.widget_progress_max, '100');
 assert.strictEqual(draft.widget_progress_inactive_color, undefined);

@@ -94,11 +94,11 @@ TEST(OptionSelectorConfig, SelectedColorsUseProfileDefaultsAndHonorOverrides) {
 TEST(OptionSelectorConfig, CopiesRetainConfigurationUntilLastRelease) {
     StaticJsonDocument<1024> doc;
     doc["widget_option_mode"] = "local";
-    doc["widget_option_label"] = "[mqtt:fan/name]";
+    doc["widget_option_label"] = "[ha:sensor.fan_name]";
     doc["widget_option_value"] = "auto";
     doc["widget_option_label_5"] = "High";
     doc["widget_option_value_5"] = "high";
-    doc["widget_option_fg_color_5"] = "[mqtt:fan/color]";
+    doc["widget_option_fg_color_5"] = "[ha:sensor.fan_color]";
     uint8_t data[WIDGET_CONFIG_MAX_BYTES] = {};
     ASSERT_TRUE(option_selector_parse_config(doc.as<JsonObject>(), data));
     uint8_t copy[WIDGET_CONFIG_MAX_BYTES];
@@ -110,10 +110,10 @@ TEST(OptionSelectorConfig, CopiesRetainConfigurationUntilLastRelease) {
     const OptionSelectorConfig* config = option_selector_config(copy);
     ASSERT_NE(config, nullptr);
     EXPECT_EQ(config->mode, OptionSelectorMode::Local);
-    EXPECT_STREQ(config->slots[0].content.label, "[mqtt:fan/name]");
+    EXPECT_STREQ(config->slots[0].content.label, "[ha:sensor.fan_name]");
     EXPECT_EQ(config->slots[1].kind, OptionSelectorContent::None);
     EXPECT_STREQ(config->slots[4].value, "high");
-    EXPECT_STREQ(config->slots[4].foreground, "[mqtt:fan/color]");
+    EXPECT_STREQ(config->slots[4].foreground, "[ha:sensor.fan_color]");
     option_selector_release_config(copy);
     EXPECT_EQ(frees, before + 1);
     EXPECT_EQ(option_selector_config(copy), nullptr);
@@ -233,9 +233,9 @@ TEST(OptionSelectorConfig, ParsesAndValidatesSelectorHeight) {
 
 TEST(OptionSelectorConfig, VisitsBoundFieldsAndStableIconSlots) {
     StaticJsonDocument<1024> doc;
-    doc["widget_option_group_color"] = "[mqtt:group]";
-    doc["widget_option_background_color"] = "[mqtt:background]";
-    doc["widget_option_label_2"] = "[mqtt:label]";
+    doc["widget_option_group_color"] = "[ha:sensor.group_color]";
+    doc["widget_option_background_color"] = "[ha:sensor.background]";
+    doc["widget_option_label_2"] = "[ha:sensor.label]";
     doc["widget_option_value_2"] = "two";
     JsonObject icon = doc.createNestedObject("widget_option_icon_5");
     icon["source_id"] = "s_0123456789abcdef01234567";
@@ -249,11 +249,11 @@ TEST(OptionSelectorConfig, VisitsBoundFieldsAndStableIconSlots) {
         [](WidgetResourceKind kind, const char* field, uint8_t slot, const char* value, void* context) {
             auto& found = *static_cast<Found*>(context);
             if (kind == WidgetResourceKind::Binding && !strcmp(field, "widget_option_group_color"))
-                found.group = !strcmp(value, "[mqtt:group]");
+                found.group = !strcmp(value, "[ha:sensor.group_color]");
             if (kind == WidgetResourceKind::Binding && !strcmp(field, "widget_option_background_color"))
-                found.background = !strcmp(value, "[mqtt:background]");
+                found.background = !strcmp(value, "[ha:sensor.background]");
             if (kind == WidgetResourceKind::Binding && !strcmp(field, "widget_option_label_2"))
-                found.label = slot == 2 && !strcmp(value, "[mqtt:label]");
+                found.label = slot == 2 && !strcmp(value, "[ha:sensor.label]");
             if (kind == WidgetResourceKind::MonoIcon && !strcmp(field, "widget_option_icon_5"))
                 found.icon = slot == 5 && !strcmp(value, "s_0123456789abcdef01234567");
         }, &found);

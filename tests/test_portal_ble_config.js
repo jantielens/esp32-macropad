@@ -96,7 +96,7 @@ for (const file of ['portal_config.js', 'portal_fragment_init.js', 'portal_bluet
     await context.loadConfig();
     modeVisibilityTimer();
     assert.strictEqual(elements.operating_mode_always_on.checked, true, 'Missing mode defaults to online');
-    for (const mode of ['duty_cycle_mqtt', 'duty_cycle_ble', 'offline']) {
+    for (const mode of ['duty_cycle_ha', 'duty_cycle_ble', 'offline']) {
         elements['operating_mode_' + mode].checked = true;
         elements['operating_mode_' + mode].listeners.change();
         assert.strictEqual(elements['duty-cycle-settings'].style.display, mode === 'offline' ? 'none' : '');

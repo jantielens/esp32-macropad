@@ -9,14 +9,14 @@ applyTo: "**/binding_template.*, **/*_binding.*, **/expr_eval.*, **/expr_binding
 
 Binding tokens use `[scheme:params]` format inside label text:
 
-- `[mqtt:topic;json_path;format]` — live MQTT data
+- `[ha:entity_id;path;format]` — live Home Assistant data
 - `[health:key;format]` — local device telemetry
 - `[time:format;timezone]` — NTP-synced clock
 - `[expr:expression;format]` — evaluated expression with inner bindings
 - `[pad:name;format]` — pad-level named binding (define once, use everywhere)
 - `[timer:N]` — on-device timer value
 
-Mixed static + binding: `"Temperature: [mqtt:sensors/temp;$.value;%.1f]°C"`
+Mixed static + binding: `"Temperature: [ha:sensor.room_temperature;state;%.1f] °C"`
 
 ## Pipe Fallback
 
@@ -24,11 +24,11 @@ Mixed static + binding: `"Temperature: [mqtt:sensors/temp;$.value;%.1f]°C"`
 
 ## Scheme Registry
 
-- Max 24 schemes registered via `binding_template_register(scheme, resolver, collector, spec)`
-- Each scheme provides a `resolver` function and optionally a `collect_topics` function
+- Max 24 schemes registered via `binding_template_register(scheme, resolver, spec)`
+- Each scheme provides a resolver and a complete `BindingSchemeSpec`
 - Core built-in schemes register only through `binding_builtin_schemes_init()` in `binding_builtin_schemes.cpp`. Add the scheme's header and guarded init call there; do not register core schemes directly from `app.ino`.
 - Device-class schemes register through their owning device class's `on_setup_late` hook. Do not add them to the built-in aggregate.
-- The MQTT scheme lives in `mqtt_binding.cpp` and registers with the built-ins on MQTT display builds, even before a broker is configured; values come from `mqtt_sub_store`, and its doc `status` reports a missing broker.
+- The Home Assistant scheme lives in `ha_binding.cpp`; its transport depends on the board's Home Assistant capabilities.
 
 ## Scheme Documentation
 
@@ -72,17 +72,16 @@ Every `BindingSchemeSpec` carries a `BindingSchemeDoc`: category, summary, one `
 
 - Resolves against pad-level `bindings` array (name→value map)
 - Supports per-usage format override: `[pad:name;%.2f]`
-- `collect_topics()` recurses into the underlying binding's scheme
+- Dependency traversal recurses into the underlying binding's scheme
 - Requires pad context pointer — only valid within pad screen rendering
 
 ## Adding a New Scheme
 
 1. Implement `resolver(params, out, out_len)` → returns `true` if resolved
-2. Optionally implement `collector(params, user_data)` for MQTT topic collection
-3. Call `binding_template_register("scheme_name", resolver, collector, spec)` from the scheme's init function
-4. Add that init function to `binding_builtin_schemes_init()` for a core scheme, or its owning `on_setup_late` hook for a device-class scheme
-5. Gate with appropriate `#if HAS_*` flags
-6. **Document it**: provide complete `BindingSchemeSpec` metadata and a `BindingSchemeDoc`. The shared registry serializes both for MCP and the portal; `tests/test_mcp_scheme_parity.sh` and the host profiles enforce them.
+2. Call `binding_template_register("scheme_name", resolver, spec)` from the scheme's init function
+3. Add that init function to `binding_builtin_schemes_init()` for a core scheme, or its owning `on_setup_late` hook for a device-class scheme
+4. Gate with appropriate `#if HAS_*` flags
+5. **Document it**: provide complete `BindingSchemeSpec` metadata and a `BindingSchemeDoc`. The shared registry serializes both for MCP and the portal; `tests/test_mcp_scheme_parity.sh` and the host profiles enforce them.
 
 ## Key Files
 
@@ -91,6 +90,6 @@ Every `BindingSchemeSpec` carries a `BindingSchemeDoc`: category, summary, one `
 - `time_binding.cpp/h` — Time scheme (NTP, Olson TZ, sub-second codes)
 - `expr_eval.cpp/h` — Pure C expression evaluator (host-testable)
 - `expr_binding.cpp/h` — Expression scheme glue with bracket-depth splitting
-- `pad_binding.cpp/h` — Pad scheme with context pointer and topic recursion
+- `pad_binding.cpp/h` — Pad scheme with context pointer and dependency traversal
 - `timer_binding.cpp/h` — Timer scheme for on-device timers
 - `data_stream.cpp/h` — Demand-driven ring buffer registry for history widgets

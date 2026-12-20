@@ -110,10 +110,10 @@
       "id": "home-energy",
       "name": "Home Energy",
       "description": "Grid, solar, and home power with a live gauge and six-hour history.",
-      "requires": ["display", "mqtt"],
+      "requires": ["display"],
       "parameters": [
-        { "id": "grid_power", "label": "Grid power binding", "description": "MQTT value for imported and exported grid power in kW.", "type": "string", "default": "[mqtt:homeassistant/sensor/net_power/state]" },
-        { "id": "solar_power", "label": "Solar power binding", "description": "MQTT value for live solar production in kW.", "type": "string", "default": "[mqtt:homeassistant/sensor/solar_power/state]" },
+        { "id": "grid_power", "label": "Grid power binding", "description": "Home Assistant entity for imported and exported grid power in kW.", "type": "string", "default": "[ha:sensor.net_power]" },
+        { "id": "solar_power", "label": "Solar power binding", "description": "Home Assistant entity for live solar production in kW.", "type": "string", "default": "[ha:sensor.solar_power]" },
         { "id": "grid_history_entity", "label": "Grid history entity", "description": "Home Assistant statistic entity used to backfill the grid history.", "type": "string", "default": "sensor.utility_meter_total_active_power" },
         { "id": "solar_history_entity", "label": "Solar history entity", "description": "Home Assistant statistic entity used to backfill solar history.", "type": "string", "default": "sensor.solar_power" },
         { "id": "home_history_entity", "label": "Home history entity", "description": "Home Assistant statistic entity used to backfill total home power history.", "type": "string", "default": "sensor.total_power" }

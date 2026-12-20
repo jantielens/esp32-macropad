@@ -1,7 +1,7 @@
 // E-paper DeviceClass implementation.
 //
 // All e-paper-specific lifecycle (NVS load/save, REST API, wake button
-// classification, boot splashes, duty cycle, MQTT discovery) lives in this
+// classification, boot splashes, duty cycle) lives in this
 // translation unit. Aggregated into the build via device_classes.cpp under
 // the IS_EPAPER_FRAME gate. The core firmware never touches e-paper symbols
 // directly; it dispatches through the DeviceClass registry.
@@ -36,11 +36,8 @@
 #include "reboot_service.h"
 #include "version.h"
 #include "wifi_manager.h"
-
-#if HAS_MQTT
-#include "epaper_frame/epaper_frame_mqtt.h"
-#include "mqtt_manager.h"
-extern MqttManager mqtt_manager;
+#if HAS_HA_NATIVE_API
+#include "ha_native.h"
 #endif
 
 #include <Arduino.h>
@@ -75,8 +72,6 @@ static const char *kKeyWakeWifiTarget = "ep_w_tar";
 static const char *kKeyWakeWifiBudget = "ep_w_cap";
 static const char *kKeyWakeFetchTarget = "ep_f_tar";
 static const char *kKeyWakeFetchBudget = "ep_f_cap";
-static const char *kKeyWakeMqttTarget = "ep_m_tar";
-static const char *kKeyWakeMqttBudget = "ep_m_cap";
 static const char *kKeyWakeCutRetry   = "ep_cut_retry";
 static const char *kKeyOfflineSyncs   = "ep_off_sync";
 static const char *kKeyRotation       = "ep_rot";
@@ -110,10 +105,8 @@ static void normalize_wake_settings() {
 		g_epaper_config.wake_budget_ms = clamp_wake_setting(g_epaper_config.wake_budget_ms, 5000, 600000);
 		g_epaper_config.wake_wifi_budget_ms = clamp_wake_setting(g_epaper_config.wake_wifi_budget_ms, 500, 30000);
 		g_epaper_config.wake_fetch_budget_ms = clamp_wake_setting(g_epaper_config.wake_fetch_budget_ms, 500, 30000);
-		g_epaper_config.wake_mqtt_budget_ms = clamp_wake_setting(g_epaper_config.wake_mqtt_budget_ms, 500, 30000);
 		g_epaper_config.wake_wifi_target_ms = clamp_wake_setting(g_epaper_config.wake_wifi_target_ms, 100, g_epaper_config.wake_wifi_budget_ms);
 		g_epaper_config.wake_fetch_target_ms = clamp_wake_setting(g_epaper_config.wake_fetch_target_ms, 100, g_epaper_config.wake_fetch_budget_ms);
-		g_epaper_config.wake_mqtt_target_ms = clamp_wake_setting(g_epaper_config.wake_mqtt_target_ms, 100, g_epaper_config.wake_mqtt_budget_ms);
 		g_epaper_config.wake_cutoff_retry_seconds = clamp_wake_setting(g_epaper_config.wake_cutoff_retry_seconds, 0, 3600);
 }
 
@@ -296,8 +289,6 @@ static void config_defaults_hook(DeviceConfig * /*cfg*/) {
 		g_epaper_config.wake_wifi_budget_ms = EPAPER_FRAME_WIFI_BUDGET_MS;
 		g_epaper_config.wake_fetch_target_ms = EPAPER_FRAME_FETCH_TARGET_MS;
 		g_epaper_config.wake_fetch_budget_ms = EPAPER_FRAME_FETCH_BUDGET_MS;
-		g_epaper_config.wake_mqtt_target_ms = EPAPER_FRAME_MQTT_TARGET_MS;
-		g_epaper_config.wake_mqtt_budget_ms = EPAPER_FRAME_MQTT_BUDGET_MS;
 		g_epaper_config.wake_cutoff_retry_seconds = 0;
 		g_epaper_config.offline_refreshes_between_syncs = 0;
 		g_epaper_config.epaper_frame_rotation = 0;
@@ -345,8 +336,6 @@ static void config_load_hook(DeviceConfig * /*cfg*/, Preferences &prefs) {
 		g_epaper_config.wake_wifi_budget_ms = prefs.getUInt(kKeyWakeWifiBudget, EPAPER_FRAME_WIFI_BUDGET_MS);
 		g_epaper_config.wake_fetch_target_ms = prefs.getUInt(kKeyWakeFetchTarget, EPAPER_FRAME_FETCH_TARGET_MS);
 		g_epaper_config.wake_fetch_budget_ms = prefs.getUInt(kKeyWakeFetchBudget, EPAPER_FRAME_FETCH_BUDGET_MS);
-		g_epaper_config.wake_mqtt_target_ms = prefs.getUInt(kKeyWakeMqttTarget, EPAPER_FRAME_MQTT_TARGET_MS);
-		g_epaper_config.wake_mqtt_budget_ms = prefs.getUInt(kKeyWakeMqttBudget, EPAPER_FRAME_MQTT_BUDGET_MS);
 		g_epaper_config.wake_cutoff_retry_seconds = prefs.getUInt(kKeyWakeCutRetry, 0);
 		normalize_wake_settings();
 
@@ -408,8 +397,6 @@ static bool config_save_hook(const DeviceConfig * /*cfg*/, Preferences &prefs) {
 		saved_ok = (prefs.putUInt(kKeyWakeWifiBudget, g_epaper_config.wake_wifi_budget_ms) == sizeof(uint32_t)) && saved_ok;
 		saved_ok = (prefs.putUInt(kKeyWakeFetchTarget, g_epaper_config.wake_fetch_target_ms) == sizeof(uint32_t)) && saved_ok;
 		saved_ok = (prefs.putUInt(kKeyWakeFetchBudget, g_epaper_config.wake_fetch_budget_ms) == sizeof(uint32_t)) && saved_ok;
-		saved_ok = (prefs.putUInt(kKeyWakeMqttTarget, g_epaper_config.wake_mqtt_target_ms) == sizeof(uint32_t)) && saved_ok;
-		saved_ok = (prefs.putUInt(kKeyWakeMqttBudget, g_epaper_config.wake_mqtt_budget_ms) == sizeof(uint32_t)) && saved_ok;
 		saved_ok = (prefs.putUInt(kKeyWakeCutRetry, g_epaper_config.wake_cutoff_retry_seconds) == sizeof(uint32_t)) && saved_ok;
 		saved_ok = (prefs.putUChar(kKeyOfflineSyncs, g_epaper_config.offline_refreshes_between_syncs) == sizeof(uint8_t)) && saved_ok;
 		saved_ok = (prefs.putUChar(kKeyRotation, g_epaper_config.epaper_frame_rotation) == sizeof(uint8_t)) && saved_ok;
@@ -457,8 +444,6 @@ static void config_api_get_hook(const DeviceConfig * /*cfg*/, JsonObject &root) 
 		root["epaper_frame_wake_wifi_budget_ms"] = g_epaper_config.wake_wifi_budget_ms;
 		root["epaper_frame_wake_fetch_target_ms"] = g_epaper_config.wake_fetch_target_ms;
 		root["epaper_frame_wake_fetch_budget_ms"] = g_epaper_config.wake_fetch_budget_ms;
-		root["epaper_frame_wake_mqtt_target_ms"] = g_epaper_config.wake_mqtt_target_ms;
-		root["epaper_frame_wake_mqtt_budget_ms"] = g_epaper_config.wake_mqtt_budget_ms;
 		root["epaper_frame_wake_cutoff_retry_seconds"] = g_epaper_config.wake_cutoff_retry_seconds;
 		root["epaper_frame_offline_refreshes_between_syncs"] =
 				g_epaper_config.offline_refreshes_between_syncs;
@@ -574,8 +559,6 @@ static void config_api_set_hook(DeviceConfig * /*cfg*/, JsonObject &body) {
 			if (body.containsKey("epaper_frame_wake_wifi_budget_ms")) g_epaper_config.wake_wifi_budget_ms = epaper_frame_config_uint(body, "epaper_frame_wake_wifi_budget_ms", EPAPER_FRAME_WIFI_BUDGET_MS);
 			if (body.containsKey("epaper_frame_wake_fetch_target_ms")) g_epaper_config.wake_fetch_target_ms = epaper_frame_config_uint(body, "epaper_frame_wake_fetch_target_ms", EPAPER_FRAME_FETCH_TARGET_MS);
 			if (body.containsKey("epaper_frame_wake_fetch_budget_ms")) g_epaper_config.wake_fetch_budget_ms = epaper_frame_config_uint(body, "epaper_frame_wake_fetch_budget_ms", EPAPER_FRAME_FETCH_BUDGET_MS);
-			if (body.containsKey("epaper_frame_wake_mqtt_target_ms")) g_epaper_config.wake_mqtt_target_ms = epaper_frame_config_uint(body, "epaper_frame_wake_mqtt_target_ms", EPAPER_FRAME_MQTT_TARGET_MS);
-			if (body.containsKey("epaper_frame_wake_mqtt_budget_ms")) g_epaper_config.wake_mqtt_budget_ms = epaper_frame_config_uint(body, "epaper_frame_wake_mqtt_budget_ms", EPAPER_FRAME_MQTT_BUDGET_MS);
 			if (body.containsKey("epaper_frame_wake_cutoff_retry_seconds")) g_epaper_config.wake_cutoff_retry_seconds = epaper_frame_config_uint(body, "epaper_frame_wake_cutoff_retry_seconds", 0);
 			normalize_wake_settings();
 		if (body.containsKey("epaper_frame_offline_refreshes_between_syncs")) {
@@ -904,21 +887,18 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 		epaper_frame_timing_begin_wake(wake_reason);
 		const EpaperWakeBudget wake_budget = epaper_frame_wake_budget_begin(
 				wake_reason == EpaperWakeReason::Timer, g_epaper_config.wake_budget_ms);
-		LOGI("Epaper", "Wake: cap=%u enforced=%u wifi=%u/%u img/req=%u/%u mqtt=%u/%u ms(expected/stop) offline=%u retry=%us",
+		LOGI("Epaper", "Wake: cap=%u enforced=%u wifi=%u/%u img/req=%u/%u ms(expected/stop) offline=%u retry=%us",
 				(unsigned)g_epaper_config.wake_budget_ms,
 				(unsigned)(wake_reason == EpaperWakeReason::Timer),
 				(unsigned)g_epaper_config.wake_wifi_target_ms,
 				(unsigned)g_epaper_config.wake_wifi_budget_ms,
 				(unsigned)g_epaper_config.wake_fetch_target_ms,
 				(unsigned)g_epaper_config.wake_fetch_budget_ms,
-				(unsigned)g_epaper_config.wake_mqtt_target_ms,
-				(unsigned)g_epaper_config.wake_mqtt_budget_ms,
 				(unsigned)g_epaper_config.offline_refreshes_between_syncs,
 				(unsigned)g_epaper_config.wake_cutoff_retry_seconds);
 		epaper_frame_timing_last.overall_budget_ms = wake_budget.overall_budget_ms;
 		epaper_frame_timing_last.wifi_target_ms = g_epaper_config.wake_wifi_target_ms;
 		epaper_frame_timing_last.fetch_target_ms = g_epaper_config.wake_fetch_target_ms;
-		epaper_frame_timing_last.mqtt_target_ms = g_epaper_config.wake_mqtt_target_ms;
 		auto record_budget_cut = [&](EpaperWakeBudgetCut cut, EpaperWakeStage stage) {
 			epaper_frame_timing_last.total_active_ms = millis();
 			epaper_frame_timing_last.budget_elapsed_ms = wake_budget.elapsed_ms(millis());
@@ -926,7 +906,6 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 			epaper_frame_timing_last.budget_cut = static_cast<uint8_t>(cut);
 			epaper_frame_wake_journal_checkpoint(stage);
 			epaper_frame_wake_journal_finalize(EpaperWakeResult::BudgetExceeded, 0, 0);
-			epaper_frame_wake_journal_mark_delivery_failed(EpaperWakeResult::BudgetExceeded);
 		};
 #if defined(BOARD_RETERMINAL_E1003_FRAME)
 		if (is_cold_boot || is_button_wake) {
@@ -1048,21 +1027,9 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 						}
 						begin_started = false;
 				}
-				char offline_image_key[
-						EPAPER_FRAME_OFFLINE_IMAGE_KEY_SIZE] = {};
-				const EpaperOfflineQueueEntry* offline_head =
-						epaper_frame_offline_queue_peek();
-				if (offline_head) {
-						strlcpy(offline_image_key, offline_head->image_key,
-								sizeof(offline_image_key));
-				}
 				epaper_frame_timing_reset_draw_steps();
 				const EpaperRefreshOutcome offline_outcome =
 						epaper_frame_refresh_run_offline(config);
-#if HAS_MQTT
-				epaper_frame_mqtt_record_offline_cycle(
-						offline_outcome, offline_image_key);
-#endif
 				if (offline_outcome.result == EpaperRefreshResult::Updated) {
 						epaper_frame_timing_last.crc_to_draw_ms = millis();
 						epaper_frame_timing_last.total_active_ms = millis();
@@ -1154,64 +1121,26 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 		epaper_frame_timing_last.wifi_rssi = (int16_t)WiFi.RSSI();
 		epaper_frame_wake_journal_checkpoint(EpaperWakeStage::Wifi);
 
-#if HAS_MQTT
-		auto publish_wake_telemetry = [&](const EpaperRefreshOutcome *outcome) {
-			if (strlen(config->mqtt_host) == 0) {
-				epaper_frame_timing_last.draw_to_mqtt_ms = 0;
+		auto report_frame_state = [&](bool has_result, EpaperRefreshResult result) {
+#if HAS_HA_NATIVE_API
+			if (ha_native_state() == HaNativeState::NotConfigured) return;
+			ha_native_set_epaper_refresh_result(
+					has_result, static_cast<uint8_t>(result));
+			wifi_manager_start_mdns(config);
+			ha_native_add_mdns();
+			const uint32_t report_limit_ms = wake_budget.stage_limit_ms(
+					millis(), EPAPER_FRAME_HA_REPORT_BUDGET_MS);
+			if (report_limit_ms == 0) {
+				LOGI("Epaper", "ESPHome state report skipped: no wake budget remains");
 				return;
 			}
-
-			const uint32_t mqtt_start = millis();
-			uint32_t mqtt_connect_ms = 0;
-			char sanitized[CONFIG_DEVICE_NAME_MAX_LEN];
-			config_manager_sanitize_device_name(config->device_name, sanitized, sizeof(sanitized));
-			mqtt_manager.begin(config, config->device_name, sanitized);
-			epaper_frame_wake_journal_checkpoint(EpaperWakeStage::MqttConnect);
-			const uint32_t mqtt_limit_ms = wake_budget.stage_limit_ms(millis(), g_epaper_config.wake_mqtt_budget_ms);
-			epaper_frame_timing_last.mqtt_limit_ms = mqtt_limit_ms;
-			if (mqtt_limit_ms == 0) {
-				record_budget_cut(EpaperWakeBudgetCut::Overall, EpaperWakeStage::MqttConnect);
-				return;
-			}
-			if (!mqtt_manager.connectBlockingMinimal(mqtt_limit_ms)) {
-				mqtt_connect_ms = millis() - mqtt_start;
-				LOGW("Epaper", "MQTT unreachable (%ums timeout); retaining wake diagnostics", (unsigned)mqtt_limit_ms);
-				epaper_frame_timing_last.total_active_ms = millis();
-				epaper_frame_wake_journal_checkpoint(EpaperWakeStage::MqttConnect);
-				if (mqtt_connect_ms >= mqtt_limit_ms) {
-					record_budget_cut(EpaperWakeBudgetCut::Mqtt, EpaperWakeStage::MqttConnect);
-				} else {
-					epaper_frame_wake_journal_mark_delivery_failed(EpaperWakeResult::MqttConnectFailed);
-				}
-				epaper_frame_timing_last.draw_to_mqtt_ms = mqtt_connect_ms;
-				epaper_frame_wake_journal_complete_delivery(mqtt_connect_ms, 0, millis());
-				return;
-			}
-			mqtt_connect_ms = millis() - mqtt_start;
-
-			if (!epaper_frame_mqtt_discovery_already_published()) {
-				if (epaper_frame_mqtt_publish_ha_discovery(mqtt_manager)) {
-					epaper_frame_mqtt_mark_discovery_published();
-				} else {
-					LOGW("Epaper", "Discovery publish incomplete; retrying next wake");
-				}
-			}
-			if (outcome) epaper_frame_mqtt_publish_state(*outcome, &epaper_frame_timing_last);
-
-			epaper_frame_wake_journal_checkpoint(EpaperWakeStage::MqttPublish);
-			if (epaper_frame_mqtt_prepare_wake_delivery()) {
-				epaper_frame_mqtt_publish_pending_wakes(epaper_frame_timing_last.wake_id);
-			} else {
-				LOGW("Epaper", "Wake delivery unconfirmed; retaining journal record");
-				epaper_frame_wake_journal_mark_delivery_failed(EpaperWakeResult::MqttPublishUnconfirmed);
-			}
-			mqtt_manager.disconnect();
-			const uint32_t mqtt_total_ms = millis() - mqtt_start;
-			epaper_frame_timing_last.draw_to_mqtt_ms = mqtt_total_ms;
-			epaper_frame_wake_journal_complete_delivery(mqtt_connect_ms,
-					mqtt_total_ms - mqtt_connect_ms, millis());
-		};
+			if (!ha_native_start_duty_cycle(report_limit_ms))
+				LOGW("Epaper", "ESPHome state delivery did not complete before timeout");
+#else
+			(void)has_result;
+			(void)result;
 #endif
+		};
 
 		// A WAKE-button press always wins over the schedule: the user is
 		// actively looking at the panel and expects fresh content, so a button
@@ -1230,11 +1159,10 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 				if (!epaper_frame_schedule_should_refresh(g_epaper_config.schedule_hours, g_epaper_config.schedule_tz_offset, time(nullptr))) {
 						uint32_t sleep_s = epaper_frame_schedule_seconds_to_next(g_epaper_config.schedule_hours, g_epaper_config.schedule_tz_offset, time(nullptr));
 						LOGI("Epaper", "Schedule: disabled at this hour; sleeping %u seconds", sleep_s);
+						report_frame_state(false, EpaperRefreshResult::Disabled);
 						epaper_frame_timing_last.total_active_ms = millis();
+						epaper_frame_wake_journal_checkpoint(EpaperWakeStage::Refresh);
 						epaper_frame_wake_journal_finalize(EpaperWakeResult::ScheduleSuppressed, 0, 0);
-						#if HAS_MQTT
-						publish_wake_telemetry(nullptr);
-						#endif
 						power_manager_sleep_for(sleep_s);
 						return true;
 				}
@@ -1255,12 +1183,10 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 				if (g_epaper_config.service_url[0] == '\0' ||
 						g_epaper_config.service_token[0] == '\0') {
 						LOGW("Epaper", "Refresh skipped: Service URL or token not configured");
+						report_frame_state(false, EpaperRefreshResult::Disabled);
 						epaper_frame_timing_last.total_active_ms = millis();
 						epaper_frame_wake_journal_checkpoint(EpaperWakeStage::Refresh);
 						epaper_frame_wake_journal_finalize(EpaperWakeResult::SourceUnconfigured, 0, 0);
-						#if HAS_MQTT
-						publish_wake_telemetry(nullptr);
-						#endif
 						power_manager_sleep_for(g_epaper_config.service_interval_seconds);
 						return true;
 				}
@@ -1268,12 +1194,10 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 		} else {
 				if (!epaper_frame_resolve_current_url()) {
 						LOGW("Epaper", "Refresh skipped: no carousel URL configured");
+						report_frame_state(false, EpaperRefreshResult::Disabled);
 						epaper_frame_timing_last.total_active_ms = millis();
 						epaper_frame_wake_journal_checkpoint(EpaperWakeStage::Refresh);
 						epaper_frame_wake_journal_finalize(EpaperWakeResult::SourceUnconfigured, 0, 0);
-						#if HAS_MQTT
-						publish_wake_telemetry(nullptr);
-						#endif
 						power_manager_sleep_for(kDefaultCarouselDurationS);
 						return true;
 				}
@@ -1341,8 +1265,6 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 			epaper_frame_timing_last.ntp_sync_ms = elapsed_ms;
 		}
 
-		epaper_frame_timing_last.total_active_ms = millis();
-		epaper_frame_wake_journal_checkpoint(defer_ntp_resync ? EpaperWakeStage::Ntp : EpaperWakeStage::Refresh);
 		EpaperWakeResult wake_result = EpaperWakeResult::Updated;
 		switch (outcome.result) {
 				case EpaperRefreshResult::Skipped:     wake_result = EpaperWakeResult::Skipped; break;
@@ -1351,13 +1273,10 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 				case EpaperRefreshResult::Disabled:    wake_result = EpaperWakeResult::SourceUnconfigured; break;
 				case EpaperRefreshResult::Updated:     break;
 		}
+		report_frame_state(true, outcome.result);
+		epaper_frame_timing_last.total_active_ms = millis();
+		epaper_frame_wake_journal_checkpoint(defer_ntp_resync ? EpaperWakeStage::Ntp : EpaperWakeStage::Refresh);
 		epaper_frame_wake_journal_finalize(wake_result, outcome.battery_mv, outcome.sidecar_http_status);
-
-#if HAS_MQTT
-		publish_wake_telemetry(&outcome);
-#else
-		epaper_frame_timing_last.draw_to_mqtt_ms = 0;
-#endif
 
 		// Sleep-time compensation: subtract active loop duration so wake-to-wake
 		// cadence approximates duty_cycle_wake_seconds. Skip when target is 0
@@ -1410,28 +1329,6 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 }
 
 // ---------------------------------------------------------------------------
-// MQTT discovery hook: publish e-paper-specific HA entities once per cold
-// boot, and signal the core to skip the generic discovery burst on the wakes
-// where we've already done it (HA retains the configs on the broker).
-// ---------------------------------------------------------------------------
-#if HAS_MQTT
-static void mqtt_discovery_hook(MqttManager &mqtt, bool *skip_generic) {
-		if (epaper_frame_mqtt_discovery_already_published()) {
-				LOGT("MQTT", "Skipping discovery (e-paper RTC flag set; retained configs persist)");
-				if (skip_generic) *skip_generic = true;
-				return;
-		}
-		// First publish in this power cycle -- emit our entities now and mark
-		// the RTC flag. Generic core discovery still runs on this boot.
-		if (epaper_frame_mqtt_publish_ha_discovery(mqtt)) {
-			epaper_frame_mqtt_mark_discovery_published();
-		} else {
-			LOGW("MQTT", "E-paper discovery incomplete; retrying on next connection");
-		}
-}
-#endif
-
-// ---------------------------------------------------------------------------
 // Class instance + registration.
 // ---------------------------------------------------------------------------
 static const DeviceClass kEpaperClass = {
@@ -1452,12 +1349,6 @@ static const DeviceClass kEpaperClass = {
 		/* config_save */       config_save_hook,
 		/* config_api_get */    config_api_get_hook,
 		/* config_api_set */    config_api_set_hook,
-#if HAS_MQTT
-		/* mqtt_on_discovery */ mqtt_discovery_hook,
-#else
-		/* mqtt_on_discovery */ nullptr,
-#endif
-		/* mqtt_publish_state */ nullptr,
 		/* pad_hold_scheme */    nullptr,
 		/* pad_hold_acquire */   nullptr,
 		/* pad_hold_release */   nullptr,
@@ -1483,7 +1374,6 @@ void epaper_frame_device_class_register() {
 #include "epaper_frame/epaper_frame_offline_queue_logic.cpp"
 #include "epaper_frame/epaper_frame_transport_crc32.cpp"
 #include "epaper_frame/epaper_frame_drivers.cpp"
-#include "epaper_frame/epaper_frame_mqtt.cpp"
 #include "epaper_frame/epaper_frame_overlay.cpp"
 #include "epaper_frame/epaper_frame_refresh.cpp"
 #include "epaper_frame/epaper_frame_schedule.cpp"

@@ -10,7 +10,7 @@ have their own setup and operating steps alongside shared device settings.
 * [Choose an e-paper workflow](epaper.md): image-only Frame or interactive pads
 * [E-Paper Frame](epaper-frame/README.md): connect an image source and schedule sleep
 * [Interactive E-Paper](interactive-epaper.md): tune refresh for live pads
-* [Sensor node](sensor-node.md): MQTT or BLE wake/publish/sleep operation
+* [Sensor node](sensor-node.md): ESPHome Native API or BLE wake/sleep operation
 * [Voice Assistant](voice-assistant.md): transcription, response, and speech playback
 * [Coffee Scale](coffee-scale/README.md): calibrate, brew, and review logs
 * [Darkroom Timer](darkroom-timer/README.md): relay control, test strips, and print logs

@@ -431,10 +431,7 @@ static BindingResolverStatus print_resolve(const char* params, char* out, size_t
     return BINDING_RESOLVER_UNAVAILABLE;
 }
 
-static void print_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 static const char* const kPrintBindingKeys[] = {
     "id", "last_id", "count", "starred", "star_label",
@@ -579,7 +576,7 @@ void print_log_init() {
     strlcpy(s_last_id, "---", sizeof(s_last_id));
     s_last_starred = false;
 
-    if (!binding_template_register("print", print_resolve, print_collect,
+    if (!binding_template_register("print", print_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     print_binding_key_count, print_binding_key_at, &kPrintDoc,
                                     &kPrintAuthoring})) {

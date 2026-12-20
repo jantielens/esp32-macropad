@@ -4,6 +4,13 @@
 #include "ha_native_api.h"
 #include "ha_native_proto.h"
 #include "log_manager.h"
+#if HAS_BATTERY_INFO
+#include "sensors/sensor_manager.h"
+#include <math.h>
+#endif
+#if IS_EPAPER_FRAME
+#include "device_classes/epaper_frame/epaper_frame_refresh.h"
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
 #include "display_manager.h"
 #include "pad_config.h"
@@ -31,6 +38,10 @@ constexpr uint32_t diagnostic_interval_ms = 60000;
 struct Reported {
     int rssi = 0;
     uint32_t diagnostics_at = 0;
+#if HAS_BATTERY_INFO
+    float battery_voltage = NAN;
+    float battery_percentage = NAN;
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
     uint32_t heap = 0;
     bool screen_on = false;
@@ -40,10 +51,49 @@ struct Reported {
     bool playing = false;
     uint8_t volume = 0;
 #endif
+#if IS_EPAPER_FRAME
+    const char* epaper_refresh_result = nullptr;
+#endif
 } reported;
 
 // Arduino reports 0 when the signal is unknown.
 int current_rssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
+
+#if IS_EPAPER_FRAME
+const char* epaper_refresh_result_name(uint8_t result) {
+    switch (static_cast<EpaperRefreshResult>(result)) {
+    case EpaperRefreshResult::Skipped: return "skipped";
+    case EpaperRefreshResult::Updated: return "updated";
+    case EpaperRefreshResult::FailedFetch: return "fetch_failed";
+    case EpaperRefreshResult::FailedDraw: return "draw_failed";
+    case EpaperRefreshResult::Disabled: return "disabled";
+    }
+    return nullptr;
+}
+
+constexpr proto::TextSensorInfo epaper_refresh_result_sensor{
+    0x45505253, "epaper_refresh_result", "E-paper refresh result",
+    "mdi:monitor-dashboard", false, proto::entity_category_diagnostic, nullptr};
+const char* epaper_refresh_result = nullptr;
+
+bool list_epaper_frame_entities(api::Connection& connection) {
+    return connection.send_encoded(proto::ListEntitiesTextSensorResponse,
+        [](uint8_t* out, size_t capacity, size_t& size) {
+            return proto::encode_text_sensor_info(out, capacity, size,
+                                                   epaper_refresh_result_sensor);
+        });
+}
+
+bool send_epaper_refresh_result(api::Connection& connection) {
+    reported.epaper_refresh_result = epaper_refresh_result;
+    return connection.send_encoded(proto::TextSensorStateResponse,
+        [](uint8_t* out, size_t capacity, size_t& size) {
+            return proto::encode_text_sensor_state(out, capacity, size,
+                epaper_refresh_result_sensor.key, epaper_refresh_result,
+                epaper_refresh_result == nullptr);
+        });
+}
+#endif
 
 bool send_sensor(api::Connection& connection, uint32_t key, float value, bool missing) {
     return connection.send_encoded(proto::SensorStateResponse, [&](uint8_t* out, size_t capacity, size_t& size) {
@@ -153,9 +203,64 @@ bool send_diagnostics(api::Connection& connection, int rssi) {
     return ok;
 }
 
+#if HAS_BATTERY_INFO
+constexpr proto::SensorInfo battery_voltage_sensor{
+    0x4254564c, "battery_voltage", "Battery voltage", "V", "voltage",
+    proto::sensor_state_class_measurement, proto::entity_category_diagnostic, 2, false};
+constexpr proto::SensorInfo battery_percentage_sensor{
+    0x42545043, "battery_percentage", "Battery", "%", "battery",
+    proto::sensor_state_class_measurement, proto::entity_category_diagnostic, 0, false};
+
+bool battery_has(const BatterySnapshot& battery, BatteryField field) {
+    return (battery.supported & battery_field_mask(field)) != 0;
+}
+
+bool list_battery_entities(api::Connection& connection) {
+    BatterySnapshot battery;
+    sensor_manager_get_battery(battery);
+    return (!battery_has(battery, BatteryField::Voltage) ||
+            list_sensor(connection, battery_voltage_sensor)) &&
+           (!battery_has(battery, BatteryField::Percentage) ||
+            list_sensor(connection, battery_percentage_sensor));
+}
+
+bool send_battery_states(api::Connection& connection) {
+    BatterySnapshot battery;
+    sensor_manager_get_battery(battery);
+    if (battery_has(battery, BatteryField::Voltage)) {
+        reported.battery_voltage = battery.readings.get(BatteryField::Voltage);
+        if (!send_sensor(connection, battery_voltage_sensor.key, reported.battery_voltage,
+                         !isfinite(reported.battery_voltage))) return false;
+    }
+    if (battery_has(battery, BatteryField::Percentage)) {
+        reported.battery_percentage = battery.readings.get(BatteryField::Percentage);
+        if (!send_sensor(connection, battery_percentage_sensor.key, reported.battery_percentage,
+                         !isfinite(reported.battery_percentage))) return false;
+    }
+    return true;
+}
+
+bool battery_changed() {
+    BatterySnapshot battery;
+    sensor_manager_get_battery(battery);
+    const bool voltage_changed = battery_has(battery, BatteryField::Voltage) &&
+        (isfinite(battery.readings.get(BatteryField::Voltage)) != isfinite(reported.battery_voltage) ||
+         (isfinite(reported.battery_voltage) &&
+          battery.readings.get(BatteryField::Voltage) != reported.battery_voltage));
+    const bool percentage_changed = battery_has(battery, BatteryField::Percentage) &&
+        (isfinite(battery.readings.get(BatteryField::Percentage)) != isfinite(reported.battery_percentage) ||
+         (isfinite(reported.battery_percentage) &&
+          battery.readings.get(BatteryField::Percentage) != reported.battery_percentage));
+    return voltage_changed || percentage_changed;
+}
+#endif
+
 bool diagnostics_changed(int rssi) {
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
     if (current_heap() != reported.heap) return true;
+#endif
+#if HAS_BATTERY_INFO
+    if (battery_changed()) return true;
 #endif
     return rssi != reported.rssi;
 }
@@ -163,6 +268,9 @@ bool diagnostics_changed(int rssi) {
 
 bool ha_native_entities_list(api::Connection& connection) {
     return list_sensor(connection, proto::wifi_signal_sensor)
+#if HAS_BATTERY_INFO
+           && list_battery_entities(connection)
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
            && list_device_entities(connection)
 #endif
@@ -174,19 +282,39 @@ bool ha_native_entities_list(api::Connection& connection) {
                                                                                   proto::speaker_media_player);
                                        }))
 #endif
+#if IS_EPAPER_FRAME
+           && list_epaper_frame_entities(connection)
+#endif
         ;
 }
 
 bool ha_native_entities_send_states(api::Connection& connection) {
     return send_diagnostics(connection, current_rssi())
+#if HAS_BATTERY_INFO
+           && send_battery_states(connection)
+#endif
 #if HAS_HA_NATIVE_DEVICE_ENTITIES
            && send_screen_on(connection, screen_is_on()) && send_screen(connection, current_screen())
 #endif
 #if HAS_HA_MEDIA_PLAYER
            && (!ha_media_player_ready() || send_speaker(connection))
 #endif
+#if IS_EPAPER_FRAME
+           && send_epaper_refresh_result(connection)
+#endif
         ;
 }
+
+#if IS_EPAPER_FRAME
+void ha_native_entities_set_epaper_refresh_result(bool available, uint8_t result) {
+    const char* value = available ? epaper_refresh_result_name(result) : nullptr;
+    if (available && !value) {
+        LOGW(TAG, "Ignored an unknown e-paper refresh result");
+        return;
+    }
+    epaper_refresh_result = value;
+}
+#endif
 
 bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t size, bool& handled) {
 #if HAS_HA_MEDIA_PLAYER
@@ -257,6 +385,10 @@ bool ha_native_entities_update(api::Connection& connection) {
     if (ok && ha_media_player_ready() &&
         (ha_media_player_playing() != reported.playing || audio_get_volume() != reported.volume))
         ok = send_speaker(connection);
+#endif
+#if IS_EPAPER_FRAME
+    if (ok && epaper_refresh_result != reported.epaper_refresh_result)
+        ok = send_epaper_refresh_result(connection);
 #endif
     return ok;
 }

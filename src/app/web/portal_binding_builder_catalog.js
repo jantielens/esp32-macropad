@@ -407,7 +407,7 @@ const catalogButtonBuilderProvider = {
     async search(query, signal, bindingOnly = false) {
         if (String(query || '').trim().length < 3) return { candidates: [], more: false };
         const candidates = (await catalogBindingProvider.list(query, signal, bindingOnly))
-            .filter(candidate => !(bindingOnly ? ['ha', 'mqtt'] : ['ha', 'mqtt', 'expr', 'pad'])
+            .filter(candidate => !(bindingOnly ? ['ha'] : ['ha', 'expr', 'pad'])
                 .includes(candidate.reference.scheme));
         return { candidates: candidates.slice(0, 40), more: candidates.length > 40 };
     },

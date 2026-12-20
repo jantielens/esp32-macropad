@@ -34,14 +34,6 @@ bool component_registry_add(ComponentDef*) { return true; }
 #include "../src/app/components/epaper_refresh_component.cpp"
 #undef DISPLAY_MANAGER_H
 #include "../src/boards/reterminal-sticky-interactive/drivers/sticky_sensors.cpp"
-#define MQTT_MANAGER_H
-class MqttManager {
-public:
-    const char *baseTopic() const { return "test"; }
-    bool connected() { return true; }
-    bool publishImmediate(const char *, const char *, bool) { return true; }
-};
-MqttManager mqtt_manager;
 #include "../src/app/sensors/sensor_manager.cpp"
 
 bool ledcAttach(uint8_t pin, uint32_t frequency, uint8_t resolution);
@@ -158,7 +150,6 @@ unsigned shtTestSamples = 0;
 bool shtTestLockHeld = false;
 bool sticky_test_unlocked_wire0 = false;
 bool sticky_test_invalid_gauge_transaction = false;
-static std::vector<std::string> discoveryKeys;
 static int externalPower = 0;
 static uint32_t buzzerDuty = 0, buzzerFrequency = 0;
 static bool buzzerAttached = false, failFrequency = false, failSilence = false, failDetach = false;
@@ -209,8 +200,6 @@ bool action_continuation_complete(uint32_t token, bool success) {
 }
 void audio_stop() { ++audioStops; }
 void sensor_manager_register_all(SensorRegistry &registry) { board_register_sensors(registry); }
-bool ha_discovery_publish_sensor_config(MqttManager &, const char *key, const char *, const char *, const char *, const char *, const char *, const char *, bool) { discoveryKeys.emplace_back(key); return true; }
-bool ha_discovery_publish_binary_sensor_config(MqttManager &, const char *key, const char *, const char *, const char *, const char *, const char *) { discoveryKeys.emplace_back(key); return true; }
 esp_err_t gpio_set_level(gpio_num_t pin, int level) {
     if (pin == failPin) return 7;
     outputs.emplace_back(pin, level);
@@ -266,7 +255,7 @@ static void contact(uint16_t x, uint16_t y) {
 }
 int main() {
     static_assert(HAS_DISPLAY && HAS_TOUCH && HAS_LVGL_EPAPER && HAS_EPAPER_GRAYSCALE);
-    static_assert(!IS_EPAPER_FRAME && HAS_MCP && HAS_MQTT && HAS_FILESYSTEM);
+    static_assert(!IS_EPAPER_FRAME && HAS_MCP && HAS_FILESYSTEM);
     static_assert(HAS_AUDIO && !HAS_SOUND_PLAYER && HAS_AUDIO_INPUT);
     static_assert(HAS_SD_CARD == USE_SD_STORAGE);
     static_assert(AUDIO_OUTPUT_DRIVER == AUDIO_OUTPUT_DRIVER_STICKY_PWM);
@@ -377,12 +366,6 @@ int main() {
     BatterySnapshot batterySnapshot;
     sensor_manager_get_battery(batterySnapshot);
     CHECK(batterySnapshot.supported & battery_field_mask(BatteryField::Current));
-    const unsigned beforeDiscovery = Wire.transactions;
-    sensor_manager_publish_ha_discovery(mqtt_manager);
-    CHECK((discoveryKeys == std::vector<std::string>{"temperature", "humidity", "battery_voltage",
-        "battery_percentage", "battery_current", "battery_power", "battery_discharge_power",
-        "battery_status", "external_power_present", "battery_time_remaining", "battery_time_to_full"}));
-    CHECK(Wire.transactions == beforeDiscovery);
     clockMs += 5000;
     sensor_manager_loop();
     sensor_manager_append_api(sensorObject);
@@ -440,7 +423,6 @@ int main() {
     CHECK(std::fabs(sensorJson["battery_current"].as<float>() + 0.025f) < 0.00001f);
     const unsigned transactions = Wire.transactions, samples = shtTestSamples;
     sensor_manager_append_api(sensorObject);
-    sensor_manager_append_mqtt(sensorObject);
     sensor_manager_get_battery(batterySnapshot);
     CHECK(batterySnapshot.readings.get(BatteryField::Voltage) > 3.8f);
     CHECK(Wire.transactions == transactions && shtTestSamples == samples);

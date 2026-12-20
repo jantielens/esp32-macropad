@@ -73,7 +73,7 @@ void image_binding_set_error(const char* stage, const char* detail) {
 }
 
 void image_binding_init() {
-    if (!binding_template_register("image", image_binding_resolve, nullptr,
+    if (!binding_template_register("image", image_binding_resolve,
                                    {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     image_binding_key_count, image_binding_key_at, &kImageDoc,
                                     &kImageAuthoring})) {

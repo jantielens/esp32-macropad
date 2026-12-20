@@ -157,7 +157,7 @@ function restore(state) { pads=clone(state.pads); pageId=state.pageId; selected=
 function dirty() { return JSON.stringify(pads)!==JSON.stringify(saved); }
 function resolve(value) {
   if (!live) return value;
-  return String(value??'').replace(/\[pad:([^\]]+)\]/g,(_,name)=>currentPad().bindings?.[name]??'---').replace(/\[mqtt:[^\]]+\]/g,token=>fixture.binding_values[token]??'---');
+  return String(value??'').replace(/\[pad:([^\]]+)\]/g,(_,name)=>currentPad().bindings?.[name]??'---').replace(/\[ha:[^\]]+\]/g,token=>fixture.binding_values[token]??'---');
 }
 function field(label,key,value,type='text') {
   return `<label class="field"><span class="field-label">${escape(label)}</span><input data-field="${escape(key)}" type="${type}" value="${escape(value)}"></label>`;
@@ -202,7 +202,7 @@ function renderCanvas() {
   element('selection-meta').textContent=scope==='button'&&currentButton()?`Column ${currentButton().col+1}, row ${currentButton().row+1} · ${currentButton().col_span||1} × ${currentButton().row_span||1}`:pad.name;
 }
 function actionEditor(actions,listKey,title) {
-  const descriptions={mqtt:'Publish MQTT message',delay:'Delay',notify:'Show notification',screen:'Navigate to screen'};
+  const descriptions={delay:'Delay',notify:'Show notification',screen:'Navigate to screen'};
   const rows=(actions||[]).map((action,index)=>{
     const fields=Object.keys(action).filter(key=>key!=='type').map(key=>field(key.replaceAll('_',' '),`action:${listKey}:${index}:${key}`,action[key])).join('');
     return `<details class="action" ${index===0?'open':''}><summary><span class="step">${index+1}</span><span class="action-summary"><strong>${escape(descriptions[action.type]||fixture.catalog.find(item=>item.type===action.type)?.label||action.type)}</strong><small>${escape(action.topic||action.duration_ms&&action.duration_ms+' ms'||action.text||action.target||action.type)}</small></span><span class="icon">expand_more</span></summary><div class="action-content">${selectField('Action type',`action:${listKey}:${index}:type`,action.type,fixture.catalog.map(item=>[item.type,item.label]))}${fields}<button class="wide" data-remove-action="${listKey}:${index}"><span class="icon">delete</span>Remove action</button></div></details>`;
@@ -244,16 +244,16 @@ function renderInspector() {
       if(key==='col_span'||key==='row_span') { const width=key==='col_span'?value:button.col_span||1, height=key==='row_span'?value:button.row_span||1; if(pad.buttons.some(item=>item!==button&&button.col<item.col+(item.col_span||1)&&button.col+width>item.col&&button.row<item.row+(item.row_span||1)&&button.row+height>item.row)) {notify('Another button occupies that position');renderInspector();return;} }
     }
     change(()=>{
-      if(key.startsWith('action:')) { const [,list,index,property]=key.split(':'); const target=isPad?pad:button; if(property==='type') {const defaults={mqtt:{topic:'home/command',payload:'ON'},delay:{duration_ms:'500'},notify:{text:'Notification'},screen:{target:'pad_0'}}; target[list][index]={type:value,...defaults[value]};} else target[list][index][property]=value; }
+      if(key.startsWith('action:')) { const [,list,index,property]=key.split(':'); const target=isPad?pad:button; if(property==='type') {const defaults={delay:{duration_ms:'500'},notify:{text:'Notification'},screen:{target:'pad_0'}}; target[list][index]={type:value,...defaults[value]};} else target[list][index][property]=value; }
       else if(key.startsWith('binding:')) pad.bindings[key.slice(8)]=value;
       else if(key==='template_pad') { if(value==='') delete pad[key]; else if(pads[value].template_pad!==undefined) notify('Choose a pad without a template'); else pad[key]=Number(value); }
       else (isPad?pad:button)[key]=value;
     });
   });
   element('inspector-body').querySelectorAll('[data-color]').forEach(node=>node.onclick=()=>change(()=>(isPad?pad:button).bg_color=node.dataset.color));
-  element('inspector-body').querySelectorAll('[data-add-action]').forEach(node=>node.onclick=()=>change(()=>{const target=isPad?pad:button; (target[node.dataset.addAction]??=[]).push({type:'mqtt',topic:'home/command',payload:'ON'});}));
+  element('inspector-body').querySelectorAll('[data-add-action]').forEach(node=>node.onclick=()=>change(()=>{const target=isPad?pad:button; (target[node.dataset.addAction]??=[]).push({type:'screen',target:'pad_0'});}));
   element('inspector-body').querySelectorAll('[data-remove-action]').forEach(node=>node.onclick=()=>change(()=>{const [list,index]=node.dataset.removeAction.split(':'); (isPad?pad:button)[list].splice(Number(index),1);}));
-  if(element('add-binding')) element('add-binding').onclick=()=>change(()=>{pad.bindings??={}; let number=1; while(pad.bindings['binding'+number]) number++; pad.bindings['binding'+number]='[mqtt:home/value]';});
+  if(element('add-binding')) element('add-binding').onclick=()=>change(()=>{pad.bindings??={}; let number=1; while(pad.bindings['binding'+number]) number++; pad.bindings['binding'+number]='[ha:sensor.home_temperature;state]';});
 }
 function render() {
   element('pad-list').innerHTML=Object.entries(pads).map(([id,pad])=>`<button class="pad-choice ${id===pageId?'active':''}" data-pad="${id}"><span class="pad-number">${String(Number(id)+1).padStart(2,'0')}</span><span>${escape(pad.name)}</span></button>`).join('');

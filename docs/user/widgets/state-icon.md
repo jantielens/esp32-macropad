@@ -15,7 +15,7 @@ It requires firmware with the State icon widget, a display, and PSRAM.
 1. In **Pads > Pad Editor**, select a button and choose **State icon** in
    **Content**.
 2. Enter **Value source**, for example `[ha:light.desk]` or
-   `[mqtt:home/appliance/state;mode]`. Use an unformatted source when matching
+   `[ha:sensor.appliance_mode]`. Use an unformatted source when matching
    numbers. See [bindings](../pads/bindings.md) for source setup.
 3. In each mapping, enter **Matching value(s)** and select **Choose icon**
    for that row. For a lamp, map `on` to a lit lamp icon and `off` to an unlit one.

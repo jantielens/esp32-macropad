@@ -2,6 +2,8 @@
 
 #include "board_config.h"
 
+#include "board_config.h"
+
 #if HAS_HA_NATIVE_API
 #include <stddef.h>
 #include <stdint.h>
@@ -18,4 +20,7 @@ bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t
 void ha_native_entities_run_commands();
 // Sends changed states to a subscribed connection; call with the connection lock held.
 bool ha_native_entities_update(ha_native_api::Connection& connection);
+#if IS_EPAPER_FRAME
+void ha_native_entities_set_epaper_refresh_result(bool available, uint8_t result);
+#endif
 #endif

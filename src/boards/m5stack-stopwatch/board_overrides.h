@@ -69,7 +69,6 @@
 #define MAX_GRID_COLS 5
 #define MAX_GRID_ROWS 5
 #define SCREEN_HISTORY_MAX 3
-#define MAX_MQTT_TRIGGERS 3
 #define ACTION_CONTINUATION_SLOTS 1
 
 // AMOLED brightness is a panel command. There is no backlight PWM GPIO.

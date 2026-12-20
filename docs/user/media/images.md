@@ -107,7 +107,7 @@ The **Image or Stream URL** also accepts [binding templates](../pads/bindings.md
 including a complete URL from `[pad:image_url]` or a mixed template such as:
 
 ```text
-https://images.example/covers/[mqtt:player/cover_id].jpg
+https://images.example/covers/[ha:sensor.player_cover_id].jpg
 ```
 
 Leave **Auth User** and **Auth Password** empty for binding-based URLs.

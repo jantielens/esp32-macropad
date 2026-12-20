@@ -5,14 +5,14 @@ const BINDING_HELP_CATEGORY_ORDER = ['Data', 'Device', 'Time', 'Logic'];
 
 const BINDING_HELP_NUMBER_FORMATS = [
     ['%.0f', '21', 'Round to a whole number', '[expr:[health:cpu];%.0f]'],
-    ['%.1f', '21.4', 'One decimal', '[mqtt:sensors/state;temperature;%.1f]'],
-    ['%.2f', '21.37', 'Two decimals', '[mqtt:energy;cost;%.2f]'],
+    ['%.1f', '21.4', 'One decimal', '[ha:sensor.room_temperature;;%.1f]'],
+    ['%.2f', '21.37', 'Two decimals', '[ha:sensor.energy_cost;;%.2f]'],
     ['%d', '42', 'Integer', '[health:wifi_rssi;%d]'],
     ['%05d', '00042', 'Zero-padded, fixed width', '[health:uptime;%05d]'],
-    ['%+.1f', '+1.5', 'Always show the sign', '[mqtt:grid;delta;%+.1f]'],
-    ['%.1f \u00b0C', '21.4 \u00b0C', 'Unit inside the format', '[mqtt:sensors/state;temperature;%.1f \u00b0C]'],
+    ['%+.1f', '+1.5', 'Always show the sign', '[ha:sensor.grid_delta;;%+.1f]'],
+    ['%.1f \u00b0C', '21.4 \u00b0C', 'Unit inside the format', '[ha:sensor.room_temperature;;%.1f \u00b0C]'],
     ['%d%%', '73%', 'Literal % sign', '[health:cpu;%d%%]'],
-    ['%s', 'text', 'Text as-is', '[mqtt:printer;state;%s]']
+    ['%s', 'text', 'Text as-is', '[ha:sensor.printer_state;;%s]']
 ];
 
 const BINDING_HELP_GUIDES = [
@@ -388,8 +388,8 @@ function _bhRenderGuide(id) {
         'Use bindings in labels, colors, button state, widget inputs, and many action fields. Text around tokens is kept, ' +
         'and up to 4 tokens fit in one field. Only bindings available on this device are listed.</p>' +
         '<section><h5>Fallback</h5><p>Append <code>|value</code> to replace the default <code>---</code> while a binding ' +
-        'has no value yet, for example <code>[mqtt:solar/power;watts|0]</code>. In color fields, use a valid color: ' +
-        '<code>[mqtt:light;hex|#f8fafc]</code>.</p></section>' +
+        'has no value yet, for example <code>[ha:sensor.solar_power|0]</code>. In color fields, use a valid color: ' +
+        '<code>[ha:light.desk|#f8fafc]</code>.</p></section>' +
         '<section><h5>Nesting</h5><p>Tokens can be nested inside <code>[expr:...]</code>, for example ' +
         '<code>[expr:[health:cpu] &gt; 80 ? "High" : "OK"]</code>. Inner tokens resolve first.</p></section>' +
         '<section><h5>Widget data</h5><p>Widget data fields need a number, so leave out the format parameter. ' +

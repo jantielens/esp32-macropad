@@ -26,13 +26,13 @@ The builtin LED on GPIO15 is left unconfigured by this target.
 
 ## Firmware and portal
 
-Wi-Fi/MQTT, MCP, and BTHome BLE telemetry are enabled.
-MQTT triggers are limited to three. Audio, USB/BLE keyboard output, runtime
+Wi-Fi, the ESPHome connection, MCP, and BTHome BLE telemetry are enabled.
+Audio, USB/BLE keyboard output, runtime
 button actions, and the storage browser are disabled.
 The USB connection provides flashing and native CDC serial, not HID output.
 The configuration access point accepts one client at a time.
 
-In MQTT or BLE duty-cycle mode, reset or power-cycle once to open temporary
+In sensor duty-cycle mode, reset or power-cycle once to open temporary
 Config access on saved Wi-Fi. A deep-sleep wake continues normal duty cycling
 instead. The Recovery Portal Auto-Sleep default is 30 seconds of inactivity;
 saved values are preserved. When this temporary window expires, the device

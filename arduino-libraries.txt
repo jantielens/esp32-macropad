@@ -9,7 +9,6 @@
 # Examples:
 #   WiFi
 #   ArduinoJson@6.21.3
-#   PubSubClient@2.8
 #
 # To find library names: arduino-cli lib search <keyword>
 
@@ -24,9 +23,6 @@ XPT2046_Touchscreen@1.4.0
 # Note: NetBIOS library is included in ESP32 core (no separate install needed)
 
 # Add additional libraries below:
-
-# MQTT
-PubSubClient@2.8
 
 # Home Assistant live-data WebSocket transport
 WebSockets@2.7.1

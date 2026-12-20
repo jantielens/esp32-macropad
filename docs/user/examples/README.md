@@ -18,6 +18,5 @@ automatically installed templates.
 * [Server monitor](server-monitor.md): external telemetry versus local health
 * [Climate control](climate-control.md): numeric steps with HA automation
 * [HA alerts](home-assistant-alerts.md): doorbell, quiet hours, and dismissal
-* [Frame wake archive](frame-wake-archive.md): record delayed/correlated events
 
 [User guides](../README.md)

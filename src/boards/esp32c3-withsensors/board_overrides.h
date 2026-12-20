@@ -4,7 +4,6 @@
 // Board Overrides: esp32c3-withsensors
 // ==========================================================================
 
-#define HAS_MQTT false
 
 // Headless board: no display, touch, audio, or BLE HID keyboard.
 #define HAS_DISPLAY false

@@ -20,7 +20,6 @@
 #include "item_binding_scheme.h"
 #endif
 #include "music_binding.h"
-#include "mqtt_binding.h"
 #include "ha_binding.h"
 #include "ha_assist_binding.h"
 #include "wake_word_binding.h"
@@ -50,9 +49,6 @@ void binding_builtin_schemes_init() {
 #endif
 #if HAS_EXTERNAL_DATA
     external_binding_init();
-#endif
-#if HAS_DISPLAY && HAS_MQTT
-    mqtt_binding_init();
 #endif
 #if HAS_HA_LIVE
     ha_binding_init();

@@ -161,7 +161,7 @@ timing and recovery still require physical validation on the shipping board.
 
 Use the existing [setup workflow](../../../docs/user/getting-started.md)
 and [update/recovery guidance](../../../docs/user/device/updates-and-recovery.md).
-Wi-Fi, the portal, MQTT, MCP, persistence, and OTA use the shared firmware
+Wi-Fi, the portal, MCP, persistence, and OTA use the shared firmware
 paths. The standard target stores files in internal flash. The
 [SD-primary variant](../reterminal-sticky-interactive-sd/README.md) stores
 files on a required microSD card instead. Both use a 32 MB layout with two
@@ -189,12 +189,12 @@ an application-only OTA does not replace the partition table.
 
 BLE supports the
 [Send BTHome event action](../../../docs/user/integrations/home-assistant.md#send-a-bthome-button-event)
-independently of MQTT sensor telemetry. This target selects the shared
+independently of sensor duty-cycle telemetry. This target selects the shared
 [NimBLE-Arduino broadcast profile](../../../docs/dev/build-and-release-process.md#ble-backend-and-broadcast-profile)
 without scanning, connections, or HID. Validate delivery
 for the button numbers and event types you use; queue admission does not
-confirm Home Assistant receipt. Sustained runtime memory headroom under
-MQTT-enabled load and OTA coexistence still require device validation.
+confirm Home Assistant receipt. Sustained runtime memory headroom under full
+load and OTA coexistence still require device validation.
 
 The shared [Offline mode](../../../docs/user/device/network-and-access.md#boot-offline)
 supports local pad and physical-button BTHome controls without starting Wi-Fi.
@@ -245,8 +245,7 @@ the gauge, plus signed battery current, calculated battery power, readable
 status and native time-to-empty/time-to-full estimates in minutes.
 `external_power_present` indicates whether GPIO9 detects external
 power; it does not indicate battery charging. These fields are available through
-the sensor API, MQTT health state, Home Assistant discovery, and
-`[battery:...]` bindings for battery information and `[sensor:...]` for
+the sensor API and `[battery:...]` bindings for battery information and `[sensor:...]` for
 environmental readings. For example, `[sensor:temperature;%.1f|N/A]` displays
 the cached temperature.
 

@@ -84,7 +84,7 @@ BindingResolverStatus resolve(const char* params, char* out, size_t out_len) {
     return BINDING_RESOLVER_RESOLVED;
 }
 
-void collect(const char*, void*) {}
+
 
 BindingResolverStatus acquire_text(const char* params, BindingTextView* out) {
     bool truncated;
@@ -139,7 +139,7 @@ const BindingAuthoringSpec kAuthoring = {BINDING_DOC_LIST(kAuthoringKeys)};
 } // namespace
 
 void ha_assist_binding_init() {
-    if (!binding_template_register("assist", resolve, collect,
+    if (!binding_template_register("assist", resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false, key_count, key_at,
                                     &kAssistDoc, &kAuthoring, nullptr, acquire_text}))
         LOGE("AssistBind", "Failed to register assist binding scheme");

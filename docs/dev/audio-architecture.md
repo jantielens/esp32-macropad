@@ -300,7 +300,7 @@ then stops after its configured trailing silence. Its action fields are
 `silence_ms` (100-10000, default 1000) and `speech_threshold` (0-100, default
 2). It waits for speech before counting silence and has the same 30-second cap
 as manual recording. A successful transcription resumes later actions, so a
-following ordinary MQTT action can publish `[stt:text]`. During automatic
+following action can use `[stt:text]` in a supported value template. During automatic
 recording, a `record_stop_transcribe` action requests an immediate stop but the
 original automatic action owns the resumed suffix. `record_cancel` discards an
 active manual or automatic recording without transcribing or running later
@@ -311,8 +311,8 @@ are stored in NVS. An empty language code uses Azure auto-detection. The portal
 accepts the API key as a write-only password field and only reports whether it
 is configured; it never returns or logs the value. An empty input preserves a
 stored key, while a replacement shows an orange pending-save state until saved.
-The endpoint CA certificate is versioned in `voice_assistant/azure_ca.h`. MQTT
-publication is an ordinary action that uses `[stt:text]` after the transcription
+The endpoint CA certificate is versioned in `voice_assistant/azure_ca.h`.
+Home Assistant service actions can use `[stt:text]` after the transcription
 continuation succeeds.
 
 Pads can display `[stt:status]` (`idle`, `recording`, `listening`,
@@ -356,7 +356,7 @@ The worker has one primary source, not a general mixer. Alarms and ordinary
 alerts take priority over Music and ordinary Home Assistant media. Media-player
 announcements replace ordinary playback and alerts, but not alarms. Ordinary alerts
 replace ordinary alerts and are discarded during an alarm. TTS and sound
-previews are ordinary alerts; MQTT sirens have alarm priority. Music and Home
+previews are ordinary alerts; alarms have priority over both. Music and Home
 Assistant media stop one another on a new ordinary play request and do not
 resume automatically. Assist and satellite announcements also stop Home
 Assistant media. Both types of announcement pause local Music without automatic

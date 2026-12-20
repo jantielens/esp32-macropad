@@ -3,7 +3,6 @@
 #if HAS_SENSOR_DUMMY
 
 #include "log_manager.h"
-#include "ha_discovery.h"
 #include "sensor_manager.h"
 #include "../ble_telemetry.h"
 #include <esp_system.h>
@@ -40,21 +39,6 @@ void DummySensor::appendJson(JsonObject &doc) {
 		sensor_manager_set_number(doc, "dummy_value", _value, true);
 }
 
-#if HAS_MQTT
-void DummySensor::publishHaDiscovery(MqttManager &mqtt) {
-		ha_discovery_publish_sensor_config(
-				mqtt,
-				"dummy_value",
-				"Dummy Value",
-				"{{ value_json.dummy_value }}",
-				"",            // unit (synthetic, unitless)
-				nullptr,       // device_class
-				"measurement", // state_class — required for HA to treat as numeric / graphable
-				nullptr        // entity_category — main UI (not "diagnostic")
-		);
-}
-#endif
-
 static void dummy_init() {
 		g_dummy_sensor.begin();
 }
@@ -62,12 +46,6 @@ static void dummy_init() {
 static void dummy_sample(JsonObject &doc) {
 		g_dummy_sensor.appendJson(doc);
 }
-
-#if HAS_MQTT
-static void dummy_publish_ha(MqttManager &mqtt) {
-		g_dummy_sensor.publishHaDiscovery(mqtt);
-}
-#endif
 
 void register_dummy_sensor(SensorRegistry &registry) {
 		static const SensorField fields[] = {{"dummy_value", "Synthetic value from 0 to 99.99.", "", "42.5"}};
@@ -77,9 +55,6 @@ void register_dummy_sensor(SensorRegistry &registry) {
 		callbacks.sample = dummy_sample;
 		callbacks.fields = fields;
 		callbacks.field_count = sizeof(fields) / sizeof(fields[0]);
-#if HAS_MQTT
-		callbacks.publish_ha = dummy_publish_ha;
-#endif
 		registry.add(callbacks);
 }
 

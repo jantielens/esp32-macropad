@@ -77,11 +77,6 @@ try {
         assert(symbols.includes('microphone_levels'));
         assert(symbols.includes('microphone_settings_body'));
     }
-    const mqttObject = path.join(directory, 'mqtt.o');
-    execFileSync('c++', ['-std=c++17', '-c', 'src/app/mqtt_inspection.cpp', '-o', mqttObject,
-        '-DBOARD_CONFIG_H', '-DHAS_DISPLAY=0', '-DHAS_MQTT=1', '-Itests', '-Isrc/app'], {cwd: root});
-    assert.equal(execFileSync('nm', ['--defined-only', mqttObject], {encoding: 'utf8'}).trim(), '');
-
     const widgets = JSON.parse(fs.readFileSync(path.join(root, 'src/app/widgets/manifest.json'), 'utf8'));
     const expanded = execFileSync('python3', ['tools/widget_manifest.py', '--bundle', 'src/app/web/portal.js.bundle'],
         {cwd: root, encoding: 'utf8'});
@@ -170,7 +165,6 @@ try {
 
     const profiles = [
         ['esp32c3-withsensors', 'ESP32C3', false],
-        ['esp32c3-withsensors', 'ESP32C3', false, ['HAS_BUTTON=1', 'HAS_MQTT=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_ASSIST=0']],
         ['esp32-p4-lcd4b-sd', 'ESP32P4', true],
@@ -182,8 +176,8 @@ try {
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_BLE=0', 'HAS_BLE_HID=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MICROPHONE_STREAMING=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_ASSIST=0']],
-        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_ASSIST=0', 'HAS_MQTT=0', 'HAS_HA_LIVE=0']],
-        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MQTT=0', 'HAS_HA_LIVE=1']],
+        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_ASSIST=0', 'HAS_HA_LIVE=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_LIVE=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_ASSIST=0', 'HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
         ['reterminal-e1003-frame', 'ESP32S3', true],
         ['reterminal-sticky-interactive', 'ESP32S3', true],
@@ -245,9 +239,7 @@ try {
             ['HAS_DISPLAY', 'function actionEditorPopulateScreens('],
             ['HAS_AUDIO', 'init_volume_fragment'],
             ['HAS_AUDIO', 'updateAmplifierSettings'],
-            ['HAS_MQTT', 'init_mqtt_fragment'],
             ['HAS_BUTTON', 'HW_BUTTON_PREFIXES'],
-            ['HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)', 'MQTT_TRIGGER_PREFIXES'],
             ['HAS_MCP', 'init_mcp_fragment'],
             ['HAS_SOUND_PLAYER', 'init_sounds_fragment'],
             ['HAS_HA_LIVE', 'function haBindingBuilderHTML('],
@@ -310,14 +302,11 @@ try {
         }
         for (const [marker, enabled] of [
             ['function showBindingHelp(', conditions.HAS_DISPLAY],
-            ['function bindingValidateHomeConfig(', conditions.HAS_DISPLAY],
             ['function padButtonBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderToken(', conditions.HAS_DISPLAY],
             ['function expressionBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderFormatControlsHTML(', conditions.HAS_DISPLAY],
             ['const catalogBindingProvider=', conditions.HAS_DISPLAY],
-            ['const mqttBindingProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
-            ['mqttButtonBuilderProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
             ['catalogButtonBuilderProvider=', conditions.HAS_DISPLAY],
             ['const haButtonBuilderProvider=', conditions.HAS_HA_LIVE]
         ]) assert.equal(js.includes(marker), enabled, board + '/' + marker);
@@ -328,7 +317,7 @@ try {
             const templates = js.indexOf('const padButtonBuilders=');
             const dialog = js.indexOf('function padButtonBuilderOpen(');
             assert(shared >= 0 && shared < templates && templates < dialog);
-            for (const provider of ['catalogButtonBuilderProvider=', 'mqttButtonBuilderProvider=', 'const haButtonBuilderProvider=']) {
+            for (const provider of ['catalogButtonBuilderProvider=', 'const haButtonBuilderProvider=']) {
                 if (js.includes(provider)) assert(shared < js.indexOf(provider) && js.indexOf(provider) < templates);
             }
         }
@@ -353,7 +342,6 @@ try {
             for (const marker of ['widget_camera_scale', 'widget_waveform_sensor',
                 'function actionEditorGamepadHTML(']) assert(!js.includes(marker), board + '/' + marker);
         }
-        if (!conditions.HAS_MQTT) assert(!js.includes('function initMqttTriggers('));
         if (!conditions.HAS_SOUND_PLAYER) assert(!js.includes('function actionEditorLoadOperationSounds('));
         if (!conditions.HAS_IMAGE_LIBRARY) assert(!js.includes("listAll('images', '/images')"));
         if (!conditions.HAS_EPAPER_PANEL) assert(!js.includes('epaper_bw_conversion'));

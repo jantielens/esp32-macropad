@@ -10,7 +10,6 @@
 #ifndef HAS_PROGRESS_WIDGET
 #define HAS_PROGRESS_WIDGET HAS_DISPLAY
 #endif
-#define HAS_MQTT    true
 #ifndef HAS_LVGL_EPAPER
 #define HAS_LVGL_EPAPER false
 #endif
@@ -30,7 +29,7 @@
 #define HAS_PSRAM 1
 #endif
 #ifndef HAS_HA_HISTORY
-#define HAS_HA_HISTORY (HAS_DISPLAY && HAS_MQTT && HAS_PSRAM)
+#define HAS_HA_HISTORY (HAS_DISPLAY && HAS_HA_LIVE && HAS_PSRAM)
 #endif
 #ifndef HA_HISTORY_MIN_SLOT_SECS
 #define HA_HISTORY_MIN_SLOT_SECS 300

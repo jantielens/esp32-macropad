@@ -218,7 +218,7 @@ TEST(HaSatelliteProto, RejectsInvalidMediaPlayerCommandsWithoutChangingOutput) {
 }
 
 TEST(HaSatelliteProto, AdvertisesOnlyProvidedVoiceFeatures) {
-    const proto::DeviceInfo info{"test", "Test", "00:00:00:00:00:00", "1", "now", "board", "maker"};
+    const proto::DeviceInfo info{"test", "Test", "00:00:00:00:00:00", "1", "now", "board", "maker", 0};
     const uint32_t announce = proto::voice_feature_voice_assistant | proto::voice_feature_announce;
     for (uint32_t requested : {0u, announce, announce | proto::voice_feature_start_conversation}) {
         uint8_t payload[256];

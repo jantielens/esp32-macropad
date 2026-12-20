@@ -14,7 +14,7 @@
 // Pad Binding — [pad:name] scheme for the binding template engine
 // ============================================================================
 // Resolves pad-level named bindings defined in pad config JSON:
-//   "bindings": { "power": "[mqtt:solar/power;$.value]" }
+//   "bindings": { "power": "[ha:sensor.solar_power]" }
 //
 // Usage in button fields:
 //   [pad:power]            — resolve underlying binding, raw value
@@ -22,7 +22,7 @@
 //   [expr:[pad:power]>3000 ? "High" : "Low"]  — works inside expressions
 //
 // Thread safety: resolve is NOT thread-safe. Call only from the LVGL task.
-// Set the active page context before resolving or collecting topics.
+// Set the active pad context before resolving or visiting dependencies.
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,9 +31,9 @@ extern "C" {
 // Register the "pad" binding scheme. Call once during setup().
 void pad_binding_init();
 
-// Set the active pad context for resolution and topic collection.
-// Must be called before binding_template_resolve() or
-// binding_template_collect_topics() when [pad:] bindings may be present.
+// Set the active pad context for resolution and dependency traversal.
+// Must be called before binding_template_resolve() or dependency traversal
+// when [pad:] bindings may be present.
 // pad may be NULL (clears context — [pad:] tokens resolve to "---").
 void pad_binding_set_page(const PadConfig* pad);
 
@@ -45,7 +45,7 @@ void pad_binding_set_bindings(const PadBinding* bindings, uint8_t count);
 // Read the active binding context so a temporary resolver can restore it.
 void pad_binding_get_bindings(const PadBinding** bindings, uint8_t* count);
 
-// Traverse one alias using the same depth/work guards for every transport.
+// Traverse one alias using the same depth/work guards as resolution.
 void pad_binding_visit_dependencies(const char* params,
                                      void (*visitor)(const char*, void*), void* context);
 

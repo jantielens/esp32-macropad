@@ -270,13 +270,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["dns1"] = current_config->dns1;
 				(*doc)["dns2"] = current_config->dns2;
 
-				// MQTT settings (password not returned)
-				(*doc)["mqtt_host"] = current_config->mqtt_host;
-				(*doc)["mqtt_port"] = current_config->mqtt_port;
-				(*doc)["mqtt_username"] = current_config->mqtt_username;
-				(*doc)["mqtt_password"] = "";
-				(*doc)["mqtt_password_set"] = (strlen(current_config->mqtt_password) > 0);
-
 				// Home Assistant REST API (token not returned)
 				(*doc)["ha_url"] = current_config->ha_url;
 				(*doc)["ha_token"] = "";
@@ -315,7 +308,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				// Power settings
 				(*doc)["operating_mode"] = current_config->operating_mode;
 				(*doc)["duty_cycle_wake_seconds"] = current_config->duty_cycle_wake_seconds;
-				(*doc)["mqtt_publish_interval_seconds"] = current_config->mqtt_publish_interval_seconds;
 				(*doc)["portal_idle_timeout_seconds"] = current_config->portal_idle_timeout_seconds;
 #if HAS_AUTO_SHUTDOWN
 				(*doc)["auto_shutdown_timeout_seconds"] = current_config->auto_shutdown_timeout_seconds;
@@ -339,7 +331,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				// features that are not compiled into this firmware.
 				JsonObject caps = (*doc).createNestedObject("caps");
 				caps["ble"] = (bool)HAS_BLE;
-				caps["mqtt"] = (bool)HAS_MQTT;
 				caps["display"] = (bool)HAS_DISPLAY;
 				caps["ble_hid"] = (bool)HAS_BLE_HID;
 				caps["bthome_events"] = (bool)(HAS_BLE || HAS_BLE_HID);
@@ -359,9 +350,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 #else
 				caps["ttf_fonts"] = false;
 #endif
-
-				// MQTT scope
-				(*doc)["mqtt_publish_scope"] = current_config->mqtt_publish_scope;
 
 				// Web portal Basic Auth (password not returned)
 				(*doc)["basic_auth_enabled"] = current_config->basic_auth_enabled;
@@ -437,7 +425,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["screen_saver_fade_out_ms"] = current_config->screen_saver_fade_out_ms;
 				(*doc)["screen_saver_fade_in_ms"] = current_config->screen_saver_fade_in_ms;
 				(*doc)["screen_saver_wake_on_touch"] = current_config->screen_saver_wake_on_touch;
-				(*doc)["screen_saver_wake_binding"] = current_config->screen_saver_wake_binding;
 				(*doc)["idle_screen_enabled"] = current_config->idle_screen_enabled;
 				(*doc)["idle_screen_timeout_seconds"] = current_config->idle_screen_timeout_seconds;
 				(*doc)["idle_screen_pad"] = current_config->idle_screen_pad;
@@ -910,34 +897,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				strlcpy(current_config->dns2, doc["dns2"] | "", CONFIG_IP_STR_MAX_LEN);
 		}
 
-		// MQTT host
-		if (doc.containsKey("mqtt_host")) {
-				strlcpy(current_config->mqtt_host, doc["mqtt_host"] | "", CONFIG_MQTT_HOST_MAX_LEN);
-		}
-
-		// MQTT port (optional; 0 means default 1883)
-		if (doc.containsKey("mqtt_port")) {
-				if (doc["mqtt_port"].is<const char*>()) {
-						const char* port_str = doc["mqtt_port"];
-						current_config->mqtt_port = (uint16_t)atoi(port_str ? port_str : "0");
-				} else {
-						current_config->mqtt_port = (uint16_t)(doc["mqtt_port"] | 0);
-				}
-		}
-
-		// MQTT username
-		if (doc.containsKey("mqtt_username")) {
-				strlcpy(current_config->mqtt_username, doc["mqtt_username"] | "", CONFIG_MQTT_USERNAME_MAX_LEN);
-		}
-
-		// MQTT password (only update if provided and not empty)
-		if (doc.containsKey("mqtt_password")) {
-				const char* mqtt_pass = doc["mqtt_password"];
-				if (mqtt_pass && strlen(mqtt_pass) > 0) {
-						strlcpy(current_config->mqtt_password, mqtt_pass, CONFIG_MQTT_PASSWORD_MAX_LEN);
-				}
-		}
-
 		// Home Assistant REST API URL
 		if (doc.containsKey("ha_url")) {
 				strlcpy(current_config->ha_url, doc["ha_url"] | "", CONFIG_HA_URL_MAX_LEN);
@@ -967,16 +926,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				}
 		}
 
-		// MQTT publish interval (Always-On periodic publish; 0 = disabled)
-		if (doc.containsKey("mqtt_publish_interval_seconds")) {
-				if (doc["mqtt_publish_interval_seconds"].is<const char*>()) {
-						const char* v = doc["mqtt_publish_interval_seconds"];
-						current_config->mqtt_publish_interval_seconds = (uint16_t)atoi(v ? v : "0");
-				} else {
-						current_config->mqtt_publish_interval_seconds = (uint16_t)(doc["mqtt_publish_interval_seconds"] | 0);
-				}
-		}
-
 		// Portal idle timeout
 		if (doc.containsKey("portal_idle_timeout_seconds")) {
 				if (doc["portal_idle_timeout_seconds"].is<const char*>()) {
@@ -995,11 +944,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				} else {
 						current_config->wifi_backoff_max_seconds = (uint16_t)(doc["wifi_backoff_max_seconds"] | 0);
 				}
-		}
-
-		// MQTT publish scope
-		if (doc.containsKey("mqtt_publish_scope")) {
-				strlcpy(current_config->mqtt_publish_scope, doc["mqtt_publish_scope"] | "sensors_only", CONFIG_MQTT_SCOPE_MAX_LEN);
 		}
 
 		#if HAS_BLE
@@ -1235,10 +1179,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 
 		if (doc.containsKey("screen_saver_wake_on_touch")) {
 				current_config->screen_saver_wake_on_touch = parseBoolField(doc, "screen_saver_wake_on_touch");
-		}
-
-		if (doc.containsKey("screen_saver_wake_binding")) {
-				strlcpy(current_config->screen_saver_wake_binding, doc["screen_saver_wake_binding"] | "", CONFIG_SS_WAKE_BINDING_MAX_LEN);
 		}
 
 		if (doc.containsKey("idle_screen_enabled")) {

@@ -273,17 +273,4 @@ bool camera_motion_actions_save_raw(const uint8_t* json, size_t len) {
     return result == LOOP_BRIDGE_OK && saved;
 }
 
-#if HAS_MQTT
-void camera_motion_actions_collect_binding_topics(void* user_data) {
-    if (!s_config || !s_lock) return;
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    const uint8_t count = s_config->action_count > MAX_BUTTON_ACTIONS
-        ? MAX_BUTTON_ACTIONS : s_config->action_count;
-    for (uint8_t index = 0; index < count; ++index) {
-        action_collect_binding_topics(s_config->actions[index], user_data);
-    }
-    xSemaphoreGive(s_lock);
-}
-#endif
-
 #endif // CAMERA_MOTION_ACTIONS_ENABLED

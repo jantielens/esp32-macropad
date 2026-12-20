@@ -28,8 +28,6 @@ const char* wake_result_name(EpaperWakeResult result) {
 			case EpaperWakeResult::FailedFetch: return "fetch_failed";
 			case EpaperWakeResult::FailedDraw: return "draw_failed";
 			case EpaperWakeResult::WifiFailed: return "wifi_failed";
-			case EpaperWakeResult::MqttConnectFailed: return "mqtt_connect_failed";
-			case EpaperWakeResult::MqttPublishUnconfirmed: return "mqtt_publish_unconfirmed";
 			case EpaperWakeResult::LowBattery: return "low_battery";
 			case EpaperWakeResult::ScheduleSuppressed: return "schedule_suppressed";
 			case EpaperWakeResult::SourceUnconfigured: return "source_unconfigured";
@@ -82,7 +80,7 @@ void epaper_frame_wake_log_append(const EpaperWakeRecord& record) {
 			return;
 		}
 		if (file.size() == 0) {
-						file.println("session_id,wake_id,recorded_at_unix,wake_reason,result,battery_mv,sidecar_http_status,pre_delivery_ms,boot_to_wifi_ms,resolve_ms,selected_image_fetch_ms,draw_ms,ntp_sync_ms,batch_manifest_result,batch_manifest_count,batch_cache_hits,batch_cache_misses,batch_download_failures,batch_download_bytes,batch_http_ms,batch_slowest_request_ms,batch_manifest_http_ms,batch_manifest_http_code,fallback_used,fallback_elapsed_ms,fallback_http_code,previous_sleep_requested,previous_requested_sleep_s");
+						file.println("session_id,wake_id,recorded_at_unix,wake_reason,result,battery_mv,sidecar_http_status,total_active_ms,boot_to_wifi_ms,resolve_ms,selected_image_fetch_ms,draw_ms,ntp_sync_ms,batch_manifest_result,batch_manifest_count,batch_cache_hits,batch_cache_misses,batch_download_failures,batch_download_bytes,batch_http_ms,batch_slowest_request_ms,batch_manifest_http_ms,batch_manifest_http_code,fallback_used,fallback_elapsed_ms,fallback_http_code,previous_sleep_requested,previous_requested_sleep_s");
 		}
 		const EpaperTimingBudget& timing = record.timing;
 		const size_t written = file.printf(

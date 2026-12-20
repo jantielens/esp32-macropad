@@ -1,17 +1,32 @@
 <div class="section-header">
-  <h2>🏠 HA Discovery</h2>
-  <p>Home Assistant MQTT auto-discovery configuration.</p>
+  <h2>🏠 Home Assistant</h2>
+  <p>Pair with ESPHome or configure optional direct access.</p>
 </div>
-    <div class="form-check form-switch mb-3">
-      <input class="form-check-input" type="checkbox" id="ha-enable" checked>
-      <label class="form-check-label" for="ha-enable">Enable HA Discovery</label>
-      <div class="form-text">Automatically registers device entities in Home Assistant via MQTT discovery.</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">ESPHome Connection</h5></div>
+  <div class="card-body">
+    <p class="form-text">Generate or enter an encryption key, save, and restart. Add the discovered device through Home Assistant's built-in ESPHome integration and enter the same key. The URL and token below are not needed for pairing.</p>
+    <label class="form-label" for="ha-api-key">Encryption key</label>
+    <div class="input-group">
+      <input type="password" class="form-control" id="ha-api-key" autocomplete="off">
+      <button type="button" class="btn btn-outline-secondary">Generate</button>
     </div>
-    <div class="mb-3">
-      <label class="form-label" for="ha-prefix">Discovery Prefix</label>
-      <input type="text" class="form-control" id="ha-prefix" value="homeassistant">
-      <div class="form-text">Default: <code>homeassistant</code>. Change only if your HA uses a custom prefix.</div>
-    </div>
+    <div class="form-text">Copy a generated key before saving. Keep it private.</div>
     <div class="save-bar">
-      <button class="btn btn-primary btn-sm">Save &amp; Reboot</button>
+      <button class="btn btn-primary btn-sm">Save</button>
     </div>
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Home Assistant Access</h5></div>
+  <div class="card-body">
+    <p class="form-text">Optional URL and token for entity lookup, history, and supported direct voice-assistant features.</p>
+    <label class="form-label" for="ha-url">Home Assistant URL</label>
+    <input type="text" class="form-control mb-3" id="ha-url" placeholder="http://192.168.1.50:8123">
+    <label class="form-label" for="ha-token">Long-Lived Access Token</label>
+    <input type="password" class="form-control" id="ha-token" placeholder="Leave empty to keep current">
+    <div class="save-bar">
+      <button class="btn btn-primary btn-sm">Save</button>
+    </div>
+  </div>
+</div>

@@ -1,16 +1,15 @@
 ---
 title: Choose live data sources
-description: Read MQTT fields, local sensors, battery information, health, time, and network activity.
+description: Read Home Assistant state, local sensors, battery information, health, time, and network activity.
 ---
 
-Live data can come from MQTT messages, local sensors, device health, the clock,
-or other supported features. Each source has its own binding scheme, so choose
-the source that represents the value you need rather than assuming every
-reading comes from MQTT.
+Live data can come from Home Assistant, local sensors, device health, the
+clock, or other supported features. Each source has its own binding scheme, so
+choose the source that represents the value you need.
 
 Use **fx > Binding reference** for the exact schemes and keys available on the
 running device. It includes descriptions, parameters, and examples.
-Local bindings do not require MQTT.
+Local bindings do not require a network integration.
 
 ## Read external JSON
 
@@ -151,22 +150,22 @@ reading. Variables need no network integration, survive pad changes and
 configuration reloads, and clear on reboot. See [runtime variables](bindings.md#read-a-runtime-variable)
 and [Set variable](actions.md#set-a-runtime-variable).
 
-## Read MQTT payloads
+## Read Home Assistant state
 
-Use `[mqtt:topic;path;format]`. Only topic is required.
-Empty path or `.` selects the raw payload; a dot-separated object path selects
-JSON data. For `{"room":{"temp":22.5}}` on `house/status`:
+On firmware paired through the ESPHome Native API, use
+`[ha:entity_id;path;format]` to read a Home Assistant entity. For example:
 
 ```text
-[mqtt:house/status;room.temp;%.1f]
+[ha:sensor.living_room_temperature;;%.1f C|No data]
+[ha:light.desk;state|Unavailable]
 ```
 
-JSONPath `$` prefixes and array indexing are not supported.
-Keep payloads small and select a field instead of displaying whole JSON.
-The device collects subscriptions from configured pad bindings, including
-nested expressions. Multiple consumers can share a topic.
-Check publishers and retained state through [MQTT setup](../integrations/mqtt.md);
-syntax validation does not test delivery.
+An empty path, `.`, or `state` reads the entity state. The only supported
+attribute path is `attributes.<name>` for one top-level attribute. Values arrive
+as text; unavailable or removed entities use the fallback. The device requests
+each referenced entity from Home Assistant over the paired ESPHome connection.
+See [Home Assistant setup](../integrations/home-assistant.md#pair-through-esphome)
+for pairing and connection limits.
 
 ## Read local sensors and health
 
@@ -257,8 +256,8 @@ Wall-clock values can show `--:--` before synchronization.
 
 Use `[net:channel]` for brief 1/0 activity, or `[net:channel;age]` for
 milliseconds since activity. Age caps at 999999, also meaning never.
-Available channels include portal, mcp, mqtt_rx, mqtt_tx, mqtt, http, ble, ota,
-and any where supported. This is activity, not connection readiness.
+Available channels include portal, mcp, http, ble, ota, and any where
+supported. This is activity, not connection readiness.
 
 ```text
 [expr:[net:any]?"#22c55e":"#334155"]

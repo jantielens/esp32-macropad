@@ -62,14 +62,15 @@ Delete all sessions is irreversible; keep external exports first.
 ## Configure save lifecycle feedback
 
 Session Save Actions can hold up to three actions at save start and completion.
-Use simple feedback such as Notify, a screen change, or an MQTT status message.
+Use simple feedback such as Notify, a screen change, or a Home Assistant
+service action.
 These hooks dispatch their entries individually, not as a general pausable
 confirmation/delay workflow.
 The completion hook means persistence processing returned, not proof every
 write succeeded. Inspect Sessions/logs for the result.
 
 Direct session start/stop/toggle actions are guarded against self-triggering;
-avoid indirect loops through MQTT or other automation as well.
+avoid indirect loops through Home Assistant or other automation as well.
 
 If saved hooks are incompatible or contain unsupported actions, the portal
 shows a warning and loads empty action lists. Configure new hooks and select

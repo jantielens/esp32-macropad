@@ -15,7 +15,7 @@
 // Bar Chart Widget
 // ============================================================================
 // Renders a vertical bar inside the button tile. The bar height and color
-// are driven by an MQTT value (via the existing label binding system).
+// are driven by a binding value (via the existing label binding system).
 //
 // Layout within the tile:
 //   ┌─────────────────────┐

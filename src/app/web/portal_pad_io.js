@@ -461,7 +461,7 @@ async function padImportPad(evt) {
 
 function devicePortableSettings(config) {
     const omitted = new Set(['device_name', 'device_name_sanitized', 'wifi_ssid', 'fixed_ip',
-        'subnet_mask', 'gateway', 'dns1', 'dns2', 'basic_auth_username', 'basic_auth_enabled', 'mqtt_username',
+        'subnet_mask', 'gateway', 'dns1', 'dns2', 'basic_auth_username', 'basic_auth_enabled',
         'save_current_brightness', 'save_current_volume']);
     return Object.fromEntries(Object.entries(config).filter(([key]) =>
         !omitted.has(key) && !/password|token|api_key/.test(key)));

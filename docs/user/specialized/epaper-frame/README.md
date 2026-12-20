@@ -42,7 +42,7 @@ temporary illumination.
 
 ## Protect the configuration
 
-Image-service tokens are separate from portal/MQTT credentials.
+Image-service tokens are separate from portal credentials.
 Blank token input preserves the saved value.
 Record the Frame settings and keep image-source originals and credentials
 outside the device. Frame firmware has no Pad Editor device-config export;

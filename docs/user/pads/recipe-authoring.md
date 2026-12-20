@@ -181,7 +181,7 @@ their destination references; `target_pad` has no value in full recipes.
 
 ## Declare prerequisites and fonts
 
-Optional requires entries are `display`, `mqtt`, `audio`, `alarm`,
+Optional requires entries are `display`, `audio`, `alarm`,
 `sound_player`, and `ttf_fonts`. Unsupported recipes cannot install.
 Optional `device_classes` is a nonempty array of allowed device-class slugs,
 such as `["SCALE"]`. It matches the running device's `device_class_slug`

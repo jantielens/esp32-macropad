@@ -9,7 +9,7 @@
  * 2. Internal SRAM (via calloc) if PSRAM unavailable or allocation failed
  *
  * @param bytes Size to allocate
- * @param tag   Short identifier for logging (e.g., "mqtt_triggers", "hw_buttons")
+ * @param tag   Short identifier for logging (e.g., "sensor_cache", "hw_buttons")
  * @return Pointer to zero-initialized memory, or nullptr if both attempts fail
  *
  * Logs placement (PSRAM/SRAM) at INFO level, allocation failure at ERROR level.

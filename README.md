@@ -42,12 +42,12 @@ See [keyboard macros](docs/user/integrations/keyboard-mouse-gamepad.md),
 ### A Smart Home Panel: Controls That Fit Your Routine
 
 Lights, blinds, music, and a good-night scene belong together when you use them
-together. Build a bedside remote that calls **Home Assistant services** or
-publishes MQTT commands.
+together. Build a bedside remote that calls **Home Assistant services** over
+the ESPHome Native API.
 
-Auto-discovery exposes available sensors and controls without discovery YAML.
-Your automations can switch screens, wake the display, and send sounds or
-notifications back. MQTT works with other systems too; Home Assistant is optional.
+Pair through Home Assistant's ESPHome integration. Supported device entities
+and controls appear there without custom discovery YAML. Automations can switch
+screens, wake the display, and send sounds or notifications back.
 
 [Connect to Home Assistant](docs/user/integrations/home-assistant.md).
 
@@ -63,8 +63,8 @@ from Home Assistant after reboot.
 For a playful alternative to readings, a [Face widget](docs/user/widgets/README.md#face)
 can blink, look around, and react to your data through emotion bindings.
 
-For a sensor publishing watts to `home/solar/power`, the label
-`Solar: [mqtt:home/solar/power;;%.0f W]` shows the live reading with its unit.
+For a Home Assistant sensor reporting watts, the label
+`Solar: [ha:sensor.solar_power;;%.0f W]` shows the live reading with its unit.
 
 Arrange up to **16 pads** with flexible grids (up to 8x8, board-dependent) and
 buttons spanning multiple positions. Style them with icons, images, colors,
@@ -81,11 +81,11 @@ isn't available. **Bindings** connect data to labels, colors, widgets, button
 states, and action values. Add `[health:cpu]%` for device load, or
 `[time:%H:%M;Europe/Amsterdam]` for a local clock.
 
-Combine MQTT values and JSON fields with clocks, timers, health, and data from
+Combine Home Assistant entity values and JSON fields with clocks, timers, health, and data from
 enabled media or camera features. Expressions, formatting, fallbacks, and named
 bindings keep it reusable. The editor checks syntax and previews live values.
 
-Read enabled local sensors without MQTT using
+Read enabled local sensors using
 `[sensor:temperature;%.1f|N/A]` or a key listed for your board. See
 [local sensor bindings](docs/user/pads/data-sources.md#read-local-sensors-and-health).
 Use `[battery:percentage;%.0f|N/A]` for
@@ -114,8 +114,9 @@ support countdowns, stopwatches, and expiry actions.
 
 Chain up to three actions per tap or long-press, including delays and pausable
 confirmation actions. Notifications and confirmations share two device-wide
-appearance templates, edited under **Pads → Dialog appearance**. Swipes, full-screen taps, physical buttons, boot, MQTT messages,
-and camera motion can trigger actions where supported. Notifications, pulsing
+appearance templates, edited under **Pads → Dialog appearance**. Swipes,
+full-screen taps, physical buttons, boot, and camera motion can trigger actions
+where supported. Notifications, pulsing
 alerts, beep patterns, and MP3 sounds provide the feedback.
 
 [Configure actions](docs/user/pads/actions.md) and
@@ -221,8 +222,8 @@ wiring, and control assignments.
 ### A Sensor Node Without a Screen
 
 Report temperature, humidity, pressure, battery level, or presence with the
-appropriate sensors and board. Run continuously or wake periodically to publish
-over MQTT and go back to sleep. BLE telemetry builds can send **BTHome** sensor
+appropriate sensors and board. Run continuously or wake periodically to send
+supported state through the ESPHome Native API, then sleep. BLE telemetry builds can send **BTHome** sensor
 advertisements without starting Wi-Fi on normal wakes. The browser portal still
 handles configuration, even when there is no display.
 
@@ -247,7 +248,8 @@ Explore the [Darkroom Timer](docs/user/specialized/darkroom-timer/README.md) and
 ### 🎙️ Voice as Another Input and Output
 
 The **Voice Assistant** variant records speech, transcribes it through Azure,
-and can publish the result over MQTT. Speak binding-driven text using cloud
+and can send the result to a Home Assistant service over the ESPHome Native API.
+Speak binding-driven text using cloud
 text-to-speech for audible replies. It provides the voice pieces for your own
 automation, not a standalone conversational assistant; cloud credentials and an
 external reply workflow are required for that experience.
@@ -379,7 +381,7 @@ For portable settings and pad backups, see
 | [Home Assistant Integration](docs/user/integrations/home-assistant.md) | Live entity bindings, discovery, service access, and controls |
 | [Specialized Workflows](docs/user/specialized/README.md) | Instruments, sensor nodes, voice, and e-paper experiences |
 | [Hardware Reference](docs/user/hardware.md) | Exact targets, connections, power warnings, and recovery |
-| [Home Assistant + MQTT (dev)](docs/dev/home-assistant-mqtt.md) | MQTT topic structure and HA auto-discovery internals |
+| [Home Assistant ESPHome Native API (dev)](docs/dev/home-assistant-esphome.md) | ESPHome pairing, native entities, state bindings, and service calls |
 | [Extension Developer Guide](docs/dev/extensions.md) | Build, install, and author trusted native ESP32-P4, ESP32-S3, and classic ESP32 Extensions |
 
 ### Developer Documentation
@@ -419,7 +421,7 @@ The [device power API](docs/dev/web-portal.md#device-power-control) includes:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api/reboot/ota` | One-shot reboot with Bluetooth and MQTT disabled for firmware upload. |
+| `POST` | `/api/reboot/ota` | One-shot reboot with Bluetooth disabled for firmware upload. |
 | `POST` | `/api/sleep?seconds=N` | One-shot deep sleep for 1 to 65535 seconds, using portal authentication; does not save or change operating mode. |
 | `POST` | `/api/component/power-savings/activity` | Authenticated user-activity notification on firmware with battery inactivity shutdown. |
 | `GET`, `PUT` | `/api/component/microphone/...` | Test microphone levels, optionally hear input, and adjust input settings without saving; see the [microphone API](docs/dev/web-portal.md#microphone-api). |

@@ -201,4 +201,4 @@ with tempfile.TemporaryDirectory() as directory:
                         "-I" + str(libraries), "-I" + str(root / "src/app"),
                         str(test_source), "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
-print("PASS: display performance API fields, diagnostic gates, and MQTT exclusion")
+print("PASS: display performance API fields and diagnostic gates")

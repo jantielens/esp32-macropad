@@ -114,7 +114,7 @@ Score [camera:score]/[camera:score_threshold]
 Compare scores with thresholds rather than raising sensitivity blindly.
 Global-change rejection helps identify broad illumination changes; sample age
 helps detect stalled analysis. The Binding reference provides the other motion
-keys. MQTT publishes presence when that integration is configured.
+keys.
 
 Camera images and recordings can contain private information. Keep access on
 a trusted network and include saved captures in your separate backup/privacy

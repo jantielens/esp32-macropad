@@ -34,13 +34,13 @@ int main() {
         .storage_used_bytes = 56,
         .storage_total_bytes = 78,
     };
-    JsonDocument mqtt_doc;
-    device_telemetry_append_fs_health(mqtt_doc, sdmmc);
-    assert_string(mqtt_doc, "fs_backend", "sdmmc");
-    assert(mqtt_doc["fs_mounted"] == true);
-    assert(mqtt_doc["fs_used_bytes"] == 56);
-    assert(mqtt_doc["fs_total_bytes"] == 78);
-    assert_string(mqtt_doc, "fs_card_type", "sdhc");
+    JsonDocument document;
+    device_telemetry_append_fs_health(document, sdmmc);
+    assert_string(document, "fs_backend", "sdmmc");
+    assert(document["fs_mounted"] == true);
+    assert(document["fs_used_bytes"] == 56);
+    assert(document["fs_total_bytes"] == 78);
+    assert_string(document, "fs_card_type", "sdhc");
 
     FSHealthStats sd_spi = sdmmc;
     sd_spi.backend = FS_BACKEND_SD_SPI;

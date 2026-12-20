@@ -118,7 +118,7 @@ device to Wi-Fi-off operation. Duplicate requests are harmless; conflicting
 requests, OTA, or configuration writes can reject a command without changing
 the active transport.
 
-Connect acknowledges a request, not association or HA/MQTT readiness. It does
+Connect acknowledges a request, not association or Home Assistant readiness. It does
 not pause the rest of an action list until connected. Like at boot, the device
 looks for the strongest access point matching the saved network name.
 On devices with coprocessor-managed Wi-Fi, the radio scans and selects an

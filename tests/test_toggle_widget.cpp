@@ -245,7 +245,7 @@ TEST_F(ToggleWidget, BureauExpressionReportsConfirmRequestedCategoryAndRejectInv
         if (!thermostat_value) return BINDING_RESOLVER_UNAVAILABLE;
         snprintf(out, size, "%s", thermostat_value);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true}));
     expr_binding_init();
     create("[expr:[ha:climate.bureau_boven_thermostaat;attributes.temperature]>20?\"on\":\"off\"]");
     thermostat_value = "10";

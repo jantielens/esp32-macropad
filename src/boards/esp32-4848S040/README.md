@@ -9,7 +9,7 @@ The board has 16 MB flash and 8 MB PSRAM.
 
 ## Firmware and USB
 
-Wi-Fi/MQTT, MCP, remote images, and native Extensions are enabled.
+Wi-Fi, MCP, remote images, and native Extensions are enabled.
 USB and BLE keyboard output are not enabled in this target. The presence of
 USB-capable silicon does not imply a USB HID port in the firmware.
 Audio is not enabled.

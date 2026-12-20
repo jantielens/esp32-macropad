@@ -34,8 +34,7 @@ class PortalDevServerTest(unittest.TestCase):
         cls.server.logs_started = PORTAL.time.monotonic()
         cls.server.mock_config = {
             **PORTAL.SCREENSAVER_DEFAULTS,
-            "caps": {"ble": True, "ble_hid": True, "usb_hid": True, "mqtt": True},
-            "mqtt_host": "broker.example.test",
+            "caps": {"ble": True, "ble_hid": True, "usb_hid": True, "ha_live": True},
             "ha_url": "http://ha.example.test", "ha_token_set": True,
             "backlight_brightness": 80, "current_backlight_brightness": 80,
             "audio_volume": 70, "current_audio_volume": 70, "keyboard_transport": "none",
@@ -793,25 +792,20 @@ class PortalDevServerTest(unittest.TestCase):
             self.assertEqual("function showBindingHelp(" in other_bundle, display)
             self.assertNotIn("function haBindingBuilderHTML(", other_bundle)
             self.assertEqual("function bindingSourcePickerHTML(" in other_bundle, display)
-            self.assertEqual("const mqttBindingProvider =" in other_bundle, display)
+            self.assertNotIn("const mqttBindingProvider =", other_bundle)
             other_styles = self.request("/portal-all.css", profile=profile, raw=True)[1]
             self.assertEqual(".binding-docs-overlay" in other_styles, display)
             self.assertEqual(".binding-builder-step" in other_styles, display)
             self.assertEqual(".pad-button-builder-entry" in other_styles, display)
             self.assertEqual("const catalogButtonBuilderProvider =" in other_bundle, display)
-            self.assertEqual("const mqttButtonBuilderProvider =" in other_bundle, display)
+            self.assertNotIn("const mqttButtonBuilderProvider =", other_bundle)
             for suffix in ("", "?docs=1"):
                 other_schema = self.request("/api/bindings" + suffix, profile=profile)[1]
                 self.assertNotIn("ha", {scheme["name"] for scheme in other_schema["schemes"]})
         status, schema = self.request("/api/bindings")
         self.assertEqual(status, 200)
         self.assertIn("ha", {scheme["name"] for scheme in schema["schemes"]})
-        self.assertIn("mqtt", {scheme["name"] for scheme in schema["schemes"]})
-        docs = self.request("/api/bindings?docs=1")[1]
-        mqtt_docs = next(scheme for scheme in docs["schemes"] if scheme["name"] == "mqtt")
-        self.assertNotIn("status", mqtt_docs)
-        headless_docs = self.request("/api/bindings?docs=1", profile="reterminal-e1003-frame")[1]
-        self.assertNotIn("status", next(scheme for scheme in headless_docs["schemes"] if scheme["name"] == "mqtt"))
+        self.assertNotIn("mqtt", {scheme["name"] for scheme in schema["schemes"]})
         status, styles = self.request("/portal-all.css", raw=True)
         self.assertEqual(status, 200)
         headless_styles = self.request("/portal-all.css", profile="reterminal-e1003-frame", raw=True)[1]
@@ -1535,87 +1529,17 @@ class PortalDevServerTest(unittest.TestCase):
 
     def test_binding_preview_shapes(self):
         _, result = self.request("/api/pad/resolve", "POST", {
-            "screen": "pad_0", "bindings": ["[pad:temperature]", "[mqtt:unknown]", "literal"],
+            "screen": "pad_0", "bindings": ["[pad:temperature]", "[ha:sensor.unknown]", "literal"],
             "button": {"label_center": "[pad:temperature]"},
         })
-        self.assertEqual([value["value"] for value in result["resolved"]], ["21.5 C", "---", "literal"])
-        self.assertEqual(result["button"]["label_center"], "21.5 C")
+        self.assertEqual([value["value"] for value in result["resolved"]], ["21.37", "---", "literal"])
+        self.assertEqual(result["button"]["label_center"], "21.37")
         self.assertEqual(self.request("/api/pad/resolve", "POST", {"button": {"label_center": 5}})[0], 400)
         _, local = self.request("/api/pad/resolve", "POST", {
             "bindings": ["[health:cpu]", "[health:wifi_rssi]", "[health:wifi_ssid]", "[health:wifi_state]"],
         }, profile="jc3248w535")
         self.assertEqual([value["value"] for value in local["resolved"]],
                          ["23", "-55", "Portal dev Wi-Fi", "CONNECTED"])
-
-    def test_mqtt_inspection_fixtures_and_limits(self):
-        status, waiting = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/waiting"})
-        self.assertEqual(status, 202)
-        self.assertEqual(waiting["status"], "queued")
-        status, result = self.request("/api/mqtt/inspect?handle=" + str(waiting["handle"]))
-        self.assertEqual(status, 200)
-        self.assertEqual(result["status"], "waiting")
-        self.assertFalse(result["received"])
-
-        for name, sample in (("empty", ""), ("zero", "0"), ("placeholder", "---"), ("error", "ERR:mock")):
-            status, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/" + name})
-            self.assertEqual(status, 202)
-            status, result = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))
-            self.assertEqual(status, 200)
-            self.assertTrue(result["received"])
-            self.assertEqual(result["sample"], sample)
-
-        _, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/received"})
-        received = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))[1]
-        self.assertEqual(received["status"], "received")
-        self.assertIn('"temperature":21.37', received["sample"])
-
-        _, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/malformed"})
-        malformed = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))[1]
-        self.assertEqual(malformed["sample"], '{"temperature":')
-
-        _, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/truncated"})
-        truncated = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))[1]
-        self.assertTrue(truncated["truncated"])
-        self.assertEqual(len(truncated["sample"]), 2047)
-
-        _, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/failed"})
-        failed = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))[1]
-        self.assertEqual((failed["status"], failed["error"]), ("failed", "subscribe_failed"))
-        _, queued = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/timeout"})
-        timeout = self.request("/api/mqtt/inspect?handle=" + str(queued["handle"]))[1]
-        self.assertEqual((timeout["status"], timeout["error"]), ("failed", "timeout"))
-
-        _, expired = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/expired"})
-        self.assertEqual(self.request("/api/mqtt/inspect?handle=" + str(expired["handle"]))[0], 410)
-        self.assertEqual(self.request("/api/mqtt/inspect?handle=987654")[0], 404)
-        _, releasable = self.request("/api/mqtt/inspect", "POST", {"topic": "mock/received"})
-        release_path = "/api/mqtt/inspect?handle=" + str(releasable["handle"])
-        self.assertEqual(self.request(release_path, "DELETE")[0], 202)
-        released = self.request(release_path)[1]
-        self.assertEqual(released["status"], "released")
-        self.assertFalse(released["received"])
-        self.assertEqual(self.request(release_path, "DELETE")[0], 202)
-        self.assertEqual(self.request("/api/mqtt/inspect?handle=987654", "DELETE")[0], 404)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "mock/disconnected"})[0], 503)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "mock/capacity"})[0], 429)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "sensor/#"})[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "bad\ud800"})[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "x" * 128})[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", {"topic": "x" * 800})[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST", b"{")[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST",
-                                      b'{"topic":"' + b"x" * 820 + b'"}')[0], 400)
-        self.assertEqual(self.request("/api/mqtt/inspect", "POST",
-                                      {"topic": "mock/received"},
-                                      profile="reterminal-e1003-frame")[0], 202)
-
-        previous = self.server.mock_config["mqtt_host"]
-        try:
-            self.server.mock_config["mqtt_host"] = ""
-            self.assertEqual(self.request("/api/mqtt/inspect", "POST",
-                                          {"topic": "mock/received"})[0], 503)
-        finally:
-            self.server.mock_config["mqtt_host"] = previous
 
     def test_live_levels_save_independently_and_reboot(self):
         original = dict(self.server.mock_config)

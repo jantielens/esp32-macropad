@@ -70,11 +70,6 @@ static BindingResolverStatus mock_nested_fail(const char*, char* out, size_t out
     return binding_template_resolve_status("[fail:any]", out, out_len);
 }
 
-static void mock_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
-
 static uint8_t mock_key_count() { return 1; }
 static const char* mock_key_at(uint8_t index) { return index == 0 ? "any" : nullptr; }
 
@@ -155,12 +150,12 @@ static void test_scheme_registry_capacity() {
     for (uint8_t index = 0; index < remaining; ++index) {
         char scheme_name[16] = {};
         std::snprintf(scheme_name, sizeof(scheme_name), "s%u", (unsigned)index + 1);
-        check_true(binding_template_register(scheme_name, mock_big_resolve, mock_collect, kMockFiniteSpec),
+        check_true(binding_template_register(scheme_name, mock_big_resolve, kMockFiniteSpec),
                    "scheme accepted within registry capacity");
     }
     check_true(binding_template_scheme_count() == BINDING_MAX_SCHEMES,
                "registry includes all accepted schemes");
-    check_true(!binding_template_register("overflow", mock_big_resolve, mock_collect, kMockFiniteSpec),
+    check_true(!binding_template_register("overflow", mock_big_resolve, kMockFiniteSpec),
                "overflow scheme is rejected");
 }
 
@@ -170,7 +165,7 @@ static void test_metadata_parameter_validation() {
     const BindingSchemeSpec expression_spec = {
         1, 2, 1, 1, BINDING_VALIDATION_EXPRESSION, true, nullptr, nullptr, nullptr
     };
-    check_true(binding_template_register("expr", mock_big_resolve, mock_collect, expression_spec),
+    check_true(binding_template_register("expr", mock_big_resolve, expression_spec),
                "expression scheme registered");
     check_true(binding_template_validate_params("expr", 4, "[big:any;fmt]+1;%.1f") == nullptr,
                "nested parameters do not inflate expression count");
@@ -221,12 +216,12 @@ static void test_stack_headroom_guard() {
 int main() {
     std::printf("=== binding_template resolver tests ===\n\n");
 
-    binding_template_register("big", mock_big_resolve, mock_collect, kMockFiniteSpec);
-    binding_template_register("fail", mock_fail_resolve, mock_collect, kMockFiniteSpec);
-    binding_template_register("nested", mock_nested_resolve, mock_collect, kMockFiniteSpec);
-    binding_template_register("utf8", mock_utf8_resolve, mock_collect, kMockFiniteSpec);
-    binding_template_register("nestedfail", mock_nested_fail, mock_collect, kMockFiniteSpec);
-    binding_template_register("walk", mock_walk, nullptr,
+    binding_template_register("big", mock_big_resolve, kMockFiniteSpec);
+    binding_template_register("fail", mock_fail_resolve, kMockFiniteSpec);
+    binding_template_register("nested", mock_nested_resolve, kMockFiniteSpec);
+    binding_template_register("utf8", mock_utf8_resolve, kMockFiniteSpec);
+    binding_template_register("nestedfail", mock_nested_fail, kMockFiniteSpec);
+    binding_template_register("walk", mock_walk,
                               {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true});
 
     char bounded[64];
@@ -261,7 +256,7 @@ int main() {
     check_true(binding_template_resolve_checked("[nestedfail:any|safe]", checked, sizeof(checked)) &&
                    std::strcmp(checked, "safe") == 0,
                "outer fallback satisfies a failed nested checked resolution");
-    check_true(binding_template_register("over", mock_overflow_resolve, nullptr, kMockFiniteSpec),
+    check_true(binding_template_register("over", mock_overflow_resolve, kMockFiniteSpec),
                "overflow resolver registered");
     check_true(binding_template_resolve_display("State: [fail:any]", checked, sizeof(checked)) &&
                    std::strcmp(checked, "State: ---") == 0,

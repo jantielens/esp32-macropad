@@ -105,13 +105,13 @@ void sensor_binding_init() {
     s_sensor_authoring = {s_sensor_authoring_keys, s_sensor_key_count};
     snprintf(s_sensor_example, sizeof(s_sensor_example), "[sensor:%s;%%.1f|N/A]", s_sensor_keys[0].key);
     static const BindingSchemeDoc kSensorDoc = {
-        "Device", "Latest local sensor readings, without an MQTT broker.",
+        "Device", "Latest local sensor readings.",
         BINDING_DOC_LIST(kSensorParams), s_sensor_keys, s_sensor_key_count, BINDING_DOC_LIST(kSensorExamples),
         nullptr, false, BINDING_DOC_NONE,
         "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
         nullptr,
     };
-    if (!binding_template_register("sensor", sensor_binding_resolve, nullptr,
+    if (!binding_template_register("sensor", sensor_binding_resolve,
                                   {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                    sensor_binding_key_count, sensor_binding_key_at, &kSensorDoc,
                                    &s_sensor_authoring})) {

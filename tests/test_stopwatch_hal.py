@@ -32,7 +32,6 @@ PRELUDE = (
 using std::min;
 struct DisplayFrame;
 #define HAS_SENSOR_BATTERY_ADC false
-#define HAS_MQTT false
 #define HAS_BLE false
 #define HAS_ES7210_MIC false
 #define HAS_AUDIO_INPUT false
@@ -1372,7 +1371,6 @@ int main() {
 #include <vector>
 #define HAS_DISPLAY 1
 #define HAS_BUTTON 1
-#define HAS_MQTT 0
 #define LOGE(...) ((void)0)
 #define CONFIG_ACTION_TYPE_MAX_LEN 16
 #define STOPWATCH_CHARGING_MODE 2

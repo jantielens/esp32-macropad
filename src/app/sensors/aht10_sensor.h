@@ -15,10 +15,6 @@ public:
 	void update();
 	void appendJson(JsonObject &doc);
 
-#if HAS_MQTT
-	void publishHaDiscovery(class MqttManager &mqtt);
-#endif
-
 	bool available() const { return _available; }
 	bool hasValidReadings() const { return _has_valid_readings; }
 	float temperatureC() const { return _temperature_c; }

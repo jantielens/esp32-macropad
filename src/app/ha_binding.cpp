@@ -89,7 +89,7 @@ static const BindingParamDoc params[] = {
     {"format", "printf format such as %.1f, %d, or %s; units may be included."},
 };
 static const BindingExampleDoc examples[] = {
-    {"[ha:sensor.solar_power]", "Live entity state without MQTT."},
+    {"[ha:sensor.solar_power]", "Live entity state from Home Assistant."},
     {"[ha:sensor.solar_power;;%.2f kW]", "Format a numeric state."},
     {"[ha:light.kitchen;attributes.brightness;%d]", "Read an entity attribute."},
     {"[ha:sensor.solar_power|Offline]", "Fallback while disconnected or unavailable."},
@@ -103,7 +103,7 @@ static const BindingSchemeDoc kHaDoc = {
 };
 
 void ha_binding_init() {
-    if (!binding_template_register("ha", ha_resolve, nullptr,
+    if (!binding_template_register("ha", ha_resolve,
             {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr, &kHaDoc}))
         LOGE("HABind", "HA scheme registration failed");
 }

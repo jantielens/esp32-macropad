@@ -119,7 +119,7 @@ int main() {
     assert(image_fetch_url_valid("https://images.example/cover.jpg"));
     assert(image_fetch_url_valid("http://[::1]:8080/image"));
     for (const char* url : {"ftp://host/image", "http:///image", "https://u:p@host/image",
-            "https://host/[mqtt:image]", "https://host/ERR:unknown", "https://host/a b",
+            "https://host/[ha:sensor.image]", "https://host/ERR:unknown", "https://host/a b",
             "https://host:0/image", "https://host:65536/image", "http://[]/image"}) {
         assert(!image_fetch_url_valid(url));
     }

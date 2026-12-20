@@ -16,16 +16,6 @@ async function loadVersion() {
         healthConfigureFromDeviceInfo(deviceInfoCache);
         healthConfigureHistoryFromDeviceInfo(deviceInfoCache);
 
-        // @portal-if HAS_MQTT
-        const mqttSection = document.getElementById('mqtt-settings-section');
-        if (mqttSection && version.has_mqtt === false) {
-            mqttSection.style.display = 'none';
-            mqttSection.querySelectorAll('input, select, textarea').forEach(el => {
-                el.disabled = true;
-            });
-        }
-        // @portal-endif
-
         document.getElementById('firmware-version').textContent = `Firmware v${version.version}`;
         const deviceName = version.device_name || version.project_display_name || version.wifi_hostname || 'Device';
         const deviceClass = version.device_class || version.project_display_name || 'Device';
@@ -257,15 +247,6 @@ async function loadConfig() {
         setValueIfExists('dns1', config.dns1);
         setValueIfExists('dns2', config.dns2);
 
-        // @portal-if HAS_MQTT
-        setValueIfExists('mqtt_host', config.mqtt_host);
-        setValueIfExists('mqtt_port', config.mqtt_port);
-        setValueIfExists('mqtt_username', config.mqtt_username);
-        updateWriteOnlySecretField('mqtt_password', 'mqtt_password_status', config.mqtt_password_set === true,
-            '', 'password');
-        setValueIfExists('mqtt_publish_scope', config.mqtt_publish_scope);
-        // @portal-endif
-
         // Power settings
         setRadioIfExists('operating_mode', config.operating_mode || 'always_on');
         setValueIfExists('duty_cycle_wake_seconds', config.duty_cycle_wake_seconds);
@@ -275,7 +256,6 @@ async function loadConfig() {
             const sleepButton = document.getElementById('sleep-now-btn');
             if (sleepButton) sleepButton.disabled = false;
         }
-        setValueIfExists('mqtt_publish_interval_seconds', config.mqtt_publish_interval_seconds);
         setValueIfExists('portal_idle_timeout_seconds', config.portal_idle_timeout_seconds);
         setValueIfExists('wifi_backoff_max_seconds', config.wifi_backoff_max_seconds);
 
@@ -387,7 +367,6 @@ async function loadConfig() {
         setValueIfExists('screen_saver_fade_out_ms', config.screen_saver_fade_out_ms);
         setValueIfExists('screen_saver_fade_in_ms', config.screen_saver_fade_in_ms);
         setCheckedIfExists('screen_saver_wake_on_touch', config.screen_saver_wake_on_touch);
-        setValueIfExists('screen_saver_wake_binding', config.screen_saver_wake_binding);
         setCheckedIfExists('idle_screen_enabled', config.idle_screen_enabled);
         setValueIfExists('idle_screen_timeout_seconds', config.idle_screen_timeout_seconds);
         setValueIfExists('idle_screen_pad', config.idle_screen_pad);

@@ -33,6 +33,8 @@ enum MessageType : uint16_t {
     SubscribeHomeAssistantStatesRequest = 38,
     SubscribeHomeAssistantStateResponse = 39,
     HomeAssistantStateResponse = 40,
+    ListEntitiesTextSensorResponse = 18,
+    TextSensorStateResponse = 27,
     ListEntitiesSelectResponse = 52,
     SelectStateResponse = 53,
     SelectCommandRequest = 54,
@@ -136,6 +138,7 @@ private:
 struct Hello {
     uint32_t major = 0;
     uint32_t minor = 0;
+    bool outgoing_connection_target = false;
 };
 
 struct VoiceSubscription {
@@ -211,11 +214,12 @@ struct DeviceInfo {
     const char* compilation_time;
     const char* model;
     const char* manufacturer;
+    uint32_t webserver_port; // 0 omits Home Assistant's "Visit" link.
 };
 
 // Encoders return false when the payload does not fit; size receives the payload length.
 bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const char* server_info,
-                           const char* name);
+                           const char* name, bool outgoing_connection_supported);
 bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
                         uint32_t voice_feature_flags);
 
@@ -234,6 +238,19 @@ struct SensorInfo {
 bool encode_sensor_info(uint8_t* out, size_t capacity, size_t& size, const SensorInfo& info);
 // A missing state reports the sensor as unknown in Home Assistant.
 bool encode_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, float value, bool missing);
+
+struct TextSensorInfo {
+    uint32_t key;
+    const char* object_id;
+    const char* name;
+    const char* icon;
+    bool disabled_by_default;
+    uint32_t entity_category;
+    const char* device_class;
+};
+bool encode_text_sensor_info(uint8_t* out, size_t capacity, size_t& size, const TextSensorInfo& info);
+bool encode_text_sensor_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key,
+                              const char* state, bool missing);
 
 // Switch and button entities share these list fields.
 struct EntityInfo {

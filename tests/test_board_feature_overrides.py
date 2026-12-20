@@ -151,7 +151,7 @@ for overrides, expected_error in (
     flags = {
         "IS_VOICE_ASSISTANT": 0, "HAS_AUDIO": 1,
         "HAS_AUDIO_INPUT": 1, "HAS_FILESYSTEM": 1, "HAS_DISPLAY": 1,
-        "HAS_BUTTON": 0, "HAS_PSRAM": 1, "HAS_MQTT": 1,
+        "HAS_BUTTON": 0, "HAS_PSRAM": 1,
         "HAS_SD_CARD": 1, "USE_SD_STORAGE": 1,
     }
     flags.update(overrides)
@@ -493,7 +493,9 @@ subprocess.run(
     input='''#include "src/app/board_config.h"
 static_assert(!HAS_MCP, "MCP must be disabled to preserve OTA flash space");
 static_assert(HAS_BLE, "BLE telemetry must remain enabled");
-static_assert(!HAS_MQTT, "MQTT must be disabled to preserve OTA flash space");
+#ifdef HAS_MQTT
+#error "MQTT capability flag must not be defined"
+#endif
 static_assert(!HAS_FILESYSTEM, "OTA-only C3 has no filesystem partition");
 static_assert(HAS_SENSOR_DUMMY, "Sample sensor must remain enabled");
 static_assert(!HAS_FACE_WIDGET, "Headless profiles exclude Face");

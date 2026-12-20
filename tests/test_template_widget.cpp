@@ -48,8 +48,6 @@ size_t heap_caps_get_free_size(uint32_t) { return 1024 * 1024; }
 size_t heap_caps_get_largest_free_block(uint32_t) { return 1024 * 1024; }
 size_t heap_caps_get_minimum_free_size(uint32_t) { return 512 * 1024; }
 void template_discovery_init();
-bool template_reconcile_mqtt();
-bool template_mqtt_saved(const char*);
 std::vector<std::string> template_discover_ha();
 
 namespace {
@@ -311,7 +309,7 @@ protected:
             strlcpy(output, value.as<const char*>(), capacity);
             return BINDING_RESOLVER_RESOLVED;
         };
-        ASSERT_TRUE(binding_template_register("time", preview_time, nullptr,
+        ASSERT_TRUE(binding_template_register("time", preview_time,
             {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
         auto showcase_value = [](const char* params, char* output, size_t capacity) {
             ++showcase_resolutions;
@@ -325,9 +323,9 @@ protected:
                 strlcpy(output, value.as<const char*>(), capacity);
             return BINDING_RESOLVER_RESOLVED;
         };
-        ASSERT_TRUE(binding_template_register("timer", showcase_value, nullptr,
+        ASSERT_TRUE(binding_template_register("timer", showcase_value,
             {1, 1, 0, -1, BINDING_VALIDATION_STANDARD, true}));
-        ASSERT_TRUE(binding_template_register("health", showcase_value, nullptr,
+        ASSERT_TRUE(binding_template_register("health", showcase_value,
             {1, 2, 0, -1, BINDING_VALIDATION_STANDARD, true}));
         parse_action(right_swipe, swipe_storage, R"({"op":"screen.open","args":{"target":"pad_1"}})");
         parse_action(vertical_swipe, swipe_storage,
@@ -3693,28 +3691,22 @@ TEST_F(TemplateWidget, MissingDeletedAndSourceDiagnostics) {
 
 TEST_F(TemplateWidget, RegisteredDiscoveryFindsAliasesItemStylesAndRemovesDeletedDemand) {
     Fixture fixture(210, 240);
-    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Discovery","view":{"type":"column","children":[{"type":"label","text":"[pad:topic]"},{"type":"overlay","height":20,"children":[{"type":"box","x":"[mqtt:overlay/x]","width":"[ha:sensor.width]","height":10}]},{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[item:metric.title]","style":{"background":"[expr:[ha:sensor.color]>0?\"#112233\":\"#445566\"]","text_color":"[mqtt:item/color]"}}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"[mqtt:unused/topic] [ha:sensor.unused]"}]}}]})");
+    save_catalog(R"({"schema":2,"templates":[{"id":"health_overview","name":"Discovery","view":{"type":"column","children":[{"type":"label","text":"[pad:topic]"},{"type":"overlay","height":20,"children":[{"type":"box","x":"[ha:sensor.overlay]","width":"[ha:sensor.width]","height":10}]},{"type":"repeat","source":"[health:metrics]","as":"metric","item":{"type":"label","text":"[item:metric.title]","style":{"background":"[expr:[ha:sensor.color]>0?\"#112233\":\"#445566\"]","text_color":"[ha:sensor.item_color]"}}}]}},{"id":"unused","name":"Unused","view":{"type":"column","children":[{"type":"label","text":"[ha:sensor.unused] [ha:sensor.unused]"}]}}]})");
     PadBinding alias{};
     strlcpy(alias.name, "topic", sizeof(alias.name));
-    strlcpy(alias.value, "[expr:[mqtt:header/topic]+[ha:sensor.header]]", sizeof(alias.value));
+    strlcpy(alias.value, "[expr:[ha:sensor.header]+[ha:sensor.alias]]", sizeof(alias.value));
     configs[0].bindings[0] = alias;
     configs[0].binding_count = 1;
-    ASSERT_TRUE(template_reconcile_mqtt());
-    EXPECT_TRUE(template_mqtt_saved("header/topic"));
-    EXPECT_TRUE(template_mqtt_saved("item/color"));
-    EXPECT_TRUE(template_mqtt_saved("overlay/x"));
-    EXPECT_FALSE(template_mqtt_saved("unused/topic"));
     const auto entities = template_discover_ha();
     EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.header"), entities.end());
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.alias"), entities.end());
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.overlay"), entities.end());
+    EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.item_color"), entities.end());
     EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.color"), entities.end());
     EXPECT_NE(std::find(entities.begin(), entities.end(), "sensor.width"), entities.end());
     EXPECT_EQ(std::find(entities.begin(), entities.end(), "sensor.unused"), entities.end());
     fixture.pad->hide();
     save_catalog(R"({"schema":2,"templates":[]})");
-    ASSERT_TRUE(template_reconcile_mqtt());
-    EXPECT_FALSE(template_mqtt_saved("header/topic"));
-    EXPECT_FALSE(template_mqtt_saved("item/color"));
-    EXPECT_FALSE(template_mqtt_saved("overlay/x"));
     EXPECT_TRUE(template_discover_ha().empty());
     configs[0].binding_count = 0;
 }

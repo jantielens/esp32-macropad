@@ -15,7 +15,6 @@ if (typeof window.registerConfigFields === 'function') {
         'epaper_frame_wake_budget_ms',
         'epaper_frame_wake_wifi_target_ms', 'epaper_frame_wake_wifi_budget_ms',
         'epaper_frame_wake_fetch_target_ms', 'epaper_frame_wake_fetch_budget_ms',
-        'epaper_frame_wake_mqtt_target_ms', 'epaper_frame_wake_mqtt_budget_ms',
         'epaper_frame_wake_cutoff_retry_seconds',
         'epaper_frame_rotation',
         'epaper_frame_crc32_enabled',
@@ -48,7 +47,6 @@ window.init_epaper_status_fragment = function () {
         loop:    document.getElementById('epaper-status-loop'),
         tWifi:   document.getElementById('epaper-status-t-wifi'),
         tDraw:   document.getElementById('epaper-status-t-draw'),
-        tMqtt:   document.getElementById('epaper-status-t-mqtt'),
         crcAttempts: document.getElementById('epaper-status-crc-attempts'),
         hrdyInitial: document.getElementById('epaper-status-hrdy-initial'),
         hrdyTimeouts: document.getElementById('epaper-status-hrdy-timeouts'),
@@ -118,7 +116,6 @@ window.init_epaper_status_fragment = function () {
                 if (statusFields.loop)  statusFields.loop.textContent  = fmtMs(t.total_active_ms);
                 if (statusFields.tWifi) statusFields.tWifi.textContent = fmtMs(t.boot_to_wifi_ms);
                 if (statusFields.tDraw) statusFields.tDraw.textContent = fmtMs(t.crc_to_draw_ms);
-                if (statusFields.tMqtt) statusFields.tMqtt.textContent = fmtMs(t.draw_to_mqtt_ms);
                 if (statusFields.crcAttempts) {
                     statusFields.crcAttempts.textContent = (j.crc_retry_count && j.crc_retry_count > 0)
                         ? String(j.crc_retry_count)
@@ -526,7 +523,7 @@ window.init_epaper_image_fragment = function () {
             ? Number(offlineRefreshes.value) + 1 : 1;
         if (!Number.isInteger(imageCount) || imageCount < 1 || imageCount > 17) return;
         var stages = [
-            ['wifi', 1], ['fetch', imageCount], ['mqtt', 1]
+            ['wifi', 1], ['fetch', imageCount]
         ];
         var estimate = 10000;
         for (var index = 0; index < stages.length; index++) {
@@ -562,10 +559,10 @@ window.init_epaper_image_fragment = function () {
             if (count > 0 && interval > 0) {
                 offlineRefreshesHint.textContent = count + ' offline refreshes at a ' +
                     formatSyncPeriod(interval) + ' interval means one online synchronization about every ' +
-                    Math.round(((count + 1) * interval) / 60) + ' minutes. Larger values delay newly selected server content and MQTT telemetry.';
+                    Math.round(((count + 1) * interval) / 60) + ' minutes. Offline refreshes skip Home Assistant reporting until the next online wake.';
             } else {
                 offlineRefreshesHint.textContent =
-                    '0 keeps every scheduled refresh online. Larger values reduce WiFi use but delay newly selected server content and MQTT telemetry.';
+                    '0 keeps every scheduled refresh online. Larger values reduce WiFi use and defer Home Assistant reporting until the next online wake.';
             }
         }
     }
@@ -668,8 +665,6 @@ window.init_epaper_image_fragment = function () {
                 setNamedValue('epaper_frame_wake_wifi_budget_ms', cfg.epaper_frame_wake_wifi_budget_ms || 5500);
                 setNamedValue('epaper_frame_wake_fetch_target_ms', cfg.epaper_frame_wake_fetch_target_ms || 2000);
                 setNamedValue('epaper_frame_wake_fetch_budget_ms', cfg.epaper_frame_wake_fetch_budget_ms || 3500);
-                setNamedValue('epaper_frame_wake_mqtt_target_ms', cfg.epaper_frame_wake_mqtt_target_ms || 750);
-                setNamedValue('epaper_frame_wake_mqtt_budget_ms', cfg.epaper_frame_wake_mqtt_budget_ms || 1500);
                 setNamedValue('epaper_frame_wake_cutoff_retry_seconds', cfg.epaper_frame_wake_cutoff_retry_seconds || 0);
                 updateWriteOnlySecretField('epaper_frame_service_token', 'epaper-service-token-status',
                     serviceTokenSet, 'Not configured.', 'token');
@@ -746,7 +741,7 @@ window.init_epaper_image_fragment = function () {
         updateOfflineQueueUi();
         recalculateWakeMaximum();
     });
-    ['wifi', 'fetch', 'mqtt'].forEach(function (stage) {
+    ['wifi', 'fetch'].forEach(function (stage) {
         ['target', 'budget'].forEach(function (setting) {
             var field = document.getElementById('epaper_frame_wake_' + stage + '_' + setting + '_ms');
             if (field) field.addEventListener('input', recalculateWakeMaximum);
@@ -810,7 +805,6 @@ window.init_epaper_image_fragment = function () {
             'epaper_frame_wake_budget_ms',
             'epaper_frame_wake_wifi_target_ms', 'epaper_frame_wake_wifi_budget_ms',
             'epaper_frame_wake_fetch_target_ms', 'epaper_frame_wake_fetch_budget_ms',
-            'epaper_frame_wake_mqtt_target_ms', 'epaper_frame_wake_mqtt_budget_ms',
             'epaper_frame_wake_cutoff_retry_seconds',
             'epaper_frame_rotation',
             'epaper_frame_crc32_enabled',

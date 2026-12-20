@@ -462,7 +462,7 @@ static const BindingAuthoringKey* authoring_for_key(const BindingSchemeSpec& spe
 static void expect_static_authoring_complete() {
     for (uint8_t i = 0; i < binding_template_scheme_count(); ++i) {
         const char* name = binding_template_scheme_name(i);
-        if (!std::strcmp(name, "ha") || !std::strcmp(name, "mqtt") || !std::strcmp(name, "ext") ||
+        if (!std::strcmp(name, "ha") || !std::strcmp(name, "ext") ||
             !std::strcmp(name, "expr") || !std::strcmp(name, "pad")) continue;
         const auto& spec = *binding_template_scheme_spec(i);
         if (!spec.authoring || !spec.authoring->key_count) {
@@ -606,7 +606,7 @@ static void expect_composed_pad_bindings() {
             std::snprintf(out, size, "%g", !std::strcmp(params, "grid_kw")
                 ? energy_grid_kw : energy_peak_kw);
             return BINDING_RESOLVER_RESOLVED;
-        }, nullptr, source), "register energy readings in kW");
+        }, source), "register energy readings in kW");
 
     PadBinding bindings[] = {
         {"energy_state", "[expr:[pad:grid]>[pad:month_peak]?4:[pad:grid]<0?0:[pad:grid]<0.5?1:[pad:grid]<=2.5?2:3]"},
@@ -927,7 +927,7 @@ int main(int argc, char** argv) {
            "removed health Table binding is rejected");
     expect(binding_template_validate_params("health", 6, "extended_table") != nullptr,
            "removed extended health Table binding is rejected");
-    expect(scheme_is_registered("mqtt") == bool(HAS_MQTT), "MQTT registration matches gate");
+    expect(scheme_is_registered("ha") == bool(HAS_HA_LIVE), "HA registration matches gate");
     expect(scheme_is_registered("battery") == bool(HAS_BATTERY_INFO), "battery registration matches gate");
 #if !HAS_BATTERY_INFO
     {

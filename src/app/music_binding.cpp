@@ -107,10 +107,7 @@ BindingResolverStatus music_binding_resolve(const char* params, char* out, size_
     return BINDING_RESOLVER_RESOLVED;
 }
 
-void music_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 const BindingParamDoc kMusicParams[] = {
     {"key", "Player key, see below."},
@@ -170,7 +167,7 @@ const BindingAuthoringSpec kMusicAuthoring = {BINDING_DOC_LIST(kMusicAuthoringKe
 } // namespace
 
 void music_binding_init() {
-    if (!binding_template_register("music", music_binding_resolve, music_binding_collect,
+    if (!binding_template_register("music", music_binding_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     music_binding_key_count, music_binding_key_at, &kMusicDoc,
                                     &kMusicAuthoring})) {

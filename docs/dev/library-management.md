@@ -76,7 +76,7 @@ The `library.sh` script provides convenient commands for managing libraries:
 
 Example:
 ```bash
-./library.sh search mqtt
+./library.sh search ArduinoJson
 ./library.sh search "adafruit sensor"
 ```
 

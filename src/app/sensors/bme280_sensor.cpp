@@ -3,7 +3,6 @@
 #if HAS_SENSOR_BME280
 
 #include "log_manager.h"
-#include "ha_discovery.h"
 #include "sensor_manager.h"
 #include <Adafruit_BME280.h>
 #include <Wire.h>
@@ -92,15 +91,6 @@ void Bme280Sensor::appendJson(JsonObject &doc) {
 		sensor_manager_set_number(doc, "pressure", 0, false);
 }
 
-#if HAS_MQTT
-void Bme280Sensor::publishHaDiscovery(MqttManager &mqtt) {
-		// MQTT state is the shared health JSON; HA uses value_template to extract fields.
-		ha_discovery_publish_sensor_config(mqtt, "temperature", "Temperature", "{{ value_json.temperature }}", "°C", "temperature", "measurement", nullptr);
-		ha_discovery_publish_sensor_config(mqtt, "humidity", "Humidity", "{{ value_json.humidity }}", "%", "humidity", "measurement", nullptr);
-		ha_discovery_publish_sensor_config(mqtt, "pressure", "Pressure", "{{ value_json.pressure }}", "hPa", "pressure", "measurement", nullptr);
-}
-#endif
-
 static void bme280_init() {
 		g_bme280_adapter.begin();
 }
@@ -109,12 +99,6 @@ static void bme280_sample(JsonObject &doc) {
 		g_bme280_adapter.appendJson(doc);
 }
 
-
-#if HAS_MQTT
-static void bme280_publish_ha(MqttManager &mqtt) {
-		g_bme280_adapter.publishHaDiscovery(mqtt);
-}
-#endif
 
 void register_bme280_sensor(SensorRegistry &registry) {
 		static const SensorField fields[] = {
@@ -128,9 +112,6 @@ void register_bme280_sensor(SensorRegistry &registry) {
 		callbacks.sample = bme280_sample;
 		callbacks.fields = fields;
 		callbacks.field_count = sizeof(fields) / sizeof(fields[0]);
-#if HAS_MQTT
-		callbacks.publish_ha = bme280_publish_ha;
-#endif
 
 		registry.add(callbacks);
 }

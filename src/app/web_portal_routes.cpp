@@ -20,9 +20,6 @@
 #endif
 
 #include "board_config.h"
-#if HAS_MQTT && HAS_DISPLAY
-#include "mqtt_inspection.h"
-#endif
 
 #if HAS_DISPLAY
 #include "web_portal_screenshot.h"
@@ -71,9 +68,6 @@ static const char* const core_preflight_paths[] = {
 #if HAS_HA_LIVE
 	"/api/ha/live",
 	"/api/ha/lookup",
-#endif
-#if HAS_MQTT && HAS_DISPLAY
-	"/api/mqtt/inspect",
 #endif
 #if HEALTH_HISTORY_ENABLED
 	"/api/health/history",
@@ -392,9 +386,6 @@ void web_portal_register_routes(AsyncWebServer* server) {
 		// component dispatcher.
 		web_portal_file_manager_register_routes(server);
 		web_portal_routes_register_all(server);
-#if HAS_MQTT && HAS_DISPLAY
-		mqtt_inspection_register_routes(server);
-#endif
 
 		// Fragment serving — /api/section/{id}
 		// Uses wildcard so /api/section/wifi, /api/section/pad-editor, etc. all match.

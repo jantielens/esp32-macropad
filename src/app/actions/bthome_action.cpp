@@ -66,7 +66,7 @@ bool bthome_available() {
 void describe_bthome(JsonObject& action) {
     action["group"] = "Connectivity";
     action["label"] = "Send BTHome event";
-    action["note"] = "Unencrypted Bluetooth broadcast; no delivery acknowledgement. Independent of MQTT. Four waiting events; rejects newest when full.";
+    action["note"] = "Unencrypted Bluetooth broadcast; no delivery acknowledgement. Four waiting events; rejects newest when full.";
 }
 
 DEFINE_AND_REGISTER_ACTION_TYPE(kBthomeActionType, ACTION_TYPE_BTHOME, describe_bthome, bthome_available, ACTION_EXECUTION_SYNC, false, false,

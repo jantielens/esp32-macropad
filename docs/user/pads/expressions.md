@@ -64,8 +64,8 @@ Expressions support up to 12 nested groups/unary/conditional/function levels.
 
 ```text
 [expr:[health:heap_free]/1024;%.1f KB]
-[expr:[mqtt:solar;power]-[mqtt:grid;power];%.0f W]
-[expr:[mqtt:device;state]=="ON"?"Running":"Stopped"]
+[expr:[ha:sensor.solar_power]-[ha:sensor.grid_power];%.0f W]
+[expr:[ha:binary_sensor.device;state]=="on"?"Running":"Stopped"]
 ```
 
 ## Show a value and unit only when a condition is true
@@ -143,9 +143,9 @@ equal to `high`.
 | `ceil(x)` | Integer at or above `x` |
 
 ```text
-[expr:abs([mqtt:solar;power]-[mqtt:grid;power]);%.0f W]
-[expr:clamp([mqtt:room;humidity],0,100);%.0f%%]
-[expr:floor([mqtt:room;temp])]
+[expr:abs([ha:sensor.solar_power]-[ha:sensor.grid_power]);%.0f W]
+[expr:clamp([ha:sensor.room_humidity],0,100);%.0f%%]
+[expr:floor([ha:sensor.room_temperature])]
 ```
 
 ## Format dates and durations
@@ -208,7 +208,7 @@ Below the first threshold, use color0. At a threshold, switch to its following
 color; at/above the last, use the last color.
 
 ```text
-[expr:threshold([mqtt:room;temp],"#4CAF50",28,"#FF9800",35,"#FF0000")]
+[expr:threshold([ha:sensor.room_temperature],"#4CAF50",28,"#FF9800",35,"#FF0000")]
 ```
 
 This is green below 28, orange from 28 to below 35, and red from 35.
@@ -220,7 +220,7 @@ supported button, label, and widget color fields.
 Use a neutral outer fallback, such as:
 
 ```text
-[expr:[mqtt:room;temp]>30?"#FF4444":"#4CAF50"|#333333]
+[expr:[ha:sensor.room_temperature]>30?"#FF4444":"#4CAF50"|#333333]
 ```
 
 > [!IMPORTANT]
@@ -233,7 +233,7 @@ putting an unsafe division in a supposedly unused branch. For an optional
 ratio display that returns zero when capacity is zero:
 
 ```text
-[expr:[mqtt:tank;capacity]==0?0:[mqtt:tank;level]/([mqtt:tank;capacity]==0?1:[mqtt:tank;capacity])*100;%.0f%%]
+[expr:[ha:sensor.tank_capacity]==0?0:[ha:sensor.tank_level]/([ha:sensor.tank_capacity]==0?1:[ha:sensor.tank_capacity])*100;%.0f%%]
 ```
 
 For consequential controls, reject bad upstream data instead of inventing a

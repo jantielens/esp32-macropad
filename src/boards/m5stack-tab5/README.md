@@ -33,7 +33,7 @@ the C6 wireless firmware without first confirming the recovery procedure.
 ## Configured features
 
 The firmware enables touch, Wi-Fi and BLE keyboard, mouse, and gamepad HID
-through the ESP32-C6, MQTT, MCP, remote images, native extensions, ES8388
+through the ESP32-C6, MCP, remote images, native extensions, ES8388
 speaker playback, ES7210 microphone capture, Home Assistant Assist, wake word,
 battery monitoring, and charging. Microphone capture and voice features require
 physical validation on this board. Camera, BLE telemetry, and USB
@@ -71,8 +71,7 @@ current and battery temperature during initial testing and follow the
 
 The INA226 reports battery voltage and signed current, positive when charging
 and negative when discharging. Use `[battery:voltage;%.2f|N/A]` and
-`[battery:current;%.2f|N/A]` in a button, or use the corresponding
-Home Assistant sensors with MQTT. Calculated signed power and positive
+`[battery:current;%.2f|N/A]` in a button. Calculated signed power and positive
 discharge power use the same voltage/current sample. They do not measure total
 device power when externally powered.
 Percentage, readable charging state, external-power detection and runtime

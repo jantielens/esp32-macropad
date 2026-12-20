@@ -51,9 +51,6 @@ int main() {
 #if HAS_HA_LIVE
         "/api/ha/live", "/api/ha/lookup",
 #endif
-#if HAS_MQTT && HAS_DISPLAY
-        "/api/mqtt/inspect",
-#endif
 #if HEALTH_HISTORY_ENABLED
         "/api/health/history",
 #endif
@@ -101,8 +98,6 @@ int main() {
     assert(handler.canHandle(&history));
     AsyncWebServerRequest resolve(HTTP_OPTIONS, "/api/pad/resolve");
     assert(handler.canHandle(&resolve) == bool(HAS_DISPLAY));
-    AsyncWebServerRequest inspect(HTTP_OPTIONS, "/api/mqtt/inspect");
-    assert(handler.canHandle(&inspect) == bool(HAS_MQTT && HAS_DISPLAY));
     AsyncWebServerRequest lookup(HTTP_OPTIONS, "/api/ha/lookup");
     assert(handler.canHandle(&lookup) == bool(HAS_HA_LIVE));
     AsyncWebServerRequest request(HTTP_OPTIONS, "/api/config");
@@ -413,15 +408,13 @@ int main() {
     constants = cors[cors.index("static constexpr const char kCorsAllowHeaders"):
                      cors.index("void web_portal_add_default_cors_headers")]
     responses = cors[cors.index("void web_portal_add_cors_headers"):]
-    flags = ["HEALTH_HISTORY_ENABLED", "HAS_DISPLAY", "HAS_MQTT", "HAS_HA_LIVE", "HAS_TOUCH",
+    flags = ["HEALTH_HISTORY_ENABLED", "HAS_DISPLAY", "HAS_HA_LIVE", "HAS_TOUCH",
              "HAS_CAMERA", "HAS_BLE_HID", "HAS_TTF_FONTS", "HAS_SOUND_PLAYER"]
     profiles = [dict.fromkeys(flags, 0), dict.fromkeys(flags, 1)]
     profiles += [dict(dict.fromkeys(flags, 1), **{flag: 0}) for flag in flags]
     profiles += [
         dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1),
         dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_HA_LIVE=1),
-        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_MQTT=1),
-        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_MQTT=1, HAS_HA_LIVE=1),
     ]
     with tempfile.TemporaryDirectory(prefix="portal-preflight-") as directory:
         test = pathlib.Path(directory) / "test.cpp"

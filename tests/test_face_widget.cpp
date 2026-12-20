@@ -485,7 +485,7 @@ TEST_F(FaceWidget, RejectsInvalidConfigurationAndDescribesEmotionSources) {
     settings["widget_face_emotion"] = "[pad:mood]";
     EXPECT_NE(face_widget_type.validateConfig(settings), nullptr);
     settings.remove("widget_face_emotion");
-    for (const char* value : {"content", "happy", "[pad:mood]", "[mqtt:desk/mood]"}) {
+    for (const char* value : {"content", "happy", "[pad:mood]", "[ha:sensor.desk_mood]"}) {
         settings["widget_data_binding"] = value;
         EXPECT_EQ(face_widget_type.validateConfig(settings), nullptr) << value;
     }
@@ -512,7 +512,7 @@ TEST_F(FaceWidget, BoundEmotionFallsBackRecoversAndDoesNotRestartTransitions) {
         if (!face_report) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, face_report, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
     json["widget_data_binding"] = "[mood:desk]";
     create("doodle", "angry");
     auto& state = *reinterpret_cast<FaceState*>(runtime.data);
@@ -548,7 +548,7 @@ TEST_F(FaceWidget, NumericExpressionAndExplicitFallbackUseStandardBindingSemanti
         if (strcmp(params, "offline") == 0) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, face_report, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
     expr_binding_init();
     json["widget_data_binding"] = "[expr:[power:watts]>2000?\"worried\":\"relaxed\"]";
     create();

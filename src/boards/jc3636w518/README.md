@@ -13,7 +13,7 @@ flash and 8 MB PSRAM. Shared hardware also applies to the
 The maximum pad grid is 5 x 5. The circular panel clips the corners of the
 square drawing area; keep important labels and controls away from the edges.
 
-The firmware supports Wi-Fi/MQTT, USB HID, and native Extensions. BLE keyboard
+The firmware supports Wi-Fi, USB HID, and native Extensions. BLE keyboard
 output, alarms, MCP, remote image fetching, and audio are disabled.
 The chip's Bluetooth capability does not make BLE available in this target.
 Keyboard output starts Off; select USB in the portal and reboot.

@@ -85,8 +85,6 @@ static const DeviceClass kDarkroomTimerClass = {
     /* .config_save       = */ nullptr,
     /* .config_api_get    = */ nullptr,
     /* .config_api_set    = */ nullptr,
-    /* .mqtt_on_discovery = */ nullptr,
-    /* .mqtt_publish_state = */ nullptr,
 };
 
 void darkroom_timer_device_class_register() {

@@ -39,8 +39,8 @@ Do not upload a merged full-flash image, bootloader, or partition-table binary
 through the application uploader.
 
 If uploads are unreliable, select **Boot into OTA mode** first and wait for
-the device to reconnect. This one-shot mode disables Bluetooth and MQTT without
-changing their saved settings. The portal returns to **Firmware > Manual Upload**
+the device to reconnect. This one-shot mode disables Bluetooth without
+changing its saved settings. The portal returns to **Firmware > Manual Upload**
 after reconnecting; upload the file there. If reconnection fails, reconnect
 manually and open the portal again. The next reboot, including one after a failed
 upload, returns the device to its normal operating mode.
@@ -88,7 +88,7 @@ before use; a normal Macropad firmware update does not update the C6.
 
 ## Open a sleeping sensor node's portal
 
-For a headless sensor node using MQTT or BLE duty cycling, press reset or
+For a headless sensor node using Home Assistant or BLE duty cycling, press reset or
 disconnect and reconnect power once. The device temporarily enters Config mode
 and connects to saved Wi-Fi; open its usual portal address. If Wi-Fi cannot
 connect, join its setup AP instead. The saved operating mode is not changed.

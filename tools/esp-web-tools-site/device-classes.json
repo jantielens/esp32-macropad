@@ -24,11 +24,11 @@
   "headless": {
     "title": "Headless",
     "icon": "sensors",
-    "summary": "Publish sensor readings and trigger automations without a display. Supported boards can broadcast BTHome data or connect over MQTT.",
-    "intro": "Use a compact board without a screen to report sensor readings or trigger automations. Depending on the hardware, share data over MQTT or BTHome and configure the device from its web portal.",
+    "summary": "Publish sensor readings and trigger automations without a display. Supported boards can connect through ESPHome or broadcast BTHome data.",
+    "intro": "Use a compact board without a screen to report sensor readings or trigger automations. Depending on the hardware, connect to Home Assistant through ESPHome or share data with BTHome, then configure the device from its web portal.",
     "guidance": [
       "Select the exact sensor board: the FireBeetle 2 build includes its AHT10 sensor and battery monitoring.",
-      "Configure Wi-Fi, MQTT, and automation through the device's web portal after flashing.",
+      "Configure Wi-Fi and pair ESPHome-capable builds through Home Assistant's built-in integration.",
       "Check whether the chosen build supports over-the-air updates before relying on Wi-Fi updates."
     ]
   },

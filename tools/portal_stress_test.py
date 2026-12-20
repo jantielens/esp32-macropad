@@ -578,12 +578,7 @@ def main(argv: list[str]) -> int:
         "gateway": cfg.get("gateway", ""),
         "dns1": cfg.get("dns1", ""),
         "dns2": cfg.get("dns2", ""),
-        "mqtt_host": cfg.get("mqtt_host", ""),
-        "mqtt_port": cfg.get("mqtt_port", 0),
-        "mqtt_username": cfg.get("mqtt_username", ""),
-        "mqtt_password": "",
         "duty_cycle_wake_seconds": cfg.get("duty_cycle_wake_seconds", 120),
-        "mqtt_publish_interval_seconds": cfg.get("mqtt_publish_interval_seconds", 120),
         "backlight_brightness": cfg.get("backlight_brightness", 100),
     }
 

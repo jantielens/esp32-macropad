@@ -12,7 +12,7 @@ Start with one saved button, then add complexity after checking its result.
 * [Show notifications, confirmations, and visual alerts](dialogs-and-alerts.md)
 * [Author bindings, test values, and reuse named data sources](bindings.md)
 * [Write expressions and value-dependent colors](expressions.md)
-* [Select MQTT, sensor, health, time, and network data](data-sources.md)
+* [Select Home Assistant, sensor, health, time, and network data](data-sources.md)
 * [Reuse defaults, templates, blocks, and copied buttons](reuse.md)
 * [Install a recipe](recipes.md) or [author a recipe catalog](recipe-authoring.md)
 

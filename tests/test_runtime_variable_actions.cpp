@@ -366,32 +366,10 @@ DisplayTaskDispatchResult display_manager_dispatch(
 #include "../src/app/actions/button_navigation_action.cpp"
 #include "../src/app/actions/list_navigation_action.cpp"
 #include "../src/app/actions/bthome_action.cpp"
-#undef HAS_MQTT
-#define HAS_MQTT 1
-#define MQTT_MANAGER_H
-struct MqttManager {
-    bool accepted = true;
-    bool retained = true;
-    unsigned calls = 0;
-    char topic[CONFIG_MQTT_TOPIC_MAX_LEN] = {};
-    char payload[CONFIG_MQTT_PAYLOAD_MAX_LEN] = {};
-    bool publish(const char* new_topic, const char* new_payload, bool new_retained) {
-        ++calls;
-        strlcpy(topic, new_topic, sizeof(topic));
-        strlcpy(payload, new_payload, sizeof(payload));
-        retained = new_retained;
-        return accepted;
-    }
-};
-static MqttManager mqtt_manager;
-#include "../src/app/actions/mqtt_action.cpp"
 #include "../src/app/actions/sound_alert_action.cpp"
 #include "../src/app/actions/alarm_tone_action.cpp"
 #include "../src/app/actions/alarm_mp3_action.cpp"
 #include "../src/app/actions/alarm_action.cpp"
-#undef MQTT_MANAGER_H
-#undef HAS_MQTT
-#define HAS_MQTT 0
 #undef ARDUINO
 #define HAS_IMAGE_LIBRARY 1
 #include "../src/app/actions/image_next_action.cpp"
@@ -772,7 +750,7 @@ static bool hid_operation_boundaries() {
     hid_keyboard_accepted = true;
     ok = ok && run_navigation_sequence(keyboard, nullptr, ACTION_FAILED) && hid_keyboard_calls == 3;
 
-    binding_template_register("longtext", resolve_hid_text, nullptr,
+    binding_template_register("longtext", resolve_hid_text,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true});
     const char* type_text = R"({"op":"keyboard.type","args":{"text":{"$template":"[longtext:x]"}}})";
     std::string long_text(KEYBOARD_TEXT_MAX_BYTES, 'a');
@@ -1141,52 +1119,36 @@ static bool run_messaging_sequence(const ButtonAction* actions, const char* even
         screen_calls == before + (expected == ACTION_COMPLETE ? 1u : 0u);
 }
 
-static bool messaging_operation_boundaries() {
+static bool bthome_operation_boundaries() {
     const unsigned saved_screen_calls = screen_calls;
     char saved_screen[sizeof(shown_screen)];
     strlcpy(saved_screen, shown_screen, sizeof(saved_screen));
 
     JsonDocument input;
     if (deserializeJson(input, R"([
-        {"op":"mqtt.publish","args":{"topic":{"$template":"[var:topic]"},"payload":{"$template":"[event:value]"}}},
         {"op":"bthome.send","args":{"button":{"$template":"[var:button]"},"event":{"$template":"[event:value]"}}},
         {"op":"screen.open","args":{"target":"pad_1"}}
     ])")) return false;
     ActionStorage storage = {};
-    ButtonAction mqtt[2] = {};
     ButtonAction bthome_actions[2] = {};
-    runtime_variable_set("topic", "home/before");
     runtime_variable_set("button", "1");
     {
         ActionStorageScope scope(&storage);
-        action_parse(input[0].as<JsonObject>(), mqtt[0]);
-        action_parse(input[1].as<JsonObject>(), bthome_actions[0]);
-        action_parse(input[2].as<JsonObject>(), mqtt[1]);
-        action_parse(input[2].as<JsonObject>(), bthome_actions[1]);
+        action_parse(input[0].as<JsonObject>(), bthome_actions[0]);
+        action_parse(input[1].as<JsonObject>(), bthome_actions[1]);
     }
-    bool ok = !storage.failed && action_operation_for_action(mqtt[0]) &&
-        action_operation_for_action(bthome_actions[0]) && action_operation_for_action(mqtt[1]);
-    runtime_variable_set("topic", "home/kitchen");
-    ok = ok && run_messaging_sequence(mqtt, "on", ACTION_COMPLETE) &&
-        mqtt_manager.calls == 1 && !std::strcmp(mqtt_manager.topic, "home/kitchen") &&
-        !std::strcmp(mqtt_manager.payload, "on") && !mqtt_manager.retained;
-    runtime_variable_set("topic", "home/other");
-    mqtt_manager.accepted = false;
-    ok = ok && run_messaging_sequence(mqtt, "off", ACTION_FAILED) &&
-        mqtt_manager.calls == 2 && !std::strcmp(mqtt_manager.topic, "home/other") &&
-        !std::strcmp(mqtt_manager.payload, "off");
-    mqtt_manager.accepted = true;
-    runtime_variable_set("topic", "");
-    ok = ok && run_messaging_sequence(mqtt, "ignored", ACTION_FAILED) &&
-        mqtt_manager.calls == 2;
+    bool ok = !storage.failed && action_operation_for_action(bthome_actions[0]) &&
+        action_operation_for_action(bthome_actions[1]);
 
     runtime_variable_set("button", "10");
     ok = ok && run_messaging_sequence(bthome_actions, "double_press", ACTION_COMPLETE) &&
         bthome_calls == 1 && bthome_button == 10 && bthome_event == bthome::double_press;
+    const unsigned screen_calls_after_success = screen_calls;
     runtime_variable_set("button", "2");
     bthome_accepted = false;
     ok = ok && run_messaging_sequence(bthome_actions, "long_press", ACTION_FAILED) &&
-        bthome_calls == 2 && bthome_button == 2 && bthome_event == bthome::long_press;
+        bthome_calls == 2 && bthome_button == 2 && bthome_event == bthome::long_press &&
+        screen_calls == screen_calls_after_success;
     bthome_accepted = true;
     runtime_variable_set("button", "11");
     ok = ok && run_messaging_sequence(bthome_actions, "press", ACTION_FAILED) && bthome_calls == 2;
@@ -2452,7 +2414,7 @@ static bool real_operations_survive_pause() {
 }
 #endif
 
-#if HAS_MQTT || HAS_HA_LIVE
+#if HAS_HA_LIVE
 #error Runtime variable action test requires network bindings disabled
 #endif
 
@@ -4082,8 +4044,8 @@ int main() {
         std::puts("FAIL: normalized audio alert operations and queue rejection");
         return 1;
     }
-    if (!messaging_operation_boundaries()) {
-        std::puts("FAIL: messaging operation dispatch and suffix failure");
+    if (!bthome_operation_boundaries()) {
+        std::puts("FAIL: BTHome operation dispatch and suffix failure");
         return 1;
     }
     if (!wifi_operation_boundaries()) {

@@ -26,6 +26,8 @@ from aioesphomeapi import (
     SensorState,
     SwitchInfo,
     SwitchState,
+    TextSensorInfo,
+    TextSensorState,
     VoiceAssistantEventType,
     VoiceAssistantFeature,
 )
@@ -124,7 +126,7 @@ async def check_device_entities():
             assert not services, services
             by_id = {entity.object_id: entity for entity in entities}
             assert set(by_id) == {"wifi_signal", "internal_heap_free", "restart", "screen_on", "active_screen",
-                                  "speaker"}, entities
+                                  "speaker", "epaper_refresh_result"}, entities
             assert isinstance(by_id["speaker"], MediaPlayerInfo), by_id["speaker"]
             wifi, heap = by_id["wifi_signal"], by_id["internal_heap_free"]
             assert isinstance(wifi, SensorInfo) and wifi.unit_of_measurement == "dBm", wifi
@@ -139,6 +141,8 @@ async def check_device_entities():
             assert isinstance(screen_on, SwitchInfo) and screen_on.entity_category.name == "NONE", screen_on
             screen = by_id["active_screen"]
             assert isinstance(screen, SelectInfo) and screen.options == ["info", "pad_0", "pad_1"], screen
+            refresh = by_id["epaper_refresh_result"]
+            assert isinstance(refresh, TextSensorInfo) and refresh.name == "E-paper refresh result", refresh
             keys = {entity.object_id: entity.key for entity in entities}
             assert previous_keys is None or keys == previous_keys, (keys, previous_keys)
             previous_keys = keys
@@ -169,12 +173,13 @@ async def check_device_entities():
 
             # Home Assistant subscribes to states and device actions together.
             client.subscribe_home_assistant_states_and_services(on_state, on_action, on_state_sub)
-            await wait_for(lambda: len(states) == 5)  # Buttons have no state.
+            await wait_for(lambda: len(states) == 6)  # Buttons have no state.
             assert states[by_id["speaker"].key].state == MediaPlayerState.IDLE, states
             assert isinstance(states[wifi.key], SensorState) and states[wifi.key].state == -62, states
             assert states[heap.key].missing_state, states
             assert isinstance(states[screen_on.key], SwitchState) and states[screen_on.key].state, states
             assert isinstance(states[screen.key], SelectState) and states[screen.key].state == "pad_0", states
+            assert isinstance(states[refresh.key], TextSensorState) and states[refresh.key].state == "updated", states
             await wait_for(lambda: len(subscriptions) == 2)
             assert subscriptions == {("sensor.outdoor", ""), ("light.kitchen", "brightness")}, subscriptions
             client.send_home_assistant_state("light.kitchen", "brightness", "128")

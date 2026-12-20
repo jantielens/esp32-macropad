@@ -1391,7 +1391,7 @@ content remain subject to button clipping.
 The table widget consumes a structured JSON payload, not plain formatted text.
 
 **Binding constraints:**
-- Use an exact single-token data binding template such as `[mqtt:devices/table;.]`
+- Use an exact single-token data binding template such as `[ha:sensor.table_value]`
 - Do not add static prefix or suffix text around the token
 - Do not add a format parameter in the binding token
 
@@ -2555,9 +2555,10 @@ The latest setup completed with 97,484 bytes free internally, a 79,952-byte
 minimum through setup, and a 55,284-byte largest internal block.
 Navigation and HA live data worked in the supplied capture without allocation
 failures. These observations do not establish sustained rendering performance,
-MQTT-enabled load, OTA safety, or a completed soak of the final configuration.
+additional network-service load, OTA safety, or a completed soak of the final
+configuration.
 
-Alarm configuration and session actions, timer instances, MQTT binding scratch,
+Alarm configuration and session actions, timer instances, Home Assistant binding scratch,
 device-level button defaults, and the pad-list cache
 use `config_psram_alloc()`. Each block is allocated once when its subsystem
 initializes. Button
@@ -2565,7 +2566,7 @@ defaults also allocate on an early getter call. Reinitialization and cache
 rebuilds reuse the blocks. The allocator prefers PSRAM and falls back to internal
 RAM on boards without PSRAM or when PSRAM allocation fails.
 
-If both allocations fail, timers and alarms stay unavailable, MQTT bindings
+If both allocations fail, timers and alarms stay unavailable, Home Assistant bindings
 resolve as unavailable, and the pad list stays empty. The defaults getter remains non-null by returning
 immutable built-in styling from flash; saving defaults fails before writing.
 Failed allocations can be retried by initialization or the next relevant call.

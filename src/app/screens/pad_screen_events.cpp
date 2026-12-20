@@ -265,10 +265,6 @@ bool PadScreen::navigateButtons(const char* command) {
 #include "../config_manager.h"
 extern DeviceConfig device_config;
 #endif
-#if HAS_MQTT
-#include "../mqtt_manager.h"
-#include <ArduinoJson.h>
-#endif
 
 #include "../widgets/numericrocker_zones.h"
 
@@ -491,33 +487,6 @@ static void do_tap_flash_px(ButtonTile* tile, int px_start, int px_end, bool hor
 }
 
 
-// Publish HA event entity payload for a button press/hold
-#if HAS_MQTT
-static void publish_button_event(const ButtonTile* tile, const char* event_type,
-                                 bool overlay) {
-    if (!mqtt_manager.connected()) return;
-
-    char topic[128];
-    snprintf(topic, sizeof(topic), "%s/event", mqtt_manager.baseTopic());
-
-    StaticJsonDocument<256> doc;
-    doc["event_type"] = event_type;
-    doc["page"] = tile->page;
-    doc["layer"] = overlay ? "overlay" : "main";
-    doc["col"] = tile->col;
-    doc["row"] = tile->row;
-
-    // Pick the most prominent label text
-    const char* label = "";
-    if (tile->label_center) label = lv_label_get_text(tile->label_center);
-    if ((!label || !label[0]) && tile->label_top) label = lv_label_get_text(tile->label_top);
-    if ((!label || !label[0]) && tile->label_bottom) label = lv_label_get_text(tile->label_bottom);
-    if (label && label[0]) doc["label"] = label;
-
-    mqtt_manager.publishJson(topic, doc, false);
-}
-#endif
-
 void PadScreen::onPress(lv_event_t* e) {
     ButtonTile* tile = (ButtonTile*)lv_event_get_user_data(e);
     PadScreen* owner = tile_owner(tile);
@@ -736,9 +705,6 @@ void PadScreen::tapAt(ButtonTile* tile, const lv_point_t& point) {
 #endif
             action_list_dispatch(&local_nr, 1, nr_event, ACTION_CONTINUATION_OWNER_LVGL, true,
                                  tile->pad_bindings, tile->pad_binding_count);
-#if HAS_MQTT
-            publish_button_event(tile, "press", overlay);
-#endif
             return;
         }
         // Center zone — fall through to standard tap dispatch
@@ -770,9 +736,6 @@ void PadScreen::tapAt(ButtonTile* tile, const lv_point_t& point) {
                                  tile->pad_bindings, tile->pad_binding_count);
     }
 
-#if HAS_MQTT
-    publish_button_event(tile, "press", overlay);
-#endif
 }
 
 void PadScreen::onLongPress(lv_event_t* e) {
@@ -844,9 +807,6 @@ void PadScreen::longPressAt(ButtonTile* tile, const lv_point_t& point) {
                                  tile->pad_bindings, tile->pad_binding_count);
     }
 
-#if HAS_MQTT
-    publish_button_event(tile, "hold", overlay);
-#endif
 }
 
 void PadScreen::clearPadActionOverlay() {

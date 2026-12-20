@@ -4,13 +4,13 @@
 // Catalog-backed operation fields and reusable action-list plumbing.
 
 // Shared fixed slot count for every action-array host (pad tap/long-press,
-// pad-level, boot, hardware button, MQTT trigger, timer expiry, Shutter
+// pad-level, boot, hardware button, timer expiry, Shutter
 // Tester session actions). Must match MAX_BUTTON_ACTIONS in pad_config.h.
 const MAX_ACTIONS = 3;
 const actionEditorBindingProviders = new Map();
 
 // 1-based slot-id generator for hosts whose ids follow "<base><1..MAX_ACTIONS>"
-// (boot actions, hardware buttons, MQTT triggers, timer expiry, Shutter
+// (boot actions, hardware buttons, timer expiry, Shutter
 // Tester session actions). The pad editor uses its own 0-based prefixes
 // (padActionPrefixes in portal_pad_editor.js) since its ids predate this.
 function actionEditorSlotPrefixes(base) {

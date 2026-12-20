@@ -36,6 +36,7 @@ bool Connection::begin(const uint8_t* psk, const Identity& identity, Handler& ha
     states_subscribed_ = false;
     actions_subscribed_ = false;
     home_states_subscribed_ = false;
+    outgoing_connection_target_ = false;
     close_ = Close::None;
     state_ = State::Hello;
     return true;
@@ -61,6 +62,7 @@ void Connection::end() {
     states_subscribed_ = false;
     actions_subscribed_ = false;
     home_states_subscribed_ = false;
+    outgoing_connection_target_ = false;
     if (state_ != State::Idle) state_ = State::Closed;
 }
 
@@ -236,9 +238,10 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
         if (type != proto::HelloRequest || !proto::decode_hello(payload, size, hello) ||
             hello.major != proto::api_version_major)
             return fail(Close::Protocol);
+        outgoing_connection_target_ = hello.outgoing_connection_target;
         hello_ = true;
         return reply(proto::HelloResponse, [](Connection& c, uint8_t* out, size_t capacity, size_t& n) {
-            return proto::encode_hello_response(out, capacity, n, c.identity_->server_info, c.identity_->name);
+            return proto::encode_hello_response(out, capacity, n, c.identity_->server_info, c.identity_->name, true);
         });
     }
     switch (type) {
@@ -246,7 +249,8 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
         return reply(proto::DeviceInfoResponse, [](Connection& c, uint8_t* out, size_t capacity, size_t& n) {
             const Identity& id = *c.identity_;
             const proto::DeviceInfo info{id.name, id.friendly_name, id.mac_pretty, id.version,
-                                         id.compilation_time, id.model, id.manufacturer};
+                                         id.compilation_time, id.model, id.manufacturer,
+                                         id.webserver_port};
             return proto::encode_device_info(out, capacity, n, info, c.handler_->voice_feature_flags());
         });
     case proto::ListEntitiesRequest:

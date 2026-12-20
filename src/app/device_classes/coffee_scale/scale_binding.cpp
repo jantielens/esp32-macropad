@@ -165,7 +165,7 @@ static const BindingAuthoringSpec kScaleAuthoring = {BINDING_DOC_LIST(kScaleAuth
 // ============================================================================
 
 void scale_binding_init() {
-    if (!binding_template_register("scale", scale_binding_resolve, nullptr,
+    if (!binding_template_register("scale", scale_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     scale_binding_key_count, scale_binding_key_at, &kScaleDoc,
                                     &kScaleAuthoring})) {

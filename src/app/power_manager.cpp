@@ -269,12 +269,6 @@ bool power_manager_is_duty_cycle_recovery() {
 		return g_duty_cycle_recovery;
 }
 
-bool power_manager_should_publish_mqtt_discovery() {
-		// Allow discovery on cold boot or explicit Config Mode.
-		if (!g_is_deep_sleep_wake) return true;
-		return g_current_mode == PowerMode::Config;
-}
-
 void power_manager_note_wifi_success() {
 		g_wifi_fail_count = 0;
 		g_wifi_backoff_seconds = 0;

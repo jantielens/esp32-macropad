@@ -35,8 +35,6 @@
 #define CONFIG_ICON_SOURCE_ID_MAX_LEN  27
 #define CONFIG_ICON_KEY_MAX_LEN        32
 #define CONFIG_SCREEN_ID_MAX_LEN       32
-#define CONFIG_MQTT_TOPIC_MAX_LEN     128
-#define CONFIG_MQTT_PAYLOAD_MAX_LEN   128
 #define CONFIG_KEY_SEQ_MAX_LEN        256
 #define CONFIG_BEEP_PATTERN_MAX_LEN   128
 #define CONFIG_VOLUME_MODE_MAX_LEN     8
@@ -158,7 +156,6 @@ void label_style_parse(const char* dsl, LabelStyle* out,
 // Action types (string constants for type field)
 #define ACTION_TYPE_NONE     ""
 #define ACTION_TYPE_SCREEN   "screen"
-#define ACTION_TYPE_MQTT     "mqtt"
 #define ACTION_TYPE_BTHOME   "bthome"
 #define ACTION_TYPE_BACK     "back"
 #define ACTION_TYPE_KEY      "key"
@@ -296,8 +293,7 @@ static_assert(sizeof(ButtonAction) <= 32,
     printf_fn("  ActionPayload     = %zu\n", sizeof(ActionPayload));     \
 } while (0)
 
-// LabelBinding removed — MQTT bindings are now inline in label text.
-// Use [mqtt:topic;path;format] syntax in label_top/center/bottom fields.
+// Bindings are inline in label text.
 
 // Widget type-specific config blob (parsed by widget implementations)
 struct WidgetConfig {
@@ -352,7 +348,7 @@ struct ScreenButtonConfig {
     int16_t ui_offset_y;                // Optional visual nudge Y in px (+down, -up)
 
     // Visual styling — color fields are strings that may contain binding templates
-    // e.g. "#FF0000" (static) or "[expr:[mqtt:t;.;%s]==\"ON\"?\"#00FF00\":\"#333333\"]" (dynamic)
+    // e.g. "#FF0000" (static) or "[expr:[ha:switch.room;state]==\"on\"?\"#00FF00\":\"#333333\"]" (dynamic)
     char bg_color[CONFIG_COLOR_MAX_LEN];          // default "#333333"
     uint8_t bg_opacity;                          // resolved percentage, 0-100
     char fg_color[CONFIG_COLOR_MAX_LEN];          // default "#FFFFFF"
@@ -396,7 +392,7 @@ static_assert(sizeof(((ScreenButtonConfig*)nullptr)->label_center_color_bind)
 // Names must match [a-zA-Z][a-zA-Z0-9_]* (max PAD_BINDING_NAME_MAX_LEN chars).
 struct PadBinding {
     char name[PAD_BINDING_NAME_MAX_LEN];      // e.g. "power", "solar_current"
-    char value[CONFIG_LABEL_MAX_LEN];         // binding template, e.g. "[mqtt:solar/power;$.value]"
+    char value[CONFIG_LABEL_MAX_LEN];         // binding template, e.g. "[ha:sensor.solar;state]"
 };
 
 // Device-level pad and button defaults. Button fields cascade to all buttons;

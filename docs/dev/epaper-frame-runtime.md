@@ -1,6 +1,6 @@
 ---
-title: E-Paper Frame runtime and telemetry
-description: Engineering ownership for the sleep-first refresh pipeline, budget accounting, cache admission, and RTC delivery journal.
+title: E-Paper Frame runtime
+description: Engineering ownership for the sleep-first refresh pipeline, budget accounting, cache admission, and status reporting.
 ---
 
 The [Frame user topics](../user/specialized/epaper-frame/README.md) own setup
@@ -16,7 +16,7 @@ Do not infer source mode from populated URLs: the explicit selector chooses
 carousel versus service.
 
 Timer work connects Wi-Fi as needed, resolves/fetches validated content,
-composites overlay, completes panel work, attempts bounded telemetry, and sleeps.
+composites overlay, completes panel work, updates available status, and sleeps.
 Cold/manual recovery paths differ from normal timer budgets and hour gating.
 RTC retains wall time and successful image identity across deep sleep, not
 across full power loss.
@@ -31,12 +31,10 @@ budget, retaining shutdown reserve. The image cap applies per manifest/content
 request, including batch prefetch. A started physical panel waveform completes
 before sleep.
 
-Wake telemetry's budget object separates overall_limit_ms, elapsed_ms,
+Wake budget diagnostics separate overall_limit_ms, elapsed_ms,
 remaining_ms, stage limit/target values, and cut.
-cut is none, wifi_budget, fetch_budget, mqtt_budget, or overall_budget.
+cut is none, wifi_budget, fetch_budget, or overall_budget.
 Expected targets are tuning measurements, not independent hard deadlines.
-The journal preserves cutoff diagnostics for later delivery when the current
-wake cannot afford MQTT.
 
 ## Content and cache integrity
 
@@ -51,36 +49,17 @@ The service contract is authoritative for header/redirect rules.
 stores validated transport blobs, separate from primary configuration storage.
 [Offline queue](../../src/app/device_classes/epaper_frame/epaper_frame_offline_queue.cpp)
 uses best-effort RTC selection state: online sync selects/prefetches and offline
-wakes render without Wi-Fi/MQTT. Cache/source/token/mode changes invalidate it.
+wakes render without Wi-Fi. Cache/source/token/mode changes invalidate it.
 Missing or corrupt entries recover online only within the remaining budget.
 Storage bus lifecycle must follow the selected board driver, not interactive
 image-library assumptions.
 
-## MQTT delivery and RTC journal
+## Home Assistant status
 
-[Frame MQTT](../../src/app/device_classes/epaper_frame/epaper_frame_mqtt.cpp)
-uses minimal wake connections without the generic LWT/availability/control
-subscription pipeline, then clean disconnect.
-Retained epaper/state is last delivered aggregate; non-retained epaper/wake
-is a correlated event. They are not necessarily current panel state.
-
-Each journal entry carries session_id, wake_id, wake_reason, result, last_stage,
-delivery, reported_by_wake_id, battery/network/image diagnostics, and stages_ms.
-Record creation precedes Wi-Fi. Interrupted wakes retain the last completed
-stage. The RTC journal holds 16 records; oldest overflow is reported through
-dropped_wake_records.
-
-Before retiring a record, the device waits for its own matching broker echo,
-bounded to 250 ms. Unconfirmed records replay oldest-first on a connected wake;
-delivery becomes deferred and records identify the reporting wake.
-Aggregate state uses its matching delivery ID for confirmation as well.
-Broker-received/echo-lost cases duplicate records. Consumers deduplicate by
-device topic, session_id, and wake_id. Full power loss can lose queued records.
-
-wake_loop_ms and active_before_telemetry stop before final MQTT work.
-previous_delivery reports the preceding wake's final mqtt_connect_ms,
-mqtt_publish_ms, and total_active_ms one wake later. It is absent after RTC
-initialization. Do not combine these as one current-wake timing window.
+On builds with the ESPHome Native API, the last Frame refresh outcome is
+available as a text entity while the device is connected. Deep sleep disconnects
+the device, so Home Assistant state can lag behind the physical panel until the
+next connection. Do not treat it as a live view of the display.
 
 The optional persistent wake log has its own implementation in
 [wake log](../../src/app/device_classes/epaper_frame/epaper_frame_wake_log.cpp);

@@ -17,6 +17,13 @@ enum class HaNativeState : uint8_t { NotConfigured, Failed, Offline, Waiting, Co
 void ha_native_init(const DeviceConfig& config);
 // Starts the server task when a key is configured.
 void ha_native_start();
+// Runs the native API until HA subscribes and current states have been sent, or timeout.
+bool ha_native_start_duty_cycle(uint32_t timeout_ms);
+#if IS_EPAPER_FRAME
+void ha_native_set_epaper_refresh_result(bool available, uint8_t result);
+#endif
+// Persists a newly paired dial-back address from the main task, outside the API task.
+void ha_native_loop();
 // Adds the _esphomelib._tcp record after MDNS.begin() when a key is configured.
 void ha_native_add_mdns();
 HaNativeState ha_native_state();

@@ -20,9 +20,6 @@ class String {};
 #define HAS_BATTERY_INFO 0
 #endif
 #endif
-#ifndef HAS_MQTT
-#define HAS_MQTT 1
-#endif
 #define HAS_MCP 0
 #ifndef HAS_PSRAM
 #define HAS_PSRAM 1

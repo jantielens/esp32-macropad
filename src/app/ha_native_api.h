@@ -17,7 +17,7 @@ namespace ha_native_api {
 constexpr size_t psk_size = 32;
 constexpr size_t frame_header_size = 3;
 constexpr size_t mac_size = 16;
-constexpr size_t max_frame_size = 32 * 1024;
+constexpr size_t max_frame_size = HAS_PSRAM ? 32 * 1024 : 4 * 1024;
 constexpr size_t receive_buffer_size = frame_header_size + max_frame_size;
 constexpr size_t max_hello_size = 64;
 
@@ -31,6 +31,7 @@ struct Identity {
     const char* model;
     const char* manufacturer;
     const char* server_info;
+    uint16_t webserver_port;   // 0 when the web portal is not continuously reachable.
 };
 
 class Transport {
@@ -81,6 +82,7 @@ public:
     bool actions_subscribed() const { return actions_subscribed_; }
     // HA accepts entity state subscriptions from the device after this.
     bool home_states_subscribed() const { return home_states_subscribed_; }
+    bool outgoing_connection_target() const { return outgoing_connection_target_; }
     Close close_reason() const { return close_; }
     // Space available for one send() payload.
     size_t payload_capacity() const;
@@ -103,6 +105,7 @@ private:
     bool states_subscribed_ = false;
     bool actions_subscribed_ = false;
     bool home_states_subscribed_ = false;
+    bool outgoing_connection_target_ = false;
     uint8_t psk_[psk_size]{};
     const Identity* identity_ = nullptr;
     Handler* handler_ = nullptr;

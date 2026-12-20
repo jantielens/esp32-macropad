@@ -651,8 +651,7 @@ async function main() {
     const screenLookup = context.document.getElementById;
     vm.runInContext(fs.readFileSync('src/app/web/portal_config_actions.js', 'utf8'), context);
     context.document.getElementById = id => {
-        if (['hw-button-editors', 'mqtt-trigger-editors'].includes(id)) return { children: [{}] };
-        if (id === 'mqtttrig-1-topic') return { value: 'test/topic' };
+        if (id === 'hw-button-editors') return { children: [{}] };
         if (id === 'timer-config-save') return { disabled: false };
         if (id.endsWith('-type')) return { value: 'screen', getAttribute: () => null };
         if (id.endsWith('-target-binding')) return screenBinding;
@@ -668,7 +667,6 @@ async function main() {
     context.bootActionsLoaded = true;
     context.swipeActionsLoaded = true;
     context.hwButtonsLoaded = true;
-    context.mqttTriggersLoaded = true;
     const originalBuild = context.actionEditorBuild;
     let invalidAction = true;
     context.actionEditorBuild = () => {
@@ -676,7 +674,7 @@ async function main() {
         return {op: 'screen.open', args: {target: {$template: screenBinding.value}}};
     };
     screenBinding.value = '[pad:' + 'a'.repeat(26) + ']';
-    for (const save of ['saveBootActions', 'saveSwipeActions', 'saveHwButtons', 'saveMqttTriggers', 'saveTimerConfig']) {
+    for (const save of ['saveBootActions', 'saveSwipeActions', 'saveHwButtons', 'saveTimerConfig']) {
         actionFocused = false;
         actionGroup.open = false;
         actionMessages.length = 0;

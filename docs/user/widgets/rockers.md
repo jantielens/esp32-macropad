@@ -54,8 +54,6 @@ needs the signed step:
 
 * **Adjust timer**: choose Timer 1 and enter `[event:step]` in **Adjust (seconds)**.
 * **Adjust volume**: enter `[event:step]` in **Adjust (%)**.
-* **Publish MQTT message**: enter `{"delta":[event:step]}` in **Payload**
-  for an automation expecting a numeric delta.
 * **Show notification**: enter `Adjusted by [event:step]` in **Message**.
 
 `[event:step]` is the requested change, not the resulting absolute value. For

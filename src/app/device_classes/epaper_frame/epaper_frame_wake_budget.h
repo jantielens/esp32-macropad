@@ -16,15 +16,13 @@ constexpr uint32_t EPAPER_FRAME_WIFI_TARGET_MS = 4000;
 constexpr uint32_t EPAPER_FRAME_WIFI_BUDGET_MS = 5500;
 constexpr uint32_t EPAPER_FRAME_FETCH_TARGET_MS = 2000;
 constexpr uint32_t EPAPER_FRAME_FETCH_BUDGET_MS = 3500;
-constexpr uint32_t EPAPER_FRAME_MQTT_TARGET_MS = 750;
-constexpr uint32_t EPAPER_FRAME_MQTT_BUDGET_MS = 1500;
+constexpr uint32_t EPAPER_FRAME_HA_REPORT_BUDGET_MS = 5000;
 constexpr uint32_t EPAPER_FRAME_BUDGET_SHUTDOWN_RESERVE_MS = 300;
 
 enum class EpaperWakeBudgetCut : uint8_t {
         None,
         Wifi,
         Fetch,
-        Mqtt,
         Overall,
 };
 

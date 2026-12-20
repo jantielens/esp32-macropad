@@ -12,14 +12,13 @@
 // Keep unattended recovery boots brief on battery power.
 #define CONFIG_DEFAULT_PORTAL_IDLE_SECONDS 30
 
-#define HAS_MQTT true
 #define HAS_BLE true
+#define HAS_HA_NATIVE_API true
 #define HAS_STORAGE_BROWSER false
 
 // Keep the OTA-only filesystem-less build small and suitable for the C6's RAM.
 #define HTTP_STREAM_CHUNK_SIZE 1024
 #define AP_MAX_CONNECTIONS 1
-#define MAX_MQTT_TRIGGERS 3
 
 // The built-in LED is GPIO15. HAS_BUILTIN_LED=false keeps it unconfigured.
 

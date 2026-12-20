@@ -128,7 +128,6 @@ static void epaper_frame_status_get(AsyncWebServerRequest* request) {
     t["wifi_rssi"]       = epaper_frame_timing_last.wifi_rssi;
     t["ntp_sync_ms"]     = epaper_frame_timing_last.ntp_sync_ms;
     t["crc_to_draw_ms"]  = epaper_frame_timing_last.crc_to_draw_ms;
-    t["draw_to_mqtt_ms"] = epaper_frame_timing_last.draw_to_mqtt_ms;
     t["total_active_ms"] = epaper_frame_timing_last.total_active_ms;
     t["resolve_ms"]      = epaper_frame_timing_last.resolve_ms;
     t["fetch_ms"]        = epaper_frame_timing_last.fetch_ms;

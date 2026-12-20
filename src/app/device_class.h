@@ -3,7 +3,7 @@
 
 // Device Class registry: lets a "specialized device built on top of the core
 // firmware" (e.g. an e-paper dashboard, a coffee scale, an LED strip) plug
-// into core lifecycle, power, config, and MQTT paths without the core code
+// into core lifecycle, power, and config paths without the core code
 // having to know it exists.
 //
 // A device class is a struct of optional function-pointer hooks. The core
@@ -22,8 +22,6 @@
 #include <Preferences.h>
 
 struct DeviceConfig;
-class MqttManager;
-
 // Hard cap on registered device classes. A handful covers any realistic
 // firmware; raising the cap is cheap (static array + 1 counter byte).
 #ifndef MAX_DEVICE_CLASSES
@@ -76,18 +74,6 @@ struct DeviceClass {
 		// Parse device-class fields from the POST /api/config body into the
 		// in-memory config struct (caller persists via config_manager_save).
 		void (*config_api_set)(DeviceConfig *config, JsonObject &body);
-
-		// MQTT -----------------------------------------------------------------
-		// Publish HA discovery for this device class. If the class wants the
-		// core to skip its own generic discovery (e.g. because the class
-		// publishes a customized subset on a slow / battery-powered link),
-		// it sets *skip_generic = true.
-		void (*mqtt_on_discovery)(MqttManager &mqtt, bool *skip_generic);
-		// Publish an immediate device-class state snapshot when the core needs
-		// one (currently during discovery bootstrap; may also be reused by
-		// always-on/periodic paths). Duty-cycle classes typically publish from
-		// inside `run_duty_cycle` using their own helpers instead of this hook.
-		void (*mqtt_publish_state)(MqttManager &mqtt);
 
 		// Pad engine-hold (optional) -------------------------------------------
 		// A class that drives a hardware engine (e.g. an ADC) needed only while
@@ -146,8 +132,4 @@ const char *device_class_dispatch_config_api_validate(const DeviceConfig *config
 		JsonObject &body);
 bool device_class_dispatch_defer_wifi_init(const DeviceConfig *config,
 		PowerMode boot_mode);
-// MQTT
-void device_class_dispatch_mqtt_discovery(MqttManager &mqtt, bool *skip_generic);
-void device_class_dispatch_mqtt_state(MqttManager &mqtt);
-
 #endif // DEVICE_CLASS_H

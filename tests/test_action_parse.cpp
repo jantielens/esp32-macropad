@@ -469,7 +469,6 @@ TEST(typed_operation_round_trips) {
         R"({"op":"pad.cycle","args":{"direction":"previous","wrap":false,"excluded_pads":"1,5"}})",
         R"({"op":"button.navigate","args":{"command":"tap"}})",
         R"({"op":"list.navigate","args":{"target":"items","command":"next_page"}})",
-        R"({"op":"mqtt.publish","args":{"topic":"test/topic","payload":"hello"}})",
         R"({"op":"bthome.send","args":{"button":1,"event":"press"}})",
         R"({"op":"ha.service.call","args":{"entity_id":"light.kitchen","service":"toggle","data_json":"{}"}})",
         R"({"op":"audio.alert.tone","args":{"pattern":"100","volume":50}})",

@@ -784,11 +784,11 @@ async function checkFailedLoadProtectsSavedPad() {
 		cols: 2, rows: 2, name: 'Old pad', custom_setting: { retained: true },
 		pad_actions: [{ type: 'screen' }],
 		buttons: [{ col: 0, row: 0, label: 'Keep me', bg_color: 'aabbcc',
-			actions: [{ type: 'screen' }], lp_actions: [{ type: 'mqtt' }],
+			actions: [{ type: 'screen' }], lp_actions: [{ type: 'screen' }],
 			action: 'screen', action_screen: 'pad_1', lp_action: 'screen', lp_action_screen: 'pad_2',
-			widget_type: 'numericrocker', widget_numericrocker_action: { type: 'mqtt' } }],
+			widget_type: 'numericrocker', widget_numericrocker_action: { type: 'screen' } }],
 		overlay_buttons: [{ col: 1, row: 1, label: 'Overlay', actions: [{ type: 'screen' }],
-			lp_actions: [{ type: 'mqtt' }] }],
+			lp_actions: [{ type: 'screen' }] }],
 	};
 	testContext.fetch = async () => ({
 		ok: true,

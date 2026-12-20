@@ -3,7 +3,6 @@
 #if HAS_SENSOR_AHT10
 
 #include "../ble_telemetry.h"
-#include "ha_discovery.h"
 #include "log_manager.h"
 #include "sensor_manager.h"
 #include <Adafruit_AHTX0.h>
@@ -67,18 +66,8 @@ void Aht10Sensor::appendJson(JsonObject &doc) {
 	sensor_manager_set_number(doc, "humidity", humidityPct(), valid);
 }
 
-#if HAS_MQTT
-void Aht10Sensor::publishHaDiscovery(MqttManager &mqtt) {
-	ha_discovery_publish_sensor_config(mqtt, "temperature", "Temperature", "{{ value_json.temperature }}", "°C", "temperature", "measurement", nullptr);
-	ha_discovery_publish_sensor_config(mqtt, "humidity", "Humidity", "{{ value_json.humidity }}", "%", "humidity", "measurement", nullptr);
-}
-#endif
-
 static void aht10_init() { g_aht10_adapter.begin(); }
 static void aht10_sample(JsonObject &doc) { g_aht10_adapter.appendJson(doc); }
-#if HAS_MQTT
-static void aht10_publish_ha(MqttManager &mqtt) { g_aht10_adapter.publishHaDiscovery(mqtt); }
-#endif
 
 void register_aht10_sensor(SensorRegistry &registry) {
 	static const SensorField fields[] = {
@@ -91,9 +80,6 @@ void register_aht10_sensor(SensorRegistry &registry) {
 	callbacks.sample = aht10_sample;
 	callbacks.fields = fields;
 	callbacks.field_count = sizeof(fields) / sizeof(fields[0]);
-#if HAS_MQTT
-	callbacks.publish_ha = aht10_publish_ha;
-#endif
 	registry.add(callbacks);
 }
 

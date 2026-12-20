@@ -1,37 +1,28 @@
 ---
 title: Set up Home Assistant
-description: Connect through ESPHome, MQTT, direct HA, or BTHome, display live state, and configure actions.
+description: Pair through ESPHome, display live Home Assistant state, configure service actions, and send BTHome events.
 ---
 
 Home Assistant integration works in both directions: HA can monitor or control
-the device, and device actions can call HA services or broadcast Bluetooth
-button events. ESPHome, MQTT, direct HA access, and BTHome Bluetooth are separate
-connection paths. Configure only the ones your workflow uses.
+the device, while the device can display HA state and call HA services. The
+ESPHome Native API, direct HA access, and BTHome Bluetooth serve different
+purposes and can be configured independently.
 
 ## Choose a connection path
 
 On firmware that shows **ESPHome Connection**, HA's built-in ESPHome
-integration can read the device's Wi-Fi signal. Pad buttons send
-[service actions](#add-a-service-action) and
-[live `[ha:...]` bindings](#live-values-over-esphome) read HA states through
-it. On the JC4880P433 and its
-Darkroom Timer variant it can also control the screen, play media on the
-speaker, and restart the device. Pairing does not require a broker, HA URL, or
-access token.
-
-MQTT supports discovery, device controls, telemetry, and MQTT bindings.
-It needs a [broker](mqtt.md) and HA's MQTT integration, not an HA access token.
+integration can read live entity values on the device. Pad actions can call HA
+services, and [`[ha:...]` bindings](#live-values-over-esphome) read HA states
+through the same connection. Supported boards can also expose device controls
+and diagnostics. Pairing
+uses an encryption key and does not require an HA URL or access token.
 
 Sparkline history and the HA entity picker use HA URL/token settings. On
 boards without the ESPHome connection, live bindings and service actions use
-them too.
-They do not require MQTT. Either path can be used independently.
-Discovery does not enable service calls, and saving an HA token does not create
-an MQTT broker.
+them too. These direct-access features are separate from ESPHome pairing.
 
 BTHome broadcasts button events over Bluetooth. It needs HA's Bluetooth and
-BTHome integrations, but no MQTT broker, HA URL/token, or BLE keyboard pairing.
-Sensor telemetry can keep using MQTT.
+BTHome integrations, but no HA URL/token or BLE keyboard pairing.
 
 ## Pair through ESPHome
 
@@ -60,8 +51,9 @@ actions**. HA ignores action calls from the device until this is enabled.
 ### ESPHome entities
 
 Every ESPHome-capable board reports **Wi-Fi signal** (Diagnostics), the
-signal strength in dBm. The JC4880P433 and its Darkroom Timer variant add
-these entities:
+signal strength in dBm. The standard JC4880P433 and Darkroom Timer firmwares
+add these entities. The JC4880P433 SD variant exposes Wi-Fi diagnostics but
+omits screen and speaker controls.
 
 | Entity | Type | Behavior |
 |---|---|---|
@@ -76,9 +68,16 @@ controls update **Screen** and **Active screen** too. While the device shows
 a screen outside the list, such as Wi-Fi setup, **Active screen** is unknown.
 Diagnostic sensors are checked once a minute.
 
+Boards with battery measurements report **Battery voltage** and/or **Battery**
+diagnostic sensors when those readings are supported.
+E-Paper Frame firmware reports **E-paper refresh result** during an online
+wake. Offline outcomes are not replayed, and Frame values can be stale while
+the device sleeps. See [Frame status](../specialized/epaper-frame/status.md)
+for refresh-result meanings.
+
 ### Play media on the speaker
 
-The **Speaker** media player is available on the JC4880P433, its Darkroom
+The **Speaker** media player is available on the standard JC4880P433, its Darkroom
 Timer variant, and boards with satellite mode. It needs no microphone or
 voice assistant. Use `media_player.play_media` for a supported local file or
 live radio source, or use `tts.speak` with the speaker as the media player.
@@ -173,7 +172,7 @@ On supported interactive BLE firmware, configure pad or
 events above. Set up the matching HA automations, then select **Offline** under
 **Device > Operating Mode**, save, and reboot. The device starts local controls
 without a Wi-Fi connection attempt or automatic AP and can broadcast BTHome
-events with no MQTT broker or HA URL/token configured.
+events without direct HA URL/token settings.
 
 HA still needs a Bluetooth adapter or proxy within range; the receiver's own
 network requirements are separate. Input feedback or event queue acceptance
@@ -187,24 +186,13 @@ available and do not change the saved boot mode. See
 [network access](../device/network-and-access.md#enable-network-access-from-an-action)
 for password, login, and recovery behavior.
 
-## Discover the device
+## Use ESPHome entities
 
-Connect both the device and HA to the same broker. In HA, open
-**Settings > Devices & services > MQTT** and find the device.
-Available entities reflect actual firmware capabilities, not a universal list.
-Use the discovered entity IDs in automations rather than assuming their names.
-Read [remote control semantics](home-assistant-control.md) before testing commands.
-
-For HA data on a pad, explicitly publish it to MQTT through an automation or
-HA's MQTT Statestream integration. For example, publishing raw temperature to
-`house/living_room/temperature` can be read as:
-
-```text
-[mqtt:house/living_room/temperature;;%.1f C]
-```
-
-Your publisher owns the topic and payload contract.
-Do not assume HA entity IDs are MQTT topics.
+After pairing, open the device in **Settings > Devices & services > ESPHome**.
+Available entities depend on firmware capabilities. Use their actual names and
+entity IDs in dashboards and automations; do not assume every board exposes the
+same set. See [Home Assistant controls](home-assistant-control.md) for the
+supported device controls and their behavior.
 
 ## Configure direct HA access
 
@@ -226,7 +214,7 @@ An empty URL disables direct HA access.
 
 The **Home Assistant Voice Assistant** widget sends a spoken request to your
 Home Assistant Assist pipeline and shows the transcript and reply. It does not
-need MQTT and does not support satellite timers or room context. Boards with
+support satellite timers or room context. Boards with
 wake word support can start it hands-free; see [Wake word](#wake-word).
 
 The widget requires firmware with a touch display, PSRAM, microphone input,
@@ -520,7 +508,7 @@ Explicit `state` and dotted paths read from the entity's state document:
 [ha:light.living_room;attributes.brightness;%.0f|---]
 ```
 
-Formatting and pipe fallbacks use the same rules as MQTT bindings. HA states
+Formatting and pipe fallbacks follow the standard binding rules. HA states
 `unknown` and `unavailable` are treated as unavailable, so the fallback is shown
 instead of an ordinary value. Removed entities and missing/disconnected data
 are also unavailable. A connected entity's value does not expire merely
@@ -546,12 +534,8 @@ only entities no longer owned by saved pads. An authenticated connection may
 remain open with no referenced entities. Resources are allocated only when HA
 is configured and an entity is referenced.
 
-This path needs neither MQTT Statestream nor discovery. Existing `[mqtt:...]`
-bindings, broker configuration, discovery, and remote controls are unchanged.
-MQTT-specific screensaver wake and camera-trigger sources are not automatically
-extended to HA live bindings.
-REST actions still send commands; live bindings read current state, not Recorder
-history. For historical data, use Sparkline backfill below.
+ESPHome bindings read current entity state, not Recorder history. For
+historical data, use Sparkline backfill below.
 
 ### Live values over ESPHome
 
@@ -648,8 +632,8 @@ Service Data containing a JSON object:
 
 The domain comes from the entity prefix. Service names use lowercase letters,
 digits, and underscores, not `light.turn_on`.
-These fields are literal: entity, service, and JSON do not resolve bindings.
-Do not insert `[mqtt:...]` and expect a live value.
+Entity ID, service name, and Service Data accept the action editor's supported
+value templates. Use the ESPHome connection for live values and service calls.
 Save the host/pad, test a harmless call, and inspect the HA result/log.
 
 On boards with the ESPHome connection, the device sends the call through it

@@ -36,7 +36,7 @@ firmware variants; changing storage backend does not migrate existing files.
 
 ## Standard firmware
 
-The standard target uses internal flash for files and supports Wi-Fi/MQTT,
+The standard target uses internal flash for files and supports Wi-Fi and ESPHome,
 USB or BLE keyboard output, MCP, remote images, native Extensions, ES8311
 speaker/MP3 playback, and an OV02C10 camera when fitted.
 Keyboard output starts Off; select the supported transport in the portal and

@@ -6,17 +6,11 @@
 #if HAS_SENSOR_DUMMY
 
 #include "sensors/sensor_manager.h"
-#if HAS_MQTT
-#include "mqtt_manager.h"
-#endif
 
 class DummySensor {
 public:
 		bool begin();
 		void appendJson(JsonObject &doc);
-#if HAS_MQTT
-		void publishHaDiscovery(MqttManager &mqtt);
-#endif
 
 private:
 		void update();

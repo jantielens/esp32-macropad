@@ -54,15 +54,6 @@ ActionResult action_dispatch_synchronous(const ButtonAction& act, const char* la
     return result;
 }
 
-#if HAS_MQTT || HAS_HA_LIVE
-// Collect MQTT topics from every bindable field of an action. Mirrors the
-// field set in resolve_action_bindings() so a token used only inside a button
-// action still gets subscribed by mqtt_sub_store's scan.
-void action_collect_binding_topics(const ButtonAction& act, void* user_data) {
-    action_visit_templates(act, binding_template_collect_topics, user_data);
-}
-#endif
-
 static ActionResult dispatch_operation(const ButtonAction& action, const char* label,
                                        const ActionOperationDef& operation,
                                        const ActionTypeDef& owner, uint32_t continuation_token) {

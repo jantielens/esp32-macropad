@@ -8,14 +8,6 @@
 #include "alarm_manager.h"
 #include "web_portal.h"
 #include "log_manager.h"
-#include "mqtt_manager.h"
-#include "mqtt_sub_store.h"
-#include "mqtt_screen.h"
-#include "mqtt_wake.h"
-#include "mqtt_audio.h"
-#include "mqtt_camera.h"
-#include "mqtt_notify.h"
-#include "mqtt_triggers.h"
 #include "device_telemetry.h"
 #include "sensors/sensor_manager.h"
 #include "power_config.h"
@@ -166,10 +158,6 @@ SET_LOOP_TASK_STACK_SIZE(LOOP_TASK_STACK_SIZE);
 // Configuration
 DeviceConfig device_config;
 bool config_loaded = false;
-
-#if HAS_MQTT
-MqttManager mqtt_manager;
-#endif
 
 // Heartbeat interval
 const unsigned long HEARTBEAT_INTERVAL_MS = 60000; // 60 seconds
@@ -322,27 +310,6 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	}
 	#endif
 
-	#if HAS_MQTT
-	char sanitized[CONFIG_DEVICE_NAME_MAX_LEN];
-	config_manager_sanitize_device_name(device_config.device_name, sanitized, sizeof(sanitized));
-	mqtt_manager.begin(&device_config, device_config.device_name, sanitized);
-	if (mqtt_manager.enabled()) {
-		#if HAS_DISPLAY
-		mqtt_sub_store_init();
-		#endif
-		mqtt_screen_init();
-		mqtt_wake_init(&device_config);
-		mqtt_audio_init();
-		mqtt_camera_init();
-		mqtt_notify_init();
-		#if MQTT_TRIGGERS_ENABLED
-		mqtt_triggers_init();
-		#endif
-	} else {
-		LOGI("Main", "MQTT not configured: skipping handler init");
-	}
-	#endif
-
 	#if HAS_DISPLAY
 		#if HAS_IMAGE_LIBRARY
 	image_library_config_init();
@@ -379,15 +346,6 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	#if HAS_WAKE_WORD
 	wake_word_config_init();
 	wake_word_init();
-	#endif
-
-	#if HAS_MQTT
-	if (mqtt_manager.enabled() && WiFi.status() == WL_CONNECTED) {
-		#if HAS_DISPLAY
-		set_boot_splash_status("Connecting to MQTT...");
-		#endif
-		mqtt_manager.connectAndPublishDiscoveryBlocking(8000);
-	}
 	#endif
 
 	#if HAS_DISPLAY
@@ -537,7 +495,6 @@ void setup()
 	// (Important: must happen before display_manager_init uses the config)
 	memset(&device_config, 0, sizeof(DeviceConfig));
 	device_config.backlight_brightness = 100;  // Default to full brightness
-	device_config.mqtt_port = 0;
 
 	#if HAS_TOUCH || HAS_CAMERA || HAS_AUDIO || HAS_RTC || defined(BOARD_HARDWARE_SOURCE)
 	i2c_bus_init();
@@ -639,7 +596,7 @@ void setup()
 	}
 	if (reboot_is_ota_mode()) {
 		if (boot_mode != PowerMode::Ap) boot_mode = PowerMode::AlwaysOn;
-		LOGI("OTA", "One-shot OTA mode: Bluetooth and MQTT disabled");
+		LOGI("OTA", "One-shot OTA mode: Bluetooth disabled");
 	}
 	power_manager_set_current_mode(boot_mode);
 	power_manager_led_set_mode(boot_mode);
@@ -682,8 +639,7 @@ void setup()
 	camera_feed_init();
 	#endif
 
-	// Cache flash/sketch metadata early to avoid concurrent access from different tasks later
-	// (e.g., MQTT publish + web API calls).
+	// Cache flash/sketch metadata early to avoid concurrent access from different tasks later.
 	device_telemetry_init();
 
 	#if DEVICE_TELEMETRY_CPU_MONITOR
@@ -774,13 +730,6 @@ void setup()
 	if (boot_mode == PowerMode::DutyCycle) {
 		// Initialize sensors (optional adapters)
 		sensor_manager_init();
-
-		#if HAS_MQTT
-		// Initialize MQTT manager (will only connect/publish when configured)
-		char sanitized[CONFIG_DEVICE_NAME_MAX_LEN];
-		config_manager_sanitize_device_name(device_config.device_name, sanitized, sizeof(sanitized));
-		mqtt_manager.begin(&device_config, device_config.device_name, sanitized);
-		#endif
 
 		duty_cycle_run(&device_config);
 		return;
@@ -922,6 +871,9 @@ void setup()
 void loop()
 {
 	reboot_service_loop();
+	#if HAS_HA_NATIVE_API
+	ha_native_loop();
+	#endif
 	#if HAS_HA_ASSIST
 	ha_assist_service_loop();
 	#endif
@@ -957,18 +909,6 @@ void loop()
 	list_source_loop();
 	#if HAS_FILESYSTEM
 	template_catalog_service_loop();
-	#if HAS_MQTT
-	static uint32_t reconciled_catalog_generation = 0;
-	static uint32_t catalog_reconcile_attempt_ms = 0;
-	const uint32_t catalog_generation = template_catalog_service_generation();
-	if (catalog_generation && catalog_generation != reconciled_catalog_generation &&
-	    mqtt_sub_store_active() && !ota_activity_is_active() &&
-	    uint32_t(millis() - catalog_reconcile_attempt_ms) >= 1000) {
-		catalog_reconcile_attempt_ms = millis();
-		if (mqtt_sub_store_subscribe_all()) reconciled_catalog_generation = catalog_generation;
-		else LOGW("Templates", "Catalog resource reconciliation deferred");
-	}
-	#endif
 	#endif
 	#if HAS_VOICE_NOTES
 	voice_notes_loaded_loop();
@@ -1018,22 +958,7 @@ void loop()
 	native_extension_loop();
 	#endif
 
-	#if HAS_MQTT
-	device_telemetry_mark_main_loop(DEVICE_RUNTIME_PHASE_MAIN_NETWORK);
-	if (!ota_activity_is_active()) {
-	mqtt_manager.loop();
-	mqtt_screen_loop();
-	mqtt_wake_loop();
-	mqtt_audio_loop();
-	mqtt_camera_loop();
-	mqtt_notify_loop();
-#if MQTT_TRIGGERS_ENABLED
-		mqtt_triggers_loop();
-#endif
-	}
-	#endif
-
-	// Allow sensors to flush ISR-deferred work (e.g., instant MQTT publishes).
+	// Allow sensors to flush ISR-deferred work.
 	device_telemetry_mark_main_loop(DEVICE_RUNTIME_PHASE_MAIN_SENSORS);
 	sensor_manager_loop();
 

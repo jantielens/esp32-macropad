@@ -298,8 +298,7 @@ RAW10 analysis and optional motion-triggered actions:
   from off to on
 * Keep the display awake while confirmed motion samples continue
 
-Verify Camera Presence through the Sensor Data fragment or the retained MQTT
-topic `camera_presence/state`. Sensing continues while the display sleeps,
+Verify Camera Presence through the Sensor Data fragment. Sensing continues while the display sleeps,
 pauses during OTA, and avoids RGB565 preview conversion and JPEG encoding when
 it is the only camera client.
 
@@ -622,7 +621,7 @@ Its owner editor exposes style (`robot` or
 transitions. Its gaze stays centered, and a settled face causes no animation redraws.
 `widget_data_binding` supplies an emotion name or a binding returning `content`,
 `relaxed`, `happy`, `worried`, `angry`, `sad`, `surprised`, or `sleepy`.
-It uses the shared widget resolution/update path, including MQTT/HA dependency
+It uses the shared widget resolution/update path, including HA dependency
 discovery and pad bindings. Empty or unrecognized results transition to `content`
 and log once until a recognized value returns. Standard explicit pipe fallbacks
 remain available. Repeated targets do not restart transitions. Without a source,
@@ -960,7 +959,6 @@ Real-time device health monitoring integrated as a header badge with expandable 
 - **PSRAM**: Free/minimum values (when present). MIPI-DSI boards intentionally omit the largest-block measurement because a PSRAM heap walk can interrupt framebuffer scan-out.
 - **Flash Usage**: Used firmware space
 - **Filesystem**: FFat presence/mounted/usage (nullable when no partition present)
-- **MQTT**: Enabled/connected/publish age
 - Display update FPS when a display is present; detailed timings are API-only
 - **RSSI / IP Address**: Network signal and IP (when connected)
 - Click `✕` to close
@@ -1023,7 +1021,7 @@ every component in that custom section to the same category ID.
 **Available In:** Full Mode only (redirects to Network page in AP mode)
 
 **Sections:**
-- **⚡ Operating Mode**: Mode selection, duty-cycle wake interval, Wi-Fi backoff cap, and the recovery-portal auto-sleep. MQTT publish interval and payload scope live on the Network page in the MQTT card.
+- **⚡ Operating Mode**: Mode selection, duty-cycle wake interval, Wi-Fi backoff cap, and the recovery-portal auto-sleep.
   `operating_mode` accepts `offline` on interactive firmware; Always-On remains
   the default. Offline skips early Wi-Fi initialization and connection/fallback
   routing but preserves normal runtime and supported BLE. Empty SSID is valid
@@ -1184,7 +1182,7 @@ equal button counts with all buttons in Main and split across both layers, then
 measure the added-content cost of one warning button.
 
 The verified firmware build used `esp32-p4-lcd4b` with `HAS_DISPLAY`,
-`HAS_TOUCH`, `HAS_MCP`, `HAS_MQTT`, `HAS_NATIVE_EXTENSIONS`, `HAS_USB_HID`, and
+`HAS_TOUCH`, `HAS_MCP`, `HAS_NATIVE_EXTENSIONS`, `HAS_USB_HID`, and
 `HAS_AUDIO`. Its aggregate global-data report was 130,968 bytes; that is not a
 feature delta or a runtime heap measurement. P4 ELF layout reports
 `sizeof(PadConfig) = 4904`, `sizeof(ButtonTile) = 6376`,
@@ -1227,12 +1225,6 @@ internal fallback risk is reviewed.
 - **🔒 Security (Optional)**: HTTP Basic Authentication
   - Configure in Full Mode only (hidden/locked in Core Mode)
   - Enable, set username, and set/update password
-- **📡 MQTT Settings (Optional)**: MQTT broker settings
-  - Only shown when MQTT support is enabled in firmware (`HAS_MQTT`)
-  - Host, port, username/password
-  - Publish interval and payload scope
-  - Periodic publish cadence follows `mqtt_publish_interval_seconds` (Always-On mode only; in Duty-Cycle, one publish per wake)
-
 **Layout:** 
 - WiFi + Device Settings side-by-side on desktop
 - Network Configuration full-width on all screens
@@ -1438,7 +1430,7 @@ and a busy or unavailable inspector returns `503`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/reboot` | Reboots without saving configuration. |
-| `POST` | `/api/reboot/ota` | Requests a one-shot reboot with Bluetooth and MQTT disabled. |
+| `POST` | `/api/reboot/ota` | Requests a one-shot reboot with Bluetooth disabled. |
 | `POST` | `/api/sleep?seconds=N` | Requests one timed deep sleep, without saving configuration or changing the stored mode or cadence. |
 | `POST` | `/api/component/power-savings/activity` | Authenticated user-activity notification; `204`, available only with `HAS_AUTO_SHUTDOWN`. |
 
@@ -1448,7 +1440,7 @@ from 1 to 65535 seconds. It returns `400` for a missing or invalid duration,
 sleep, and `503` when main-loop dispatch cannot confirm admission.
 
 The OTA-mode reboot returns `409` if an update, configuration write, or network
-transition is active. The next software boot disables Bluetooth and MQTT without
+transition is active. The next software boot disables Bluetooth without
 changing settings, using saved Wi-Fi or the setup network. If saved Wi-Fi fails,
 OTA mode starts the setup network even when the saved failure policy is offline.
 The request is consumed at boot; the following reboot returns to the saved
@@ -1771,7 +1763,7 @@ use the current stack pointer and the calling task's stack base, not its
 historical high-water mark. Insufficient headroom returns unavailable and
 preserves normal fallback handling; it does not allocate PSRAM or enlarge task
 stacks. Ceilings can therefore be reached earlier on smaller task stacks.
-MQTT topic and HA entity discovery reuse the same named/expression traversal
+HA entity state references reuse the same named/expression traversal
 guards and effective pad context. HA visits direct tokens before delegating
 structural traversal, so its token scanner cannot multiply alias nesting depth.
 All registered resolvers also share a ceiling of ten active callbacks and
@@ -1817,11 +1809,11 @@ not an MCP password-retention mechanism.
 Display builds with local sensors register `[sensor:key;format]`. Its keys
 and descriptions come from the sensor registrations, including board-specific
 providers. For example, `[sensor:temperature;%.1f|N/A]` reads the shared cache
-without MQTT or hardware I/O. API and MQTT reads use the same sampled values.
+without hardware I/O. API and ESPHome entity reads use the same sampled values.
 Adapters default to two-second sampling and may declare a different interval;
-MQTT/BLE duty-cycle wakes sample once before publishing. Failed samples retain
+Home Assistant/BLE duty-cycle wakes sample once before reporting. Failed samples retain
 last-good values until reboot; fields with no successful sample are unavailable.
-Boolean bindings resolve as `0` or `1`, while API/MQTT retain JSON booleans.
+Boolean bindings resolve as `0` or `1`, while APIs retain native JSON booleans.
 See the [sensor registration contract](sensors.md#sampling-contract).
 
 Battery providers use the separate `[battery:key;format]` scheme, compiled only
@@ -1842,8 +1834,8 @@ registers next to its resolver (`BindingSchemeDoc`): `category`, `summary`,
 `params` (`name`, `desc`, `required`, optional `default`), `key_docs` (`key`,
 `desc`, optional `group`), `examples` (`code`, `desc`), an optional `reference`
 table (`title`, `formats`, `rows`), an optional `note`, and an optional
-`status` when the scheme cannot resolve yet, such as `No MQTT broker
-configured`. Static local values also include `authoring.keys` metadata:
+`status` when the scheme cannot resolve yet. Static local values also include
+`authoring.keys` metadata:
 `key`, `kind`, optional `unit` and `example_value`, `formats`, optional
 `integer_format`, `capabilities`, and `read_only`. Samples, value kinds, and units
 are declared next to each resolver, including device-class values. An empty
@@ -1871,8 +1863,7 @@ session lifecycle, compact attribute-list rendering, and formatting continuity
 through `bindingSourceChangeFormatting`. Automatic defaults follow the source;
 edited precision and fallbacks survive changes, while incompatible units and
 formats reset with a notice. On-device bindings and HA
-search after three characters; MQTT explicitly reads one exact topic and
-offers clickable scalar fields. HA defaults to state and permits attribute or
+search after three characters. HA defaults to state and permits attribute or
 custom-path selection. External Data lists configured sources and accepts JSON
 paths or source statistics without evaluating them while typing. The Binding
 editor evaluates completed selections and committed display options, never search
@@ -1930,7 +1921,7 @@ passes a double to printf; their units remain outside the token because the
 sensor format accepts a single floating-point conversion without a suffix.
 Illustrative values remain transient and never replace runtime readings.
 Completeness is enforced across the core and device-class host profiles.
-HA/MQTT lookup values, computed expressions, named pad bindings, and arbitrary
+HA lookup values, computed expressions, named pad bindings, and arbitrary
 custom free-form formats do not have fixed local samples.
 
 Each bindable field's Binding tools menu opens one native modal Binding editor
@@ -2083,7 +2074,7 @@ Returns comprehensive device information.
 - The catalog is generated by enumerating registered `ActionTypeDef` descriptors.
   An owner's `describe()` supplies group and label, and `available()` controls
   support. Each operation describes its ID, execution policy, and typed arguments.
-- `bthome` is available with `HAS_BLE || HAS_BLE_HID`, independently of MQTT
+- `bthome` is available with `HAS_BLE || HAS_BLE_HID`
   and keyboard transport. **Connectivity > Send BTHome event** uses
   `{"op":"bthome.send","args":{"button":4,"event":"long_press"}}`. `button` is an
   integer from 1 to 10; `event` is `press`, `double_press`, or `long_press`.
@@ -2172,12 +2163,12 @@ notification and keeps the draft unsaved. Current-format validation failures
 and newer or invalid versions remain blocked; recovery never writes a file
 until the user saves.
 
-The action configuration hosts (swipes, boot actions, hardware buttons, MQTT
-triggers, timer expiry, camera motion, shutter session hooks, and darkroom relay
+The action configuration hosts (swipes, boot actions, hardware buttons, timer
+expiry, camera motion, shutter session hooks, and darkroom relay
 slots) recover unsupported saved documents in their firmware loaders.
 After successful JSON decoding, a configuration
-validation failure clears the whole host configuration in memory, including
-MQTT topics and filters, without writing storage. Hardware button identities
+validation failure clears the whole host configuration in memory without
+writing storage. Hardware button identities
 still come from the board. Allocation, storage, and JSON decoding failures
 remain errors. GET responses include read-only `config_reset` metadata; when
 true, the portal shows a bubble notification and permits editing and saving.
@@ -2324,11 +2315,6 @@ finalization or a subsequent reboot.
   "fs_mounted": true,
   "fs_used_bytes": 123456,
   "fs_total_bytes": 987654,
-  "mqtt_enabled": true,
-  "mqtt_publish_enabled": true,
-  "mqtt_connected": true,
-  "mqtt_last_health_publish_ms": 1234567,
-  "mqtt_health_publish_age_ms": 4000,
   "display_fps": 30,
   "display_perf": {
     "lv_timer_us": 250,
@@ -2783,7 +2769,6 @@ timezone and alarm session.
 
   "power_mode": "always_on",
   "duty_cycle_wake_seconds": 120,
-  "mqtt_publish_interval_seconds": 120,
   "portal_idle_timeout_seconds": 120,
   "wifi_backoff_max_seconds": 900,
   "ble_burst_count": 3,
@@ -2792,7 +2777,6 @@ timezone and alarm session.
   "bluetooth_active_tx_power_dbm": 9,
   "bthome_event_burst_ms": 350,
   "bthome_event_adv_interval_ms": 100,
-  "mqtt_publish_scope": "sensors_only",
 
   "basic_auth_enabled": false,
   "basic_auth_username": "",
@@ -2818,7 +2802,6 @@ timezone and alarm session.
   "screen_saver_fade_out_ms": 800,
   "screen_saver_fade_in_ms": 400,
   "screen_saver_wake_on_touch": true,
-  "screen_saver_wake_binding": "",
 
   "audio_volume": 50,
   "audio_idle_mute": true,
@@ -2841,10 +2824,8 @@ timezone and alarm session.
 
   "ha_url": "",
   "ha_token": "",
-  "ha_token_set": false,
+  "ha_token_set": false
 
-  "mqtt_password": "",
-  "mqtt_password_set": false
 }
 ```
 
@@ -2853,7 +2834,7 @@ timezone and alarm session.
   - Display-related fields (backlight + screen saver) are present when `HAS_DISPLAY` is enabled.
   - `screen_saver_backlight_only` is true on legacy timeout-only targets,
     such as Inkplate6flick-interactive, with instant lighting transitions. Their
-    portal moves the timeout and MQTT wake binding into Brightness and omits
+    portal moves the timeout and wake binding into Brightness and omits
     the Screen Saver navigation component. On these targets,
     `screen_saver_enabled` is always reported as true; set the timeout to `0`
     to disable automatic backlight shutdown.
@@ -2875,7 +2856,7 @@ timezone and alarm session.
   - Every credential represented in `GET /api/config` is returned as an empty
   string. Its companion `*_set` or `*_configured` boolean states whether a
   value is stored, allowing the portal to show `Saved` without retrieving the
-  secret. This includes WiFi, MQTT, Home Assistant, Basic Auth, and Voice
+  secret. This includes WiFi, Home Assistant, Basic Auth, and Voice
   Assistant credentials. The e-paper service endpoint follows the same
   write-only pattern with `epaper_service_token_set`.
 - `ha_url` is the Home Assistant base URL used by the **Home Assistant Service** button action. `ha_token` (the long-lived access token) is never returned by `GET /api/config`.
@@ -3202,10 +3183,8 @@ Save new configuration. Device reboots after successful save.
 
   "power_mode": "duty_cycle",
   "duty_cycle_wake_seconds": 120,
-  "mqtt_publish_interval_seconds": 120,
   "portal_idle_timeout_seconds": 120,
   "wifi_backoff_max_seconds": 900,
-  "mqtt_publish_scope": "sensors_only",
 
   "basic_auth_enabled": true,
   "basic_auth_username": "admin",
@@ -3230,7 +3209,6 @@ Save new configuration. Device reboots after successful save.
   "screen_saver_fade_out_ms": 800,
   "screen_saver_fade_in_ms": 400,
   "screen_saver_wake_on_touch": true,
-  "screen_saver_wake_binding": "[mqtt:devices/node/presence/state]",
 
   "audio_volume": 50,
   "audio_idle_mute": true,
@@ -3512,8 +3490,6 @@ While the lifecycle is active, the firmware cooperatively defers new
 nonessential work at subsystem-owned safe points:
 
 * Image fetch network reads and image decoding
-* MQTT reconnects, client processing, subscriptions, publishing, and health
-  publication
 * LVGL timers, data polling, screen updates, and new display presents
 * Home Assistant history backfill requests
 * Native-extension host HTTP requests
@@ -3718,8 +3694,7 @@ buffer.
 
 ### Home Assistant MJPEG Camera
 
-Home Assistant does not discover arbitrary MJPEG stream URLs through MQTT. Add
-the [MJPEG IP Camera](https://www.home-assistant.io/integrations/mjpeg/)
+Add the [MJPEG IP Camera](https://www.home-assistant.io/integrations/mjpeg/)
 integration manually with these URLs, replacing `<device-ip>` with the device
 address:
 
@@ -3968,8 +3943,7 @@ pad settings and `set_buttons` edits selected positions within one layer.
 The complete candidate passes `pad_validate_with_template`, including geometry,
 both layers, combined capacity, template composition, bindings, and actions.
 The existing deferred main-loop callback calls `pad_config_save_raw`, which
-refreshes the changed pad and its template dependents, then refreshes MQTT
-subscriptions. It does not redundantly rebuild unrelated pad caches.
+refreshes the changed pad and its template dependents, then refreshes dependent state. It does not redundantly rebuild unrelated pad caches.
 Save-time validation and storage/OTA guards remain in that shared path.
 Candidate JSON and serialized buffers prefer PSRAM; allocation failures are
 returned as errors.
@@ -4200,49 +4174,6 @@ Save hardware button action configuration.
 - Unavailable operations are rejected during validation.
 
 ---
-
-### MQTT Triggers API
-
-Available when `HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)` (so headless boards with a physical button are included, while display-less and button-less boards are excluded). Gated by Basic Auth when enabled. Triggers are stored on the `Storage` facade at `/config/mqtt_triggers.json` and applied immediately without reboot; subscriptions are (re)established on every MQTT (re)connect.
-
-A trigger pairs a topic with an optional exact-value filter and up to 3 sequential `ButtonAction` objects. When a subscribed topic receives a message whose payload equals the filter (or the filter is empty, matching any payload), the trigger's actions are dispatched. Capacity is `MAX_MQTT_TRIGGERS` (default 8, lowered to 3 on non-PSRAM boards).
-
-#### `GET /api/component/mqtt-triggers/config`
-
-Returns the configured triggers and the device's capacity.
-
-- **Response:** JSON object with `action_format_version: 1`, `config_reset`, `max` (number, `MAX_MQTT_TRIGGERS`) and a `triggers` array. Each entry contains `topic` (string), `value` (string, exact-match filter; empty = match any), and `actions` (array of up to 3 typed operations). Empty (unconfigured) slots are omitted.
-- Default (no file saved): `max` with an empty `triggers` array.
-
-#### `POST /api/component/mqtt-triggers/config`
-
-Save the MQTT trigger configuration.
-
-- **Body:** JSON object with `action_format_version: 1` and a `triggers` array of `{ topic, value, actions }` objects. At most `MAX_MQTT_TRIGGERS` entries are accepted. Wildcard topics (containing `#` or `+`) are rejected with an error. Use exact topic names.
-- **Response:** standard component save response on success; JSON error on failure (e.g. wildcard topic, too many triggers, payload too large).
-- Operations unavailable on the target board are rejected during validation.
-
-### MQTT Topic Inspection API
-
-Used by the binding builder to sample a single MQTT topic. Available only when
-`HAS_MQTT && HAS_DISPLAY` and gated by Basic Auth when enabled.
-
-#### `POST /api/mqtt/inspect`
-
-Start an inspection using a JSON body containing one exact topic, such as
-`{"topic":"sensors/room/state"}`. Wildcard topics are not supported. Returns
-HTTP 202 with a handle and `queued` status.
-
-#### `GET /api/mqtt/inspect?handle=<id>`
-
-Poll an inspection handle. The JSON response includes its status, whether a
-message was received, whether its sample was truncated or cached, and the sample
-when available.
-
-#### `DELETE /api/mqtt/inspect?handle=<id>`
-
-Release the temporary inspection subscription. Returns HTTP 202 while cleanup
-is processed.
 
 ---
 
@@ -4632,7 +4563,7 @@ Recipes may declare a `provision` object for configuration that accompanies thei
 buttons. `${parameter}` templates expand recursively throughout this object.
 For partial recipes, the reserved `${target_pad}` value resolves to the selected pad's screen ID,
 such as `pad_6`; it cannot be declared as a user parameter. Optional `requires`
-values are `display`, `mqtt`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
+values are `display`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
 uses `/api/info`'s `has_alarm`, derived from `ALARM_ENABLED`.
 Optional `device_classes` restricts either recipe mode to a nonempty allowlist
 of `/api/info`'s existing `device_class_slug` values; the shared installer contains
@@ -4757,7 +4688,7 @@ Resolve `[scheme:params]` binding tokens against the device's **live** data and 
 {
   "screen": "pad_0",
   "bindings": ["[time:%H:%M]", "[health:heap_free]"],
-  "button": { "label_center": "[mqtt:home/solar;power;%.0f]W", "fg_color": "[expr:[net:any]?\"#22c55e\":\"#334155\"]" }
+  "button": { "label_center": "[ha:sensor.solar_power;;%.0f]W", "fg_color": "[expr:[net:any]?\"#22c55e\":\"#334155\"]" }
 }
 ```
   `screen` (optional) supplies that pad's `[pad:name]` context. At least one of `bindings` / `button` is required; a `button` object resolves its bindable `label_*` / `*_color` / `btn_state` / `widget_data_binding[_2..4]` fields.
@@ -4941,8 +4872,8 @@ DNS server redirects all requests to device IP in AP mode:
     for the reTerminal E1003. `epaper_frame_offline_refreshes_between_syncs`
     is additionally gated by Service mode, SD-cache capability, and enabled SD
     caching. It accepts only `0..16`; the UI supplies an interval-based cadence
-    hint and explains that longer offline runs delay new server content and MQTT
-    telemetry.
+    hint and explains that longer offline runs delay new server content and
+    status updates.
 
     The e-paper Image & Schedule fragment also contains a client-only Battery
     Horizon estimator. Its battery capacity, new-photo, and manual-refresh
@@ -4967,7 +4898,7 @@ DNS server redirects all requests to device IP in AP mode:
     cache/download aggregates, including failed transfer counts and partial
     bytes. `recorded_at_unix` is blank until the clock is valid, and
     `sidecar_http_status` is blank in Service mode. `pre_delivery_ms` ends
-    before CSV logging and MQTT; `selected_image_fetch_ms` covers only the
+    before CSV logging and status reporting; `selected_image_fetch_ms` covers only the
     selected image's cache read or download, not all batch requests.
     `batch_manifest_result` is `not_attempted` if no manifest request was
     made. `batch_http_ms` sums manifest and batch-image HTTP setup and transfer
@@ -5067,11 +4998,6 @@ Use these ownership mechanisms:
 For example:
 
 ```javascript
-// @portal-if HAS_MQTT
-function init_mqtt_fragment() {
-    loadMqttConfig();
-}
-// @portal-endif
 ```
 
 Unknown predicates and malformed blocks fail generation, including blocks in
@@ -5256,8 +5182,8 @@ If WiFi fails to connect after firmware update or reboot:
 
 ### Entering Config Mode Without a Button
 
-Headless sensor builds (`!HAS_DISPLAY && !IS_EPAPER_FRAME`) configured for
-`duty_cycle_mqtt` or `duty_cycle_ble` temporarily select `PowerMode::Config`
+headless sensor builds (`!HAS_DISPLAY && !IS_EPAPER_FRAME`) configured for
+`duty_cycle_ha` or `duty_cycle_ble` temporarily select `PowerMode::Config`
 on any reset other than `ESP_RST_DEEPSLEEP`. They connect to saved Wi-Fi,
 falling back to the recovery AP if needed, without modifying `operating_mode`.
 Explicit Config/AP entry requests take precedence. Always-on and device-class

@@ -17,7 +17,7 @@ layout, and include the tools for backup, updates, and diagnosis.
 
 * [Schedule and control an alarm](alarms.md)
 * [Build countdown and stopwatch controls](timers.md)
-* [Assign boot, swipe, physical-button, and MQTT triggers](triggers.md)
+* [Assign boot, swipe, and physical-button actions](triggers.md)
 
 ## Maintain
 

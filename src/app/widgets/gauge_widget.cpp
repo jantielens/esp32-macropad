@@ -18,7 +18,7 @@ static constexpr size_t GAUGE_MARKER_VISIBILITY_LEN = 40;
 // Gauge Widget
 // ============================================================================
 // Renders a semi-circular (or configurable arc) gauge inside the button tile.
-// The arc fill angle, color, and needle position are driven by an MQTT/binding
+// The arc fill angle, color, and needle position are driven by a binding
 // value (via the existing widget binding system).
 //
 // The assigned widget region contains arcs, ticks, needle and binding captions.

@@ -122,16 +122,16 @@ assert.strictEqual(catalog.recipes[0].provision.components.timers['1'].expire_ac
 
 const energyRecipe = catalog.recipes.find(recipe => recipe.id === 'home-energy');
 const energy = context.recipeExpand(energyRecipe, {
-    grid_power: '[mqtt:grid]', solar_power: '[mqtt:solar]',
+    grid_power: '[ha:sensor.grid]', solar_power: '[ha:sensor.solar]',
     grid_history_entity: 'sensor.grid_history', solar_history_entity: 'sensor.solar_history',
     home_history_entity: 'sensor.home_history',
 });
-assert.strictEqual(energy.provision.pad.bindings.grid, '[mqtt:grid]');
-assert.strictEqual(energy.provision.pad.bindings.solar, '[mqtt:solar]');
+assert.strictEqual(energy.provision.pad.bindings.grid, '[ha:sensor.grid]');
+assert.strictEqual(energy.provision.pad.bindings.solar, '[ha:sensor.solar]');
 assert.strictEqual(energy.layout.buttons[4].widget_type, 'sparkline');
 assert.strictEqual(energy.layout.buttons[4].widget_sparkline_ha_entity_3, 'sensor.home_history');
-assert.strictEqual(energy.provision.pad.bindings.home, '[expr:[mqtt:grid] + [mqtt:solar]]');
-assert.strictEqual(energyRecipe.parameters[0].description, 'MQTT value for imported and exported grid power in kW.');
+assert.strictEqual(energy.provision.pad.bindings.home, '[expr:[ha:sensor.grid] + [ha:sensor.solar]]');
+assert.strictEqual(energyRecipe.parameters[0].description, 'Home Assistant value for imported and exported grid power in kW.');
 assert.strictEqual(context.recipeImpactSummary(energyRecipe), 'Adds 5 buttons | needs a 3x4 free area | adds 3 named bindings');
 const clockRecipe = catalog.recipes.find(recipe => recipe.id === 'alarm-clock');
 assert.strictEqual(clockRecipe.layout.buttons[0].fg_color, '333333');
@@ -203,10 +203,10 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(context.recipeDeepMerge(
     appearance: { color: '#000000', labels: ['new'], border: 2 }, enabled: true, delay_ms: 300,
 });
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.recipeMergeBindings(
-    { grid: '[mqtt:grid]' }, { grid: '[mqtt:grid]', solar: '[mqtt:solar]' }
-))), { grid: '[mqtt:grid]', solar: '[mqtt:solar]' });
+    { grid: '[ha:sensor.grid]' }, { grid: '[ha:sensor.grid]', solar: '[ha:sensor.solar]' }
+))), { grid: '[ha:sensor.grid]', solar: '[ha:sensor.solar]' });
 assert.throws(
-    () => context.recipeMergeBindings({ grid: '[mqtt:old]' }, { grid: '[mqtt:new]' }),
+    () => context.recipeMergeBindings({ grid: '[ha:sensor.old]' }, { grid: '[ha:sensor.new]' }),
     /grid.*different value/
 );
 

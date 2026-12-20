@@ -119,8 +119,8 @@ function recipeValidateCatalog(catalog) {
             recipeError('Recipe device_classes must be a non-empty array of device-class slugs.');
         }
         if (recipe.requires !== undefined &&
-            (!Array.isArray(recipe.requires) || recipe.requires.some(function (item) { return !['display', 'mqtt', 'audio', 'alarm', 'sound_player', 'ttf_fonts'].includes(item); }))) {
-            recipeError('Recipe requirements must be display, mqtt, audio, alarm, sound_player, or ttf_fonts.');
+            (!Array.isArray(recipe.requires) || recipe.requires.some(function (item) { return !['display', 'audio', 'alarm', 'sound_player', 'ttf_fonts'].includes(item); }))) {
+            recipeError('Recipe requirements must be display, audio, alarm, sound_player, or ttf_fonts.');
         }
         if (recipe.fonts !== undefined) {
             if (!Array.isArray(recipe.fonts)) recipeError('Recipe fonts must be an array.');

@@ -56,7 +56,7 @@ changes**, then review the button in the normal inspector and **Save Pad**.
 
 Home Assistant entity replacements update matching references in labels,
 widget inputs, expressions, and sparkline history settings while retaining each
-binding's formatting and fallback. MQTT and other bindings use complete-token
+binding's formatting and fallback. Other bindings use complete-token
 textboxes: replace the brackets and contents together. Identical tokens share
 one replacement; different paths or formatting remain separate. For example,
 replace `[health:cpu]` with `[health:wifi_rssi]` to display Wi-Fi signal strength.

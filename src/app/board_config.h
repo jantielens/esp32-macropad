@@ -116,7 +116,7 @@ struct HwButtonDef {
 #define DEBUG_CRASH_API_ENABLED 0
 #endif
 
-// Direct Home Assistant live bindings; independent of MQTT and requires PSRAM.
+// Direct Home Assistant live bindings; requires PSRAM.
 #ifndef HAS_HA_LIVE
 #define HAS_HA_LIVE (HAS_DISPLAY && HAS_PSRAM)
 #endif
@@ -150,11 +150,6 @@ struct HwButtonDef {
 // Enable built-in status LED support.
 #ifndef HAS_BUILTIN_LED
 #define HAS_BUILTIN_LED false
-#endif
-
-// Enable MQTT and Home Assistant integration.
-#ifndef HAS_MQTT
-#define HAS_MQTT true
 #endif
 
 // Restore and retain UTC using a board-selected hardware real-time clock.
@@ -309,8 +304,8 @@ struct HwButtonDef {
 #  error "Feature-rich device classes require PSRAM."
 #endif
 
-#if IS_VOICE_ASSISTANT && (!HAS_AUDIO_INPUT || !HAS_MQTT || !HAS_DISPLAY)
-#  error "Voice Assistant requires display, MQTT, and audio input."
+#if IS_VOICE_ASSISTANT && (!HAS_AUDIO_INPUT || !HAS_DISPLAY)
+#  error "Voice Assistant requires a display and audio input."
 #endif
 
 // Enable e-paper wake-button handling (ext1 wake plus short/long press).
@@ -856,19 +851,6 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Enable the two-power-on recovery gesture to force setup AP.
 #ifndef POWERON_CONFIG_BURST_ENABLED
 #define POWERON_CONFIG_BURST_ENABLED true
-#endif
-
-// ----------------------------------------------------------------------------
-// MQTT-Triggered Actions (optional)
-// ----------------------------------------------------------------------------
-// Compile-time cap on the number of configurable MQTT triggers. Each trigger
-// consumes ~1.4 KB. Default 8 = 11.2 KB (allocated to PSRAM on supported boards
-// via config_psram_alloc(), with automatic SRAM fallback on boards without
-// PSRAM). Non-PSRAM boards (ESP32-C3 headless) MUST override this lower
-// (recommended: 2-4) in their board_overrides.h to limit SRAM fallback cost.
-// Example override: #define MAX_MQTT_TRIGGERS 3
-#ifndef MAX_MQTT_TRIGGERS
-#define MAX_MQTT_TRIGGERS 8
 #endif
 
 // Maximum independent pending action lists; each consumes about 884 bytes of internal RAM; constrained boards should override this to 1.
@@ -1776,10 +1758,6 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Network MP3 streaming shared by Assist replies and the Home Assistant media player.
 #define AUDIO_MP3_STREAMING (HAS_HA_ASSIST || HAS_HA_MEDIA_PLAYER)
 
-#if HAS_HA_NATIVE_API && !HAS_PSRAM
-#error "HAS_HA_NATIVE_API currently requires HAS_PSRAM."
-#endif
-
 #if HAS_HA_ASSIST_SATELLITE && (!HAS_HA_ASSIST || !HAS_AUDIO_INPUT || !HAS_HA_MEDIA_PLAYER)
 #error "HAS_HA_ASSIST_SATELLITE requires HAS_HA_ASSIST, HAS_AUDIO_INPUT, and HAS_HA_MEDIA_PLAYER."
 #endif
@@ -2022,7 +2000,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Requires PSRAM for the background fetch task and response buffers.
 // Backfill sparkline history from Home Assistant Recorder statistics after a reboot.
 #ifndef HAS_HA_HISTORY
-#define HAS_HA_HISTORY (HAS_DISPLAY && (HAS_MQTT || HAS_HA_LIVE) && HAS_PSRAM)
+#define HAS_HA_HISTORY (HAS_DISPLAY && HAS_HA_LIVE && HAS_PSRAM)
 #endif
 
 #endif // BOARD_CONFIG_H

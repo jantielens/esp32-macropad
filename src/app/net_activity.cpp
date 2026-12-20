@@ -35,20 +35,6 @@ uint32_t net_activity_age_any_ms(void) {
     return best;
 }
 
-uint32_t net_activity_age_mqtt_ms(void) {
-    uint32_t best = NET_ACTIVITY_NEVER;
-    uint32_t now = (uint32_t)millis();
-    if (s_ever[NET_CH_MQTT_RX]) {
-        uint32_t age = now - s_last_ms[NET_CH_MQTT_RX];
-        if (age < best) best = age;
-    }
-    if (s_ever[NET_CH_MQTT_TX]) {
-        uint32_t age = now - s_last_ms[NET_CH_MQTT_TX];
-        if (age < best) best = age;
-    }
-    return best;
-}
-
 bool net_activity_is_active(net_channel_t ch, uint32_t window_ms) {
     uint32_t age = net_activity_age_ms(ch);
     return age != NET_ACTIVITY_NEVER && age <= window_ms;
@@ -62,12 +48,9 @@ int net_activity_channel_from_name(const char* name) {
     } kMap[] = {
         {"portal",  NET_CH_PORTAL},
         {"mcp",     NET_CH_MCP},
-        {"mqtt_rx", NET_CH_MQTT_RX},
-        {"mqtt_tx", NET_CH_MQTT_TX},
         {"http",    NET_CH_HTTP},
         {"ble",     NET_CH_BLE},
         {"ota",     NET_CH_OTA},
-        {"mqtt",    NET_CH_AGG_MQTT},  // aggregate: mqtt_rx or mqtt_tx
         {"any",     NET_CH_AGG_ANY},   // aggregate: any channel
     };
     for (size_t i = 0; i < sizeof(kMap) / sizeof(kMap[0]); i++) {

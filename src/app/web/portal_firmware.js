@@ -2,7 +2,7 @@
 // Part of the ESP32 Macropad configuration portal.
 
 async function bootIntoOtaMode() {
-    if (!confirm('Reboot into OTA mode? Bluetooth and MQTT will be disabled until the next reboot.')) return;
+    if (!confirm('Reboot into OTA mode? Bluetooth will be disabled until the next reboot.')) return;
     const button = document.getElementById('ota-mode-btn');
     button.disabled = true;
     try {

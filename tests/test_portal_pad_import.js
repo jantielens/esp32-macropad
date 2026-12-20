@@ -308,7 +308,7 @@ async function testDeviceExportDefaults() {
         },
         showMessage(message, type) { messages.push({ message, type }); },
         fetch: async url => {
-            if (url === '/api/config') return response(true, { mqtt_enabled: true });
+            if (url === '/api/config') return response(true, {});
             if (url === '/api/component/named-colors/config') return response(true, { warning: '#EF4444' });
             if (url.startsWith('/api/pad?')) return { ok: false, status: 404 };
             if (url === '/api/component/button-defaults/config')
@@ -490,7 +490,7 @@ async function testClearPad() {
     await importPad({
         action_format_version: 0, cols: 10, rows: 10, name: 'Legacy import',
         pad_actions: [{ type: 'screen' }],
-        buttons: [{ col: 0, row: 0, label: 'Retained', actions: [{ type: 'mqtt' }] }],
+        buttons: [{ col: 0, row: 0, label: 'Retained', actions: [{ type: 'screen' }] }],
         overlay_buttons: [{ col: 1, row: 1, label: 'Overlay', lp_action: 'screen' }],
     });
     assert.deepStrictEqual(JSON.parse(vm.runInContext('JSON.stringify(padState.mainButtons)', success.context)),

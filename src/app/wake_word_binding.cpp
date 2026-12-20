@@ -40,7 +40,7 @@ BindingResolverStatus resolve(const char* params, char* out, size_t out_len) {
     return BINDING_RESOLVER_RESOLVED;
 }
 
-void collect(const char*, void*) {}
+
 
 const BindingParamDoc kParams[] = {{"key", "Wake word state key, see below."}};
 
@@ -75,7 +75,7 @@ const BindingAuthoringSpec kAuthoring = {BINDING_DOC_LIST(kAuthoringKeys)};
 } // namespace
 
 void wake_word_binding_init() {
-    if (!binding_template_register("wakeword", resolve, collect,
+    if (!binding_template_register("wakeword", resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false, key_count, key_at,
                                     &kWakeWordDoc, &kAuthoring, nullptr, nullptr}))
         LOGE("WakeWordBind", "Failed to register wakeword binding scheme");

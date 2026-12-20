@@ -13,7 +13,7 @@ flash and no PSRAM. It has no display or pad UI.
 > presence sensor. BME280 and LD2410 adapters are disabled. A sensor connector
 > or pin assignment does not enable its firmware adapter.
 
-Telemetry uses BTHome v2 BLE advertising. MQTT, MCP, BLE keyboard output,
+Telemetry uses BTHome v2 BLE advertising. MCP, BLE keyboard output,
 audio, and runtime hardware-button actions are disabled.
 The USB connection is for flashing and native CDC serial, not USB HID.
 
