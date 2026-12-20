@@ -132,6 +132,7 @@ struct State {
     Context satellite_context; // HA owns Satellite conversations; never mixed with Direct IDs.
     ha_satellite_proto::Announcement pending_announcement;
     uint32_t pending_announcement_id = 0;
+    bool microphone_release_failed = false;
 #endif
 };
 constexpr HaAssistSnapshot idle_snapshot{};
@@ -436,6 +437,15 @@ void release_mic(Session& session) {
         vTaskDelay(pdMS_TO_TICKS(5));
     session.mic_owned = false;
     capture_error(session);
+#if HAS_HA_ASSIST_SATELLITE
+    const bool stop_failed = session.capture_failure.load(std::memory_order_acquire) == CaptureFailure::Stop;
+    if (stop_failed)
+        LOGE(TAG, "Microphone could not stop");
+    {
+        Lock lock;
+        state->microphone_release_failed = stop_failed;
+    }
+#endif
     if (session.capture_started) {
         LOGI(TAG, "Capture: rate=%u Hz channels=%u duration=%u ms frames_sent=%u timeouts=%u",
              (unsigned)session.format.sample_rate, (unsigned)session.format.channels,
@@ -693,7 +703,8 @@ void play_reply(Session& session, const char* path, Service service, void* conte
         playback = {};
     }
     if (!audio_submit_mp3_stream(stream, run.view.options.reply_volume, reply_audio, run.view.session,
-                                 playback_event)) {
+                                 playback_event, false,
+                                 run.view.source == HaAssistSource::Announcement)) {
         stream->release();
         run.speech_warning = "Could not queue the speech reply.";
         return;
@@ -1122,6 +1133,8 @@ void worker(void*) {
                     auto& satellite = *static_cast<SatelliteSession*>(session);
                     satellite.announcement_id = state->pending_announcement_id;
                     if (satellite.announcement_id) satellite.announcement = state->pending_announcement;
+                    if (satellite.announcement_id && state->microphone_release_failed)
+                        session->run.error = "Microphone could not stop. Restart the device.";
                     state->pending_announcement_id = 0;
                 }
                 // HA selects the Satellite pipeline, so Direct pipeline IDs do not scope its context.
@@ -1140,7 +1153,10 @@ void worker(void*) {
 #if HAS_HA_ASSIST_SATELLITE
             if (satellite_mode()) {
                 auto& satellite = *static_cast<SatelliteSession*>(session);
-                if (satellite.announcement_id) announcement_session(satellite);
+                if (satellite.announcement_id && session->run.error) {
+                    ha_satellite_complete_announcement(satellite.announcement_id, false);
+                    satellite.announcement_id = 0;
+                } else if (satellite.announcement_id) announcement_session(satellite);
                 else satellite_session(satellite);
             } else
 #endif
@@ -1226,6 +1242,14 @@ bool ha_assist_start(HaAssistOptions options) {
     const uint32_t epoch = ota_activity_epoch();
     const bool busy = ota_activity_is_busy();
     const uint32_t now = millis();
+#if HAS_HA_ASSIST_SATELLITE
+    const char* satellite_error = nullptr;
+    if (satellite_mode()) {
+        satellite_error = WiFi.status() == WL_CONNECTED ? ha_satellite_unavailable_reason() :
+            "Connect to Wi-Fi to use HA Assist.";
+        if (!satellite_error && !audio_input_available()) satellite_error = "Microphone unavailable.";
+    }
+#endif
     Lock lock;
     auto& snapshot = state->snapshot;
     if (occupied) {
@@ -1241,6 +1265,14 @@ bool ha_assist_start(HaAssistOptions options) {
         set_phase_locked(Phase::Error, "Device busy. Try again after the update or restart.", now);
         return false;
     }
+#if HAS_HA_ASSIST_SATELLITE
+    if (satellite_mode() && (satellite_error || state->settings.error)) {
+        const char* error = state->settings.error ? state->settings.error : satellite_error;
+        set_phase_locked(Phase::Error, error, now);
+        LOGW(TAG, "%s", error);
+        return false;
+    }
+#endif
     queued_at = now;
     queued_epoch = epoch;
     pending = occupied = true;
@@ -1272,16 +1304,35 @@ bool ha_assist_media_origin_current(uint32_t revision) {
 bool ha_assist_preempt_for_media(uint32_t generation) {
     if (!ready.load(std::memory_order_acquire)) return false;
     const uint32_t now = millis();
-    Lock lock;
-    if (ha_media_player_generation() != generation) return false;
-    if (!ha_assist_active(state->snapshot.phase)) return true;
-    if (state->snapshot.source != HaAssistSource::Conversation) return false;
-    if (pending) {
-        pending = false;
-        occupied = running;
+    bool wait_for_worker = false;
+    {
+        Lock lock;
+        if (ha_media_player_generation() != generation) return false;
+        if (ha_assist_active(state->snapshot.phase)) {
+            if (state->snapshot.source != HaAssistSource::Conversation) return false;
+            if (pending) {
+                pending = false;
+                occupied = running;
+            }
+            set_phase_locked(Phase::Idle, "", now);
+        }
+        wait_for_worker = running;
     }
-    set_phase_locked(Phase::Idle, "", now);
-    return true;
+    while (wait_for_worker) {
+        if (ha_media_player_generation() != generation || ota_activity_is_busy() ||
+            WiFi.status() != WL_CONNECTED) return false;
+        {
+            Lock lock;
+            if (!running) return !state->microphone_release_failed;
+        }
+        if (millis() - now >= 5000) {
+            LOGW(TAG, "Timed out waiting for Assist to release the microphone");
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    Lock lock;
+    return !state->microphone_release_failed && ha_media_player_generation() == generation;
 }
 
 bool ha_assist_announce(const ha_satellite_proto::Announcement& request, uint32_t request_id) {

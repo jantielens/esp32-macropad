@@ -150,8 +150,10 @@ Upload success confirms stored bytes, not a full decode of the track.
 Add **Music** actions to a pad for Play/Pause, Next track, Previous track,
 and Stop. Save the pad and test it on the device.
 Next/Previous change the selected track without forcing playback.
-After interruption, Music restarts the selected track from the beginning if
-its desired state is still Playing; it is not sample-accurate resume.
+After an ordinary alert, Music restarts the selected track from the beginning
+if its desired state is still Playing; it is not sample-accurate resume.
+Home Assistant Assist and announcements pause Music instead, so restart it
+manually.
 
 ## Understand sound priority
 

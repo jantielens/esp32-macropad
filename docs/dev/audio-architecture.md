@@ -214,8 +214,11 @@ Downloads are limited to the configured HTTP origin without redirects. A
 generation guard invalidates replaced downloads and decoder commands; local
 wake-word detection remains paused while a media request is active. A
 media-player announcement cancels an active Assist conversation on the media
-worker, not the native API task, while native satellite announcements retain
-their own completion lifecycle.
+worker, not the native API task, and waits for the Assist worker to finish
+releasing the microphone before playback. A failed release or a five-second
+timeout rejects the announcement. Native satellite announcements run on the
+Assist worker after the previous session finishes and retain their own completion
+lifecycle.
 
 The Satellite server is a separate task with a 12 KB PSRAM stack. It holds one
 authenticated ESPHome native API connection plus at most one newer connection
@@ -351,9 +354,10 @@ alerts take priority over Music and ordinary Home Assistant media. Media-player
 announcements replace ordinary playback and alerts, but not alarms. Ordinary alerts
 replace ordinary alerts and are discarded during an alarm. TTS and sound
 previews are ordinary alerts; MQTT sirens have alarm priority. Music and Home
-Assistant media stop one another on a new play request and do not resume
-automatically. Assist and satellite announcements also stop Home Assistant
-media. Only one MP3 decoder is allocated at a time. `HAS_AUDIO` gates all
+Assistant media stop one another on a new ordinary play request and do not
+resume automatically. Assist and satellite announcements also stop Home
+Assistant media. Both types of announcement pause local Music without automatic
+resume. Only one MP3 decoder is allocated at a time. `HAS_AUDIO` gates all
 playback, and `HAS_SOUND_PLAYER` separately gates MP3, TTS playback, and Music;
 beep-only builds retain tones and feedback.
 

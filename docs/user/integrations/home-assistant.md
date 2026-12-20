@@ -239,13 +239,14 @@ action. An Assist widget already on the current pad can display announcement
 text.
 
 Announcements interrupt Assist, Music, and ordinary alerts, but not active
-alarms. Music does not resume automatically. A newer announcement replaces the
-previous one when received, although Home Assistant normally rejects concurrent
-satellite actions and its protocol does not identify individual completion
-responses. Avoid overlapping actions; an unsuccessful completion is not
-necessarily surfaced by Home Assistant. Stop another microphone recording
-before retrying a start-conversation request. Announcements without a follow-up
-do not need the microphone.
+alarms. Local Music stays paused, and Home Assistant media stops; neither
+resumes automatically. A newer announcement replaces the previous one when
+received, although Home Assistant normally rejects concurrent satellite actions
+and its protocol does not identify individual completion responses. Avoid
+overlapping actions; an unsuccessful completion is not necessarily surfaced by
+Home Assistant. Stop another microphone recording before retrying a
+start-conversation request. Announcements without a follow-up do not need the
+microphone.
 
 Both audio URLs must be relative paths or HTTP URLs on the configured HA host
 and port. HTTPS, other origins, embedded credentials, and non-MP3 audio are
@@ -267,14 +268,17 @@ not show title or artist metadata, wake the screen, or switch pads.
 The Assist speaker appears in Home Assistant's Media browser. The browser
 shows Home Assistant audio sources, not a media library stored on the device.
 
-The latest play request between Home Assistant media and local Music stops the
-other. Neither resumes automatically. Alarms, Assist, satellite announcements,
-and local alerts take priority over ordinary Home Assistant media. A media-player
-announcement, such as `tts.speak`, interrupts an active Assist conversation and
-ordinary playback or alerts, but not an alarm or a satellite announcement.
-Stop all audio also cancels pending and active Home Assistant media. Wake-word
-detection pauses while Home Assistant media plays and resumes when playback
-ends; you can still start Assist by touch to interrupt it.
+The latest ordinary play request between Home Assistant media and local Music
+stops the other. Neither resumes automatically. Alarms, Assist, satellite
+announcements, and local alerts take priority over ordinary Home Assistant
+media. A media-player announcement, such as `tts.speak`, pauses local Music and
+interrupts an active Assist conversation and ordinary playback or alerts, but
+not an alarm or a satellite announcement.
+The announcement waits for an interrupted Assist session to release its
+microphone; if that does not happen, playback fails. Stop all audio also cancels
+pending and active Home Assistant media. Wake-word detection pauses while Home
+Assistant media plays and resumes when playback ends; you can still start
+Assist by touch to interrupt it.
 
 Downloads are restricted to the configured Home Assistant HTTP host and port.
 HTTPS, embedded credentials, unsafe paths, and redirects are not supported.

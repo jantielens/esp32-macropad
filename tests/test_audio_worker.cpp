@@ -429,6 +429,46 @@ static void test_media_arbitration() {
 
     reset();
     mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) {
+            assert(audio_pause_music(owner_guard, owner_generation));
+            assert(submit_reply(100, false, true));
+        }
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true, true));
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, false, true));
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
     assert(audio_submit_tone("400:1000", 0, false, owner_guard, owner_generation));
     output.on_write = [&] {
         if (output.writes == 1) assert(submit_reply(100, true));

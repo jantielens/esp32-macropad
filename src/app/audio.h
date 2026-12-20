@@ -107,7 +107,7 @@ class AudioByteStream;
 // the audio task closes its consumer side when playback ends. Observer callbacks
 // run on the audio task only for queued work, including cancellation before the
 // first PCM block. volume_percent scales the current master volume, capped at 100,
-// including live changes.
+// including live changes. An announcement pauses local Music.
 bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
                              uint32_t generation, AudioMp3Observer observer, bool media = false,
                              bool announcement = false);

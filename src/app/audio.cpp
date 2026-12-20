@@ -74,7 +74,7 @@ struct AudioCommand {
     AudioMp3Observer mp3_observer;
     bool mp3_started;
     bool is_media;
-    bool media_announcement;
+    bool is_announcement;
     AudioByteStream* mp3_stream; // One retained reference while queued or playing.
 #endif
 #endif
@@ -609,7 +609,7 @@ static void audio_task(void* param) {
                 continue;
             }
 #if HAS_HA_ASSIST && HAS_SOUND_PLAYER
-            if (cmd.is_media && !cmd.media_announcement && g_playing.load() && !active.is_media) {
+            if (cmd.is_media && !cmd.is_announcement && g_playing.load() && !active.is_media) {
                 audio_command_dispose(&cmd);
                 continue;
             }
@@ -643,9 +643,11 @@ static void audio_task(void* param) {
 #if HAS_SOUND_PLAYER
             close_music();
 #if HAS_HA_ASSIST
-            if (cmd.is_media) {
+            if (cmd.is_media && !cmd.is_announcement) {
                 music_transport.apply(MUSIC_TRANSPORT_STOP, 0);
                 music_guard = nullptr;
+            } else if (cmd.is_announcement && music_transport.state() == MUSIC_TRANSPORT_PLAYING) {
+                music_transport.apply(MUSIC_TRANSPORT_PLAY_PAUSE, 0);
             }
 #endif
             music_info_set(music_transport.state() == MUSIC_TRANSPORT_PLAYING ? AUDIO_MUSIC_INTERRUPTED :
@@ -1318,7 +1320,7 @@ bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, A
     cmd.stop_epoch = g_alert_stop_epoch.load();
     cmd.mp3_observer = observer;
     cmd.is_media = media;
-    cmd.media_announcement = media && announcement;
+    cmd.is_announcement = announcement;
     stream->retain();
     if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
     stream->release();

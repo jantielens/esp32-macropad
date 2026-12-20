@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Pause local Music during Home Assistant Assist conversations and
+  announcements; interrupted Home Assistant media stops. Neither resumes
+  automatically. Media-player announcements wait for Assist to release the
+  microphone before playing. Wake-word detection remains disabled during
+  Home Assistant media playback.
 * Use a consistent file browser for Music, Images, Fonts, Sounds, Snapshots,
   and Storage, with sorting, paging, downloads, and upload progress and
   cancellation where supported. Snapshots now lists `latest.jpg` and dated
