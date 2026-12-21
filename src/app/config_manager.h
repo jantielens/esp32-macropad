@@ -272,8 +272,8 @@ bool config_manager_save_current_volume(DeviceConfig *config);
 #endif
 bool config_manager_factory_reset();                  // Erase entire NVS partition + wipe user filesystem (pads, icons, sounds, indexed stores)
 #if HAS_HOME_ASSISTANT
-// Boot only, before radio and ADC initialization. Never replaces an existing key.
-bool config_manager_ensure_ha_api_key(uint8_t (&key)[CONFIG_HA_API_KEY_LEN]);
+// Persists a key, or clears it when key is nullptr.
+bool config_manager_store_ha_api_key(const uint8_t* key);
 #endif
 bool config_manager_is_valid(const DeviceConfig *config); // Check if config is valid
 void config_manager_print(const DeviceConfig *config); // Debug print config

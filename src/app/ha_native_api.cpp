@@ -15,6 +15,35 @@ constexpr char prologue_prefix[] = "NoiseAPIInit";
 constexpr size_t prologue_prefix_size = sizeof(prologue_prefix) - 1;
 constexpr uint8_t marker_ok = 0x00;
 constexpr uint8_t marker_error = 0x01;
+
+enum class VarintResult : uint8_t { Complete, Incomplete, Invalid };
+
+VarintResult read_varint(const uint8_t* data, size_t size, size_t& offset, uint32_t& value) {
+    uint32_t decoded = 0;
+    for (unsigned i = 0; i < 5; ++i) {
+        if (offset + i >= size) return VarintResult::Incomplete;
+        const uint8_t byte = data[offset + i];
+        if (i == 4 && (byte & 0xf0)) return VarintResult::Invalid;
+        decoded |= static_cast<uint32_t>(byte & 0x7f) << (7 * i);
+        if (!(byte & 0x80)) {
+            offset += i + 1;
+            value = decoded;
+            return VarintResult::Complete;
+        }
+    }
+    return VarintResult::Invalid;
+}
+
+size_t write_varint(uint32_t value, uint8_t* out) {
+    size_t size = 0;
+    do {
+        uint8_t byte = static_cast<uint8_t>(value & 0x7f);
+        value >>= 7;
+        if (value) byte |= 0x80;
+        out[size++] = byte;
+    } while (value);
+    return size;
+}
 } // namespace
 
 bool Connection::begin(const uint8_t* psk, const Identity& identity, Handler& handler, Transport& transport,
@@ -90,6 +119,7 @@ bool Connection::write_frame(uint8_t marker, const uint8_t* payload, size_t size
 }
 
 bool Connection::send(uint16_t type, const uint8_t* payload, size_t size) {
+    if (state_ == State::Plaintext) return write_plain_message(type, payload, size);
     if (state_ != State::Ready || !send_cipher_) return false;
     if (size > payload_capacity() || size > 0xffff) return fail(Close::TooLarge);
     uint8_t* body = tx_ + frame_header_size;
@@ -107,25 +137,71 @@ bool Connection::send(uint16_t type, const uint8_t* payload, size_t size) {
     return transport_->write(tx_, frame_header_size + buffer.size) || fail(Close::Write);
 }
 
+bool Connection::write_plain_message(uint16_t type, const uint8_t* payload, size_t size) {
+    if (size > max_frame_size) return fail(Close::TooLarge);
+    uint8_t header[1 + 5 + 3];
+    header[0] = 0x00;
+    size_t header_size = 1;
+    header_size += write_varint(static_cast<uint32_t>(size), header + header_size);
+    header_size += write_varint(type, header + header_size);
+    if (header_size + size > tx_capacity_) return fail(Close::TooLarge);
+    // The payload may already sit in tx_, so move it before writing the header.
+    if (size) memmove(tx_ + header_size, payload, size);
+    memcpy(tx_, header, header_size);
+    return transport_->write(tx_, header_size + size) || fail(Close::Write);
+}
+
 bool Connection::receive(const uint8_t* data, size_t size) {
     if (state_ == State::Idle || state_ == State::Closed) return false;
     while (size) {
         const size_t room = rx_capacity_ - rx_size_;
+        if (!room) return fail(Close::TooLarge);
         const size_t take = size < room ? size : room;
         memcpy(rx_ + rx_size_, data, take);
         rx_size_ += take;
         data += take;
         size -= take;
-        while (rx_size_ >= frame_header_size) {
+        while (rx_size_) {
+            if (state_ == State::Plaintext) {
+                if (rx_[0] != 0x00) return fail(Close::BadFrame);
+                size_t offset = 1;
+                uint32_t length = 0;
+                VarintResult parsed = read_varint(rx_, rx_size_, offset, length);
+                if (parsed == VarintResult::Incomplete) break;
+                if (parsed == VarintResult::Invalid) return fail(Close::BadFrame);
+                if (length > max_frame_size || (!hello_ && length > max_hello_size))
+                    return fail(Close::TooLarge);
+                // The length covers only the payload, which follows the message type.
+                uint32_t type = 0;
+                parsed = read_varint(rx_, rx_size_, offset, type);
+                if (parsed == VarintResult::Incomplete) break;
+                if (parsed == VarintResult::Invalid || type > 0xffff) return fail(Close::BadFrame);
+                if (rx_size_ - offset < length) break;
+                const size_t message_end = offset + length;
+                const size_t consumed = message_end;
+                if (!dispatch(static_cast<uint16_t>(type), rx_ + offset, message_end - offset))
+                    return false;
+                const size_t remaining = rx_size_ - consumed;
+                memmove(rx_, rx_ + consumed, remaining);
+                rx_size_ = remaining;
+                if (state_ == State::Closed) return false;
+                continue;
+            }
             if (rx_[0] != 0x01) {
                 if (state_ == State::Hello && rx_[0] == 0x00) {
-                    // Plaintext client: answer with an encrypted-protocol marker so it asks for a key.
-                    static const uint8_t requires_encryption[] = {0x01, 0x00, 0x00};
-                    transport_->write(requires_encryption, sizeof(requires_encryption));
-                    return fail(Close::Plaintext);
+                    if (!identity_->encryption_provisionable) {
+                        // Keep the existing reply for plaintext clients when a key is configured.
+                        static const uint8_t requires_encryption[] = {0x01, 0x00, 0x00};
+                        transport_->write(requires_encryption, sizeof(requires_encryption));
+                        return fail(Close::Plaintext);
+                    }
+                    state_ = State::Plaintext;
+                    continue;
                 }
+                if (rx_size_ < frame_header_size) break;
                 return fail(Close::BadFrame);
             }
+            if (rx_size_ < frame_header_size) break;
             const size_t length = (static_cast<size_t>(rx_[1]) << 8) | rx_[2];
             if (length > max_frame_size || (state_ == State::Hello && length > max_hello_size))
                 return fail(Close::TooLarge);
@@ -133,8 +209,9 @@ bool Connection::receive(const uint8_t* data, size_t size) {
             if (!frame(rx_ + frame_header_size, length)) return false;
             if (state_ == State::Closed) return false;
             const size_t consumed = frame_header_size + length;
-            memmove(rx_, rx_ + consumed, rx_size_ - consumed);
-            rx_size_ -= consumed;
+            const size_t remaining = rx_size_ - consumed;
+            memmove(rx_, rx_ + consumed, remaining);
+            rx_size_ = remaining;
         }
         if (rx_size_ == rx_capacity_) return fail(Close::TooLarge);
     }
@@ -250,7 +327,7 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
             const Identity& id = *c.identity_;
             const proto::DeviceInfo info{id.name, id.friendly_name, id.mac_pretty, id.version,
                                          id.compilation_time, id.model, id.manufacturer,
-                                         id.webserver_port};
+                                         id.webserver_port, id.encryption_provisionable};
             return proto::encode_device_info(out, capacity, n, info, c.handler_->voice_feature_flags());
         });
     case proto::ListEntitiesRequest:
@@ -265,8 +342,14 @@ bool Connection::dispatch(uint16_t type, const uint8_t* payload, size_t size) {
     case proto::SubscribeHomeAssistantStatesRequest:
         home_states_subscribed_ = true;
         return true;
-    default:
-        return handler_->on_message(*this, type, payload, size) || fail(Close::Protocol);
+    default: {
+        const bool handled = handler_->on_message(*this, type, payload, size);
+        if (type == proto::NoiseEncryptionSetKeyRequest) {
+            volatile uint8_t* bytes = const_cast<uint8_t*>(payload);
+            for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+        }
+        return handled || fail(Close::Protocol);
+    }
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Set up Home Assistant
-description: Pair through ESPHome, display live Home Assistant state, configure service actions, and send BTHome events.
+description: Pair through ESPHome with Home Assistant or a manual key, display live state, configure service actions, and send BTHome events.
 ---
 
 Home Assistant integration works in both directions: HA can monitor or control
@@ -14,7 +14,8 @@ independently.
 HA's built-in ESPHome integration reads the device's entities. Pad actions call
 HA services, and [`[ha:...]` bindings](#live-values-over-esphome) read HA states
 through the same connection. Display boards also expose device controls and
-diagnostics. Pairing uses an encryption key and does not require an HA URL or
+diagnostics. Home Assistant 2026.9 or later can create and send the device's
+encryption key during pairing. ESPHome pairing does not require an HA URL or
 access token.
 
 A few optional features also use [HA URL and token settings](#configure-the-ha-url-and-token):
@@ -27,30 +28,39 @@ BTHome integrations, but no HA URL/token or BLE keyboard pairing.
 ## Pair through ESPHome
 
 1. Connect the device to Wi-Fi and open **Home Assistant > Connections**
-   in the device portal. For battery-powered devices, keep this page open
-   while adding the device in another Home Assistant tab.
-2. Select **Copy** beside the encryption key. The device creates and saves
-   its key automatically on first boot. **Reveal** displays the saved key.
-   No initial key save or restart is needed. Keep the key private.
-3. In HA, go to **Settings > Devices & services** and add the discovered
-   ESPHome device. If it isn't listed, add **ESPHome** using the device's IP
-   address and port `6053`. Enter the same encryption key.
+   in the device portal.
+2. In Home Assistant 2026.9 or later, open **Settings > Devices & services**
+   and add the discovered ESPHome device. Home Assistant sets the encryption
+   key automatically, so you do not need to copy one. The device restarts
+   after pairing.
+3. If discovery does not work or you use an older Home Assistant version,
+   expand **Set up manually** in the portal. Choose **Create key**, then
+   **Save key** and restart the device. Copy the key from the portal, add the
+   ESPHome integration using the device's IP address and port `6053`, and
+   paste the key when Home Assistant asks for it.
 4. Open the paired device and check **Wi-Fi signal** under Diagnostics. The
    firmware reports the signal strength recorded when Wi-Fi last connected.
    It sends this cached reading when HA subscribes and checks for changes
    once a minute; the reading is refreshed when Wi-Fi reconnects.
 
+If the device is in a duty-cycle mode, use its
+[recovery procedure](../device/updates-and-recovery.md) to enter **Config**
+mode while connected to Wi-Fi, or switch it to **Always-On** if available.
+Scheduled wakes only report state over an existing pairing; they do not
+advertise an unpaired device or accept key changes. Restore duty-cycle mode
+after pairing.
+
 The connection status updates automatically, including while the Connections
-tab is in the background. Browser suspension or lost connectivity can still
-allow a battery-powered device's setup timeout to expire; re-enter setup to retry.
-If HA cannot connect, confirm the device is on Wi-Fi, HA can reach port `6053`,
-and both are using the same key. Use a trusted local network and don't expose
-the port to the internet.
+tab is in the background. If HA cannot connect, confirm the device is on Wi-Fi
+and HA can reach port `6053`. Use a trusted local network and don't expose the
+port to the internet.
 
 Anyone with portal access can retrieve the key. Enable a portal password on
-shared networks. To replace the key, choose **Generate new key**, confirm,
-then **Save new key** and restart. Update the device's ESPHome integration in
-HA with the replacement key; the old key will no longer connect.
+shared networks. To reset an automatically provisioned key, delete the device
+in Home Assistant. To reset a manually created key, choose **Reset pairing** in
+the portal. The device restarts and can then be added again. If you reset
+pairing from the portal while the device is still listed in Home Assistant,
+delete that entry first.
 
 The Overview shows the ESPHome connection separately from **Home Assistant
 API** settings. API **Configured** means the URL and token are saved, not that

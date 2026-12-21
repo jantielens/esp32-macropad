@@ -43,6 +43,12 @@ bool duty_cycle_run(DeviceConfig *config) {
 #endif
 
 #if HAS_HOME_ASSISTANT
+		if (ha_native_state() == HaNativeState::NotConfigured) {
+				LOGI("Duty", "Skipping ESPHome API while unpaired; use Config or Always-On mode to pair");
+				power_manager_sleep_for(config->duty_cycle_wake_seconds);
+				return false;
+		}
+
 		const bool connected = wifi_manager_connect(config, true);
 		if (!connected) {
 				const uint32_t backoff = power_manager_note_wifi_failure(

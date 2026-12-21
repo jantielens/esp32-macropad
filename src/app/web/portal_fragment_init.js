@@ -897,9 +897,9 @@ function updateHaApiSettings(config) {
         key.type = 'password';
         key.value = '';
         key.dataset.draft = '';
-        key.placeholder = config.ha_api_key_set ? 'Saved on device' : 'Key unavailable';
+        key.placeholder = config.ha_api_key_set ? 'Saved on device' : 'No key set';
         document.getElementById('ha_api_key_status').textContent = config.ha_api_key_set ?
-            'Ready to copy into Home Assistant.' : 'No saved key. Restart to retry automatic key setup.';
+            'Ready to copy into Home Assistant.' : 'Home Assistant sets the key when you add this device.';
         document.getElementById('ha-api-save-btn').hidden = true;
         document.getElementById('ha-api-reveal').textContent = 'Reveal';
         haUpdatePairing(config);
@@ -967,10 +967,21 @@ function haUpdateExternalLinks(root, config) {
 }
 
 function haUpdatePairing(config) {
-    var connected = config.ha_api_status === 'Connected to Home Assistant.';
-    var restartRequired = config.ha_api_key_set === true &&
-        config.ha_api_status === 'Encryption key unavailable. Restart to retry setup.';
-    document.getElementById('ha-pairing-instructions').hidden = connected || restartRequired || !config.ha_api_key_set;
+    var hasKey = config.ha_api_key_set === true;
+    var keySetup = document.getElementById('ha-key-setup');
+    keySetup.hidden = false;
+    var keyState = hasKey ? 'paired' : 'unpaired';
+    if (keySetup.dataset.keyState !== keyState) {
+        keySetup.open = hasKey;
+        keySetup.dataset.keyState = keyState;
+    }
+    document.getElementById('ha-key-setup-summary').hidden = hasKey;
+    document.getElementById('ha-manual-key-instructions').hidden = hasKey;
+    document.getElementById('ha-pairing-instructions').hidden = hasKey;
+    document.getElementById('ha-api-reveal').hidden = !hasKey;
+    document.getElementById('ha-api-copy').hidden = !hasKey;
+    document.getElementById('ha-api-generate').hidden = hasKey;
+    document.getElementById('ha-api-reset').hidden = !hasKey;
     var root = document.getElementById('ha-connection-root');
     haUpdateApiStatus(root, config);
     haUpdateExternalLinks(root, config);
@@ -1056,9 +1067,9 @@ function haPollStatus(root, target, onConfig, initialConfig) {
                 showStatus('Connected', 'connected');
             } else if (status === 'Waiting for Home Assistant. Add this device in the ESPHome integration.') {
                 showStatus('Waiting for Home Assistant', 'warning');
-            } else if (status === 'Encryption key unavailable. Restart to retry setup.') {
+            } else if (status === 'Ready to add in Home Assistant.') {
                 showStatus(config.ha_api_key_set === true ?
-                    'Restart required' : 'Encryption key unavailable', 'unconfigured');
+                    'Restart required' : 'Ready to add in Home Assistant.', 'unconfigured');
                 if (config.ha_api_key_set === true && typeof pendingRebootFlag !== 'undefined' && !pendingRebootFlag) {
                     setPendingReboot();
                 }
@@ -1191,7 +1202,6 @@ window.init_ha_connection_fragment = function () {
         }
     });
     document.getElementById('ha-api-generate').addEventListener('click', function () {
-        if (!confirm('Generate a replacement encryption key? After saving and restarting, Home Assistant must use the new key.')) return;
         try {
             var bytes = new Uint8Array(32);
             crypto.getRandomValues(bytes);
@@ -1201,7 +1211,7 @@ window.init_ha_connection_fragment = function () {
             document.getElementById('ha-api-reveal').textContent = 'Hide';
             document.getElementById('ha-api-save-btn').hidden = false;
             document.getElementById('ha_api_key_status').textContent =
-                'New key not saved. Save and restart to activate it, then update Home Assistant.';
+                'New key not saved. Save and restart to activate it.';
         } catch (error) {
             showMessage('Could not generate an encryption key: ' + error.message, 'error');
         }
@@ -1223,13 +1233,33 @@ window.init_ha_connection_fragment = function () {
             // Individual controls stay enabled so the shared save helper includes the draft.
             if (await saveFragmentConfig(true, ['ha_api_key'], validateHaApiKey)) {
                 window.deviceConfig.ha_api_key_set = true;
+                window.deviceConfig.ha_api_status = 'Ready to add in Home Assistant.';
                 if (!disposed) {
                     updateHaApiSettings(window.deviceConfig);
                     document.getElementById('ha_api_key_status').textContent =
-                        'New key saved. Restart to activate it, then update Home Assistant.';
+                        'Key saved. After restarting, copy the key and paste it when Home Assistant asks for it.';
                 }
             }
         } finally {
+            if (!disposed) keySettings.disabled = false;
+        }
+    });
+    document.getElementById('ha-api-reset').addEventListener('click', async function () {
+        if (!confirm('Clear the encryption key and restart? Home Assistant disconnects until you add the device again. If it is still listed in Home Assistant, delete it there first.'))
+            return;
+        var clearField = document.getElementById('ha_api_key_clear');
+        clearField.checked = true;
+        keySettings.disabled = true;
+        try {
+            if (await saveFragmentConfig(true, ['ha_api_key_clear'])) {
+                window.deviceConfig.ha_api_key_set = false;
+                window.deviceConfig.ha_api_status = 'Ready to add in Home Assistant.';
+                keyField.value = '';
+                keyField.dataset.draft = '';
+                updateHaApiSettings(window.deviceConfig);
+            }
+        } finally {
+            clearField.checked = false;
             if (!disposed) keySettings.disabled = false;
         }
     });

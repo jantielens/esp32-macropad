@@ -199,12 +199,14 @@ class PortalDevServerTest(unittest.TestCase):
                     self.assertEqual(self.request("/api/section/" + fragment, profile=profile, raw=True)[0], 404)
         profile = "jc4880p433"
         for state, expected in (("waiting", "Waiting"), ("connected", "Connected"),
-                                ("key-error", "Encryption key unavailable")):
+                                ("unpaired", "Ready to add in Home Assistant.")):
             with self.subTest(state=state):
                 headers = {"Cookie": "portal_mock_profile=" + profile + "; portal_mock_ha_state=" + state}
                 config = self.request("/api/config", profile=profile, extra_headers=headers)[1]
                 self.assertIn(expected, config["ha_api_status"])
                 self.assertEqual(config["ha_api_key"], "")
+                if state == "unpaired":
+                    self.assertFalse(config["ha_api_key_set"])
 
         previous = copy.deepcopy(self.server.mock_config)
         try:

@@ -497,10 +497,6 @@ void setup()
 	device_config.backlight_brightness = 100;  // Default to full brightness
 
 	const bool config_store_ready = config_manager_init();
-	#if HAS_HOME_ASSISTANT
-	uint8_t ha_boot_key[CONFIG_HA_API_KEY_LEN] = {};
-	const bool ha_key_ready = config_store_ready && config_manager_ensure_ha_api_key(ha_boot_key);
-	#endif
 
 	#if HAS_TOUCH || HAS_CAMERA || HAS_AUDIO || HAS_RTC || defined(BOARD_HARDWARE_SOURCE)
 	i2c_bus_init();
@@ -525,11 +521,6 @@ void setup()
 	// Load persisted settings before creating the display. The Inkplate driver
 	// samples its panel mode during initialization and never changes it live.
 	config_loaded = config_store_ready && config_manager_load(&device_config);
-	#if HAS_HOME_ASSISTANT
-	device_config.ha_api_key_set = ha_key_ready;
-	memcpy(device_config.ha_api_key, ha_boot_key, sizeof(ha_boot_key));
-	memset(ha_boot_key, 0, sizeof(ha_boot_key));
-	#endif
 	#if HAS_HA_VOICE
 	ha_satellite_init(device_config);
 	#endif

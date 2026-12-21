@@ -25,9 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 * Pair supported Wi-Fi devices through Home Assistant's built-in ESPHome
-  integration. Devices report Wi-Fi signal and, where supported, battery
-  readings and online E-Paper Frame refresh results. Display devices also
-  expose screen controls.
+  integration. Home Assistant 2026.9 or later provisions the encryption key
+  during pairing; older versions can use the portal's manual key flow. Devices
+  report Wi-Fi signal and, where supported, battery readings and online
+  E-Paper Frame refresh results. Display devices also expose screen controls.
+  Pair or change keys while the device is in Always-On or Config mode; scheduled
+  duty-cycle wakes only report state for an existing pairing.
   Pairing, live `[ha:...]` bindings, and pad service actions don't need an
   HA URL or token. See
   [Home Assistant setup](docs/user/integrations/home-assistant.md#pair-through-esphome).

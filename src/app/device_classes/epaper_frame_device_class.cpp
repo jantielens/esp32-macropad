@@ -1123,6 +1123,7 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 
 		auto report_frame_state = [&](bool has_result, EpaperRefreshResult result) {
 #if HAS_HOME_ASSISTANT
+			// Scheduled wakes only report an existing pairing; use Config mode to pair.
 			if (ha_native_state() == HaNativeState::NotConfigured) return;
 			ha_native_set_epaper_refresh_result(
 					has_result, static_cast<uint8_t>(result));

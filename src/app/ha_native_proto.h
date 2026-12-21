@@ -54,6 +54,8 @@ enum MessageType : uint16_t {
     VoiceAssistantAnnounceFinished = 120,
     VoiceAssistantConfigurationRequest = 121,
     VoiceAssistantConfigurationResponse = 122,
+    NoiseEncryptionSetKeyRequest = 124,
+    NoiseEncryptionSetKeyResponse = 125,
 };
 
 enum VoiceEvent : uint32_t {
@@ -217,6 +219,7 @@ struct DeviceInfo {
     const char* model;
     const char* manufacturer;
     uint32_t webserver_port; // 0 omits Home Assistant's "Visit" link.
+    bool encryption_provisionable;
 };
 
 // Encoders return false when the payload does not fit; size receives the payload length.
@@ -224,6 +227,8 @@ bool encode_hello_response(uint8_t* out, size_t capacity, size_t& size, const ch
                            const char* name, bool outgoing_connection_supported);
 bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const DeviceInfo& info,
                         uint32_t voice_feature_flags);
+bool decode_encryption_set_key_request(const uint8_t* data, size_t size, char (&key)[45]);
+bool encode_encryption_set_key_response(uint8_t* out, size_t capacity, size_t& size, bool success);
 
 struct SensorInfo {
     uint32_t key;

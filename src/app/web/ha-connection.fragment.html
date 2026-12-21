@@ -9,22 +9,27 @@
     <p class="mt-2" id="ha-connection-features"></p>
     <p class="small text-muted" id="ha-settings-loading" role="status">Loading settings...</p>
     <fieldset id="ha-key-settings" disabled>
+      <p class="mt-3" id="ha-pairing-instructions" hidden>In Home Assistant, open <strong>Settings &gt; Devices &amp; services</strong> and add the discovered device. Home Assistant sets the encryption key; you don't need to copy one. Requires Home Assistant 2026.9 or later.</p>
+      <details id="ha-key-setup" hidden>
+        <summary id="ha-key-setup-summary">Set up manually</summary>
+        <p class="mt-2" id="ha-manual-key-instructions">Use this for Home Assistant versions before 2026.9 or when discovery doesn't work. Create and save a key, then restart. Add the ESPHome device using its IP address and port 6053.</p>
       <div class="mb-3">
         <label class="form-label" for="ha_api_key">Encryption key</label>
         <div class="input-group">
           <input type="password" class="form-control" id="ha_api_key" name="ha_api_key" maxlength="44" autocomplete="off" spellcheck="false" readonly>
-          <button type="button" class="btn btn-outline-secondary" id="ha-api-reveal">Reveal</button>
-          <button type="button" class="btn btn-outline-secondary" id="ha-api-copy">Copy</button>
+          <button type="button" class="btn btn-outline-secondary" id="ha-api-reveal" hidden>Reveal</button>
+          <button type="button" class="btn btn-outline-secondary" id="ha-api-copy" hidden>Copy</button>
         </div>
         <div class="form-text" id="ha_api_key_status"></div>
-        <div class="form-text">Created and saved automatically on first boot. Keep it private. Anyone with portal access can retrieve it; enable a portal password on shared networks.</div>
+        <div class="form-text">Set by Home Assistant or created manually. Keep it private.</div>
+        <div class="form-text">Anyone with portal access can retrieve it; enable a portal password on shared networks.</div>
       </div>
-      <button type="button" class="btn btn-outline-secondary btn-sm" id="ha-api-generate">Generate new key</button>
-      <button type="button" class="btn btn-primary btn-sm" id="ha-api-save-btn" hidden>Save new key</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="ha-api-generate">Create key</button>
+        <button type="button" class="btn btn-primary btn-sm" id="ha-api-save-btn" hidden>Save key</button>
+        <button type="button" class="btn btn-outline-danger btn-sm" id="ha-api-reset" hidden>Reset pairing</button>
+        <input type="checkbox" id="ha_api_key_clear" name="ha_api_key_clear" hidden>
+      </details>
     </fieldset>
-    <div class="mt-3" id="ha-pairing-instructions" hidden>
-      <p>Copy the encryption key above, add this device from the Discovered section, and paste the key when prompted. No Home Assistant URL or token is needed for pairing.</p>
-    </div>
     <div class="mt-3" id="ha-action-permission" hidden>
       <p class="mb-0">To let buttons control Home Assistant, enable <strong>Allow the device to perform Home Assistant actions</strong> in this device's ESPHome integration options.</p>
     </div>

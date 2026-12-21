@@ -28,6 +28,7 @@ from aioesphomeapi import (
     SwitchState,
     TextSensorInfo,
     TextSensorState,
+    ZERO_NOISE_PSK,
     VoiceAssistantEventType,
     VoiceAssistantFeature,
 )
@@ -39,8 +40,9 @@ WRONG_KEY = base64.b64encode(bytes(32)).decode()
 
 
 def start_server(*extra):
+    key = ZERO_NOISE_PSK if "--keyless" in extra else KEY
     process = subprocess.Popen(
-        [SERVER, str(PORT), KEY, *extra], stdout=subprocess.PIPE, text=True
+        [SERVER, str(PORT), key, *extra], stdout=subprocess.PIPE, text=True
     )
     assert process.stdout.readline().strip() == "LISTENING"
     return process
@@ -290,13 +292,13 @@ async def check_voice():
     print("voice request, audio, end, and events: ok")
 
 
-async def check_wrong_key():
+async def check_wrong_key(key=WRONG_KEY, label="wrong key"):
     try:
-        await connect(WRONG_KEY)
+        await connect(key)
     except InvalidEncryptionKeyAPIError:
-        print("wrong key rejected: ok")
+        print(f"{label} rejected: ok")
         return
-    raise AssertionError("wrong key was accepted")
+    raise AssertionError(f"{label} was accepted")
 
 
 async def check_plaintext():
@@ -306,6 +308,43 @@ async def check_plaintext():
         print("plaintext rejected as encryption required: ok")
         return
     raise AssertionError("plaintext client was accepted")
+
+
+async def check_keyless():
+    # Home Assistant adds a keyless device in plaintext, then provisions over the all-zeros key.
+    for key in (None, ZERO_NOISE_PSK):
+        client = await connect(key)
+        info = await client.device_info()
+        assert info.api_encryption_supported and info.api_encryption_provisionable, info
+        entities, _ = await client.list_entities_services()
+        assert entities, entities
+        await client.disconnect()
+    print("keyless plaintext and zero-key connections: ok")
+
+
+async def check_set_key():
+    client = await connect(None)
+    try:
+        info = await client.device_info()
+        assert info.api_encryption_provisionable, info
+    finally:
+        await client.disconnect()
+
+    client = await connect(ZERO_NOISE_PSK)
+    try:
+        assert await client.noise_encryption_set_key(KEY.encode("ascii"))
+    finally:
+        await client.disconnect()
+    print("set encryption key over zero-key connection: ok")
+
+
+async def check_clear_key():
+    client = await connect(KEY)
+    try:
+        assert await client.noise_encryption_set_key(b"")
+    finally:
+        await client.disconnect()
+    print("clear encryption key over keyed connection: ok")
 
 
 async def main():
@@ -360,6 +399,35 @@ async def main():
         "SEND_ACTION ok=1",
     ):
         assert expected in output, (expected, output)
+
+    server = start_server("--keyless")
+    try:
+        await check_keyless()
+        await check_set_key()
+    finally:
+        output = stop_server(server)
+    assert "reason=1" not in output, output
+    assert "KEY_REQUEST success=1" in output, output
+
+    server = start_server()
+    try:
+        client = await connect(KEY)
+        info = await client.device_info()
+        assert not info.api_encryption_provisionable, info
+        await client.disconnect()
+        await check_clear_key()
+    finally:
+        output = stop_server(server)
+    assert "KEY_REQUEST success=1" in output, output
+
+    server = start_server("--keyless")
+    try:
+        await check_wrong_key(KEY, "cleared key")
+        await check_keyless()
+    finally:
+        output = stop_server(server)
+    assert "reason=5" in output, output
+    assert "reason=1" not in output, output
     print("server transcript: ok")
 
 

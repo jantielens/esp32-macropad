@@ -2866,17 +2866,23 @@ timezone and alarm session.
 - With `HAS_HOME_ASSISTANT`, `GET /api/config` returns `ha_api_status` for this
   boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
   `get_config` reports only `ha_api_key_set` for the connection.
-- At boot, before radio and ADC initialization, Home Assistant builds create
-  and verify a saved encryption key if none exists. Existing keys are reused;
-  unreadable keys are not silently replaced. A storage failure leaves the
-  native API disabled. Key provisioning does not mark the rest of the device
-  configuration as complete.
+- The native ESPHome API starts without a saved key. In that state, mDNS
+  advertises zero-PSK provisioning and the API accepts unencrypted ESPHome
+  connections. Home Assistant 2026.9 or later provisions a key over an
+  encrypted connection using the all-zero setup key. The device restarts after
+  saving it; subsequent connections require the saved key. The portal can
+  create a key manually for older Home Assistant versions or failed discovery.
+  Duty-cycle wakes skip the native API while unpaired and reject key changes;
+  pairing requires Always-On or Config mode.
 - `POST /api/ha/key`, with `X-Portal-Key: reveal`, returns `{"key":"<base64>"}`.
   This explicit Reveal/Copy operation uses the portal authentication gate and
   returns `Cache-Control: no-store`; it is unavailable without native support.
   A missing key returns 503. It does not disclose the HA token. Portal access
   without a password, including recovery access, also permits key retrieval.
-  Rotation through `POST /api/config` takes effect after restart.
+  Setting or clearing a key through `POST /api/config` takes effect after
+  restart. The portal's **Reset pairing** control clears the key and marks
+  restart pending; deleting an automatically paired device in Home Assistant
+  also clears its provisioned key.
 - With `HAS_HA_VOICE`, `GET /api/config` also returns `ha_satellite_status`.
   Builds with `HAS_SOUND_PLAYER` additionally return the saved
   `ha_satellite_allow_start_conversation` and boot-latched
@@ -3304,7 +3310,9 @@ Save new configuration. Device reboots after successful save.
 - With `HAS_HOME_ASSISTANT`, `POST /api/config` accepts `ha_api_key` (32 bytes
   as padded standard base64; empty keeps the saved key) or
   `ha_api_key_clear: true` to remove it. A replacement and removal in one
-  request return HTTP 400. Saved changes take effect after restart.
+  request return HTTP 400. Saved changes take effect after restart. The portal
+  uses this clear field for **Reset pairing** and retains manual key creation
+  for Home Assistant versions before 2026.9.
 - With `HAS_HA_VOICE` and `HAS_SOUND_PLAYER`, `POST /api/config` also accepts
   the boolean `ha_satellite_allow_start_conversation` (default `true`). Invalid values
   return HTTP 400 without changing settings. Permission changes take effect

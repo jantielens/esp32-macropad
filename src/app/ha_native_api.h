@@ -18,7 +18,7 @@ constexpr size_t psk_size = 32;
 constexpr size_t frame_header_size = 3;
 constexpr size_t mac_size = 16;
 constexpr size_t max_frame_size = HAS_PSRAM ? 32 * 1024 : 4 * 1024;
-constexpr size_t receive_buffer_size = frame_header_size + max_frame_size;
+constexpr size_t receive_buffer_size = max_frame_size + 8;
 constexpr size_t max_hello_size = 64;
 
 struct Identity {
@@ -32,6 +32,7 @@ struct Identity {
     const char* manufacturer;
     const char* server_info;
     uint16_t webserver_port;   // 0 when the web portal is not continuously reachable.
+    bool encryption_provisionable;
 };
 
 class Transport {
@@ -77,7 +78,8 @@ public:
         size_t size = 0;
         return encode(payload_buffer(), payload_capacity(), size) && send(type, payload_buffer(), size);
     }
-    bool ready() const { return state_ == State::Ready && hello_; }
+    bool ready() const { return (state_ == State::Ready || state_ == State::Plaintext) && hello_; }
+    bool encrypted() const { return state_ != State::Plaintext; }
     bool states_subscribed() const { return states_subscribed_; }
     bool actions_subscribed() const { return actions_subscribed_; }
     // HA accepts entity state subscriptions from the device after this.
@@ -89,13 +91,14 @@ public:
     uint8_t* payload_buffer();
 
 private:
-    enum class State : uint8_t { Idle, Hello, Handshake, Ready, Closed };
+    enum class State : uint8_t { Idle, Hello, Handshake, Ready, Plaintext, Closed };
     bool fail(Close reason);
     bool frame(const uint8_t* payload, size_t size);
     bool write_frame(uint8_t marker, const uint8_t* payload, size_t size);
     bool on_hello(const uint8_t* payload, size_t size);
     bool on_handshake(const uint8_t* payload, size_t size);
     bool on_message(uint8_t* payload, size_t size);
+    bool write_plain_message(uint16_t type, const uint8_t* payload, size_t size);
     bool dispatch(uint16_t type, const uint8_t* payload, size_t size);
     bool reply(uint16_t type, bool (*encode)(Connection&, uint8_t*, size_t, size_t&));
 

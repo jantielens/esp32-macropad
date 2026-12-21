@@ -889,11 +889,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("ha_token_set", False)
             config["ha_api_key"] = ""
             state = self._ha_state()
-            config.setdefault("ha_api_key_set", state != "key-error")
+            if state == "unpaired":
+                config["ha_api_key_set"] = False
+            else:
+                config.setdefault("ha_api_key_set", True)
             config["ha_api_status"] = {
                 "waiting": "Waiting for Home Assistant. Add this device in the ESPHome integration.",
                 "connected": "Connected to Home Assistant.",
-                "key-error": "Encryption key unavailable. Restart to retry setup.",
+                "unpaired": "Ready to add in Home Assistant.",
             }.get(state, "Waiting for Home Assistant. Add this device in the ESPHome integration.")
             if self._ha_voice_capable():
                 if self._ha_voice_speaker_capable():
@@ -1835,7 +1838,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if path == "/api/ha/key":
             if self.headers.get("X-Portal-Key") != "reveal":
                 self._serve_json({"error": "Use Reveal or Copy in the portal"}, 403)
-            elif not self.server.mock_config.get("ha_api_key_set", self._ha_state() != "key-error"):
+            elif not self.server.mock_config.get("ha_api_key_set", self._ha_state() != "unpaired"):
                 self._serve_json({"error": "No saved encryption key. Restart to retry key setup."}, 503)
             else:
                 self._serve_json({"key": getattr(self.server, "mock_ha_key", MOCK_HA_KEY)})
@@ -1968,7 +1971,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         return
                     key = update.pop("ha_api_key", "")
                     clear = update.pop("ha_api_key_clear", False)
-                    key_set = self.server.mock_config.get("ha_api_key_set", self._ha_state() != "key-error")
+                    key_set = self.server.mock_config.get("ha_api_key_set", self._ha_state() != "unpaired")
                     allow_start = update.pop("ha_satellite_allow_start_conversation",
                                              self.server.mock_config.get("ha_satellite_allow_start_conversation", True))
                     if not isinstance(allow_start, bool):
@@ -2172,7 +2175,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             return
         self.profile_cookie = "portal_mock_profile=" + profile + "; Path=/; SameSite=Lax"
         state = query.get("ha_state", [""])[0]
-        if state not in ("", "waiting", "connected", "key-error"):
+        if state not in ("", "waiting", "connected", "unpaired"):
             self._serve_json({"error": "Unknown Home Assistant state"}, 400)
             return
         self.ha_state_cookie = "portal_mock_ha_state=" + state + "; Path=/; SameSite=Lax"

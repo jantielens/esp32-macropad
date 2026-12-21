@@ -320,7 +320,28 @@ bool encode_device_info(uint8_t* out, size_t capacity, size_t& size, const Devic
         w.string(13, info.friendly_name);
         w.uint(17, voice_feature_flags);
         w.boolean(19, true);
+        w.boolean(26, info.encryption_provisionable);
     });
+}
+
+bool decode_encryption_set_key_request(const uint8_t* data, size_t size, char (&key)[45]) {
+    memset(key, 0, sizeof(key));
+    Reader reader(data, size);
+    Field field;
+    bool key_seen = false;
+    while (reader.next(field)) {
+        if (field.number != 1) continue;
+        if (key_seen || field.wire != wire_length || field.size >= sizeof(key) ||
+            (field.size && memchr(field.data, '\0', field.size)))
+            return false;
+        if (field.size) memcpy(key, field.data, field.size);
+        key_seen = true;
+    }
+    return !reader.error();
+}
+
+bool encode_encryption_set_key_response(uint8_t* out, size_t capacity, size_t& size, bool success) {
+    return encode(out, capacity, size, [&](Writer& w) { w.boolean(1, success); });
 }
 
 bool encode_sensor_info(uint8_t* out, size_t capacity, size_t& size, const SensorInfo& info) {
@@ -572,13 +593,17 @@ bool decode_key(const char* text, uint8_t (&key)[32]) {
         if (c >= '0' && c <= '9') return c - '0' + 52;
         return c == '+' ? 62 : c == '/' ? 63 : -1;
     };
-    uint8_t out[32];
+    uint8_t out[32]{};
     uint32_t bits = 0;
     int count = 0;
     size_t size = 0;
+    bool valid = true;
     for (int i = 0; i < 43; ++i) {
         const int v = value(text[i]);
-        if (v < 0) return false;
+        if (v < 0) {
+            valid = false;
+            break;
+        }
         bits = (bits << 6) | uint32_t(v);
         count += 6;
         if (count >= 8) {
@@ -586,9 +611,11 @@ bool decode_key(const char* text, uint8_t (&key)[32]) {
             out[size++] = uint8_t(bits >> count);
         }
     }
-    if (size != sizeof(out) || (bits & ((1u << count) - 1)) != 0) return false;
-    memcpy(key, out, sizeof(out));
-    return true;
+    valid = valid && size == sizeof(out) && (bits & ((1u << count) - 1)) == 0;
+    if (valid) memcpy(key, out, sizeof(out));
+    volatile uint8_t* clear = out;
+    for (size_t i = 0; i < sizeof(out); ++i) clear[i] = 0;
+    return valid;
 }
 
 } // namespace ha_native_proto

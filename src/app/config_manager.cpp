@@ -37,11 +37,6 @@
 #include "config_nvs_write.h"
 #include <nvs_flash.h>
 #include <atomic>
-#if HAS_HOME_ASSISTANT
-#include <bootloader_random.h>
-#include <esp_random.h>
-#endif
-
 // NVS namespace
 #define CONFIG_NAMESPACE "device_cfg"
 
@@ -348,41 +343,29 @@ bool config_manager_init() {
 }
 
 #if HAS_HOME_ASSISTANT
-bool config_manager_ensure_ha_api_key(uint8_t (&key)[CONFIG_HA_API_KEY_LEN]) {
+bool config_manager_store_ha_api_key(const uint8_t* key) {
 		Preferences store;
 		if (!store.begin(CONFIG_NAMESPACE, false)) {
 				LOGE("Config", "Could not open ESPHome key storage");
 				return false;
 		}
-		uint8_t stored[CONFIG_HA_API_KEY_LEN] = {};
-		if (store.isKey(KEY_HA_API_KEY)) {
-				const bool valid = store.getBytesLength(KEY_HA_API_KEY) == sizeof(stored) &&
-						store.getBytes(KEY_HA_API_KEY, stored, sizeof(stored)) == sizeof(stored);
-				store.end();
-				if (!valid) {
-						LOGE("Config", "Stored ESPHome key is unreadable; refusing to replace it");
-						return false;
-				}
-				memcpy(key, stored, sizeof(key));
-				return true;
+		bool saved;
+		if (!key) {
+				saved = !store.isKey(KEY_HA_API_KEY) || store.remove(KEY_HA_API_KEY);
+		} else {
+				uint8_t stored[CONFIG_HA_API_KEY_LEN] = {};
+				saved = store.putBytes(KEY_HA_API_KEY, key, CONFIG_HA_API_KEY_LEN) == CONFIG_HA_API_KEY_LEN &&
+						store.getBytesLength(KEY_HA_API_KEY) == sizeof(stored) &&
+						store.getBytes(KEY_HA_API_KEY, stored, sizeof(stored)) == sizeof(stored) &&
+						memcmp(key, stored, sizeof(stored)) == 0;
+				volatile uint8_t* clear = stored;
+				for (size_t i = 0; i < sizeof(stored); ++i) clear[i] = 0;
 		}
-
-		bootloader_random_enable();
-		esp_fill_random(key, sizeof(key));
-		bootloader_random_disable();
-		Serial.flush();
-		delay(1);
-		const bool saved = store.putBytes(KEY_HA_API_KEY, key, sizeof(key)) == sizeof(key) &&
-				store.getBytes(KEY_HA_API_KEY, stored, sizeof(stored)) == sizeof(stored) &&
-				memcmp(key, stored, sizeof(key)) == 0;
 		store.end();
 		if (!saved) {
-				memset(key, 0, sizeof(key));
-				LOGE("Config", "Could not persist ESPHome key; native API will remain disabled");
-				return false;
+				LOGE("Config", "Could not persist ESPHome encryption key");
 		}
-		LOGI("Config", "Created and saved ESPHome encryption key");
-		return true;
+		return saved;
 }
 #endif
 

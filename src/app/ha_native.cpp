@@ -8,6 +8,7 @@
 #include "log_manager.h"
 #include "ota_activity.h"
 #include "power_manager.h"
+#include "reboot_service.h"
 #include "rtos_task_utils.h"
 #include "version.h"
 #include "wifi_manager.h"
@@ -80,6 +81,89 @@ std::atomic<bool> server_running{false};
 
 mbedtls_entropy_context entropy;
 mbedtls_ctr_drbg_context drbg;
+StaticSemaphore_t key_request_mutex_storage;
+StaticSemaphore_t key_request_result_storage;
+SemaphoreHandle_t key_request_mutex = nullptr;
+SemaphoreHandle_t key_request_result = nullptr;
+bool key_request_pending = false;
+bool key_request_processing = false;
+bool key_request_complete = false;
+bool key_request_succeeded = false;
+bool key_request_clear = false;
+uint8_t key_request[CONFIG_HA_API_KEY_LEN]{};
+
+void clear_key(uint8_t* key, size_t size) {
+    volatile uint8_t* bytes = key;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
+
+void clear_key_text(char* text, size_t size) {
+    volatile char* bytes = text;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
+
+bool submit_key_request(bool clear, uint8_t* key) {
+    if (!key_request_mutex || !key_request_result) return false;
+    while (xSemaphoreTake(key_request_result, 0) == pdTRUE) {}
+    if (xSemaphoreTake(key_request_mutex, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    if (key_request_pending || key_request_processing) {
+        xSemaphoreGive(key_request_mutex);
+        return false;
+    }
+    key_request_clear = clear;
+    if (key) {
+        memcpy(key_request, key, sizeof(key_request));
+        clear_key(key, CONFIG_HA_API_KEY_LEN);
+    }
+    else clear_key(key_request, sizeof(key_request));
+    key_request_pending = true;
+    key_request_complete = false;
+    key_request_succeeded = false;
+    xSemaphoreGive(key_request_mutex);
+
+    // Once queued, wait for the main-loop write result so a late save cannot follow a failure response.
+    if (xSemaphoreTake(key_request_result, portMAX_DELAY) != pdTRUE) {
+        LOGE(TAG, "Could not wait for ESPHome key persistence");
+        return false;
+    }
+
+    if (xSemaphoreTake(key_request_mutex, portMAX_DELAY) != pdTRUE) {
+        LOGE(TAG, "Could not read ESPHome key persistence result");
+        return false;
+    }
+    const bool success = key_request_complete && key_request_succeeded;
+    key_request_complete = false;
+    xSemaphoreGive(key_request_mutex);
+    return success;
+}
+
+void process_key_request() {
+    if (!key_request_mutex) return;
+    if (xSemaphoreTake(key_request_mutex, 0) != pdTRUE) return;
+    if (!key_request_pending) {
+        xSemaphoreGive(key_request_mutex);
+        return;
+    }
+    const bool clear = key_request_clear;
+    uint8_t key[CONFIG_HA_API_KEY_LEN]{};
+    if (!clear) memcpy(key, key_request, sizeof(key));
+    key_request_pending = false;
+    key_request_processing = true;
+    xSemaphoreGive(key_request_mutex);
+
+    const bool saved = !ota_activity_is_active() &&
+        config_manager_store_ha_api_key(clear ? nullptr : key);
+    clear_key(key, sizeof(key));
+
+    if (xSemaphoreTake(key_request_mutex, portMAX_DELAY) == pdTRUE) {
+        key_request_processing = false;
+        key_request_succeeded = saved;
+        key_request_complete = true;
+        clear_key(key_request, sizeof(key_request));
+        xSemaphoreGive(key_request_mutex);
+    }
+    xSemaphoreGive(key_request_result);
+}
 
 class SocketTransport : public api::Transport {
 public:
@@ -137,6 +221,36 @@ public:
     bool on_message(api::Connection& connection, uint16_t type, const uint8_t* payload, size_t size) override {
         // HA waits for the hello response before sending feature requests, so the link is active by then.
         if (receiving != active_link) return true;
+        if (type == ha_native_proto::NoiseEncryptionSetKeyRequest) {
+            char key_text[45]{};
+            uint8_t new_key[CONFIG_HA_API_KEY_LEN]{};
+            bool accepted = false;
+            if (!duty_cycle_mode.load(std::memory_order_acquire) && connection.encrypted() &&
+                ha_native_proto::decode_encryption_set_key_request(payload, size, key_text)) {
+                const bool key_empty = !key_text[0];
+                if (!boot.key_set && !key_empty &&
+                    ha_native_proto::decode_key(key_text, new_key)) {
+                    clear_key_text(key_text, sizeof(key_text));
+                    uint8_t nonzero = 0;
+                    for (uint8_t byte : new_key) nonzero |= byte;
+                    if (nonzero) accepted = submit_key_request(false, new_key);
+                } else if (boot.key_set && key_empty) {
+                    clear_key_text(key_text, sizeof(key_text));
+                    accepted = submit_key_request(true, nullptr);
+                }
+            }
+            clear_key(new_key, sizeof(new_key));
+            clear_key_text(key_text, sizeof(key_text));
+            uint8_t response[4]{};
+            size_t response_size = 0;
+            if (!ha_native_proto::encode_encryption_set_key_response(
+                    response, sizeof(response), response_size, accepted))
+                return false;
+            const bool sent = connection.send(ha_native_proto::NoiseEncryptionSetKeyResponse,
+                                              response, response_size);
+            if (sent && accepted) reboot_request(1000);
+            return sent;
+        }
 #if HAS_DISPLAY
         if (type == ha_native_proto::HomeAssistantStateResponse) return ha_live_native_on_state(payload, size);
 #endif
@@ -275,6 +389,7 @@ void identify(Link& next) {
     next.identity.manufacturer = PROJECT_DISPLAY_NAME;
     next.identity.server_info = PROJECT_DISPLAY_NAME " " FIRMWARE_VERSION;
     next.identity.webserver_port = power_manager_get_current_mode() == PowerMode::AlwaysOn ? 80 : 0;
+    next.identity.encryption_provisionable = !boot.key_set;
 }
 
 void accept_link() {
@@ -590,16 +705,13 @@ extern "C" void noise_rand_bytes(void* bytes, size_t size) {
 
 void ha_native_init(const DeviceConfig& config) {
     boot.key_set = config.ha_api_key_set;
+    clear_key(boot.key, sizeof(boot.key));
     if (boot.key_set) memcpy(boot.key, config.ha_api_key, sizeof(boot.key));
     strlcpy(boot.friendly_name, config.device_name, sizeof(boot.friendly_name));
 }
 
 void ha_native_start() {
     if (started.load(std::memory_order_acquire) || start_failed.load(std::memory_order_acquire)) return;
-    if (!boot.key_set) {
-        LOGI(TAG, "No encryption key; the Home Assistant API is not started");
-        return;
-    }
     stop_requested.store(false, std::memory_order_release);
     Preferences prefs;
     if (prefs.begin(outgoing_target_namespace, true)) {
@@ -607,7 +719,11 @@ void ha_native_start() {
         prefs.end();
     }
     connection_mutex = xSemaphoreCreateMutexStatic(&connection_mutex_storage);
-    if (!connection_mutex || !seed_random()) {
+    if (!key_request_mutex)
+        key_request_mutex = xSemaphoreCreateMutexStatic(&key_request_mutex_storage);
+    if (!key_request_result)
+        key_request_result = xSemaphoreCreateBinaryStatic(&key_request_result_storage);
+    if (!connection_mutex || !key_request_mutex || !key_request_result || !seed_random()) {
         LOGE(TAG, "Initialization failed");
         start_failed.store(true, std::memory_order_release);
         return;
@@ -673,6 +789,7 @@ void ha_native_set_epaper_refresh_result(bool available, uint8_t result) {
 #endif
 
 void ha_native_loop() {
+    process_key_request();
     if (ota_activity_is_active()) return;
     uint32_t target = pending_target_v4.load(std::memory_order_acquire);
     if (!target) return;
@@ -692,7 +809,6 @@ void ha_native_loop() {
 }
 
 void ha_native_add_mdns() {
-    if (!boot.key_set) return;
     if (!MDNS.addService("esphomelib", "tcp", api_port)) {
         LOGW(TAG, "Could not advertise the native API");
         return;
@@ -703,19 +819,25 @@ void ha_native_add_mdns() {
     MDNS.addServiceTxt("esphomelib", "tcp", "mac", mac.c_str());
     MDNS.addServiceTxt("esphomelib", "tcp", "version", FIRMWARE_VERSION);
     MDNS.addServiceTxt("esphomelib", "tcp", "friendly_name", static_cast<const char*>(boot.friendly_name));
-    MDNS.addServiceTxt("esphomelib", "tcp", "api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256");
+    if (boot.key_set) {
+        MDNS.addServiceTxt("esphomelib", "tcp", "api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256");
+    } else {
+        MDNS.addServiceTxt("esphomelib", "tcp", "api_encryption_supported",
+                           "Noise_NNpsk0_25519_ChaChaPoly_SHA256");
+        MDNS.addServiceTxt("esphomelib", "tcp", "api_provisioning", "zero-psk");
+    }
 }
 
 HaNativeState ha_native_state() {
-    if (!boot.key_set) return HaNativeState::NotConfigured;
     if (start_failed.load(std::memory_order_acquire)) return HaNativeState::Failed;
+    if (!boot.key_set) return HaNativeState::NotConfigured;
     if (connected.load(std::memory_order_acquire)) return HaNativeState::Connected;
     return listening.load(std::memory_order_acquire) ? HaNativeState::Waiting : HaNativeState::Offline;
 }
 
 const char* ha_native_status_text() {
     switch (ha_native_state()) {
-    case HaNativeState::NotConfigured: return "Encryption key unavailable. Restart to retry setup.";
+    case HaNativeState::NotConfigured: return "Ready to add in Home Assistant.";
     case HaNativeState::Failed: return "The Home Assistant API could not start. Restart the device.";
     case HaNativeState::Offline: return "ESPHome API is offline. Check Wi-Fi and operating mode.";
     case HaNativeState::Waiting: return "Waiting for Home Assistant. Add this device in the ESPHome integration.";

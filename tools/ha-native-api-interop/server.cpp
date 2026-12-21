@@ -49,6 +49,7 @@ public:
     bool device_only = false;
     bool home_subscribed = false;
     bool run_voice = false;
+    bool keyless = false;
     bool started = false;
     bool allow_start = true;
     uint32_t player_state = proto::media_player_state_idle;
@@ -105,6 +106,32 @@ public:
     }
 
     bool on_message(api::Connection& conn, uint16_t type, const uint8_t* payload, size_t size) override {
+        if (type == proto::NoiseEncryptionSetKeyRequest) {
+            char key_text[45]{};
+            uint8_t key[api::psk_size]{};
+            bool success = conn.encrypted() &&
+                proto::decode_encryption_set_key_request(payload, size, key_text);
+            if (success && keyless) {
+                success = key_text[0] && proto::decode_key(key_text, key);
+                uint8_t nonzero = 0;
+                for (uint8_t byte : key) nonzero |= byte;
+                success = success && nonzero;
+            } else if (success) {
+                success = !key_text[0];
+            }
+            sodium_memzero(key, sizeof(key));
+            sodium_memzero(key_text, sizeof(key_text));
+
+            uint8_t response[4]{};
+            size_t response_size = 0;
+            if (!proto::encode_encryption_set_key_response(
+                    response, sizeof(response), response_size, success))
+                return false;
+            const bool sent = conn.send(proto::NoiseEncryptionSetKeyResponse, response, response_size);
+            printf("KEY_REQUEST success=%d\n", success);
+            fflush(stdout);
+            return sent;
+        }
         if (device_only && type != proto::MediaPlayerCommandRequest) return on_device_command(conn, type, payload, size);
         switch (type) {
         case proto::SubscribeVoiceAssistantRequest: {
@@ -289,7 +316,7 @@ private:
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: %s PORT BASE64_KEY [--voice|--no-start|--device]\n", argv[0]);
+        fprintf(stderr, "usage: %s PORT BASE64_KEY [--voice|--no-start|--device|--keyless]\n", argv[0]);
         return 2;
     }
     if (sodium_init() < 0) return 1;
@@ -315,9 +342,11 @@ int main(int argc, char** argv) {
     fflush(stdout);
     static uint8_t rx[api::receive_buffer_size];
     static uint8_t tx[4096];
+    // --keyless models a device that has no key yet and accepts provisioning.
+    const bool keyless = argc > 3 && !strcmp(argv[3], "--keyless");
     const api::Identity identity{"macropad-test", "Macropad Test", "aabbccddeeff", "AA:BB:CC:DD:EE:FF",
                                  "1.54.0", "Dec 19 2026, 09:00:00", "esp32-p4-lcd4b-sd", "ESP32 Macropad",
-                                 "ESP32 Macropad 1.54.0"};
+                                 "ESP32 Macropad 1.54.0", 0, keyless};
     for (;;) {
         const int fd = accept(listener, nullptr, nullptr);
         if (fd < 0) break;
@@ -325,6 +354,7 @@ int main(int argc, char** argv) {
         SocketTransport transport;
         transport.fd = fd;
         Harness harness;
+        harness.keyless = keyless;
         harness.device_only = argc > 3 && !strcmp(argv[3], "--device");
         harness.run_voice = argc > 3 && !strcmp(argv[3], "--voice");
         harness.allow_start = !(argc > 3 && !strcmp(argv[3], "--no-start"));
