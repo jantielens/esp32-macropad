@@ -24,9 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* Configure Home Assistant API access from **Home Assistant > Connections** by
-  signing in to create a uniquely named 10-year token or entering a token
-  manually. Sign-in progress and saved-token status are shown in the portal.
+* Set up Home Assistant from **Home Assistant > Overview** with a guided
+  three-step sign-in, device pairing, and automatic reconnection flow. Access is saved
+  automatically; retrying a failed save reuses the created credential.
+  **Connections** retains manual encryption-key and API settings, including
+  sign-in to create a uniquely named 10-year token or manual token entry.
   Sign in only on a trusted network; see the
   [Home Assistant setup guide](docs/user/integrations/home-assistant.md#configure-the-ha-url-and-token).
 * Pair supported Wi-Fi devices through Home Assistant's built-in ESPHome

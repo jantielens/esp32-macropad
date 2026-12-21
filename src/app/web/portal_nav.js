@@ -464,8 +464,8 @@
         if ((data.recovery_ap ?? data.ap_mode) && primary && primary.fragment && itemMap[primary.fragment]) {
           itemId = primary.fragment;
         }
-        if (!itemId && haSignInCallback && itemMap['ha-connection']) {
-          itemId = 'ha-connection';
+        if (!itemId && haSignInCallback && itemMap['ha-overview']) {
+          itemId = 'ha-overview';
         }
         if (!itemId) {
           itemId = getItemFromHash();

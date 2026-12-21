@@ -1118,7 +1118,7 @@ function consumeHaOAuthState(state) {
 }
 
 function haUpdateExternalLinks(root, config) {
-    var field = root.querySelector('#ha_url');
+    var field = root.id === 'ha-overview-root' ? null : root.querySelector('#ha_url');
     var value = field ? field.value.trim() : config.ha_url;
     var base = null;
     var normalized = normalizeHaUrl(value);
@@ -1220,7 +1220,7 @@ function haUpdateApiStatus(root, config) {
     }
 }
 
-function haPollStatus(root, target, onConfig, initialConfig) {
+function haPollStatus(root, target, onConfig, initialConfig, onError, shouldShowReboot) {
     var stopped = false;
     var timer;
     var controller;
@@ -1233,13 +1233,15 @@ function haPollStatus(root, target, onConfig, initialConfig) {
         clearTimeout(timer);
         if (controller) controller.abort();
         window.removeEventListener('portal-fragment-leave', dispose);
+        window.removeEventListener('focus', refresh);
+    }
+    function refresh() {
+        if (stopped || controller) return;
+        clearTimeout(timer);
+        poll();
     }
     async function poll() {
         if (stopped || !root.isConnected) return;
-        if (document.hidden && root.id !== 'ha-connection-root') {
-            timer = setTimeout(poll, 5000);
-            return;
-        }
         controller = new AbortController();
         var deadline = setTimeout(function () { controller.abort(); }, 8000);
         try {
@@ -1259,7 +1261,8 @@ function haPollStatus(root, target, onConfig, initialConfig) {
             } else if (status === 'Ready to add in Home Assistant.') {
                 showStatus(config.ha_api_key_set === true ?
                     'Restart required' : 'Ready to add in Home Assistant.', 'unconfigured');
-                if (config.ha_api_key_set === true && typeof pendingRebootFlag !== 'undefined' && !pendingRebootFlag) {
+                if (config.ha_api_key_set === true && typeof pendingRebootFlag !== 'undefined' && !pendingRebootFlag &&
+                        (!shouldShowReboot || shouldShowReboot())) {
                     setPendingReboot();
                 }
             } else {
@@ -1274,6 +1277,7 @@ function haPollStatus(root, target, onConfig, initialConfig) {
                     apiStatus.textContent = 'Settings unavailable';
                     apiStatus.parentElement.querySelector('.status-dot').className = 'status-dot unconfigured';
                 }
+                if (onError) onError();
             }
         } finally {
             clearTimeout(deadline);
@@ -1282,43 +1286,127 @@ function haPollStatus(root, target, onConfig, initialConfig) {
         }
     }
     window.addEventListener('portal-fragment-leave', dispose);
+    window.addEventListener('focus', refresh);
     poll();
 }
 
 window.init_ha_overview_fragment = function () {
     var root = document.getElementById('ha-overview-root');
-    var apiFeatures = haServerFeatures();
-    document.getElementById('ha-overview-api').hidden = !apiFeatures.length;
-    document.getElementById('ha-api-features').textContent = 'Required for ' + apiFeatures.join(', ') + '.';
-    haPollStatus(root, document.getElementById('ha-overview-status'), function (config) {
-        haUpdateApiStatus(root, config);
-        haUpdateExternalLinks(root.parentElement, config);
+    var steps = root.querySelector('.ha-setup-steps');
+    var status = document.getElementById('ha-setup-status');
+    var retry = document.getElementById('ha-setup-retry');
+    var polling = false;
+    var complete = false;
+    var pairing = false;
+    var pairingStarted = false;
+    var timer;
+    var reconnect;
+    function updateSteps(current) {
+        steps.querySelectorAll('li').forEach(function (step, index) {
+            var completed = index < current || current === 2;
+            var active = index === current && !completed;
+            step.classList.toggle('is-complete', completed);
+            step.classList.toggle('is-current', active);
+            step.querySelector('.ha-setup-step-marker').textContent = completed ? '\u2713' : String(index + 1);
+            step.querySelector('[data-ha-step-state]').textContent = completed ?
+                ' (completed)' : active ? ' (current step)' : '';
+            if (active) step.setAttribute('aria-current', 'step');
+            else step.removeAttribute('aria-current');
+        });
+    }
+    function stopPairing() {
+        pairing = false;
+        clearTimeout(timer);
+        if (reconnect) {
+            reconnect.resolve();
+            reconnect = null;
+        }
+    }
+    function startPairing() {
+        stopPairing();
+        pairing = true;
+        pairingStarted = true;
+        retry.hidden = true;
+        status.hidden = true;
+        status.textContent = '';
+        timer = setTimeout(function () {
+            pairing = false;
+            retry.hidden = false;
+            status.hidden = false;
+            status.textContent = 'Home Assistant has not connected. Check that the device is powered on and finish adding it in Devices & services.';
+            if (reconnect) {
+                reconnect.reject(new Error('Could not reconnect. Check that your device is powered on and connected to Wi-Fi, then try again.'));
+                reconnect = null;
+            }
+        }, 120000);
+    }
+    function update(config) {
+        if (!root.isConnected) return;
+        var accessSaved = !window.__haPendingSignIn && !!config.ha_url &&
+            (!haServerFeatures().length || config.ha_token_set === true);
+        var connected = config.ha_api_status === 'Connected to Home Assistant.';
+        var deviceName = config.device_name || 'Your device';
+        if (reconnect) {
+            reconnect.resolve();
+            reconnect = null;
+            status.hidden = false;
+            status.textContent = 'Your device is back online. Waiting for Home Assistant...';
+        }
+        complete = accessSaved && (complete || connected);
+        if (complete) {
+            stopPairing();
+            pairingStarted = false;
+        }
+        document.getElementById('ha-setup-signin').hidden = accessSaved;
+        document.getElementById('ha-setup-pairing').hidden = !accessSaved || complete;
+        document.getElementById('ha-setup-complete').hidden = !complete;
+        updateSteps(complete ? 2 : accessSaved ? 1 : 0);
+        document.getElementById('ha-setup-device-name').textContent = deviceName;
+        document.getElementById('ha-setup-success-icon').hidden = !connected;
+        document.getElementById('ha-setup-complete-title').textContent = connected ?
+            'This device is connected to Home Assistant.' : 'Home Assistant';
+        document.getElementById('ha-overview-status').parentElement.hidden = connected;
+        document.getElementById('ha-overview-status').textContent = connected ?
+            deviceName + ' is connected.' : 'Disconnected. Waiting for Home Assistant...';
+        haUpdateExternalLinks(root, config);
+    }
+    function unavailable() {
+        document.getElementById('ha-setup-success-icon').hidden = true;
+        document.getElementById('ha-setup-complete-title').textContent = 'Home Assistant';
+        document.getElementById('ha-overview-status').textContent = 'Device unavailable. Waiting for it to reconnect...';
+        document.getElementById('ha-overview-status').parentElement.hidden = false;
+        if (!pairing || reconnect || portalOperation.active) return;
+        portalOperation.run({ title: 'Reconnecting to your device', steps: steps }, function (operation) {
+            operation.stage('Waiting for your device to reconnect. This page will update automatically.');
+            return new Promise(function (resolve, reject) { reconnect = { resolve: resolve, reject: reject }; });
+        }).catch(function (error) {
+            stopPairing();
+            status.hidden = false;
+            status.textContent = 'Could not show reconnection progress. Please try again.';
+            retry.hidden = false;
+            console.warn('Home Assistant reconnection dialog failed:', error);
+        });
+    }
+    document.getElementById('ha-setup-open').addEventListener('click', startPairing);
+    retry.addEventListener('click', startPairing);
+    function dispose() {
+        stopPairing();
+        window.removeEventListener('portal-fragment-leave', dispose);
+    }
+    window.addEventListener('portal-fragment-leave', dispose);
+    haInitServerSettings(root, function (config) {
+        update(config);
+        if (!polling) {
+            polling = true;
+            haPollStatus(root, document.getElementById('ha-overview-status'), update, config, unavailable,
+                function () { return !pairingStarted; });
+        }
     });
-    // @portal-if HAS_DISPLAY
-    document.getElementById('ha-task-pads').hidden = false;
-    // @portal-endif
-    // @portal-if HAS_HA_VOICE
-    document.getElementById('ha-task-voice').hidden = false;
-    // @portal-if HAS_SOUND_PLAYER
-    document.getElementById('ha-overview-media-url').hidden = false;
-    // @portal-endif
-    // @portal-endif
-    // @portal-if HAS_CAMERA
-    document.getElementById('ha-task-camera').hidden = false;
-    // @portal-endif
-    // @portal-if HAS_HA_MEDIA_PLAYER
-    document.getElementById('ha-task-speaker').hidden = false;
-    // @portal-endif
-    document.getElementById('ha-native-features').textContent = 'Enables ' + haNativeFeatures().join(', ') + '.';
 };
 
-window.init_ha_connection_fragment = function () {
-    var root = document.getElementById('ha-connection-root');
-    document.getElementById('ha-connection-features').textContent = 'Enables ' + haNativeFeatures().join(', ') + '.';
-    var keyField = document.getElementById('ha_api_key');
-    var keySettings = document.getElementById('ha-key-settings');
-    var keyController;
-    var disposed = false;
+function haInitServerSettings(root, onConfig) {
+    var guided = root.id === 'ha-overview-root';
+    var usesToken = haServerFeatures().length > 0;
     var haUrlField = document.getElementById('ha_url');
     var haTokenField = document.getElementById('ha_token');
     var signInButton = document.getElementById('ha-signin-btn');
@@ -1333,6 +1421,7 @@ window.init_ha_connection_fragment = function () {
     }
 
     function refreshHaTokenStatus() {
+        if (guided) return;
         updateWriteOnlySecretField(
             'ha_token',
             'ha_token_status',
@@ -1346,13 +1435,15 @@ window.init_ha_connection_fragment = function () {
     function updatePendingHaSignIn() {
         var pending = !!pendingHaSignIn;
         signInButton.disabled = pending;
+        if (guided) signInButton.hidden = pending;
         retrySignInButton.hidden = !pending;
         haUrlField.readOnly = pending;
         haTokenField.readOnly = pending;
         if (pending) {
             haUrlField.value = pendingHaSignIn.url;
             haTokenField.value = pendingHaSignIn.token;
-            setSignInStatus('A token was created but not saved. Retry the save without signing in again.', true);
+            setSignInStatus(guided ? 'We could not save the connection. Keep this page open and try again.' :
+                'A token was created but not saved. Retry the save without signing in again.', true);
             var tokenStatus = document.getElementById('ha_token_status');
             if (tokenStatus) tokenStatus.textContent = 'A new token is waiting to be saved to this device.';
         }
@@ -1386,9 +1477,10 @@ window.init_ha_connection_fragment = function () {
         window.__haPendingSignIn = null;
         haTokenField.value = '';
         updatePendingHaSignIn();
-        haUpdateApiStatus(root, window.deviceConfig || {});
+        if (!guided) haUpdateApiStatus(root, window.deviceConfig || {});
         haUpdateExternalLinks(root, window.deviceConfig || {});
-        if (operation) operation.stage('Removing temporary sign-in authorization', progressSteps - 1, progressSteps);
+        if (operation) operation.stage(guided ? 'Finishing connection setup...' :
+            'Removing temporary sign-in authorization', progressSteps - 1, guided ? 0 : progressSteps);
         var cleanupFailed = false;
         try {
             await revokeTemporaryHaAuth(completed.auth);
@@ -1397,32 +1489,38 @@ window.init_ha_connection_fragment = function () {
         } finally {
             clearHaAuth(completed.auth);
         }
-        if (operation) operation.stage('Token saved to this device', progressSteps, progressSteps);
+        if (operation) operation.stage(guided ? 'Connection saved' : 'Token saved to this device',
+            progressSteps, guided ? 0 : progressSteps);
         setSignInStatus(cleanupFailed
-            ? 'Token saved to this device, but the temporary sign-in authorization could not be revoked. Remove it from your Home Assistant profile.'
-            : 'Token saved to this device. Older Home Assistant tokens are not removed automatically.',
+            ? guided ? 'Connection saved, but sign-in cleanup failed. Remove the temporary sign-in authorization from your Home Assistant profile.' :
+                'Token saved to this device, but the temporary sign-in authorization could not be revoked. Remove it from your Home Assistant profile.'
+            : guided ? '' : 'Token saved to this device. Older Home Assistant tokens are not removed automatically.',
             cleanupFailed);
+        if (guided && cleanupFailed) showMessage(signInStatus.textContent, 'error');
     }
 
     async function saveHaApiSettings(operation, progressSteps) {
         if (operation) {
             var completedSteps = progressSteps === 2 ? 0 : 2;
-            operation.stage('Saving token to this device', completedSteps, progressSteps);
+            operation.stage(guided ? 'Saving connection to your device...' : 'Saving token to this device',
+                completedSteps, guided ? 0 : progressSteps);
         }
-        var saved = await saveFragmentConfig(false, ['ha_url', 'ha_token'], validateHaUrl);
+        var saved = await saveFragmentConfig(false, usesToken ? ['ha_url', 'ha_token'] : ['ha_url'], validateHaUrl);
         if (!saved) {
             if (pendingHaSignIn) {
                 retrySignInButton.hidden = false;
-                setSignInStatus('The Home Assistant token was created but could not be saved to this device. Retry before leaving or reloading; reloading loses the token.', true);
+                setSignInStatus(guided ? 'We could not save the connection. Keep this page open and try again.' :
+                    'The Home Assistant token was created but could not be saved to this device. Retry before leaving or reloading; reloading loses the token.', true);
             }
             return false;
         }
         if (root.isConnected) {
-            haUpdateApiStatus(root, window.deviceConfig);
+            if (!guided) haUpdateApiStatus(root, window.deviceConfig);
             haUpdateExternalLinks(root, window.deviceConfig);
         }
         await finishPendingHaSignIn(operation, progressSteps || 4);
         refreshHaTokenStatus();
+        if (root.isConnected) onConfig(window.deviceConfig);
         return true;
     }
 
@@ -1461,15 +1559,13 @@ window.init_ha_connection_fragment = function () {
             haUrlField.value = normalized.value;
             signInButton.disabled = true;
             haUrlField.readOnly = true;
-            document.getElementById('ha-server-save-btn').disabled = true;
-            document.getElementById('ha-url-save-btn').disabled = true;
+            root.querySelectorAll('#ha-server-save-btn, #ha-url-save-btn').forEach(function (button) { button.disabled = true; });
             setSignInStatus('Opening Home Assistant sign-in...', false);
             window.location.assign(authorizeUrl.href);
         } catch (error) {
             signInButton.disabled = false;
             haUrlField.readOnly = false;
-            document.getElementById('ha-server-save-btn').disabled = false;
-            document.getElementById('ha-url-save-btn').disabled = false;
+            root.querySelectorAll('#ha-server-save-btn, #ha-url-save-btn').forEach(function (button) { button.disabled = false; });
             setSignInStatus('Could not start Home Assistant sign-in. Check browser support and try again.', true);
         }
     }
@@ -1482,13 +1578,17 @@ window.init_ha_connection_fragment = function () {
         }
         signInButton.disabled = true;
         try {
-            await portalOperation.run({ title: 'Set up Home Assistant connection' }, async function (operation) {
+            await portalOperation.run({
+                title: 'Set up Home Assistant connection',
+                steps: guided ? root.querySelector('.ha-setup-steps') : null
+            }, async function (operation) {
                 var auth = null;
                 var stage = 'sign-in';
                 var cleanupFailed = false;
                 try {
-                    operation.stage('Signing in to Home Assistant', 0, 4);
+                    operation.stage('Signing in to Home Assistant', 0, guided ? 0 : 4);
                     var record = consumeHaOAuthState(callback.state);
+                    haUrlField.value = record.hassUrl;
                     if (callback.error) {
                         throw new Error(callback.error === 'access_denied' ?
                             'Home Assistant sign-in was cancelled or denied.' :
@@ -1496,23 +1596,24 @@ window.init_ha_connection_fragment = function () {
                     }
                     if (!callback.code) throw new Error('Home Assistant did not return an authorization code.');
                     auth = await haExchangeAuthCode(record, callback.code);
-                    operation.stage('Creating a long-lived token', 1, 4);
+                    operation.stage(guided ? 'Connecting to Home Assistant...' : 'Creating a long-lived token', 1, guided ? 0 : 4);
                     stage = 'connection';
                     var deviceName = window.deviceConfig &&
                         (window.deviceConfig.device_name_sanitized || window.deviceConfig.device_name);
-                    var token = await haRequestLongLivedToken(
+                    var token = usesToken ? await haRequestLongLivedToken(
                         auth,
                         deviceName,
                         record.state,
                         function () { stage = 'token'; }
-                    );
-                    if (typeof token !== 'string' || !token || token.length >= 184) {
+                    ) : '';
+                    if (usesToken && (typeof token !== 'string' || !token || token.length >= 184)) {
                         throw new Error('Home Assistant returned an invalid long-lived token.');
                     }
                     pendingHaSignIn = { url: record.hassUrl, token: token, auth: auth };
                     window.__haPendingSignIn = pendingHaSignIn;
                     auth = null;
                     updatePendingHaSignIn();
+                    if (guided && root.isConnected) onConfig(window.deviceConfig);
                     stage = 'save';
                     if (!await saveHaApiSettings(operation, 4)) {
                         throw new Error('The token could not be saved to this device.');
@@ -1550,12 +1651,18 @@ window.init_ha_connection_fragment = function () {
                     if (cleanupFailed) {
                         message += ' Temporary sign-in cleanup could not be confirmed; remove it from your Home Assistant profile.';
                     }
+                    if (guided) {
+                        message = stage === 'save' ?
+                            'We could not save the connection. Keep this page open and try again.' :
+                            'Sign-in was not completed. Check the Home Assistant URL and try again.';
+                        if (cleanupFailed) message += ' Remove the temporary sign-in authorization from your Home Assistant profile.';
+                    }
                     setSignInStatus(message, true);
                     throw new Error(message);
                 }
             });
         } catch (error) {
-            setSignInStatus('Could not show sign-in progress. Reload the Connections page and try again.', true);
+            setSignInStatus('Could not show sign-in progress. Reload this page and try again.', true);
         }
         signInButton.disabled = !!pendingHaSignIn;
     }
@@ -1563,16 +1670,87 @@ window.init_ha_connection_fragment = function () {
     async function retryPendingHaSignIn() {
         if (!pendingHaSignIn) return;
         try {
-            await portalOperation.run({ title: 'Save Home Assistant token' }, async function (operation) {
+            await portalOperation.run({
+                title: guided ? 'Connect to Home Assistant' : 'Save Home Assistant token',
+                steps: guided ? root.querySelector('.ha-setup-steps') : null
+            }, async function (operation) {
                 if (!await saveHaApiSettings(operation, 2)) {
-                    throw new Error('The token could not be saved to this device. Try again.');
+                    throw new Error(guided ? 'We could not save the connection. Keep this page open and try again.' :
+                        'The token could not be saved to this device. Try again.');
                 }
             });
         } catch (error) {
-            setSignInStatus('Could not show save progress. Try saving the token again.', true);
+            setSignInStatus('Could not show save progress. Please try again.', true);
         }
     }
 
+    registerConfigFields(['ha_url', 'ha_token']);
+    loadConfig().then(function (config) {
+        if (!root.isConnected) return;
+        var loading = document.getElementById('ha-settings-loading');
+        if (!config) {
+            loading.textContent = 'Settings unavailable. Leave and return to try again.';
+            var failedCallback = window.__haSignInCallback;
+            window.__haSignInCallback = null;
+            if (failedCallback && typeof failedCallback.state === 'string' && /^[a-f0-9]{64}$/.test(failedCallback.state)) {
+                sessionStorage.removeItem('ha-oauth-' + failedCallback.state);
+                setSignInStatus('Settings are unavailable. Reload this page and sign in again.', true);
+            }
+            return;
+        }
+        loading.hidden = true;
+        document.getElementById('ha-server-settings').disabled = false;
+        haUpdateExternalLinks(root, config);
+        updatePendingHaSignIn();
+        onConfig(config);
+        var callback = window.__haSignInCallback;
+        window.__haSignInCallback = null;
+        if (callback) completeHaSignIn(callback);
+    });
+    if (!guided) {
+        haUrlField.addEventListener('input', function () {
+            haUpdateExternalLinks(root, window.deviceConfig || {});
+        });
+    }
+    root.querySelectorAll('#ha-server-save-btn, #ha-url-save-btn').forEach(function (button) {
+        button.addEventListener('click', function () { return saveHaApiSettings(); });
+    });
+    signInButton.addEventListener('click', beginHaSignIn);
+    retrySignInButton.addEventListener('click', retryPendingHaSignIn);
+    if (!guided) {
+        var usesUrl = usesToken;
+        var help = usesToken ? 'Required for ' + haServerFeatures().join(', ') + '.' : '';
+        // @portal-if HAS_HA_VOICE && HAS_SOUND_PLAYER
+        usesUrl = true;
+        help += (help ? ' ' : '') + 'Spoken satellite replies need only the Home Assistant URL.';
+        // @portal-endif
+        document.getElementById('ha-server-access').hidden = !usesUrl;
+        document.getElementById('ha-url-save-btn').hidden = usesToken;
+        document.getElementById('ha-signin-section').hidden = !usesToken;
+        document.getElementById('ha-manual-token-settings').hidden = !usesToken;
+        document.getElementById('ha_token_status').hidden = !usesToken;
+        haTokenField.closest('.mb-3').hidden = !usesToken;
+        haTokenField.disabled = !usesToken;
+        document.getElementById('ha-server-help').textContent = help;
+    }
+}
+
+window.init_ha_connection_fragment = function () {
+    var root = document.getElementById('ha-connection-root');
+    document.getElementById('ha-connection-features').textContent = 'Enables ' + haNativeFeatures().join(', ') + '.';
+    var keyField = document.getElementById('ha_api_key');
+    var keySettings = document.getElementById('ha-key-settings');
+    var keyController;
+    var disposed = false;
+    var polling = false;
+    haInitServerSettings(root, function (config) {
+        keySettings.disabled = false;
+        haUpdatePairing(config);
+        if (!polling) {
+            polling = true;
+            haPollStatus(root, document.getElementById('ha-connection-status'), haUpdatePairing, config);
+        }
+    });
     function disposeKey() {
         disposed = true;
         if (keyController) keyController.abort();
@@ -1619,44 +1797,6 @@ window.init_ha_connection_fragment = function () {
             if (!disposed) keySettings.disabled = false;
         }
     }
-    registerConfigFields(['ha_url', 'ha_token']);
-    loadConfig().then(function (config) {
-        if (!root.isConnected) return;
-        haPollStatus(root, document.getElementById('ha-connection-status'), haUpdatePairing, config);
-        var loading = document.getElementById('ha-settings-loading');
-        if (!config) {
-            loading.textContent = 'Settings unavailable. Leave and return to try again.';
-            var callback = window.__haSignInCallback;
-            window.__haSignInCallback = null;
-            if (callback && typeof callback.state === 'string' && /^[a-f0-9]{64}$/.test(callback.state)) {
-                sessionStorage.removeItem('ha-oauth-' + callback.state);
-                setSignInStatus('Settings are unavailable. Reload the Connections section and sign in again.', true);
-            }
-            return;
-        }
-        loading.hidden = true;
-        document.getElementById('ha-key-settings').disabled = false;
-        document.getElementById('ha-server-settings').disabled = false;
-        haUpdateExternalLinks(root, config);
-        updatePendingHaSignIn();
-        var callback = window.__haSignInCallback;
-        window.__haSignInCallback = null;
-        if (callback) {
-            if (usesToken) completeHaSignIn(callback);
-            else setSignInStatus('This device does not need a Home Assistant API token for its available features.', true);
-        }
-    });
-    document.getElementById('ha_url').addEventListener('input', function () {
-        haUpdateExternalLinks(root, window.deviceConfig || {});
-    });
-    document.getElementById('ha-server-save-btn').addEventListener('click', function () {
-        return saveHaApiSettings();
-    });
-    document.getElementById('ha-url-save-btn').addEventListener('click', function () {
-        return saveHaApiSettings();
-    });
-    signInButton.addEventListener('click', beginHaSignIn);
-    retrySignInButton.addEventListener('click', retryPendingHaSignIn);
     document.getElementById('ha-api-generate').addEventListener('click', function () {
         try {
             var bytes = new Uint8Array(32);
@@ -1722,23 +1862,6 @@ window.init_ha_connection_fragment = function () {
     // @portal-if HAS_DISPLAY || HAS_BUTTON
     document.getElementById('ha-action-permission').hidden = false;
     // @portal-endif
-    var server = document.getElementById('ha-server-access');
-    var uses = haServerFeatures();
-    var usesToken = uses.length > 0;
-    var usesUrl = usesToken;
-    var help = uses.length ? 'Required for ' + uses.join(', ') + '.' : '';
-    // @portal-if HAS_HA_VOICE && HAS_SOUND_PLAYER
-    usesUrl = true;
-    help += (help ? ' ' : '') + 'Spoken satellite replies need only the Home Assistant URL.';
-    // @portal-endif
-    server.hidden = !usesUrl;
-    document.getElementById('ha-url-save-btn').hidden = usesToken;
-    document.getElementById('ha-signin-section').hidden = !usesToken;
-    document.getElementById('ha-manual-token-settings').hidden = !usesToken;
-    document.getElementById('ha_token_status').hidden = !usesToken;
-    document.getElementById('ha_token').closest('.mb-3').hidden = !usesToken;
-    document.getElementById('ha_token').disabled = !usesToken;
-    document.getElementById('ha-server-help').textContent = help;
 };
 
 // @portal-if HAS_CAMERA

@@ -241,6 +241,7 @@ const portalOperation = {
             '<button type="button" class="btn btn-secondary" data-cancel hidden>Cancel</button>' +
             '<button type="button" class="btn btn-secondary" data-close hidden>Close</button>';
         dialog.querySelector('h2').textContent = options.title;
+        if (options.steps) dialog.prepend(options.steps.cloneNode(true));
         const status = dialog.querySelector('[role="status"]');
         const progress = dialog.querySelector('progress');
         const cancelButton = dialog.querySelector('[data-cancel]');

@@ -271,9 +271,10 @@ async function testHaSetupPolling() {
         vm.runInContext(fs.readFileSync('src/app/web/portal_fragment_init.js', 'utf8'), context);
         context.haPollStatus(root, target, null, initialConfig);
         await new Promise(resolve => setImmediate(resolve));
-        assert.strictEqual(requests.length, id === 'ha-connection-root' && !initialConfig ? 1 : 0,
-            'Connections must reuse initial settings and poll in the background without duplicate requests');
-        if (id === 'ha-connection-root') assert.strictEqual(target.textContent, 'Connected');
+        assert.strictEqual(requests.length, initialConfig ? 0 : 1,
+            'Both HA pages must reuse initial settings and poll in the background without duplicate requests');
+        assert.strictEqual(target.textContent, 'Connected');
+        assert(listeners.has('focus'), 'Returning from Home Assistant must refresh connection status');
 
         context.document.hidden = false;
         holdRequest = true;
@@ -302,6 +303,7 @@ async function testPortalOperationCancellation() {
         classList: { add() {} },
         addEventListener(name, callback) { listeners.set(name, callback); },
         appendChild() {},
+        prepend(element) { nodes.set('steps', element); },
         close() {},
         focus() {},
         querySelector(selector) {
@@ -359,7 +361,11 @@ async function testPortalOperationCancellation() {
 
     let finishAction;
     let cancelCalls = 0;
-    const pending = context.window.__portalOperation.run({ title: 'Uploading', cancel: () => { ++cancelCalls; } },
+    const progressCopy = {};
+    const steps = {cloneNode(deep) { assert.strictEqual(deep, true); return progressCopy; }};
+    const pending = context.window.__portalOperation.run({
+        title: 'Uploading', steps, cancel: () => { ++cancelCalls; }
+    },
         async operation => {
             operation.stage('Uploading', 4, 10);
             operation.finalizing();
@@ -369,6 +375,7 @@ async function testPortalOperationCancellation() {
     assert.strictEqual(nodes.get('cancel').hidden, false, 'opt-in operations expose Cancel');
     assert.strictEqual(nodes.get('status').textContent, 'Finalizing...');
     assert.strictEqual(nodes.get('progress').value, 100);
+    assert.strictEqual(nodes.get('steps'), progressCopy, 'Dialogs must clone progress without moving it out of the fragment');
     await listeners.get('click')();
     assert.strictEqual(cancelCalls, 1, 'Cancel invokes the supplied callback');
     finishAction();
@@ -868,14 +875,15 @@ async function main() {
         if (!nodes.has(id)) nodes.set(id, {style: {}, textContent: ''});
         return nodes.get(id);
     };
-    for (const recovery of [false, true]) {
+    for (const [recovery, callback] of [[false, null], [true, null], [false, {code: 'returned-code'}]]) {
         let selected;
         const data = { ap_mode: true, recovery_ap: recovery,
             primary: {fragment: recovery ? 'setup' : 'special-home'},
             categories: [] };
         const routing = {
             window: { addEventListener() {} }, NAV_API: '/api/portal/nav',
-            itemMap: recovery ? {setup: {}} : {mode: {}, 'special-home': {}},
+            haSignInCallback: callback,
+            itemMap: recovery ? {setup: {}} : {mode: {}, 'special-home': {}, 'ha-overview': {}},
             portalEnsureMaterialSymbols() {}, updateLayoutHeight() {}, buildNav() {},
             getItemFromHash() { return 'mode'; },
             navigateTo(id) { selected = id; },
@@ -884,8 +892,8 @@ async function main() {
         vm.createContext(routing);
         vm.runInContext(navInit + '\ninit();', routing);
         await new Promise(resolve => setImmediate(resolve));
-        assert.strictEqual(selected, recovery ? 'setup' : 'mode',
-            'Only recovery APs override the saved hash with the setup wizard');
+        assert.strictEqual(selected, recovery ? 'setup' : callback ? 'ha-overview' : 'mode',
+            'HA sign-in must return to Overview unless a recovery AP requires network setup');
         context.getDeviceInfo = async () => ({version: 'test', ap_active: true, recovery_ap: recovery});
         await context.loadVersion();
         assert.strictEqual(vm.runInContext('portalMode', context), recovery ? 'core' : 'full',

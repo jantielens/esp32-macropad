@@ -3369,13 +3369,30 @@ registrations share the `ha_discovery_component.cpp` aggregation path, with the
 same gates as their portal assets.
 
 Configuration loads discard responses from fragments that have been left before
-updating shared state or inputs. Connections reuses its initial settings response
-to render status, then polls without reloading editable fields.
+updating shared state or inputs. Overview and Connections share URL/sign-in
+and save handling. HA sign-in callbacks return to Overview. Its single setup
+card moves from sign-in to device pairing and completion without persisted
+wizard progress. Builds without API-dependent features omit long-lived token
+creation. Completion requires saved access settings and an observed ESPHome
+connection, not a device-side API reachability test. Connections retains manual
+key and API settings.
 
-Connections polls `/api/config` while mounted, including in a background tab,
+The Sign in, Add device, and Connected indicator marks completed steps and
+exposes the current step to assistive technology. Operation dialogs clone the
+same indicator; reconnecting remains part of Add device. The wizard validates
+the URL on submission, not while typing, and shows the action-permission tip
+only after connection.
+
+Both fragments reuse their initial settings response, then poll `/api/config`
+without reloading editable fields. They poll while mounted, including in a background tab,
 so existing portal activity keeps a battery setup session awake
 while the user pairs in Home Assistant. Fragment leave aborts the request and
-clears the poll timer. This does not disable idle sleep, change recovery, or
+clears timers; window focus refreshes status immediately. During an active
+pairing attempt, loss of device access opens the existing operation dialog.
+The dialog closes when the device returns; setup completes when HA connects.
+Pairing waits offer retry after two minutes. Neither observing the reboot nor
+leaving the browser tab in the foreground is required for completion.
+This does not disable idle sleep, change recovery, or
 guarantee keep-alive when the browser suspends the tab or the network disconnects.
 
 **Response:**

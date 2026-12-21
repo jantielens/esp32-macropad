@@ -2364,7 +2364,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(pickerRoot.querySelector('[data-bb-source]').hidden, true);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-setup]').hidden, false);
     assert.match(pickerRoot.querySelector('[data-bb-setup-message]').textContent, /Configure Home Assistant/);
-    assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#ha-connection');
+    assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#ha-overview');
     const closeBinding = context.expressionBuilderClose;
     const closeButton = context.padButtonBuilderClose;
     let settingsClosedBuilder = '';

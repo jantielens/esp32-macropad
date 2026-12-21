@@ -27,21 +27,38 @@ BTHome integrations, but no HA URL/token or BLE keyboard pairing.
 
 ## Pair through ESPHome
 
-1. Connect the device to Wi-Fi and open **Home Assistant > Connections**
+Overview shows your progress through **Sign in**, **Add device**, and
+**Connected**. Completed steps have checkmarks. Reconnection happens
+automatically within the Add device step.
+
+1. Connect the device to Wi-Fi and open **Home Assistant > Overview**
    in the device portal.
-2. In Home Assistant 2026.9 or later, open **Settings > Devices & services**
-   and add the discovered ESPHome device. Home Assistant sets the encryption
-   key automatically, so you do not need to copy one. The device restarts
-   after pairing.
-3. If discovery does not work or you use an older Home Assistant version,
-   expand **Set up manually** in the portal. Choose **Create key**, then
-   **Save key** and restart the device. Copy the key from the portal, add the
-   ESPHome integration using the device's IP address and port `6053`, and
-   paste the key when Home Assistant asks for it.
-4. Open the paired device and check **Wi-Fi signal** under Diagnostics. The
+2. Enter your **Home Assistant URL** and select **Sign in to Home Assistant**.
+   Sign in on a trusted network. You return to Overview, where access is saved
+   automatically. Keep the page open; if saving fails, select **Try again**
+   without signing in again.
+3. Select **Open Home Assistant**, which opens **Devices & services** in a new
+   tab. Add the discovered device using the name shown in the portal.
+   Home Assistant 2026.9 or later sets up encryption automatically.
+4. The device restarts after pairing. Keep the portal open while it reconnects.
+   Overview shows **This device is connected to Home Assistant.** once access is saved and
+   the ESPHome connection is established. This does not test device-side API
+   access. Firmware without API-dependent features does not create an
+   unnecessary long-lived token.
+5. The completion screen includes a tip for button actions. To let buttons
+   control Home Assistant, open the device's ESPHome entry in HA,
+   select **Configure**, and enable **Allow the device to perform Home Assistant
+   actions**. The portal does not verify this permission.
+6. Open the paired device and check **Wi-Fi signal** under Diagnostics. The
    firmware reports the signal strength recorded when Wi-Fi last connected.
    It sends this cached reading when HA subscribes and checks for changes
    once a minute; the reading is refreshed when Wi-Fi reconnects.
+
+For individual connection settings, open **Home Assistant > Connections**.
+If you need to pair manually, expand **Set up manually**. Choose **Create key**,
+then **Save key** and restart the device. Copy the key from the portal, add the
+ESPHome integration using the device's IP address and port `6053`, and paste
+the key when Home Assistant asks for it.
 
 If the device is in a duty-cycle mode, use its
 [recovery procedure](../device/updates-and-recovery.md) to enter **Config**
@@ -50,8 +67,10 @@ Scheduled wakes only report state over an existing pairing; they do not
 advertise an unpaired device or accept key changes. Restore duty-cycle mode
 after pairing.
 
-The connection status updates automatically, including while the Connections
-tab is in the background. If HA cannot connect, confirm the device is on Wi-Fi
+The connection status updates automatically on Overview and Connections,
+including while the tab is in the background. Browsers may suspend background
+tabs; returning to the portal refreshes the status. If HA cannot connect,
+confirm the device is on Wi-Fi
 and HA can reach port `6053`. Use a trusted local network and don't expose the
 port to the internet.
 
@@ -62,13 +81,10 @@ the portal. The device restarts and can then be added again. If you reset
 pairing from the portal while the device is still listed in Home Assistant,
 delete that entry first.
 
-The Overview shows the ESPHome connection separately from **Home Assistant
+Connections shows the ESPHome connection separately from **Home Assistant
 API** settings. API **Configured** means the URL and token are saved, not that
-access has been verified. ESPHome works without those settings.
-
-To let pad buttons run HA actions, open the device's ESPHome entry in HA,
-select **Configure**, and turn on **Allow the device to perform Home Assistant
-actions**. HA ignores action calls from the device until this is enabled.
+access has been verified. ESPHome works without those settings. Changing HA
+instances may require manually reconfiguring both connections.
 
 ### ESPHome entities
 
@@ -223,8 +239,10 @@ supported device controls and their behavior.
 
 ## Configure the HA URL and token
 
-Open **Home Assistant > Connections > Home Assistant API** and enter the HA
-URL. The device must be able to reach the URL you use, including remote URLs.
+The guided setup under **Home Assistant > Overview** saves the API settings
+needed by your firmware. To configure them separately, open **Home Assistant >
+Connections > Home Assistant API** and enter the HA URL. The device must be able
+to reach the URL you use, including remote URLs.
 Sign-in does not test device reachability or remove feature-specific limits:
 entity search requires an administrator token, while voice audio uses local
 HTTP.
@@ -259,7 +277,7 @@ On voice-only firmware, enter the URL and select **Save Home Assistant URL**.
 > verified. Do not expose this path as an internet endpoint.
 
 Keep the device active until settings are saved. The portal may time out while
-you are signing in; if that happens, return to **Home Assistant > Connections**
+you are signing in; if that happens, return to **Home Assistant > Overview**
 and start again. Sign-in does not keep a device awake during duty-cycle sleep.
 If Home Assistant created a token but the device could not save it, retry the
 save before leaving or reloading the portal. Reloading discards the unsaved
@@ -496,8 +514,8 @@ listening, paused, microphone busy, or error), `enabled` (true or false),
 
 ## Display live entity state
 
-**Home Assistant > Overview** shows the ESPHome
-connection state separately from API configuration. A connected integration
+**Home Assistant > Overview** shows the device's connection state after setup.
+**Connections** shows ESPHome and API configuration separately. A connected integration
 does not guarantee that a particular entity exists or is readable.
 
 Use entity IDs directly in Pad Editor bindings, or use the HA binding builder
