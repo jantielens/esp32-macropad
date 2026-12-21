@@ -62,8 +62,10 @@ static void publish_eligibility(uint8_t page, bool eligible) {
 
 // Forward declaration — defined after pad_config_init().
 static PadConfig* pad_config_load_from_flash(uint8_t page,
-                                             bool skip_template = false,
                                              bool* owned_failure = nullptr);
+static const char* read_pad_document(uint8_t page, JsonDocument& document);
+static const char* read_template_document(JsonObjectConst pad, int page, JsonDocument& document,
+                                           bool recover = true);
 
 // ============================================================================
 // Helpers
@@ -530,7 +532,7 @@ bool pad_config_init() {
         pad_config_path(i, path, sizeof(path));
         if (Storage.exists(path)) {
             bool owned_failure = false;
-            PadConfig* cfg = pad_config_load_from_flash(i, false, &owned_failure);
+            PadConfig* cfg = pad_config_load_from_flash(i, &owned_failure);
             if (cfg) {
                 g_cache[i] = cfg;
                 publish_eligibility(i, cfg->button_count > 0 ||
@@ -602,16 +604,11 @@ static int select_template_buttons(const PadConfig& out, const PadConfig& tpl,
 
 // Merge buttons from a template pad into empty grid positions.
 // Target pad's own buttons always win on col/row conflict.
-static bool merge_template_buttons(uint8_t page, PadConfig** out_ptr, bool* owned_failure = nullptr,
-                                    PadConfig* loaded_template = nullptr) {
+static bool merge_template_buttons(uint8_t page, PadConfig** out_ptr, PadConfig* tpl_cfg) {
     PadConfig* out = *out_ptr;
     const int8_t tpl = out->template_pad;
     if (tpl < 0 || tpl >= MAX_PADS || tpl == (int8_t)page) return true;
 
-    std::unique_ptr<PadConfig, decltype(&pad_config_release)> owner(
-        loaded_template ? nullptr : pad_config_load_from_flash((uint8_t)tpl, true, owned_failure),
-        pad_config_release);
-    PadConfig* tpl_cfg = loaded_template ? loaded_template : owner.get();
     if (!tpl_cfg) {
         if (!pad_config_exists((uint8_t)tpl)) return true;
         LOGE(TAG, "Pad %u: template pad %d could not be loaded", page, tpl);
@@ -777,36 +774,29 @@ static PadConfig* pad_config_parse(uint8_t page, JsonDocument& doc, bool* owned_
     return out;
 }
 
-static PadConfig* pad_config_load_from_flash(uint8_t page, bool skip_template, bool* owned_failure) {
-    if (page >= MAX_PADS || !g_fs_mounted) return nullptr;
-    char path[32];
-    pad_config_path(page, path, sizeof(path));
-    File file = Storage.open(path, "r");
-    if (!file) return nullptr;
-    const size_t size = file.size();
-    if (size == 0 || size > 64 * 1024) return nullptr;
-    char* buffer = psramFound()
-        ? static_cast<char*>(heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))
-        : nullptr;
-    if (!buffer) buffer = static_cast<char*>(malloc(size + 1));
-    if (!buffer) return nullptr;
-    const size_t read = file.readBytes(buffer, size);
-    file.close();
-    buffer[read] = '\0';
-    if (!json_keys_valid(reinterpret_cast<const uint8_t*>(buffer), read)) {
-        LOGE(TAG, "Pad %u: JSON contains an invalid NUL", page);
-        free(buffer);
-        return nullptr;
-    }
-    BasicJsonDocument<PsramJsonAllocator> doc(size * 2 + 256);
-    const DeserializationError error = deserializeJson(doc, buffer, read);
-    free(buffer);
+static PadConfig* pad_config_load_from_flash(uint8_t page, bool* owned_failure) {
+    if (page >= MAX_PADS || !g_fs_mounted || !pad_config_exists(page)) return nullptr;
+    BasicJsonDocument<PsramJsonAllocator> doc(256), template_doc(256);
+    const char* error = read_pad_document(page, doc);
+    if (!error) error = read_template_document(doc.as<JsonObjectConst>(), page, template_doc, false);
+    unsigned reset_count = 0;
+    if (!error) error = pad_reset_unavailable_content(doc.as<JsonObject>(), reset_count,
+                                                      template_doc.as<JsonObject>());
     if (error) {
-        LOGE(TAG, "Pad %u: JSON parse error: %s", page, error.c_str());
+        LOGE(TAG, "Pad %u: %s", page, error);
         return nullptr;
     }
+    if (reset_count)
+        LOGW(TAG, "Pad %u: reset %u unavailable action lists or widgets; saved files unchanged",
+             page, reset_count);
+    const int template_page = doc["template_pad"] | -1;
+    const bool has_template = template_page >= 0 && template_page < MAX_PADS &&
+        template_page != page && pad_config_exists(template_page);
+    std::unique_ptr<PadConfig, decltype(&pad_config_release)> template_config(
+        has_template ? pad_config_parse(template_page, template_doc, owned_failure) : nullptr,
+        pad_config_release);
     PadConfig* config = pad_config_parse(page, doc, owned_failure);
-    if (config && !skip_template && !merge_template_buttons(page, &config, owned_failure)) {
+    if (config && !merge_template_buttons(page, &config, template_config.get())) {
         pad_config_destroy(config);
         return nullptr;
     }
@@ -817,7 +807,7 @@ static PadConfig* pad_config_load_from_flash(uint8_t page, bool skip_template, b
 // Call from a task with internal-RAM stack (web server, main task).
 static bool cache_update(uint8_t page) {
     bool owned_failure = false;
-    PadConfig* replacement = pad_config_load_from_flash(page, false, &owned_failure);
+    PadConfig* replacement = pad_config_load_from_flash(page, &owned_failure);
     if (!replacement) {
         LOGE(TAG, "Pad %u: cache load failed", page);
         if (owned_failure) {
@@ -987,12 +977,21 @@ static const char* read_pad_document(uint8_t page, JsonDocument& document) {
     return nullptr;
 }
 
-static const char* read_template_document(JsonObjectConst pad, int page, JsonDocument& document) {
+static const char* read_template_document(JsonObjectConst pad, int page, JsonDocument& document,
+                                           bool recover) {
     document.to<JsonObject>();
     const int template_page = pad["template_pad"] | -1;
     if (template_page < 0 || template_page >= MAX_PADS || template_page == page ||
         !pad_config_exists(template_page)) return nullptr;
-    return read_pad_document(template_page, document);
+    const char* error = read_pad_document(template_page, document);
+    unsigned reset_count = 0;
+    if (!error && recover)
+        error = pad_reset_unavailable_content(document.as<JsonObject>(), reset_count,
+                                               JsonObject(), pad);
+    if (reset_count)
+        LOGW(TAG, "Pad %d: reset %u unavailable template action lists or widgets; saved file unchanged",
+             page, reset_count);
+    return error;
 }
 
 const char* pad_validate_with_template(JsonObjectConst pad, int page, bool tolerate_offgrid,
@@ -1073,8 +1072,18 @@ bool pad_config_save_raw(uint8_t page, const uint8_t* json, size_t len,
     }
     for (uint8_t dependent_page = 0; dependent_page < MAX_PADS; ++dependent_page) {
         if (dependent_page == page || !cache_uses_template(dependent_page, page)) continue;
-        BasicJsonDocument<PsramJsonAllocator> dependent_doc(256);
+        BasicJsonDocument<PsramJsonAllocator> dependent_doc(256), previous_template_doc(256);
         const char* icon_error = read_pad_document(dependent_page, dependent_doc);
+        unsigned reset_count = 0;
+        if (!icon_error)
+            icon_error = read_template_document(dependent_doc.as<JsonObjectConst>(), dependent_page,
+                                                 previous_template_doc, false);
+        if (!icon_error)
+            icon_error = pad_reset_unavailable_content(dependent_doc.as<JsonObject>(), reset_count,
+                                                        previous_template_doc.as<JsonObject>());
+        if (reset_count)
+            LOGW(TAG, "Pad %u: reset %u unavailable action lists or widgets; saved file unchanged",
+                 dependent_page, reset_count);
         PadConfig* dependent = icon_error ? nullptr : pad_config_parse(dependent_page, dependent_doc);
         if (!icon_error) icon_error = dependent
             ? validate_inherited_icon_artifacts(dependent_doc.as<JsonObjectConst>(), dependent_page,
@@ -1085,7 +1094,7 @@ bool pad_config_save_raw(uint8_t page, const uint8_t* json, size_t len,
         pad_config_release(dependent);
         if (icon_error) return reject_icon_error(icon_error);
     }
-    if (!merge_template_buttons(page, &replacement, nullptr, template_config.get())) {
+    if (!merge_template_buttons(page, &replacement, template_config.get())) {
         pad_config_release(replacement);
         return false;
     }

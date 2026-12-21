@@ -15,6 +15,16 @@ and several actions can form an ordered sequence.
 > [pad replacement guidance](../device/backup-and-restore.md#export-and-restore-one-pad).
 > Available operations depend on the installed firmware.
 
+If an operation in a current-format saved pad is unavailable in the installed
+firmware, the pad still loads, but its entire affected action list is disabled.
+For example, a list containing Play sound, a removed action, and Navigate to
+screen runs none of those steps. Other lists and pad settings remain intact.
+The editor removes the affected lists from its draft and warns you. A standalone
+widget action is treated as a one-item list. Recreate the actions you still
+need, then choose **Save Pad** to persist the cleanup; leaving without saving
+keeps the original file. Malformed actions and newer formats remain protected
+from this cleanup.
+
 ## Configure one interaction
 
 In Button **Actions**, choose an unused Tap or Long-press slot.

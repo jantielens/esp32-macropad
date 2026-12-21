@@ -56,10 +56,16 @@ bool widget_schema_emit(JsonArray widgets, const char* widget_filter) {
 void widget_preview_catalog_emit(JsonArray catalog) {
     for (uint8_t index = 0; index < widget_count(); ++index) {
         const WidgetType* type = widget_at(index);
-        if (!type || !type->preview) continue;
-        const WidgetPreview& preview = *type->preview;
+        if (!type) continue;
         JsonObject entry = catalog.createNestedObject();
         entry["type"] = type->name;
+        if (type->collectionRequired) entry["collection_required"] = true;
+        if (!type->preview) {
+            entry["name"] = type->name;
+            entry["icon"] = "widgets";
+            continue;
+        }
+        const WidgetPreview& preview = *type->preview;
         entry["name"] = preview.name;
         entry["icon"] = preview.icon;
         if (preview.second_icon) entry["second_icon"] = preview.second_icon;

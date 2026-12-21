@@ -1564,13 +1564,14 @@ set(LIST_SOURCE_TEST_SOURCES test_list_source.cpp stubs.cpp ${PROJECT_SOURCE_DIR
         ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp)
 add_host_legacy_test(test_list_source
-    SOURCES ${LIST_SOURCE_TEST_SOURCES}
+    SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/pad_validate.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR}
-    DEFINITIONS HAS_VOICE_NOTES=1 LV_CONF_SKIP=1 LIST_TEST_BUTTON_DEFAULTS=1
+    DEFINITIONS HAS_VOICE_NOTES=1 LV_CONF_SKIP=1 LIST_TEST_BUTTON_DEFAULTS=1 TEST_PAD_RECOVERY=1
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/Arduino.h
-    OPTIONS -Wno-deprecated-declarations
+    OPTIONS -Wno-deprecated-declarations -ffunction-sections -fdata-sections
     LIBRARIES GTest::gtest_main m pthread)
+target_link_options(test_list_source PRIVATE -Wl,--gc-sections)
 add_host_legacy_test(test_list_source_health
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_health.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR}

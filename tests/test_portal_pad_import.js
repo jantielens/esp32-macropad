@@ -75,6 +75,9 @@ function loadPortal(context) {
     context.padWorkspaceRefresh = () => {};
     vm.createContext(context);
     const providedGlobals = { ...context };
+    const bindingContext = vm.createContext({});
+    vm.runInContext(fs.readFileSync('src/app/web/portal_binding_validator.js', 'utf8'), bindingContext);
+    context.bindingTokenize = bindingContext.bindingTokenize;
     vm.runInContext(fs.readFileSync('src/app/web/portal_pad_colors.js', 'utf8'), context);
     Object.assign(context, providedGlobals);
     for (const file of [
@@ -169,10 +172,15 @@ async function setupPadTest(options = {}) {
         console: { error() {}, log() {}, warn() {} },
         document,
         deviceInfoCache: { display_blank_on_save: true, max_pads: 16, max_pad_buttons: 64,
+            widget_catalog: ['external', 'gauge', 'option_selector', 'state_icon', 'progress', 'numericrocker', 'list']
+                .map(type => ({ type, collection_required: type === 'list' })),
+            list_sources: [{ token: '[test:collection]' }],
             available_screens: Array.from({ length: 16 }, (_, page) => ({ id: 'pad_' + page })) },
         MAX_ACTIONS: 3,
         confirm() { return true; },
-        showMessage(message, type) { messages.push({ message, type }); },
+        showMessage(message, type, options) {
+            messages.push({ message: Array.isArray(message) ? message.join(' ') : message, type, options });
+        },
         padBindingsFromJson() { return []; },
         padBindingsToDict() { return null; },
         padRenderBindings() { context.importedBindingsRendered = true; },
@@ -180,6 +188,10 @@ async function setupPadTest(options = {}) {
         actionEditorLoad() {},
         actionEditorOperation(id) {
             if (id === 'screen.open') return { id, arguments: [{ name: 'target', type: 'screen', max_length: 31, dynamic: true }] };
+            if (id === 'list.navigate') return { id, arguments: [
+                { name: 'target', type: 'string', max_length: 32, dynamic: true },
+                { name: 'command', type: 'enum', max_length: 32, choices: ['next_page'] },
+            ] };
             if (id === 'timer.adjust') return { id, arguments: [
                 { name: 'timer', type: 'integer', min: 1, max: 4, dynamic: true },
                 { name: 'seconds', type: 'integer', min: -86400, max: 86400, dynamic: true },
@@ -516,8 +528,111 @@ async function testClearPad() {
     assert.deepStrictEqual(cleanedBackgrounds.overlay_buttons, [{ col: 1, row: 1, label: 'Overlay' }]);
     assert.strictEqual(success.requests.filter(request => request.kind === 'pad-save').length, writesBeforeCleanup,
         'Import cleanup must not write the pad');
-    assert(success.messages.some(message => /unsupported button backgrounds.*draft/i.test(message.message)));
+    assert(success.messages.some(message => /unsupported button backgrounds/i.test(message.message)));
     assert.strictEqual(oldBackgroundPad.buttons[0].bg_color, 'transparent', 'Import must not alter the original input');
+    const ereaderPad = {
+        layout: 'grid', cols: 3, rows: 5, action_format_version: 1,
+        buttons: [
+            { col: 0, row: 0, col_span: 3, row_span: 2,
+                actions: [{ op: 'ereader.open', args: { book: { $template: '[item:id]' } } }],
+                widget_type: 'list', widget_list_id: 'list_1', widget_data_binding: '[ereader:books]',
+                widget_list_label_top: '[item:title|Untitled]' },
+            { col: 1, row: 2, widget_type: 'ereader', col_span: 2, row_span: 3 },
+            { col: 0, row: 2, row_span: 3,
+                actions: [{ op: 'ereader.open_chapter', args: { chapter: { $template: '[item:id]' } } }],
+                widget_type: 'list', widget_list_id: 'list_2', widget_data_binding: '[ereader:chapters]',
+                widget_list_label_top: '[item:chapter]. [item:title|Untitled]' },
+        ],
+        pad_actions: [{ op: 'list.navigate', args: { target: 'list_1', command: 'next_page' } }],
+    };
+    success.context.deviceInfoCache.catalog = [{ operations: [{ id: 'screen.open' }] }];
+    await importPad(ereaderPad);
+    const cleanedWidgets = JSON.parse(success.context.padBuildSaveContext().body);
+    assert.deepStrictEqual(cleanedWidgets.buttons, [
+        { col: 0, row: 0, col_span: 3, row_span: 2 },
+        { col: 1, row: 2, col_span: 2, row_span: 3 },
+        { col: 0, row: 2, row_span: 3 },
+    ], 'The eReader example must become three saveable normal buttons with the original geometry');
+    assert.strictEqual(cleanedWidgets.pad_actions, undefined, 'Navigation must not target a removed List');
+    assert(success.messages.some(message => /unavailable widgets.*normal buttons/i.test(message.message)));
+    assert(success.messages.some(message => message.options?.persistent &&
+        /unavailable widgets/i.test(message.message)), 'Import recovery warnings must stay visible');
+    assert.strictEqual(success.requests.filter(request => request.kind === 'pad-save').length, writesBeforeCleanup);
+    assert.strictEqual(ereaderPad.buttons[0].widget_type, 'list', 'Import must not alter the saved source');
+    const inherited = { action_format_version: 1, buttons: [ereaderPad.buttons[0]] };
+    const child = { ...ereaderPad, template_pad: 0, buttons: ereaderPad.buttons.slice(1) };
+    const fetchBeforeTemplateRecovery = success.context.fetch;
+    success.context.fetch = async (url, options) => url === '/api/pad?page=0'
+        ? response(true, JSON.parse(JSON.stringify(inherited))) : fetchBeforeTemplateRecovery(url, options);
+    await importPad(child);
+    assert.strictEqual(JSON.parse(success.context.padBuildSaveContext().body).pad_actions, undefined,
+        'Inherited unavailable Lists must also disable navigation in the child draft');
+    assert.strictEqual(vm.runInContext('padState.templateButtons[0].widget_type', success.context), undefined);
+    assert.strictEqual(inherited.buttons[0].widget_type, 'list', 'Recovery must not write the template');
+    success.context.fetch = fetchBeforeTemplateRecovery;
+    const supportedWidgets = {
+        buttons: [
+            { widget_type: 'list', widget_data_binding: '[test:collection]', widget_list_id: 'keep' },
+            { widget_type: 'option_selector', widget_data_binding: '[ha:input_select.mode]' },
+        ],
+    };
+    const supportedBefore = JSON.stringify(supportedWidgets);
+    assert.strictEqual(success.context.padResetUnavailableWidgets(supportedWidgets), false);
+    assert.strictEqual(JSON.stringify(supportedWidgets), supportedBefore,
+        'Supported collections and scalar selector bindings must remain unchanged');
+    for (const invalid of [
+        { widget_type: 42 },
+        { widget_type: 'list', widget_data_binding: '[ereader:books' },
+        { widget_type: 'list', widget_data_binding: 42 },
+    ]) {
+        const pad = { buttons: [{ widget_type: 'ereader' }, invalid] };
+        assert.throws(() => success.context.padResetUnavailableWidgets(pad));
+    }
+    const widgetCatalog = success.context.deviceInfoCache.widget_catalog;
+    delete success.context.deviceInfoCache.widget_catalog;
+    assert.throws(() => success.context.padResetUnavailableWidgets(ereaderPad), /catalog.*unavailable/i);
+    success.context.deviceInfoCache.widget_catalog = widgetCatalog;
+    const sourceCatalog = success.context.deviceInfoCache.list_sources;
+    delete success.context.deviceInfoCache.list_sources;
+    assert.throws(() => success.context.padResetUnavailableWidgets(ereaderPad), /catalog.*unavailable/i);
+    success.context.deviceInfoCache.list_sources = [];
+    assert.throws(() => success.context.padResetUnavailableWidgets(supportedWidgets), /catalog.*unavailable/i);
+    success.context.deviceInfoCache.list_sources = sourceCatalog;
+    const unavailablePad = {
+        action_format_version: 1, cols: 10, rows: 10, name: 'Unavailable import',
+        buttons: [{ col: 0, row: 0, label: 'Keep me',
+            actions: [{ op: 'screen.open', args: { target: 'pad_1' } }, { op: 'removed.publish', args: {} }],
+            lp_actions: [{ op: 'screen.open', args: { target: 'pad_2' } }] }],
+        overlay_buttons: [{ col: 1, row: 1, widget_type: 'numericrocker',
+            widget_numericrocker_action: { op: 'removed.adjust', args: {} } }],
+    };
+    success.context.deviceInfoCache.catalog = [{ operations: [{ id: 'screen.open' }] }];
+    await importPad(unavailablePad);
+    const cleanedActions = JSON.parse(success.context.padBuildSaveContext().body);
+    assert.deepStrictEqual(cleanedActions.buttons, [{ col: 0, row: 0, label: 'Keep me',
+        lp_actions: unavailablePad.buttons[0].lp_actions }], 'Import must remove the whole affected list, not just its missing operation');
+    assert.deepStrictEqual(cleanedActions.overlay_buttons, [{ col: 1, row: 1, widget_type: 'numericrocker' }]);
+    assert(success.messages.some(message => /action lists.*removed in full/i.test(message.message)));
+    assert.strictEqual(unavailablePad.buttons[0].actions.length, 2, 'Import must preserve the original document');
+    assert.strictEqual(success.requests.filter(request => request.kind === 'pad-save').length, writesBeforeCleanup,
+        'Unavailable-action cleanup must not write the pad during import');
+    for (const invalid of [
+        { actions: [{ op: 'removed.publish', args: {} }, { op: 'screen.open', args: {} }] },
+        { actions: [{ op: 'removed.publish', args: [] }] },
+        { actions: [{ op: '', args: {} }] },
+        { actions: [{ op: 'removed\0publish', args: {} }] },
+        { actions: [{ op: 'removed.publish', args: {}, extra: true }] },
+    ]) {
+        const pad = { action_format_version: 1, buttons: [invalid] };
+        const before = JSON.stringify(pad);
+        assert.throws(() => success.context.padResetUnavailableActions(pad));
+        assert.strictEqual(JSON.stringify(pad), before, 'Invalid actions must block cleanup before any list is removed');
+    }
+    const missingCatalogPad = JSON.parse(JSON.stringify(unavailablePad));
+    const missingCatalogBefore = JSON.stringify(missingCatalogPad);
+    delete success.context.deviceInfoCache.catalog;
+    assert.throws(() => success.context.padResetUnavailableActions(missingCatalogPad), /catalog.*unavailable/i);
+    assert.strictEqual(JSON.stringify(missingCatalogPad), missingCatalogBefore);
     await importPad({ action_format_version: 2, cols: 1, rows: 1, buttons: [] });
     assert.strictEqual(vm.runInContext('padState.cols', success.context), 10, 'A newer format must not replace the draft');
     await importPad({ action_format_version: 1, cols: 1, rows: 1,

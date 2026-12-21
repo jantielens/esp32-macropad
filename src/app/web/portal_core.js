@@ -191,12 +191,13 @@ function getDeviceInfo(forceRefresh) {
 
 /**
  * Show a Bootstrap-styled toast notification.
- * Appends a toast div to #toast-container and auto-removes it after 5s.
- * No Bootstrap JS required — uses CSS classes + setTimeout for animation.
- * @param {string} message - Message text
+ * Click to dismiss; auto-removes after 5s unless persistent.
+ * @param {string|string[]} message - Message text or a plain-text bullet list
  * @param {string} type - 'info', 'success', or 'error'
+ * @param {Object} [options]
+ * @param {boolean} [options.persistent=false] - Keep visible until dismissed
  */
-function showMessage(message, type) {
+function showMessage(message, type, options) {
     type = type || 'info';
     var container = document.getElementById('toast-container');
     if (!container) { console.warn('showMessage:', message); return; }
@@ -209,20 +210,38 @@ function showMessage(message, type) {
     toast.className = 'toast align-items-center text-white border-0 show ' + bgClass;
     toast.setAttribute('role', 'alert');
     toast.setAttribute('aria-live', 'assertive');
+    toast.tabIndex = 0;
+    toast.style.cursor = 'pointer';
     toast.innerHTML =
-        '<div class="d-flex">' +
-        '<div class="toast-body">' + message + '</div>' +
-        '<button type="button" class="btn-close btn-close-white me-2 m-auto" aria-label="Close"></button>' +
-        '</div>';
+        '<div class="toast-body">' + (Array.isArray(message) ? '' : message) + '</div>';
 
-    toast.querySelector('button').addEventListener('click', function () {
-        container.removeChild(toast);
+    if (Array.isArray(message)) {
+        var list = document.createElement('ul');
+        list.className = 'mb-0 ps-3';
+        message.forEach(function (text) {
+            var item = document.createElement('li');
+            item.textContent = text;
+            list.appendChild(item);
+        });
+        toast.querySelector('.toast-body').appendChild(list);
+    }
+
+    toast.addEventListener('click', function () {
+        toast.remove();
+    });
+    toast.addEventListener('keydown', function (event) {
+        if (event.target === toast && ['Enter', ' ', 'Escape'].includes(event.key)) {
+            event.preventDefault();
+            toast.remove();
+        }
     });
 
     container.appendChild(toast);
-    setTimeout(function () {
-        if (toast.parentNode) container.removeChild(toast);
-    }, 5000);
+    if (!options || !options.persistent) {
+        setTimeout(function () {
+            if (toast.parentNode) container.removeChild(toast);
+        }, 5000);
+    }
 }
 
 const portalOperation = {

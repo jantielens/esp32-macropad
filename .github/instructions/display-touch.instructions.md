@@ -33,6 +33,14 @@ See [host-rendered widget previews](../../docs/dev/display-touch-architecture.md
 for the Face expression-sheet and animation workflow. Host previews do not
 replace hardware performance or panel validation.
 
+## Widget Compatibility
+
+Widget registration uses zero-initialized `WidgetType` aggregates. A widget
+whose primary binding must be a registered collection sets `collectionRequired`;
+the runtime pad loader and portal use that metadata for unavailable-content
+recovery. Do not infer native widget availability from preview or editor
+packaging, and do not reset registered sources because their data is offline.
+
 ## Key Files
 
 - `display_driver.h` — DisplayDriver HAL interface (`RenderMode`, `present()`, `configureLVGL()`)

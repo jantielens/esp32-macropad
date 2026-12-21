@@ -118,14 +118,13 @@ TEST(WidgetPreview, CatalogIsAvailableWithoutMcp) {
     unsigned described = 0;
     for (uint8_t index = 0; index < widget_count(); ++index) {
         const WidgetType* type = widget_at(index);
-        if (!type->preview) continue;
         ASSERT_LT(described, catalog.size());
         JsonObjectConst entry = catalog[described++];
         EXPECT_STREQ(entry["type"], type->name);
-        EXPECT_STREQ(entry["name"], type->preview->name);
-        EXPECT_STREQ(entry["icon"], type->preview->icon);
+        EXPECT_STREQ(entry["name"], type->preview ? type->preview->name : type->name);
+        EXPECT_STREQ(entry["icon"], type->preview ? type->preview->icon : "widgets");
         EXPECT_EQ(type->describeSchema, nullptr);
-        if (type->preview->axis_field) {
+        if (type->preview && type->preview->axis_field) {
             EXPECT_STREQ(entry["axis_field"], type->preview->axis_field);
             EXPECT_STREQ(entry["horizontal_icon"], type->preview->horizontal_icon);
             EXPECT_STREQ(entry["default_axis"], type->preview->default_axis);
@@ -133,7 +132,7 @@ TEST(WidgetPreview, CatalogIsAvailableWithoutMcp) {
             EXPECT_FALSE(entry.containsKey("axis_field"));
         }
     }
-    EXPECT_EQ(described, 4u);
+    EXPECT_EQ(described, widget_count());
     EXPECT_EQ(catalog.size(), described);
     EXPECT_FALSE(document.overflowed());
 }
@@ -159,12 +158,25 @@ TEST(WidgetPreview, RegisteredIdentifiersSurviveStorage) {
 TEST(WidgetPreview, MaximumFittingIdentifierSurvivesStorage) {
     static WidgetType fitting_type{};
     fitting_type.name = "abcdefghijklmno";
+    fitting_type.collectionRequired = true;
     ASSERT_EQ(strlen(fitting_type.name), CONFIG_WIDGET_TYPE_MAX_LEN - 1u);
     widget_register(&fitting_type);
     WidgetConfig config{};
     strlcpy(config.type, fitting_type.name, sizeof(config.type));
     EXPECT_STREQ(config.type, fitting_type.name);
     EXPECT_EQ(widget_find(config.type), &fitting_type);
+    JsonDocument document;
+    JsonArray catalog = document.to<JsonArray>();
+    widget_preview_catalog_emit(catalog);
+    bool found = false;
+    for (JsonObjectConst entry : catalog) {
+        if (entry["type"] != fitting_type.name) continue;
+        found = true;
+        EXPECT_STREQ(entry["name"], fitting_type.name);
+        EXPECT_STREQ(entry["icon"], "widgets");
+        EXPECT_TRUE(entry["collection_required"].as<bool>());
+    }
+    EXPECT_TRUE(found);
 }
 
 TEST(WidgetNavigation, AnyEnabledInputWidgetSuppressesTheEntirePad) {

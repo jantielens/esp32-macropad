@@ -771,8 +771,7 @@ function padWidgetTypeChanged() {
 
 async function padLoadPage(page, defaultsReady, selectedLayer, throwOnError = false) {
     const generation = ++padLoadGeneration;
-    let actionsReset = false;
-    let backgroundsReset = false;
+    let warnings = [];
     const section = document.getElementById('pad-config-section');
     const current = () => generation === padLoadGeneration && document.getElementById('pad-config-section') === section;
     if (typeof padWorkspaceReset === 'function') padWorkspaceReset();
@@ -836,10 +835,9 @@ async function padLoadPage(page, defaultsReady, selectedLayer, throwOnError = fa
             (json.buttons !== undefined && !Array.isArray(json.buttons)) ||
             (json.overlay_buttons !== undefined && !Array.isArray(json.overlay_buttons)))
             throw new Error('Invalid pad document.');
-        padCheckImportedKeys(json);
-        actionsReset = padResetOlderActions(json);
-        padCheckImportedActionFormat(json);
-        backgroundsReset = padResetUnsupportedBackgrounds(json);
+        const template = await padReadTemplate(json.template_pad, page);
+        if (!current()) return;
+        warnings = padPrepareLoaded(json, template);
         padState.rawJson = json;
         const maxCols = (deviceInfoCache && deviceInfoCache.max_grid_cols) || 8;
         const maxRows = (deviceInfoCache && deviceInfoCache.max_grid_rows) || 8;
@@ -866,8 +864,7 @@ async function padLoadPage(page, defaultsReady, selectedLayer, throwOnError = fa
         // Load template pad setting
         padState.templatePad = (json.template_pad !== undefined && json.template_pad !== null) ? json.template_pad : -1;
         padPopulateTemplateDropdown(page);
-        await padLoadTemplateButtons();
-        if (!current()) return;
+        padState.templateButtons = template.buttons || [];
 
         // Index buttons by "col,row" for easy lookup
         padState.mainButtons = [];
@@ -886,9 +883,7 @@ async function padLoadPage(page, defaultsReady, selectedLayer, throwOnError = fa
                    padColorToHex(json.bg_color || padGetEffectiveDefault('default_pad_bg_color'), padGetEffectiveDefault('default_pad_bg_color')));
         padRenderGrid();
         padState.loadError = null;
-        if (actionsReset || backgroundsReset) showMessage([
-            actionsReset && PAD_ACTION_RESET_WARNING, backgroundsReset && PAD_BACKGROUND_RESET_WARNING,
-        ].filter(Boolean).join(' '), 'info');
+        if (warnings.length) showMessage(warnings, 'info', { persistent: true });
     } catch (err) {
         if (!current()) return;
         console.error('padLoadPage error:', err);
@@ -903,7 +898,7 @@ async function padLoadPage(page, defaultsReady, selectedLayer, throwOnError = fa
         if (current()) {
             padState.loadPending = false;
             if (typeof padWorkspace !== 'undefined' && padWorkspace) padWorkspace.loading = false;
-            if ((actionsReset || backgroundsReset) && !padState.loadError) padMarkDirty();
+            if (warnings.length && !padState.loadError) padMarkDirty();
             else padClearDirty();
         }
     }

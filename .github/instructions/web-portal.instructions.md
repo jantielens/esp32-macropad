@@ -31,6 +31,17 @@ Same aggregation pattern applies to `widgets.cpp`, `screens.cpp`, `display_drive
 * `shell.html` loads `/portal-all.css` and `/portal.js` once. `portal-all.css.bundle` assembles the shared styles. Components may advertise `portal_script` and `portal_style` assets through the nav API; `portal_nav.js` loads those separately. Do not assume every script or stylesheet belongs in the shared bundle.
 * For a shared JS module, add it to `portal.js.bundle` in the appropriate chunk. For a device-class module, place it in that class's `web/` directory and reference it from the manifest. The minifier checks missing manifest entries and JavaScript syntax. Run focused asset checks after edits; a firmware build follows the build verification policy.
 * Standalone assets require an explicit native feature owner in `tools/portal_assets.py`'s `OWNERS` map. Mixed shared modules use balanced `// @portal-if EXPRESSION` and `// @portal-endif` lines; gate both feature helpers and their calls. Keep filtered JavaScript valid, and preserve unsupported configuration instead of silently dropping it. Generic catalog-driven action controls and configuration-preserving helpers may remain shared intentionally.
+* Use `padPrepareLoaded()` on pad open/import to mirror
+  `pad_reset_unavailable_content()`, including the immediate template.
+  Remove whole action lists containing unavailable operations or targeting a
+  removed List; preserve independent lists and dynamic targets.
+  Use the complete native `widget_catalog` and `collection_required` metadata,
+  not packaged editors, to detect unavailable widgets and required collections.
+  Reset widget fields and whole button action lists, preserving geometry and
+  common appearance. Warn, keep the draft dirty, and persist only on Save Pad;
+  saving a child must not rewrite its template. Missing/empty catalogs, malformed
+  configuration, newer formats, and empty/offline collection data are not
+  evidence of removed features. Keep write validation strict.
 * Widget packaging is the exception to manual bundle entries: add one entry to
 	`src/app/widgets/manifest.json` with explicit firmware/portal paths, compile
 	gates, and selector label. The bundles expand `@widgets` in `HAS_DISPLAY`;

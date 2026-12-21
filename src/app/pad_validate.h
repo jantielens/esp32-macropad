@@ -55,6 +55,14 @@ const char* pad_validate_with_template(JsonObjectConst pad, int page, bool toler
 
 const char* pad_validate_action_version(JsonObjectConst pad, bool validate_bindings = true);
 
+// Recover disposable copies of saved documents, never newly authored input.
+// Clear whole affected action lists and reset unavailable widgets to normal
+// buttons. Resolve the immediate template before recovery when one is used.
+// local_pad supplies read-only child context when recovering only its template.
+const char* pad_reset_unavailable_content(JsonObject pad, unsigned& reset_count,
+                                          JsonObject template_pad = JsonObject(),
+                                          JsonObjectConst local_pad = JsonObjectConst());
+
 bool pad_validation_needs_context();
 const char* pad_validate_context(JsonObjectConst pad, JsonObjectConst template_pad);
 

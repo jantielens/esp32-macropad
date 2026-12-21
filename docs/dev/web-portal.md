@@ -2159,8 +2159,37 @@ older pads: `padResetOlderActions()` removes all action fields from the draft
 and stamps `PAD_ACTION_FORMAT_VERSION` before normal validation and the
 merge-on-save snapshot. If action fields were removed, the editor shows a
 notification and keeps the draft unsaved. Current-format validation failures
-and newer or invalid versions remain blocked; recovery never writes a file
+and newer or invalid versions remain blocked, except for unavailable operations:
+`padPrepareLoaded()` clears each affected list in the draft as a
+whole, including its supported operations, matching firmware runtime loading.
+Independent lists and non-action settings remain intact; a standalone widget
+action is treated as a one-item list. Recovery warnings use bulleted toasts
+that stay visible until clicked or navigation to another fragment is accepted.
+All toasts can be dismissed by clicking them; other notifications still close
+after five seconds. The editor stays dirty until Save Pad. A missing catalog is an error,
+not evidence that operations were removed. Malformed envelopes and invalid supported-operation arguments still
+block loading; save validation remains strict. Recovery never writes a file
 until the user saves.
+
+The same preparation mirrors `pad_reset_unavailable_content()`: an unregistered
+widget type or an unregistered collection required by its widget becomes a normal button.
+Reset widget fields, extension settings, and the button's whole tap and
+long-press action lists; retain grid geometry, common labels, and button
+appearance. The same warning, dirty-draft, and explicit-save rules apply.
+The `widget_catalog` from `/api/info?catalog=1` includes every registered native
+widget, even without preview metadata; `collection_required` marks widgets
+whose `widget_data_binding` must identify a registered `list_sources` entry.
+Recovery includes the immediate saved template before composed validation.
+Whole action lists targeting removed Lists are disabled, including across the
+template boundary; dynamic targets and navigation to retained Lists remain.
+Newly authored input stays strict: write paths recover only saved dependency
+copies, using the child's read-only context for template selection. Saving a
+child does not rewrite its template. Missing or failed catalogs block recovery;
+an uninitialized empty source registry returns HTTP 503 rather than cacheable
+metadata. A missing portal editor is not evidence of an unavailable native
+widget, and empty or offline collection data
+does not cause a reset. Malformed collection tokens remain errors, and raw
+write/API validation remains strict.
 
 The action configuration hosts (swipes, boot actions, hardware buttons, timer
 expiry, camera motion, shutter session hooks, and darkroom relay

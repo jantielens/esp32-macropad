@@ -928,6 +928,7 @@ static const WidgetType list_widget_type = [] {
     type.visitResources = list_visit_resources;
     type.validatePadContext = list_validate_pad_context;
     type.collectionBinding = true;
+    type.collectionRequired = true;
     return type;
 }();
 static struct ListWidgetRegistration {

@@ -17,6 +17,7 @@
 #include "psram_json_allocator.h"
 #include "widgets/widget_registry.h"
 #include "action_validate.h"
+#include "action_registry.h"
 #include "binding_template.h"
 #if HAS_PSRAM
 #include "list_source.h"
@@ -204,32 +205,37 @@ static const char* validate_action_array(JsonArrayConst arr) {
     return nullptr;
 }
 
-static const char* validate_versioned_action(JsonVariantConst value, bool versioned, bool validate_bindings) {
+static const char* validate_versioned_action(JsonVariantConst value, bool versioned, bool validate_bindings,
+                                              bool allow_unavailable) {
     if (value.isNull()) return nullptr;
     if (!value.is<JsonObjectConst>()) return "action must be an object";
     if (!versioned) return "action_format_version is required for actions";
     if (value.as<JsonObjectConst>().containsKey("type")) return "legacy actions are not supported in this format";
+    if (allow_unavailable && !action_operation_find(value["op"] | ""))
+        return action_operation_validate_envelope(value.as<JsonObjectConst>());
     return action_operation_validate_json(value.as<JsonObjectConst>(), validate_bindings);
 }
 
-static const char* validate_versioned_actions(JsonVariantConst value, bool versioned, bool validate_bindings) {
+static const char* validate_versioned_actions(JsonVariantConst value, bool versioned, bool validate_bindings,
+                                               bool allow_unavailable) {
     if (value.isNull()) return nullptr;
     if (!value.is<JsonArrayConst>()) return "actions must be an array";
     if (value.as<JsonArrayConst>().size() > MAX_BUTTON_ACTIONS) return "too many actions (max 3)";
     for (JsonVariantConst action : value.as<JsonArrayConst>()) {
         if (action.isNull()) return "action must be an object";
-        const char* error = validate_versioned_action(action, versioned, validate_bindings);
+        const char* error = validate_versioned_action(action, versioned, validate_bindings, allow_unavailable);
         if (error) return error;
     }
     return nullptr;
 }
 
-const char* pad_validate_action_version(JsonObjectConst pad, bool validate_bindings) {
+static const char* validate_pad_action_version(JsonObjectConst pad, bool validate_bindings,
+                                                bool allow_unavailable) {
     const bool versioned = pad.containsKey("action_format_version");
     if (versioned && (!pad["action_format_version"].is<int>() ||
                       pad["action_format_version"].as<int>() != 1))
         return "unsupported action_format_version";
-    const char* error = validate_versioned_actions(pad["pad_actions"], versioned, validate_bindings);
+    const char* error = validate_versioned_actions(pad["pad_actions"], versioned, validate_bindings, allow_unavailable);
     if (error) return error;
     for (const char* layer : {"buttons", "overlay_buttons"}) {
         JsonVariantConst collection = pad[layer];
@@ -241,11 +247,127 @@ const char* pad_validate_action_version(JsonObjectConst pad, bool validate_bindi
                 button.containsKey("action_screen") || button.containsKey("lp_action_screen"))
                 return "legacy action fields are not supported";
             for (const char* field : {"actions", "lp_actions"}) {
-                error = validate_versioned_actions(button[field], versioned, validate_bindings);
+                error = validate_versioned_actions(button[field], versioned, validate_bindings, allow_unavailable);
                 if (error) return error;
             }
-            error = validate_versioned_action(button["widget_numericrocker_action"], versioned, validate_bindings);
+            error = validate_versioned_action(button["widget_numericrocker_action"], versioned,
+                                               validate_bindings, allow_unavailable);
             if (error) return error;
+        }
+    }
+    return nullptr;
+}
+
+const char* pad_validate_action_version(JsonObjectConst pad, bool validate_bindings) {
+    return validate_pad_action_version(pad, validate_bindings, false);
+}
+
+static void reset_action_lists(JsonObject pad, unsigned& reset_count,
+                                const char* removed_list = nullptr) {
+    const auto unavailable = [removed_list](JsonObjectConst action) {
+        return !action_operation_find(action["op"] | "") ||
+            (removed_list && action["op"] == "list.navigate" &&
+             action["args"]["target"].is<const char*>() &&
+             !strcmp(action["args"]["target"], removed_list));
+    };
+    const auto clear_list = [&reset_count, &unavailable](JsonObject owner, const char* field) {
+        for (JsonObjectConst action : owner[field].as<JsonArrayConst>()) {
+            if (unavailable(action)) {
+                owner.remove(field);
+                ++reset_count;
+                break;
+            }
+        }
+    };
+    clear_list(pad, "pad_actions");
+    for (const char* layer : {"buttons", "overlay_buttons"}) {
+        for (JsonObject button : pad[layer].as<JsonArray>()) {
+            clear_list(button, "actions");
+            clear_list(button, "lp_actions");
+            JsonObjectConst action = button["widget_numericrocker_action"];
+            if (!action.isNull() && unavailable(action)) {
+                button.remove("widget_numericrocker_action");
+                ++reset_count;
+            }
+        }
+    }
+}
+
+static const char* widget_needs_reset(JsonObjectConst button, bool& reset) {
+    reset = false;
+    if (!button.containsKey("widget_type")) return nullptr;
+    if (!button["widget_type"].is<const char*>()) return "widget_type must be a string";
+    const JsonString name = button["widget_type"].as<JsonString>();
+    if (name.size() >= CONFIG_WIDGET_TYPE_MAX_LEN || strlen(name.c_str()) != name.size())
+        return "invalid widget_type";
+    if (!name.size()) return nullptr;
+    const WidgetType* type = widget_find(name.c_str());
+    if (!type) {
+        reset = true;
+        return nullptr;
+    }
+#if HAS_PSRAM
+    if (type->collectionRequired) {
+        if (!button["widget_data_binding"].is<const char*>())
+            return "List source must be a collection token";
+        const JsonString source = button["widget_data_binding"].as<JsonString>();
+        if (!source.size() || source.size() >= CONFIG_LABEL_MAX_LEN ||
+            strlen(source.c_str()) != source.size())
+            return "invalid List collection source";
+        if (!list_source_find(source.c_str())) {
+            BindingTokenView token;
+            if (!binding_template_well_formed(source.c_str()) ||
+                !binding_template_single_token(source.c_str(), &token))
+                return "List source must be a collection token";
+            reset = true;
+        }
+    }
+#endif
+    return nullptr;
+}
+
+const char* pad_reset_unavailable_content(JsonObject pad, unsigned& reset_count,
+                                          JsonObject template_pad, JsonObjectConst local_pad) {
+    reset_count = 0;
+    for (JsonObject document : {pad, template_pad}) {
+        if (const char* error = validate_pad_action_version(document, false, true)) return error;
+        reset_action_lists(document, reset_count);
+    }
+    const JsonObjectConst local = local_pad.isNull() ? JsonObjectConst(pad) : local_pad;
+    PadTemplateSelection selection(local["cols"] | 3, local["rows"] | 3,
+        local["buttons"].size() + local["overlay_buttons"].size());
+    for (JsonObjectConst button : local["buttons"].as<JsonArrayConst>())
+        selection.occupy(button["col"] | 0, button["row"] | 0,
+                         button["col_span"] | 1, button["row_span"] | 1);
+    for (JsonObject document : {pad, template_pad}) {
+        for (const char* layer : {"buttons", "overlay_buttons"}) {
+            for (JsonObject button : document[layer].as<JsonArray>()) {
+                bool selected = local_pad.isNull() && document == pad;
+                if (!selected && !strcmp(layer, "buttons")) {
+                    const int result = selection.select(button["col"] | 0, button["row"] | 0,
+                        button["col_span"] | 1, button["row_span"] | 1);
+                    if (result < 0) return "template buttons exceed capacity";
+                    selected = result > 0;
+                }
+                bool reset;
+                if (const char* error = widget_needs_reset(button, reset)) return error;
+                if (!reset) continue;
+                const char* list_id = button["widget_list_id"] | "";
+                if (selected && *list_id) {
+                    reset_action_lists(pad, reset_count, list_id);
+                    reset_action_lists(template_pad, reset_count, list_id);
+                }
+                for (auto field = button.begin(); field != button.end();) {
+                    auto current = field;
+                    ++field;
+                    const char* name = current->key().c_str();
+                    if (!strncmp(name, "widget_", 7) || !strncmp(name, "extension_", 10) ||
+                        !strcmp(name, "rocker_group_layout") ||
+                        !strcmp(name, "actions") || !strcmp(name, "lp_actions"))
+                        button.remove(current);
+                }
+                ++reset_count;
+            }
         }
     }
     return nullptr;

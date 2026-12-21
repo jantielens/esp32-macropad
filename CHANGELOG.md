@@ -30,6 +30,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Remove the deprecated Azure Voice Assistant device class and its dedicated
   LCD4B firmware target, actions, bindings, and configuration.
 
+### Upgrading from 1.53.0 or earlier
+
+1. Before updating, [back up pads, settings, and separate files](docs/user/device/backup-and-restore.md).
+   Follow the [update guide](docs/user/device/updates-and-recovery.md) for your device.
+2. If you use MQTT or a direct Home Assistant connection, pair through
+   **Home Assistant > Overview** after updating. Enable
+   **Allow the device to perform Home Assistant actions** in HA's ESPHome
+   integration to let buttons control HA. Update automations and dashboards
+   that used MQTT entities to use the new ESPHome entities. See the
+   [setup guide](docs/user/integrations/home-assistant.md#pair-through-esphome).
+3. If you use MQTT, replace its bindings, actions, and incoming triggers with
+   HA bindings, service actions, event actions, or HA automations as appropriate.
+   There is no automatic conversion. Pads still load, but an action list
+   containing a removed action is disabled in full, including its supported
+   actions. Review the portal warnings and recreate needed action lists
+   before saving.
+4. If you use `[ha:...]` bindings, check their compatibility: states and
+   top-level attributes remain supported, but nested paths and lists do not.
+   Boolean attributes now read `on` or `off`, and live values require PSRAM. See
+   [live values over ESPHome](docs/user/integrations/home-assistant.md#live-values-over-esphome).
+5. If you use external scripts or integrations with old file-management
+   endpoints, migrate to the
+   [shared file API](docs/dev/web-portal.md#shared-file-manager-api).
+6. If you use Azure Voice Assistant firmware, choose a supported target for
+   your hardware and configure Home Assistant Assist instead.
+
 ### Added
 
 * Pair supported Wi-Fi devices through Home Assistant's built-in ESPHome
@@ -101,6 +127,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Keep saved pads usable when actions, widgets, or List collections are
+  unavailable in the installed firmware. Disable affected action lists in full
+  and reset unavailable widgets to normal buttons, preserving their positions
+  and appearance. Include inherited content and disable navigation to removed
+  Lists. Keep editor warnings visible until dismissed and apply cleanup only
+  on Save Pad.
 * Select the MIPI-DSI PHY clock through ESP-IDF to use the appropriate clock
   for pre-production and production ESP32-P4 silicon.
 

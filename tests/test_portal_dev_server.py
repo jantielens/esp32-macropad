@@ -1849,6 +1849,8 @@ class PortalDevServerTest(unittest.TestCase):
             widget_type = path.stem.removesuffix("_widget") if match[1] == "preview" else match[1]
             expected = {"type": widget_type}
             expected.update({field: value for field, value in zip(fields, values) if value is not None})
+            if re.search(r"\.collectionRequired\s*=\s*true\s*;", source):
+                expected["collection_required"] = True
             self.assertEqual(widgets.pop(widget_type), expected)
         self.assertEqual(widgets, {})
 

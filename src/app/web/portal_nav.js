@@ -235,6 +235,8 @@
       }
       padWorkspaceDispose();
     }
+    var toastContainer = document.getElementById('toast-container');
+    if (currentItem && toastContainer) toastContainer.replaceChildren();
     window.dispatchEvent(new CustomEvent('portal-fragment-leave', { detail: currentItem }));
     currentItem = itemId;
     var loadGeneration = ++fragmentLoadGeneration;

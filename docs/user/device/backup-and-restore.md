@@ -69,7 +69,23 @@ If a saved pad cannot be loaded, the editor blocks saving to protect its
 contents. Reload it after correcting the error. Opening or importing a pad
 with an older action format removes its actions from the draft and shows a
 notification; other settings are retained. Save only after reviewing the draft.
-Newer action formats remain blocked. To replace an incompatible saved pad,
+If a current-format pad contains actions unavailable in this firmware, the
+device still loads the pad but disables each affected action list in full.
+Supported actions in the same list also stop running; other lists and pad
+settings remain intact. Opening or importing the pad removes those lists from
+the editor draft and shows a warning. A standalone widget action is treated as
+a one-item list. Recreate any actions you need before saving. Save Pad writes
+the cleaned draft; leaving without saving preserves the original file.
+Unavailable widgets and Lists using unavailable collections become normal
+buttons, keeping their positions, sizes, labels, and button appearance.
+Their widget settings and button action lists are removed from the draft.
+Action lists that navigate to a removed List are disabled too.
+The warning stays visible until you click it or leave this portal section.
+Review it and rebuild any content you need before Save Pad.
+To save cleanup of inherited content, open and save its template pad separately.
+An empty or temporarily unavailable collection does not trigger this reset.
+Malformed configuration and newer action formats remain blocked.
+To replace an incompatible saved pad,
 choose **Import Pad** with a supported file or **Clear Pad**, confirm the
 replacement warning, and save the new draft. If the device cannot read the
 saved pad, repair storage or restore the file from a backup first.

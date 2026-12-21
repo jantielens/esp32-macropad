@@ -2,6 +2,59 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+function testToastDismissal() {
+    const timers = [];
+    function element() {
+        return {
+            children: [],
+            style: {},
+            handlers: {},
+            setAttribute() {},
+            addEventListener(name, callback) { this.handlers[name] = callback; },
+            appendChild(child) { this.children.push(child); child.parentNode = this; },
+            removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = null; },
+            remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+            querySelector(selector) {
+                assert.strictEqual(selector, '.toast-body');
+                return this;
+            }
+        };
+    }
+    const container = element();
+    const context = {
+        window: { fetch: async () => ({}) },
+        document: { getElementById: id => id === 'toast-container' ? container : null, createElement: element },
+        setTimeout(callback, delay) { timers.push({ callback, delay }); },
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_core.js', 'utf8'), context);
+    context.showMessage('Saved', 'success');
+    const ordinary = container.children[0];
+    context.showMessage(['Review this pad', '<b>Plain text</b>'], 'info', { persistent: true });
+    const warning = container.children[1];
+    assert.deepStrictEqual(warning.children[0].children.map(item => item.textContent),
+        ['Review this pad', '<b>Plain text</b>']);
+    assert.strictEqual(timers.length, 1, 'Persistent warnings must not schedule automatic dismissal');
+    assert.strictEqual(timers[0].delay, 5000);
+    timers[0].callback();
+    assert.strictEqual(ordinary.parentNode, null);
+    assert.strictEqual(container.children[0], warning, 'Other toast timers must not dismiss the warning');
+    warning.handlers.click();
+    assert.strictEqual(container.children.length, 0, 'Click must dismiss the persistent warning');
+    context.showMessage('Saved again', 'success');
+    container.children[0].handlers.click();
+    timers[1].callback();
+    assert.strictEqual(container.children.length, 0, 'A timer must tolerate an already dismissed notification');
+    context.showMessage('Keyboard warning', 'info', { persistent: true });
+    const keyboardWarning = container.children[0];
+    let prevented = false;
+    keyboardWarning.handlers.keydown({
+        key: 'Enter', target: keyboardWarning, preventDefault() { prevented = true; }
+    });
+    assert(prevented, 'Keyboard dismissal must prevent the default action');
+    assert.strictEqual(container.children.length, 0, 'Enter must dismiss the focused notification');
+}
+
 async function testOtaModeReboot() {
     for (const outcome of ['success', 'rejected']) {
         const button = { disabled: false };
@@ -384,6 +437,7 @@ async function testPortalOperationCancellation() {
 }
 
 async function main() {
+    testToastDismissal();
     await testConfigFragmentOwnership();
     await testHaSetupPolling();
     await testOtaModeReboot();
