@@ -2635,15 +2635,6 @@ static bool board_shutdown_operation() {
 #endif
 
 #if HAS_DISPLAY && HAS_PSRAM
-#if IS_VOICE_ASSISTANT
-#include "device_classes/voice_assistant/voice.h"
-
-static bool voice_accept = true;
-static uint32_t voice_token = 0;
-static uint16_t voice_silence = 0;
-static uint8_t voice_threshold = 0, voice_volume = 0;
-static char voice_text[60] = {}, voice_name[8] = {};
-#endif
 #if TEST_SPECIALIZED_MCP_BRIDGE && (IS_COFFEE_SCALE || IS_DARKROOM_TIMER)
 #include "mcp_tool_registry.h"
 #include <freertos/task.h>
@@ -2921,113 +2912,6 @@ static bool relay_host_operations() {
     return ok;
 }
 #endif
-#if IS_VOICE_ASSISTANT
-bool voice_start_recording() { return voice_accept; }
-bool voice_start_until_silence(uint16_t silence, uint8_t threshold, uint32_t token) {
-    voice_silence = silence;
-    voice_threshold = threshold;
-    voice_token = token;
-    return voice_accept;
-}
-VoiceStopResult voice_stop_and_transcribe(uint32_t token) {
-    voice_token = token;
-    return voice_accept ? VOICE_STOP_PENDING : VOICE_STOP_FAILED;
-}
-bool voice_cancel_recording() { return voice_accept; }
-bool voice_speak(const char* text, const char* voice, uint8_t volume) {
-    strlcpy(voice_text, text, sizeof(voice_text));
-    strlcpy(voice_name, voice, sizeof(voice_name));
-    voice_volume = volume;
-    return voice_accept;
-}
-
-static bool voice_assistant_operations() {
-    JsonDocument input;
-    if (deserializeJson(input, R"({"op":"voice.record.until_silence","args":{"silence_ms":{"$template":"[var:voice_delay]"},"speech_threshold":7}})"))
-        return false;
-    ActionStorage storage = {};
-    ButtonAction actions[2] = {};
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    actions[1] = set_variable_action("voice_after", "done");
-    runtime_variable_set("voice_after", "before");
-    runtime_variable_set("voice_delay", "1200");
-    voice_accept = false;
-    bool ok = !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED &&
-        get_equals("voice_after", "before");
-    voice_accept = true;
-    voice_token = 0;
-    ok = ok && action_list_dispatch_result(actions, 2, "voice") == ACTION_PENDING &&
-        voice_token && voice_silence == 1200 && voice_threshold == 7 &&
-        get_equals("voice_after", "before");
-    if (ok) {
-        ok = action_continuation_complete(voice_token, true);
-        action_list_dispatch_continuation();
-        ok = ok && get_equals("voice_after", "done");
-    }
-    runtime_variable_set("voice_delay", "10001");
-    ok = ok && action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED;
-    action_storage_clear(storage);
-
-    input.clear();
-    if (deserializeJson(input, R"({"op":"voice.speak","args":{"text":{"$template":"[var:message]"},"voice":"nova","volume":45}})"))
-        return false;
-    runtime_variable_set("message", "hello");
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed && action_dispatch(actions[0], "voice") == ACTION_COMPLETE &&
-        !std::strcmp(voice_text, "hello") && !std::strcmp(voice_name, "nova") && voice_volume == 45;
-    voice_accept = false;
-    ok = ok && action_dispatch(actions[0], "voice") == ACTION_FAILED;
-    voice_accept = true;
-    action_storage_clear(storage);
-
-    input.clear();
-    input["op"] = "voice.record.start";
-    input["args"].to<JsonObject>();
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed && action_dispatch(actions[0], "voice") == ACTION_COMPLETE;
-    voice_accept = false;
-    ok = ok && action_dispatch(actions[0], "voice") == ACTION_FAILED;
-    voice_accept = true;
-    action_storage_clear(storage);
-
-    input["op"] = "voice.record.stop_transcribe";
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    runtime_variable_set("voice_after", "before");
-    voice_token = 0;
-    ok = ok && !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_PENDING && voice_token;
-    if (ok) {
-        action_continuation_release(voice_token);
-        ok = !action_continuation_complete(voice_token, true) && get_equals("voice_after", "before");
-    }
-    action_storage_clear(storage);
-
-    input["op"] = "voice.record.cancel";
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED &&
-        get_equals("voice_after", "before");
-    action_storage_clear(storage);
-    return ok;
-}
-#endif
-
 #if IS_DARKROOM_TIMER || IS_COFFEE_SCALE || TEST_SHUTTER_OPERATIONS
 static bool mcp_mapping_dispatch(JsonDocument& input) {
     ActionStorage storage = {};
@@ -3982,12 +3866,6 @@ int main() {
     action_type_register(&boundary_action);
     action_type_register(&typed_type);
     action_type_register(&pause_type);
-#if IS_VOICE_ASSISTANT
-    if (!voice_assistant_operations()) {
-        std::printf("FAIL: voice assistant operations\n");
-        return 1;
-    }
-#endif
 #if IS_DARKROOM_TIMER
     if (!darkroom_simple_operations()) {
         std::printf("FAIL: darkroom simple operations\n");

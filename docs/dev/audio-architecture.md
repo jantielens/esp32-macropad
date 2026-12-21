@@ -250,10 +250,10 @@ buffer prefer PSRAM, with internal RAM fallback.
 
 ## Local Voice Notes
 
-`HAS_VOICE_NOTES` enables an independent local recorder, requires SD-primary
-storage, and is mutually exclusive with `IS_VOICE_ASSISTANT`. One worker owns
-capture, using a PSRAM-first stack. Another uses an internal stack to own the unfinished file and write
-native 16-bit PCM through `Storage`.
+`HAS_VOICE_NOTES` enables an independent local recorder and requires SD-primary
+storage. One worker owns capture, using a PSRAM-first stack. Another uses an
+internal stack to own the unfinished file and write native 16-bit PCM through
+`Storage`.
 They exchange bounded audio batches through a PSRAM-first queue, with an internal
 RAM fallback. The storage worker publishes a finalized WAV only after indexed
 registration. The microphone remains reserved while paused. The meter yields
@@ -272,8 +272,8 @@ design. Capture can now continue while the storage worker is blocked, but flash
 cache stalls still require DMA buffering. Longer recordings, memory headroom,
 and worst-case stalls need device validation.
 
-Voice Notes transcription has its own single-job worker and settings; it does
-not use the Voice Assistant. The worker holds a WAV reader lease while streaming
+Voice Notes transcription has its own single-job worker and settings, separate
+from Home Assistant Assist. The worker holds a WAV reader lease while streaming
 the recording to the configured Azure deployment over verified TLS. Transcript
 JSON is stored separately through atomic replacement, leaving the WAV and any
 previous transcript intact on failure. Recording and OTA checkpoints abandon
@@ -283,53 +283,6 @@ Catalog and details responses use strict PSRAM-backed documents and stream JSON
 without intermediate catalog strings. Details copies only the requested index
 entry. The one-shot transcription connection is closed before response parsing
 and the TCP close-settling delay.
-
-## Voice Assistant
-
-The `esp32-p4-lcd4b-voice` board variant enables the `voice_assistant` device
-class. It reserves the same board-neutral microphone input from a background
-worker, downsamples the 48 kHz input to 16 kHz mono PCM WAV in PSRAM, and sends
-the recording to Azure AI Foundry for transcription. Recordings are discarded
-after the request completes and are never persisted.
-
-The worker is the sole capture owner while recording. `record_start` begins a
-manual recording; `record_stop_transcribe` stops it and pauses any later
-actions in that action array. `record_until_silence` begins an automatic
-recording, detects speech from the same 0-100 RMS scale as `[audio:input.rms]`,
-then stops after its configured trailing silence. Its action fields are
-`silence_ms` (100-10000, default 1000) and `speech_threshold` (0-100, default
-2). It waits for speech before counting silence and has the same 30-second cap
-as manual recording. A successful transcription resumes later actions, so a
-following action can use `[stt:text]` in a supported value template. During automatic
-recording, a `record_stop_transcribe` action requests an immediate stop but the
-original automatic action owns the resumed suffix. `record_cancel` discards an
-active manual or automatic recording without transcribing or running later
-actions. Failed and timed-out work discards the remaining actions.
-
-The Azure API key, host, deployment name, and optional ISO 639-1 language code
-are stored in NVS. An empty language code uses Azure auto-detection. The portal
-accepts the API key as a write-only password field and only reports whether it
-is configured; it never returns or logs the value. An empty input preserves a
-stored key, while a replacement shows an orange pending-save state until saved.
-The endpoint CA certificate is versioned in `voice_assistant/azure_ca.h`.
-Home Assistant service actions can use `[stt:text]` after the transcription
-continuation succeeds.
-
-Pads can display `[stt:status]` (`idle`, `recording`, `listening`,
-`transcribing`, `ready`, or `error`) and `[stt:text]` (the latest transcript or
-error message).
-
-The same device class can queue Azure Text-to-Speech MP3 responses. Its worker
-downloads bounded MP3 data to PSRAM and transfers that buffer to the audio task;
-it never writes a temporary sound file. The audio task owns the buffer after
-queueing and frees it on successful completion, decoder errors, a stop request,
-or queue flush. TTS action text is the one bindable action value; voice and
-volume remain optional per-action overrides. Each request carries a generation
-guard, so a newer request stops playback and prevents older HTTP responses from
-starting later. TTS has independent Azure host, deployment, API key, optional
-two-letter ISO 639-1 language, default voice, and optional instructions
-settings. The language contributes speech guidance, while instructions are
-passed verbatim to Azure for dialect, accent, or pronunciation guidance.
 
 ## Music CD Player
 

@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Remove direct Home Assistant connections for live bindings, service actions,
   and Voice Assistant. These features now use ESPHome. Select the Assist
   pipeline in Home Assistant rather than in each widget or action.
+* Remove the deprecated Azure Voice Assistant device class and its dedicated
+  LCD4B firmware target, actions, bindings, and configuration.
 
 ### Added
 

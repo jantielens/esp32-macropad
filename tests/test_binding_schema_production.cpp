@@ -28,9 +28,6 @@ extern unsigned long binding_test_now_ms;
 extern char binding_test_color[8];
 extern WifiNetworkSnapshot binding_test_network;
 
-#if IS_VOICE_ASSISTANT
-#include "device_classes/voice_assistant/voice_binding.h"
-#endif
 #if IS_DARKROOM_TIMER
 #include "device_classes/darkroom_timer/expose_timer.h"
 #include "device_classes/darkroom_timer/meter.h"
@@ -716,9 +713,6 @@ static void expect_composed_pad_bindings() {
 
 int main(int argc, char** argv) {
     binding_builtin_schemes_init();
-#if IS_VOICE_ASSISTANT
-    voice_binding_init();
-#endif
 #if IS_DARKROOM_TIMER
     print_log_init();
     meter_init();

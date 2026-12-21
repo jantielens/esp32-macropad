@@ -1,5 +1,5 @@
 #include "board_config.h"
-#if IS_VOICE_ASSISTANT || HAS_VOICE_NOTES
+#if HAS_VOICE_NOTES
 
 #include "voice_wav.h"
 #include <string.h>
@@ -77,4 +77,4 @@ bool voice_wav_read_header(const uint8_t* header, size_t header_size, uint64_t f
 }
 #endif
 
-#endif // IS_VOICE_ASSISTANT || HAS_VOICE_NOTES
+#endif // HAS_VOICE_NOTES

@@ -50,7 +50,6 @@ const char* voice_notes_enrichment_state_name(VoiceNotesEnrichmentState) { retur
 void voice_notes_processing_snapshot(VoiceNotesProcessingSnapshot* out) { *out = {}; }
 const char* voice_notes_processing_state_name(VoiceNotesProcessingState) { return "idle"; }
 #endif
-#include "device_classes/voice_assistant/voice.h"
 #include "music_analysis.h"
 #include "net_activity.h"
 #include "timer_engine.h"
@@ -347,13 +346,6 @@ bool audio_input_meter_get_snapshot(AudioInputMeterSnapshot* out) {
     if (out) *out = {};
     return false;
 }
-#endif
-
-#if IS_VOICE_ASSISTANT
-void voice_get_snapshot(VoiceSnapshot* out) {
-    if (out) *out = {};
-}
-const char* voice_status_name(VoiceStatus) { return "idle"; }
 #endif
 
 #if HAS_BLE_HID

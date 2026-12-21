@@ -52,7 +52,6 @@ working pads and automations.
 * [Configure an E-Paper Frame](specialized/epaper-frame/README.md)
 * [Tune Interactive E-Paper](specialized/interactive-epaper.md)
 * [Configure a sleeping sensor node](specialized/sensor-node.md)
-* [Configure Voice Assistant](specialized/voice-assistant.md)
 * [Calibrate and use a Coffee Scale](specialized/coffee-scale/README.md)
 * [Configure a Darkroom Timer](specialized/darkroom-timer/README.md)
 * [Measure with a Shutter Tester](specialized/shutter-tester/README.md)

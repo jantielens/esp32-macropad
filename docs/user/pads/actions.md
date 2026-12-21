@@ -129,7 +129,7 @@ device is already in setup mode, use its displayed credentials and portal URL.
   per-action radio settings.
 * [Timers](../device/timers.md), [alarms](../device/alarms.md), and [audio](../media/audio.md)
 * [Boot, swipe, and physical-button hosts](../device/triggers.md)
-* [Voice capture and speech](../specialized/voice-assistant.md)
+* [Record and process Voice Notes](../media/voice-notes.md)
 
 Validate bindings and test harmless actions before adding external effects.
 

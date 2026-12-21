@@ -66,7 +66,6 @@ declare -A FQBN_TARGETS=(
     ["jc4827w543c"]="esp32:esp32:esp32s3:FlashSize=4M,PSRAM=opi,PartitionScheme=huge_app,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-S3 GUITION JC4827W543C (480x272 NV3041A QSPI + GT911 touch; 4MB + 8MB OPI PSRAM; no OTA)
     ["esp32-p4-lcd4b"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 Waveshare WIFI6-Touch-LCD-4B (720x720 MIPI-DSI + GT911 touch; 32MB + 32MB PSRAM; constrained to 16MB for extension XIP)
     ["esp32-p4-lcd4b-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 LCD4B SDMMC primary-storage variant
-    ["esp32-p4-lcd4b-voice"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext" # ESP32-P4 LCD4B Azure Voice Assistant variant; constrained to 16MB for extension XIP
     ["crowpanel-9-advanced"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
     ["crowpanel-9-advanced-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
     ["m5stack-tab5"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc"
@@ -265,7 +264,6 @@ device_class_brand_prefix() {
         shutter_tester) echo "ESP32-MP Shutter Tester" ;;
         coffee_scale)   echo "ESP32-MP Coffee Scale" ;;
         darkroom_timer) echo "ESP32-MP Darkroom Timer" ;;
-        voice_assistant) echo "ESP32-MP Voice Assistant" ;;
         *)              echo "" ;;
     esac
 }
@@ -292,10 +290,6 @@ device_class_for_board() {
         fi
         if grep -qE '^[[:space:]]*#define[[:space:]]+IS_DARKROOM_TIMER[[:space:]]+true[[:space:]]*$' "$overrides_file"; then
             echo "darkroom_timer"
-            return
-        fi
-        if grep -qE '^[[:space:]]*#define[[:space:]]+IS_VOICE_ASSISTANT[[:space:]]+true[[:space:]]*$' "$overrides_file"; then
-            echo "voice_assistant"
             return
         fi
         if grep -qE '^[[:space:]]*#define[[:space:]]+IS_EPAPER_FRAME[[:space:]]+true[[:space:]]*$' "$overrides_file"; then

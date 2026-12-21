@@ -89,7 +89,6 @@ python3 tools/generate-board-driver-table.py --update-drivers-readme
 | esp32-4848S040 | ST7701_RGB | ST7701 | SPI | 480×480 | 0 | GT911 |  |
 | esp32-p4-lcd4b | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
 | esp32-p4-lcd4b-sd | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
-| esp32-p4-lcd4b-voice | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
 | esp32c3-withsensors | ? | ? | ? | ?×? | ? | none |  |
 | firebeetle2-esp32c6-aht10 | ? | ? | ? | ?×? | ? | none |  |
 | inkplate5v2-frame | ? | ? | ? | ?×? | ? | none |  |

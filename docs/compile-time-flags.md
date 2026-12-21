@@ -21,7 +21,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 ## Flags (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:FLAGS -->
-Total flags: 411
+Total flags: 410
 
 ### Features (HAS_*)
 
@@ -342,7 +342,6 @@ Total flags: 411
 - **IS_DARKROOM_TIMER** default: `false` — enabled per-board via src/boards/<name>/board_overrides.h.
 - **IS_EPAPER_FRAME** default: `false` — Select the sleep-first E-Paper Frame product class.
 - **IS_SHUTTER_TESTER** default: `false` — enabled per-board via src/boards/<name>/board_overrides.h.
-- **IS_VOICE_ASSISTANT** default: `false` — transcription, voice actions, transcript bindings, and portal controls.
 - **IT8951_E1003_PROTOCOL** default: `false` — Use reTerminal E1003's controller firmware and reversed image-packing protocol.
 - **JD9165_DSI_HSYNC_BACK_PORCH** default: `136` — HSYNC back porch in pixel clocks.
 - **JD9165_DSI_HSYNC_FRONT_PORCH** default: `160` — HSYNC front porch in pixel clocks.
@@ -472,7 +471,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
 | esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
 | esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ | ✅ |
-| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
 | crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
 | crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
 | m5stack-tab5 | ✅ | ✅ |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  | ✅ |
@@ -515,7 +513,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | jc4827w543c | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_NV3041A | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | esp32-p4-lcd4b | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | esp32-p4-lcd4b-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32-p4-lcd4b-voice | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | crowpanel-9-advanced | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | crowpanel-9-advanced-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | m5stack-tab5 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_I2S_SHARED | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
@@ -2234,22 +2231,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mcp_components.cpp
   - src/app/portal_components.cpp
   - src/app/route_components.cpp
-- **IS_VOICE_ASSISTANT**
-  - src/app/board_config.h
-  - src/app/device_class_registry.cpp
-  - src/app/device_classes.cpp
-  - src/app/device_classes/voice_assistant/components/voice_component.cpp
-  - src/app/device_classes/voice_assistant/voice.cpp
-  - src/app/device_classes/voice_assistant/voice.h
-  - src/app/device_classes/voice_assistant/voice_actions.cpp
-  - src/app/device_classes/voice_assistant/voice_binding.cpp
-  - src/app/device_classes/voice_assistant/voice_binding.h
-  - src/app/device_classes/voice_assistant/voice_config.cpp
-  - src/app/device_classes/voice_assistant/voice_config.h
-  - src/app/device_classes/voice_assistant/voice_payload.h
-  - src/app/device_classes/voice_assistant_device_class.cpp
-  - src/app/portal_components.cpp
-  - src/app/voice_wav.cpp
 - **IT8951_CONTROLLER_POWER_PIN**
   - src/app/board_config.h
 - **IT8951_E1003_PROTOCOL**

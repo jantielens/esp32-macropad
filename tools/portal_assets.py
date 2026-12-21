@@ -61,7 +61,6 @@ OWNERS = {
     "IS_SHUTTER_TESTER": "shutter shutter_tests shutter_sessions shutter_session_actions",
     "IS_COFFEE_SCALE": "scale brews brew_templates",
     "IS_DARKROOM_TIMER": "darkroom prints",
-    "IS_VOICE_ASSISTANT": "voice",
 }
 ASSET_GATES = {name: gate for gate, names in OWNERS.items() for name in names.split()}
 

@@ -245,17 +245,6 @@ with photodiodes, and saves sessions for comparison.
 Explore the [Darkroom Timer](docs/user/specialized/darkroom-timer/README.md) and
 [Shutter Tester](docs/user/specialized/shutter-tester/README.md).
 
-### 🎙️ Voice as Another Input and Output
-
-The **Voice Assistant** variant records speech, transcribes it through Azure,
-and can send the result to a Home Assistant service over the ESPHome Native API.
-Speak binding-driven text using cloud
-text-to-speech for audible replies. It provides the voice pieces for your own
-automation, not a standalone conversational assistant; cloud credentials and an
-external reply workflow are required for that experience.
-
-[Set up the Voice Assistant](docs/user/specialized/voice-assistant.md).
-
 ## 📱 Supported Hardware
 
 From a compact round display to a 7-inch control panel or a battery-powered

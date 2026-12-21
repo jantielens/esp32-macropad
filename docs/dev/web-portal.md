@@ -2146,7 +2146,6 @@ Returns comprehensive device information.
   `[event:step]`. Event and item context is retained for delayed or confirmed
   suffixes. Home Assistant data is validated as a JSON object after resolution.
 - StopWatch builds add the **M5Stack StopWatch** group: `power.charging.set_mode` (`mode`: `off`, `low`, `high`), `device.status_led.set` (`mode`: `on`, `off`), `device.vibrate` (`pattern`: comma-separated vibrate/pause durations such as `20,100,20`, 1-15 positive steps with an odd count and total at most 5000 ms; standalone `0` stops), and `device.shutdown` (no arguments). Vibration has one text field; `duration_ms` is not supported. Charging and LED overrides reset at boot; vibration does not pause the action list, and shutdown never resumes its remaining actions. Shutdown excludes OTA but does not save unsaved edits or flush uploads. The board-local `BOARD_ACTION_SOURCE` module supplies catalog metadata and validation; no board-specific JS, HTML, or configuration API fields are included in other firmware variants.
-- Voice Assistant builds add `voice.record.start`, `voice.record.stop_transcribe`, `voice.record.until_silence`, `voice.record.cancel`, and `voice.speak`. `voice.record.until_silence` exposes trailing-silence and speech-level threshold fields and returns pending until transcription completes, then resumes the remaining action list. Azure transcription has a 30-second limit and no automatic retry. Failure sets `[stt:status]` to `error`, puts the reason in `[stt:text]`, and stops the remaining action list. During automatic recording, `voice.record.stop_transcribe` stops capture immediately while the original automatic action retains the remaining action list. `voice.record.cancel` discards the active recording and any pending automatic continuation and stops its own action suffix. `voice.speak` resolves its text field as a binding template, then queues best-effort Azure TTS with optional voice and volume overrides; it does not pause the action list, and provider failures are logged without changing the STT bindings. The Text-to-Speech settings also expose optional ISO-639-1 language guidance and verbatim Azure instructions. A newer speech request replaces active or queued speech.
 
 **Action Editor Ownership:**
 
@@ -2809,19 +2808,6 @@ timezone and alarm session.
   "tap_beep": "",
   "lp_beep": "",
 
-  "voice_azure_host": "your-resource.services.ai.azure.com",
-  "voice_azure_model": "gpt-4o-mini-transcribe",
-  "voice_azure_language": "en",
-  "voice_azure_api_key": "",
-  "voice_api_key_configured": true,
-  "voice_tts_host": "your-resource.services.ai.azure.com",
-  "voice_tts_deployment": "gpt-4o-mini-tts",
-  "voice_tts_language": "en",
-  "voice_tts_voice": "alloy",
-  "voice_tts_instructions": "Speak clearly.",
-  "voice_tts_api_key": "",
-  "voice_tts_api_key_configured": true,
-
   "ha_url": "",
   "ha_token": "",
   "ha_token_set": false
@@ -2852,13 +2838,12 @@ timezone and alarm session.
     fragment shows its Amplifier section only when this capability is true.
     `GET /api/info` exposes the same support as `has_audio_amplifier_mute`.
   - Other feature-specific fields may be present depending on firmware configuration.
-  - Voice Assistant fields are present only on Voice Assistant builds. `voice_azure_api_key` and `voice_tts_api_key` are always empty in responses; `voice_api_key_configured` and `voice_tts_api_key_configured` report whether each write-only key is stored. The language fields accept optional two-letter ISO 639-1 codes. `voice_tts_instructions` is passed verbatim to Azure speech generation.
   - Every credential represented in `GET /api/config` is returned as an empty
   string. Its companion `*_set` or `*_configured` boolean states whether a
   value is stored, allowing the portal to show `Saved` without retrieving the
-  secret. This includes WiFi, Home Assistant, Basic Auth, and Voice
-  Assistant credentials. The e-paper service endpoint follows the same
-  write-only pattern with `epaper_service_token_set`.
+  secret. This includes WiFi, Home Assistant, and Basic Auth credentials.
+  The e-paper service endpoint follows the same write-only pattern with
+  `epaper_service_token_set`.
 - `ha_url` and `ha_token` support entity lookup and chart history. Voice
   replies need the URL without a token. Live bindings and button actions use
   ESPHome; URL/token access is not a fallback. The token is never returned by
@@ -3236,17 +3221,6 @@ Save new configuration. Device reboots after successful save.
   "tap_beep": "800:80",
   "lp_beep": "600:40 40 600:40",
 
-  "voice_azure_host": "your-resource.services.ai.azure.com",
-  "voice_azure_model": "gpt-4o-mini-transcribe",
-  "voice_azure_language": "en",
-  "voice_azure_api_key": "new-transcription-key",
-  "voice_tts_host": "your-resource.services.ai.azure.com",
-  "voice_tts_deployment": "gpt-4o-mini-tts",
-  "voice_tts_language": "en",
-  "voice_tts_voice": "alloy",
-  "voice_tts_instructions": "Speak clearly.",
-  "voice_tts_api_key": "new-speech-key",
-
   "ha_url": "http://192.168.1.50:8123",
   "ha_token": "eyJhbGciOi..."
 }
@@ -3308,8 +3282,7 @@ Save new configuration. Device reboots after successful save.
 - Write-only credentials use the same preservation rule: an empty string keeps
   the existing value, while a non-empty value replaces it. `POST /api/config`
   cannot clear a stored credential unless the API documents a clear field.
-- `ha_url` is always updated when present. Other Voice Assistant fields update
-  only when present.
+- `ha_url` is always updated when present.
 - With `HAS_HOME_ASSISTANT`, `POST /api/config` accepts `ha_api_key` (32 bytes
   as padded standard base64; empty keeps the saved key) or
   `ha_api_key_clear: true` to remove it. A replacement and removal in one

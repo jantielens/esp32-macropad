@@ -939,10 +939,6 @@ add_host_legacy_test(test_binding_schema
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
 )
 
-add_host_legacy_test(test_voice_auto_stop
-    SOURCES test_voice_auto_stop.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_auto_stop.cpp
-)
-
 add_host_legacy_test(test_music_catalog
     SOURCES test_music_catalog.cpp
         ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
@@ -1214,11 +1210,7 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
         target_compile_options(test_runtime_variable_actions_${runtime_profile} PRIVATE
             "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles/LittleFS.h")
     endif()
-    if(runtime_profile STREQUAL "display")
-        target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_VOICE_ASSISTANT=1)
-        target_sources(test_runtime_variable_actions_${runtime_profile} PRIVATE
-            ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_actions.cpp)
-    elseif(runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "relay")
+    if(runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "relay")
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_DARKROOM_TIMER=1)
         if(runtime_profile STREQUAL "relay")
             target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE TEST_RELAY_HOST=1)
@@ -1246,7 +1238,7 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE TEST_STICKY_OPERATIONS=1)
         target_sources(test_runtime_variable_actions_${runtime_profile} PRIVATE
             ${PROJECT_SOURCE_DIR}/src/boards/reterminal-sticky-interactive/sticky_actions.cpp)
-    else()
+    elseif(runtime_profile STREQUAL "coffee")
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_COFFEE_SCALE=1 HAS_SCALE=1)
         target_include_directories(test_runtime_variable_actions_${runtime_profile} PRIVATE
             ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles)
@@ -1804,7 +1796,6 @@ add_test(NAME test_binding_docs_fixture
 set_tests_properties(test_binding_docs_fixture PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=0;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
 add_binding_schema_profile(ha_only "HAS_HOME_ASSISTANT=1")
-add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
 function(add_coffee_scale_config_test target backend)
     add_host_legacy_test(${target}
@@ -1986,11 +1977,6 @@ add_host_gtest(test_music_transport
     ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp
 )
 
-add_host_gtest(test_voice_transcription_request
-    test_voice_transcription_request.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_transcription_request.cpp
-)
-
 add_host_legacy_test(test_voice_notes_enrichment
     SOURCES test_voice_notes_enrichment.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_enrichment.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
@@ -2091,11 +2077,6 @@ add_host_legacy_test(test_fs_indexed_store_headless
         ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES GTest::gtest_main
-)
-
-add_host_gtest(test_voice_tts_request
-    test_voice_tts_request.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_tts_request.cpp
 )
 
 add_host_gtest(test_epaper_frame_next_client_logic

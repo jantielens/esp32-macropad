@@ -64,16 +64,5 @@
       "Set up and test relay control in the web portal before connecting an enlarger or safelight.",
       "Confirm safe relay behavior and sensor readings before starting a print sequence."
     ]
-  },
-  "voice_assistant": {
-    "title": "Voice Assistant",
-    "icon": "record_voice_over",
-    "summary": "Capture spoken commands on a microphone-equipped display. Transcribe speech through a cloud service to run configured actions or control Home Assistant.",
-    "intro": "Capture speech on a microphone-equipped display and send it to a cloud transcription service. Use recognized commands to trigger configured actions or control Home Assistant.",
-    "guidance": [
-      "Use the ESP32-P4 LCD4B Voice build with microphone-equipped compatible hardware.",
-      "Configure network access and your transcription service in the device's web portal after flashing.",
-      "Cloud transcription requires network access and service credentials."
-    ]
   }
 }

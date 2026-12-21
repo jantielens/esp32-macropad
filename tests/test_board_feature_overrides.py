@@ -143,14 +143,13 @@ print("PASS: RTC supports interactive firmware and rejects the unintegrated slee
 for overrides, expected_error in (
     ({}, None),
     ({"HAS_VOICE_NOTES": 1}, None),
-    ({"HAS_VOICE_NOTES": 1, "IS_VOICE_ASSISTANT": 1}, "cannot be enabled together"),
     ({"HAS_VOICE_NOTES": 1, "USE_SD_STORAGE": 0}, "requires SD-primary storage"),
     ({"HAS_VOICE_NOTES": 1, "HAS_AUDIO_INPUT": 0}, "requires audio input"),
     ({"HAS_VOICE_NOTES": 1, "HAS_FILESYSTEM": 0}, "requires audio input"),
     ({"HAS_VOICE_NOTES": 1, "HAS_DISPLAY": 0, "HAS_BUTTON": 0}, "requires audio input"),
 ):
     flags = {
-        "IS_VOICE_ASSISTANT": 0, "HAS_AUDIO": 1,
+        "HAS_AUDIO": 1,
         "HAS_AUDIO_INPUT": 1, "HAS_FILESYSTEM": 1, "HAS_DISPLAY": 1,
         "HAS_BUTTON": 0, "HAS_PSRAM": 1,
         "HAS_SD_CARD": 1, "USE_SD_STORAGE": 1,
@@ -158,7 +157,7 @@ for overrides, expected_error in (
     flags.update(overrides)
     source = '#include "src/app/board_config.h"\n'
     if "HAS_VOICE_NOTES" not in overrides:
-        source += 'static_assert(!HAS_VOICE_NOTES, "Voice clips must be disabled by default");\n'
+        source += 'static_assert(!HAS_VOICE_NOTES, "Voice Notes must be disabled by default");\n'
     result = subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root)]
@@ -169,7 +168,7 @@ for overrides, expected_error in (
         assert result.returncode != 0 and expected_error in result.stderr, result.stderr
     else:
         assert result.returncode == 0, result.stderr
-print("PASS: Voice clips feature prerequisites and Voice Assistant exclusion")
+print("PASS: Voice Notes feature prerequisites")
 
 for audio in (0, 1):
     subprocess.run(
@@ -186,8 +185,7 @@ static_assert(AUDIO_I2S_DIN == 16 && !HAS_ES7210_MIC &&
     )
 print("PASS: StopWatch microphone and HA Assist follow the audio profile")
 
-for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1),
-                            ("esp32-p4-lcd4b-voice", 0, 0)):
+for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1)):
     subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards" / board),
@@ -202,7 +200,7 @@ static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "LCD4B variants preserve inte
 ''' if sd else ""),
         text=True, check=True,
     )
-print("PASS: LCD4B Voice Notes and Voice Assistant profiles")
+print("PASS: LCD4B Voice Notes profiles")
 
 for defines, expected_error in (
     (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1"], None),
@@ -247,19 +245,19 @@ with tempfile.TemporaryDirectory() as directory:
 print("PASS: Sticky input driver excluded from disabled and ES8311 profiles")
 
 with tempfile.TemporaryDirectory() as directory:
-    for assistant, clips in ((0, 0), (1, 0), (0, 1)):
+    for clips in (0, 1):
         obj = pathlib.Path(directory) / "voice_wav.o"
         subprocess.run(
             ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
              "-include", str(root / "tests/board_config.h"),
-             f"-DIS_VOICE_ASSISTANT={assistant}", f"-DHAS_VOICE_NOTES={clips}",
+             f"-DHAS_VOICE_NOTES={clips}",
              "-c", str(root / "src/app/voice_wav.cpp"), "-o", str(obj)],
             check=True,
         )
         symbols = subprocess.check_output(["nm", "-C", "--defined-only", str(obj)], text=True)
-        assert ("voice_wav_build_header" in symbols) == bool(assistant or clips), symbols
+        assert ("voice_wav_build_header" in symbols) == bool(clips), symbols
         assert ("voice_wav_read_header" in symbols) == bool(clips), symbols
-        if not (assistant or clips):
+        if not clips:
             assert not symbols.strip(), symbols
 print("PASS: WAV code is excluded from unsupported profiles")
 

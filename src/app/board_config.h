@@ -291,23 +291,13 @@ struct HwButtonDef {
 #define IS_DARKROOM_TIMER false
 #endif
 
-// Voice-assistant product variant. When true the firmware compiles cloud
-// transcription, voice actions, transcript bindings, and portal controls.
-#ifndef IS_VOICE_ASSISTANT
-#define IS_VOICE_ASSISTANT false
-#endif
-
-// Feature-rich device classes (shutter tester, coffee scale, darkroom timer,
-// Voice Assistant) allocate large scratch/history buffers directly in PSRAM
+// Feature-rich device classes (shutter tester, coffee scale, and darkroom
+// timer) allocate large scratch/history buffers directly in PSRAM
 // with no internal-RAM fallback — a deliberate policy, since these classes are always shipped on
 // PSRAM-equipped boards. Enforce it at compile time so a mis-configured board
 // fails fast here instead of OOM'ing at runtime.
-#if (IS_SHUTTER_TESTER || IS_COFFEE_SCALE || IS_DARKROOM_TIMER || IS_VOICE_ASSISTANT) && !HAS_PSRAM
+#if (IS_SHUTTER_TESTER || IS_COFFEE_SCALE || IS_DARKROOM_TIMER) && !HAS_PSRAM
 #  error "Feature-rich device classes require PSRAM."
-#endif
-
-#if IS_VOICE_ASSISTANT && (!HAS_AUDIO_INPUT || !HAS_DISPLAY)
-#  error "Voice Assistant requires a display and audio input."
 #endif
 
 // Enable e-paper wake-button handling (ext1 wake plus short/long press).
@@ -776,10 +766,6 @@ struct HwButtonDef {
 // ============================================================================
 #ifndef HAS_BUTTON
 #define HAS_BUTTON false
-#endif
-
-#if HAS_VOICE_NOTES && IS_VOICE_ASSISTANT
-#error "HAS_VOICE_NOTES and IS_VOICE_ASSISTANT cannot be enabled together."
 #endif
 
 #if HAS_VOICE_NOTES && !USE_SD_STORAGE

@@ -83,7 +83,7 @@ class RemoteLogRuntimeTests(unittest.TestCase):
         enabled_boards = [path.parent.name for path in (ROOT / "src/boards").glob("*/board_overrides.h")
                           if "#define DEBUG_CRASH_API_ENABLED 1" in path.read_text()]
         self.assertEqual(enabled_boards, [])
-        for board, enabled in (("esp32-p4-lcd4b", 0), ("esp32-p4-lcd4b-voice", 0),
+        for board, enabled in (("esp32-p4-lcd4b", 0),
                        ("jc3636w518", 0), ("jc3636w518-sd", 0),
                        ("esp32-p4-lcd4b", 1), ("jc3636w518", 1), ("jc3636w518-sd", 1)):
             source = f'''#include "{ROOT / "src/app/board_config.h"}"

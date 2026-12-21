@@ -22,7 +22,7 @@ case "${1:-jc4880p433}" in
         USB_SERIAL=1
         SERIAL_NAME="USB Serial/JTAG"
         ;;
-    esp32-p4-lcd4b|esp32-p4-lcd4b-sd|esp32-p4-lcd4b-voice)
+    esp32-p4-lcd4b|esp32-p4-lcd4b-sd)
         BOARD=esp32-p4-lcd4b
         PROFILE=3
         USB_SERIAL=0

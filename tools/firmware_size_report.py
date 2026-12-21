@@ -208,7 +208,6 @@ FLAG_SUBSYSTEMS = {
     "IS_DARKROOM_TIMER": "Device classes",
     "IS_EPAPER_FRAME": "Device classes",
     "IS_SHUTTER_TESTER": "Device classes",
-    "IS_VOICE_ASSISTANT": "Device classes",
 }
 EXCLUDED_FLAGS = {
     "LVGL_BUFFER_PSRAM_ONLY": "Draw-buffer allocation policy changes memory placement, not an independently attributable flash feature.",

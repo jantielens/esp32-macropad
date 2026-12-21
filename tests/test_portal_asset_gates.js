@@ -162,7 +162,6 @@ try {
         ['esp32-p4-lcd4b', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_VOICE=0']],
         ['esp32-p4-lcd4b-sd', 'ESP32P4', true],
-        ['esp32-p4-lcd4b-voice', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_PROGRESS_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_STATE_ICON_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_FACE_WIDGET=0']],

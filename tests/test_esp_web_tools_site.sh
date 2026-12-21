@@ -53,7 +53,6 @@ RELEASE_NOTES_PATH="$TMP_DIR/release-notes.md" \
 BUILD_DIR="$TMP_DIR/build" \
 ./tools/build-esp-web-tools-site.sh "$TMP_DIR/site"
 
-test -f "$TMP_DIR/site/manifests/esp32-p4-lcd4b-voice.json"
 for board in jc4880p443-v3 jc4880p443-v3-sd; do
     test -f "$TMP_DIR/site/manifests/$board.json"
     jq -e '.builds[0].chipFamily == "ESP32-P4"
@@ -82,7 +81,7 @@ jq -e '.builds[0].chipFamily == "ESP32-S3"' \
 grep -q 'M5Stack StopWatch' "$TMP_DIR/site/devices/macropad.html"
 jq -e '.device_class == "macropad" and .flash_mb == 16 and .psram_mb == 8
     and .display.resolution == "466x466" and .display.type == "AMOLED"
-    and .wireless.ble == false and .capabilities == ["microphone"]' \
+    and .wireless.ble == false and .capabilities == ["microphone", "esphome"]' \
     "$PROJECT_DIR/src/boards/m5stack-stopwatch/metadata.json" >/dev/null
 for page in index flash update extensions; do
     test -f "$TMP_DIR/site/$page.html"
@@ -126,12 +125,11 @@ assert parser.cards == {
         "./devices/coffee_scale.html",
         "./devices/darkroom_timer.html",
         "./devices/shutter_tester.html",
-        "./devices/voice_assistant.html",
     ],
 }, parser.cards
 PY
 jq -e 'all(.[]; [.summary, .intro] | all(.[]; test("[.!?] [A-Z].+[.!?]$")))' tools/esp-web-tools-site/device-classes.json >/dev/null
-for device_class in macropad epaper_frame headless coffee_scale shutter_tester darkroom_timer voice_assistant; do
+for device_class in macropad epaper_frame headless coffee_scale shutter_tester darkroom_timer; do
     test -f "$TMP_DIR/site/devices/$device_class.html"
     grep -q "./devices/$device_class.html" "$TMP_DIR/site/index.html"
     icon="$(jq -r --arg slug "$device_class" '.[$slug].icon' tools/esp-web-tools-site/device-classes.json)"
@@ -142,7 +140,6 @@ done
 ! grep -q 'class-card-top">Device class' "$TMP_DIR/site/index.html"
 ! grep -q 'class-card-arrow' "$TMP_DIR/site/index.html"
 grep -q 'location.replace(`./update.html' "$TMP_DIR/site/index.html"
-grep -q 'ESP32-MP Voice Assistant' "$TMP_DIR/site/flash.html"
 grep -q 'aria-label="USB HID: Acts as a USB keyboard and mouse for a connected computer."' "$TMP_DIR/site/flash.html"
 grep -q 'data-board="inkplate6flick-frame".*data-class="epaper_frame"' "$TMP_DIR/site/flash.html"
 grep -q 'data-board="inkplate6flick-interactive".*data-class="macropad"' "$TMP_DIR/site/flash.html"

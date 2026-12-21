@@ -72,7 +72,6 @@ references explain the required additions and transport/storage differences.
 | Coffee Scale with HX711 amplifier   | [`jc4880p433-hx711`](../../src/boards/jc4880p433-hx711/README.md)           |
 | Darkroom Timer and metering         | [`jc4880p433-darkroom`](../../src/boards/jc4880p433-darkroom/README.md)     |
 | Shutter Tester photodiode rig       | [`jc4880p433-shutter`](../../src/boards/jc4880p433-shutter/README.md)       |
-| LCD4B Azure Voice Assistant         | [`esp32-p4-lcd4b-voice`](../../src/boards/esp32-p4-lcd4b-voice/README.md)   |
 
 ## Headless sensor nodes
 

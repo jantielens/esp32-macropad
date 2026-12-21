@@ -18,7 +18,7 @@ fi
 
 OUT_DIR="${1:-$REPO_ROOT/site}"
 CLASS_CONTENT="$TEMPLATE_DIR/device-classes.json"
-class_slugs=(macropad headless epaper_frame coffee_scale darkroom_timer shutter_tester voice_assistant)
+class_slugs=(macropad headless epaper_frame coffee_scale darkroom_timer shutter_tester)
 footprint_nav=""
 if [[ -n "${FOOTPRINT_DATASET:-}" ]]; then
   jq -e '.schema_version == 1 and (.reports | type == "array")' "$FOOTPRINT_DATASET" >/dev/null
@@ -416,7 +416,7 @@ for board_name in "${boards[@]}"; do
     done < <(jq -r '.capabilities[]?' "$metadata_file")
 
     case "$device_class" in
-      macropad|epaper_frame|headless|shutter_tester|coffee_scale|darkroom_timer|voice_assistant) ;;
+      macropad|epaper_frame|headless|shutter_tester|coffee_scale|darkroom_timer) ;;
       *)
         echo "WARNING: Unknown device_class '$device_class' in $metadata_file, defaulting to 'macropad'" >&2
         device_class="macropad"

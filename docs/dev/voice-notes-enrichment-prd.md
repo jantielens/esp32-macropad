@@ -429,7 +429,7 @@ Explicitly excluded:
 * Retained unsaved results, retry-save workflows, and resumable requests
 * Exactly-once remote execution, automatic transcript splitting, and translation
 * Per-field regeneration, manual content editing, and configurable output styles
-* Voice Assistant ownership or dependencies
+* Home Assistant Assist ownership or dependencies
 * New feature flags or disabled-feature placeholder services
 
 Use only `HAS_VOICE_NOTES` to isolate feature-exclusive code, settings, actions,

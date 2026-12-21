@@ -353,7 +353,7 @@ PSRAM retain the SDK allocation policy.
 
 Ordinary allocations larger than the selected threshold prefer PSRAM; allocations
 at or below it prefer internal RAM. Sticky overrides the threshold to 128 bytes.
-The LCD4B family (standard, SD-primary, and Voice Assistant) overrides it to
+The LCD4B family (standard and SD-primary) overrides it to
 512 bytes to preserve internal DMA headroom for the Wi-Fi SDIO transport.
 The allocator can fall back to the other pool.
 Explicit capability allocations, including DMA-specific buffers, and task-stack

@@ -48,11 +48,11 @@ protocols, persistent error history, retry-save workflows, transactional
 coordination across features, or a matrix of exceptional UI states.
 Existing recording, storage, and OTA safety contracts still apply.
 
-Voice Notes is fully standalone. It must not depend on Voice Assistant
-configuration, headers, certificates, assets, or its device-class lifecycle.
-The two features are mutually exclusive. Voice Assistant is inspiration, not
-shared ownership; its eventual removal must not break Voice Notes. Do not
-refactor or remove that class in this MVE.
+Voice Notes remains separate from Home Assistant Assist settings and its
+conversation lifecycle. Both features may be enabled in one firmware, but
+microphone capture has a single owner at a time. The retired Azure Voice
+Assistant device class is not a dependency and must not be restored for Voice
+Notes.
 
 ## Product direction
 
@@ -200,9 +200,9 @@ requirement and link directly to Settings. Recording and playback remain
 available. Use existing credential-handling conventions; never display saved
 keys in plaintext.
 
-Voice Notes owns its transcription settings independently of Voice Assistant.
-Inspect existing request-handling patterns for useful techniques, but do not
-introduce dependencies on that class or a shared AI configuration platform.
+Voice Notes owns its transcription settings independently of Home Assistant
+Assist. Inspect request-handling patterns for useful techniques, but do not
+introduce dependencies on Assist or a shared AI configuration platform.
 
 Future LLM endpoint/key settings and automation knobs belong here when their
 features arrive, not as placeholders in the MVE.
@@ -260,8 +260,8 @@ again. Do not persist work stages or add reboot recovery to achieve this.
 
 Use `voice_note` as the umbrella namespace for both actions and bindings.
 Replace the existing `voice_clip` action type and `recorder` binding scheme
-without compatibility aliases. Do not rename the separate voice-assistant
-contracts merely to unify these names.
+without compatibility aliases. Keep this namespace separate from Home Assistant
+Assist bindings and actions.
 
 No new device screen or hardware-specific button layout is required. Existing
 pad actions and labels provide the recording controls and status display.
@@ -411,7 +411,8 @@ the request and incur another service charge.
 
 `HAS_VOICE_NOTES` is the single feature gate for recording and transcription.
 It defaults off and is enabled only by intended board configurations, preserving
-the current hardware prerequisites and mutual exclusion with Voice Assistant.
+the current hardware prerequisites. Runtime microphone ownership arbitrates
+capture with Home Assistant Assist.
 Use compile-time exclusion, not hidden controls or runtime availability checks.
 
 With the gate off, firmware must contain no Voice Notes-exclusive implementation,
@@ -488,9 +489,9 @@ Separate the transcription operation from its portal trigger. Later automation
 must be able to invoke the same operation without simulating portal interaction.
 REST handlers should delegate processing rather than own the workflow.
 Keep provider-specific request construction and response parsing localized.
-Borrow techniques from Voice Assistant where useful, not dependencies on its
-helpers or conversation lifecycle. Reuse shared infrastructure outside that
-class. A focused function boundary is sufficient; no provider framework or
+The retired Azure Voice Assistant implementation is historical context, not a
+dependency. Reuse shared infrastructure where appropriate. A focused function
+boundary is sufficient; no provider framework or
 shared AI configuration platform is required.
 
 Keep transient activity in memory. Persist the transcript, not every stage
@@ -661,7 +662,7 @@ verification work, not permission to redesign the scope.
 * [Current recording implementation](../../src/app/voice_clips.cpp)
 * [Indexed-store API](../../src/app/fs_indexed_store.h)
 * [WAV metadata reader](../../src/app/voice_wav_store.cpp)
-* [Voice-assistant transcription request](../../src/app/device_classes/voice_assistant/voice_transcription_request.cpp)
+* [Voice Notes transcription request](../../src/app/voice_notes_transcription_request.cpp)
 * [Web portal architecture](web-portal.md)
 * [Logging guidelines](logging-guidelines.md)
 * [Action conventions](../../.github/instructions/action-types.instructions.md)
