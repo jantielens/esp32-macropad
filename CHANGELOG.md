@@ -14,125 +14,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.54.0] - 2026-12-21
+
 ### Breaking changes
 
-* Remove MQTT support, including discovery, telemetry, publish actions, and
-  bindings. BTHome over Bluetooth is unchanged.
-* Remove direct Home Assistant connections for live bindings, service actions,
-  and Voice Assistant. These features now use ESPHome. Select the Assist
-  pipeline in Home Assistant rather than in each widget or action.
+* Remove MQTT support, including discovery, telemetry, publish actions,
+  bindings, and incoming action triggers. BTHome over Bluetooth is unchanged.
+* Replace direct Home Assistant connections for live bindings and service
+  actions with ESPHome. Pair the device through Home Assistant's ESPHome
+  integration and enable **Allow the device to perform Home Assistant actions**
+  to use service actions.
+* Replace per-feature file-management REST APIs with `/api/files/{provider}/...`
+  without compatibility aliases. External clients must migrate to the
+  [shared file API](docs/dev/web-portal.md#shared-file-manager-api).
 * Remove the deprecated Azure Voice Assistant device class and its dedicated
   LCD4B firmware target, actions, bindings, and configuration.
 
 ### Added
 
-* Trigger Home Assistant automations with named events or one discoverable
-  event entity offering 20 event types. See
-  [Home Assistant event actions](docs/user/integrations/home-assistant.md#trigger-home-assistant-automations).
-* Set up Home Assistant from **Home Assistant > Overview** with a guided
-  three-step sign-in, device pairing, and automatic reconnection flow. Access is saved
-  automatically; retrying a failed save reuses the created credential.
-  **Connections** retains manual encryption-key and API settings, including
-  sign-in to create a uniquely named 10-year token or manual token entry.
-  Sign in only on a trusted network; see the
-  [Home Assistant setup guide](docs/user/integrations/home-assistant.md#configure-the-ha-url-and-token).
 * Pair supported Wi-Fi devices through Home Assistant's built-in ESPHome
-  integration. Home Assistant 2026.9 or later provisions the encryption key
-  during pairing; older versions can use the portal's manual key flow. Devices
-  report Wi-Fi signal and, where supported, battery readings and online
-  E-Paper Frame refresh results. Display devices also expose screen controls.
-  Pair or change keys while the device is in Always-On or Config mode; scheduled
-  duty-cycle wakes only report state for an existing pairing.
-  Pairing, live `[ha:...]` bindings, and pad service actions don't need an
-  HA URL or token. See
+  integration, with guided sign-in, pairing, and automatic reconnection under
+  **Home Assistant > Overview**. Home Assistant 2026.9 or later provisions the
+  encryption key automatically; manual key and API setup remain available.
+  Pairing, live `[ha:...]` bindings, and service actions do not need an HA URL
+  or token. Sign in only on a trusted network. See
   [Home Assistant setup](docs/user/integrations/home-assistant.md#pair-through-esphome).
-* Expose **Camera presence** and **Save snapshot** on camera-capable firmware.
-  The MJPEG stream is not exposed as a Home Assistant camera entity.
+* Add a tap-to-talk Home Assistant Voice Assistant widget with inline
+  transcripts and replies, streaming MP3 speech on supported speakers,
+  independent cue and reply volumes, and customizable chat appearance.
+  Start, Cancel, and Toggle actions and `[assist:...]` bindings let custom
+  controls share the conversation. Select the assistant in Home Assistant.
+  See the [Voice Assistant guide](docs/user/integrations/home-assistant.md#home-assistant-voice-assistant).
+* Add local wake word detection with microWakeWord, "Okay Computer" and
+  "Okay Nabu", on ESP32-P4 LCD4B SD and M5Stack Tab5 standard and SD-primary
+  firmware. Run up to three configured actions, including starting Assist.
+  Enable, Disable, and Toggle actions and `[wakeword:key]` bindings provide
+  runtime control and status. See
+  [wake word setup](docs/user/integrations/home-assistant.md#wake-word).
 * Play Home Assistant media, live radio, and TTS on supported speakers without
-  a microphone or Voice Assistant. Supports play, stop, and master-volume
-  control; Home Assistant must proxy audio as MP3. See
+  requiring a microphone or Voice Assistant. Supports play, stop, and
+  master-volume control; Home Assistant must proxy audio as MP3. See
   [speaker playback](docs/user/integrations/home-assistant.md#play-media-on-the-speaker)
   for playback priority and limitations.
+* Trigger Home Assistant automations with named events and optional data or one
+  discoverable event entity offering 20 event types. See
+  [Home Assistant event actions](docs/user/integrations/home-assistant.md#trigger-home-assistant-automations).
+* Expose device controls and diagnostics through ESPHome: Wi-Fi signal,
+  screen controls, battery readings, and online E-Paper Frame refresh results
+  where supported. Camera-capable firmware exposes **Camera presence** and
+  **Save snapshot**, but not an MJPEG camera entity.
 * Support Home Assistant satellite announcements and start-conversation prompts
-  on voice-capable boards with a speaker. A restart is required to apply
-  changes to the remote microphone permission. The `[assist:source]` binding
-  distinguishes conversations from announcements.
-* Support text-only Assist on reTerminal Sticky and its SD variant. The device
-  shows the transcript and reply without playing audio or accepting
-  announcements or Home Assistant-started conversations.
+  on voice-capable boards with a speaker. Remote microphone starts can be
+  disabled with a setting that takes effect after restart. See
+  [satellite controls](docs/user/integrations/home-assistant.md#speaker-only-satellite-controls).
+* Enable microphone capture and Home Assistant Voice Assistant on M5Stack
+  StopWatch and on both standard and SD-primary M5Stack Tab5 firmware. Tab5 also
+  supports browser microphone monitoring. Support text-only Assist on
+  reTerminal Sticky and its SD variant, without audio playback, announcements,
+  or Home Assistant-started conversations.
 * Add `jc4880p443-v3` and SD-primary `jc4880p443-v3-sd` targets for Guition
   JC4880P443C_I_W boards with ESP32-P4 production silicon. The existing
   `jc4880p433` targets remain for pre-v3 hardware.
-* Add a Wake word enable, disable, and toggle action and a `[wakeword:key]`
-  binding for runtime control and status.
-* Add on-device wake word detection (microWakeWord, "Okay Computer" and
-  "Okay Nabu") with up to three configurable actions, such as starting Home
-  Assistant Voice Assistant, on the ESP32-P4 LCD 4B SD board.
 * Add Dial Mosaic Clock, a native Extension that displays time with 24
   animated dials. Configure transitions, ambient effects, colors, and shadows;
   animation-disabled displays show a stationary clock. See the
   [Dial Mosaic Clock guide](extensions/dial-mosaic-clock/README.md).
-* Enable microphone capture and the Home Assistant Voice Assistant on the
-  M5Stack StopWatch.
-* Enable microphone capture, browser microphone monitoring, Home Assistant
-  Voice Assistant, and wake word support on the M5Stack Tab5 standard and
-  SD-primary firmware.
 
 ### Changed
 
-* Group Home Assistant settings in a top-level portal category with Overview,
-  Connections, and Voice Assistant and Camera sections where supported. The HA
-  URL and token are used only for optional features such as entity search and
-  history; spoken Assist replies use only the URL.
-* Pause local Music during Home Assistant Assist conversations and
-  announcements; interrupted Home Assistant media stops. Neither resumes
-  automatically. Media-player announcements wait for Assist to release the
-  microphone before playing. Wake-word detection remains disabled during
-  Home Assistant media playback.
 * Use a consistent file browser for Music, Images, Fonts, Sounds, Snapshots,
   and Storage, with sorting, paging, downloads, and upload progress and
-  cancellation where supported. Snapshots now lists `latest.jpg` and dated
-  folders instead of showing a gallery. See
+  cancellation where supported. The Snapshots browser now lists `latest.jpg`
+  and dated folders instead of showing a gallery. See
   [shared file controls](docs/user/device/storage.md#browse-and-download).
-* List eligible Music and Image Library files beyond their playback limits.
+* List eligible Music and Image Library files even when they exceed runtime
+  catalog limits.
   Managed Music and Image uploads go to the library root and reject duplicate
   names; only Storage can create folders or upload into them. Raw Storage
   changes do not reload feature catalogs or repair indexes.
-* Home Assistant Voice Assistant replies now start playing while they download
-  instead of after the full reply, and no longer have a 1 MiB size limit.
+* Group Home Assistant settings in a top-level portal category with Overview
+  and Connections, plus Voice Assistant and Camera sections where supported.
+  The HA URL and token remain available for optional features such as entity
+  search and history; spoken Assist replies use only the URL.
 * Upgrade LVGL to 9.6.1 for all boards. ESP32-P4 builds now use the released
   library instead of a development commit while retaining ESP-IDF 5.x PPA support.
-* Replace Home Assistant Voice Assistant cue and reply toggles with independent
-  volumes from 0-500% of master, each defaulting to 100%. Final output is capped
-  at 100%; zero disables an item. Boards with speaker playback can speak replies
-  by default. Group widget settings into Volume, Appearance, and Labels.
-* Redesign the Home Assistant Voice Assistant widget with outlined request and
-  filled answer bubbles, roomier padding, responsive minimum sizes, and centered
-  pending-text placeholders. Replace automatic icon positioning with
-  **Header layout**: **Centered stack** (default) or **Left-aligned row**.
-  Color displays use the button's colors; e-paper uses black-and-white styling.
-  See the [Assist control guide](docs/user/integrations/home-assistant.md#customize-an-assist-control).
 
 ### Fixed
 
-* Select the MIPI-DSI PHY clock through ESP-IDF so older and production
-  ESP32-P4 builds use the appropriate clock for their silicon revision.
-* Fit Home Assistant Voice Assistant widget status symbols inside small icon
-  discs and keep icons stationary across status changes. Anchor conversations
-  below the header and preserve answer bubble geometry during speech reveal.
-  Show request placeholders only after speech ends.
-
-## [1.54.0] - 2026-12-16
-
-### Added
-
-* Add a tap-to-talk Home Assistant Voice Assistant widget, enabled by default on the
-  standard and SD-primary LCD4B firmware. See the transcript and reply inline,
-  customize status labels and icon and text sizes, and optionally play MP3
-  replies on supported hardware.
-* Add `[assist:...]` bindings and Start, Cancel, and Toggle actions so custom
-  pad controls can share the same Assist conversation.
-  See the [Home Assistant Voice Assistant guide](docs/user/integrations/home-assistant.md#home-assistant-voice-assistant).
+* Select the MIPI-DSI PHY clock through ESP-IDF to use the appropriate clock
+  for pre-production and production ESP32-P4 silicon.
 
 ## [1.53.0] - 2026-12-15
 
