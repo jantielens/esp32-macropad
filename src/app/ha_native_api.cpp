@@ -1,6 +1,6 @@
 #include "ha_native_api.h"
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "ha_native_proto.h"
 #include "MacropadNoise.h"
 #include <string.h>

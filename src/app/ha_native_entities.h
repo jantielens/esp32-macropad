@@ -4,7 +4,7 @@
 
 #include "board_config.h"
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include <stddef.h>
 #include <stdint.h>
 

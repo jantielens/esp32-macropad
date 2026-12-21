@@ -10,9 +10,6 @@
 // header as the HX711 variant), and the brews portal hero category.
 
 #define HAS_USB_HID false
-#define HAS_HA_NATIVE_API false
-#define HAS_HA_NATIVE_DEVICE_ENTITIES false
-#define HAS_HA_MEDIA_PLAYER false
 #include "../jc4880p433/board_overrides.h"
 
 // ============================================================================

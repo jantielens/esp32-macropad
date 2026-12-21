@@ -163,12 +163,8 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
     // Home Assistant (URL visible; token redacted).
     result["ha_url"]                 = c->ha_url;
     result["ha_token_set"]           = (bool)(c->ha_token[0] != '\0');
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
     result["ha_api_key_set"] = c->ha_api_key_set;
-#endif
-#if HAS_HA_ASSIST_SATELLITE
-    result["ha_assist_transport"] =
-        c->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct";
 #endif
 #if HAS_EXTERNAL_DATA
     auto* sources = static_cast<ExternalDataConfig*>(

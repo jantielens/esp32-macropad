@@ -1,6 +1,6 @@
 #include "ha_native_proto.h"
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include <math.h>
 #include <string.h>
 

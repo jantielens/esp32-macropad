@@ -1,6 +1,6 @@
 #include "../ha_assist.h"
 
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 
 #include "widget.h"
 #include "../pad_layout.h"
@@ -468,7 +468,6 @@ static void ha_assist_parse(const JsonObject& btn, uint8_t* data) {
     config->options.listen_volume = btn["widget_ha_assist_listen_volume"] | HA_ASSIST_DEFAULT_VOLUME;
     config->options.thinking_volume = btn["widget_ha_assist_thinking_volume"] | HA_ASSIST_DEFAULT_VOLUME;
     config->options.reply_volume = btn["widget_ha_assist_reply_volume"] | HA_ASSIST_DEFAULT_VOLUME;
-    strlcpy(config->options.pipeline_id, btn["widget_ha_assist_pipeline_id"] | "", sizeof(config->options.pipeline_id));
     config->font_size = LV_MIN(btn["widget_ha_assist_font_size"] | 0u, font_size_max);
     const unsigned pct = btn["widget_ha_assist_icon_size_pct"] | 0u;
     config->icon_pct = pct ? LV_MAX(icon_pct_min, LV_MIN(pct, icon_pct_max)) : 0;
@@ -503,22 +502,11 @@ static void ha_assist_update(lv_obj_t*, const WidgetConfig*, WidgetState*, const
 
 static void ha_assist_tick(lv_obj_t*, const WidgetConfig*, WidgetState* runtime) {
     auto* view = reinterpret_cast<ha_assist_view::View*>(runtime->data);
-    const auto& snapshot = ha_assist_display_state();
-    static const HaAssistSnapshot idle{};
-    const char* pipeline = view->config ? view->config->options.pipeline_id : "";
-    const bool match = ha_assist_uses_ha_pipeline() || !strcmp(pipeline, snapshot.options.pipeline_id);
-    ha_assist_view::render(*view, match ? snapshot : idle, lv_tick_get());
+    ha_assist_view::render(*view, ha_assist_display_state(), lv_tick_get());
 }
 
 static const char* ha_assist_validate(JsonObjectConst btn) {
     using namespace ha_assist_view;
-    if (btn.containsKey("widget_ha_assist_pipeline_id")) {
-        const auto value = btn["widget_ha_assist_pipeline_id"];
-        if (!value.is<const char*>()) return "HA Assist pipeline ID must be text";
-        const JsonString id = value.as<JsonString>();
-        if (id.size() > HA_ASSIST_PIPELINE_ID_MAX || strlen(id.c_str()) != id.size())
-            return "HA Assist pipeline ID must be at most 255 bytes";
-    }
     for (const auto* key : {"widget_ha_assist_listen_volume", "widget_ha_assist_thinking_volume", "widget_ha_assist_reply_volume"})
         if (btn.containsKey(key) && (!btn[key].is<unsigned>() || btn[key].as<unsigned>() > HA_ASSIST_MAX_VOLUME))
             return "HA Assist volumes must be whole numbers from 0 to 500";
@@ -545,12 +533,6 @@ static const char* ha_assist_validate(JsonObjectConst btn) {
 #if HAS_MCP
 static void ha_assist_describe(JsonObject& out) {
     JsonArray fields = out.createNestedArray("config_fields");
-    JsonObject pipeline = fields.createNestedObject();
-    pipeline["name"] = "widget_ha_assist_pipeline_id";
-    pipeline["type"] = "string";
-    pipeline["max_length"] = HA_ASSIST_PIPELINE_ID_MAX;
-    pipeline["default"] = "";
-    pipeline["description"] = "Home Assistant Assist pipeline ID, not its name. Empty uses the preferred pipeline. Satellite mode ignores it and uses the pipeline selected in Home Assistant.";
     const auto add_integer = [&](const char* name, unsigned minimum, unsigned maximum,
                                   unsigned default_value, const char* description) {
         JsonObject field = fields.createNestedObject();

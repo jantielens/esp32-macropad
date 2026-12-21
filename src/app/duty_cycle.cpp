@@ -42,7 +42,7 @@ bool duty_cycle_run(DeviceConfig *config) {
 		}
 #endif
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		const bool connected = wifi_manager_connect(config, true);
 		if (!connected) {
 				const uint32_t backoff = power_manager_note_wifi_failure(

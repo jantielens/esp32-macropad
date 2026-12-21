@@ -37,7 +37,7 @@
 #include "config_nvs_write.h"
 #include <nvs_flash.h>
 #include <atomic>
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include <bootloader_random.h>
 #include <esp_random.h>
 #endif
@@ -75,11 +75,10 @@
 #define KEY_DNS2           "dns2"
 #define KEY_HA_URL         "ha_url"
 #define KEY_HA_TOKEN       "ha_token"
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #define KEY_HA_API_KEY     "ha_api_key"
 #endif
-#if HAS_HA_ASSIST_SATELLITE
-#define KEY_HA_ASSIST_MODE "ha_asst_mode"
+#if HAS_HA_VOICE
 #define KEY_HA_SAT_START   "ha_sat_start"
 #endif
 #define KEY_OPERATING_MODE "op_mode"
@@ -348,7 +347,7 @@ bool config_manager_init() {
 		return true;
 }
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 bool config_manager_ensure_ha_api_key(uint8_t (&key)[CONFIG_HA_API_KEY_LEN]) {
 		Preferences store;
 		if (!store.begin(CONFIG_NAMESPACE, false)) {
@@ -446,11 +445,10 @@ bool config_manager_load(DeviceConfig *config) {
 #if HAS_VOICE_NOTES
 		config->voice_notes = {};
 #endif
-#if HAS_HA_ASSIST_SATELLITE
-		config->ha_assist_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
+#if HAS_HA_VOICE
 		config->ha_satellite_allow_start_conversation = true;
 #endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		memset(config->ha_api_key, 0, sizeof(config->ha_api_key));
 		config->ha_api_key_set = false;
 #endif
@@ -625,12 +623,10 @@ bool config_manager_load(DeviceConfig *config) {
 		// Load Home Assistant REST API settings (optional)
 		preferences.getString(KEY_HA_URL, config->ha_url, CONFIG_HA_URL_MAX_LEN);
 		preferences.getString(KEY_HA_TOKEN, config->ha_token, CONFIG_HA_TOKEN_MAX_LEN);
-#if HAS_HA_ASSIST_SATELLITE
-		config->ha_assist_transport = preferences.getUChar(KEY_HA_ASSIST_MODE, CONFIG_HA_ASSIST_TRANSPORT_DIRECT) ==
-				CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? CONFIG_HA_ASSIST_TRANSPORT_SATELLITE : CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
+#if HAS_HA_VOICE
 		config->ha_satellite_allow_start_conversation = preferences.getBool(KEY_HA_SAT_START, true);
 #endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		if (preferences.isKey(KEY_HA_API_KEY)) {
 				config->ha_api_key_set = preferences.getBytesLength(KEY_HA_API_KEY) == sizeof(config->ha_api_key) &&
 						preferences.getBytes(KEY_HA_API_KEY, config->ha_api_key, sizeof(config->ha_api_key)) ==
@@ -965,11 +961,10 @@ static bool save_config_locked(const DeviceConfig *config) {
 		// Save Home Assistant REST API settings
 		writes_ok = save_String(KEY_HA_URL, config->ha_url) && writes_ok;
 		writes_ok = save_String(KEY_HA_TOKEN, config->ha_token) && writes_ok;
-#if HAS_HA_ASSIST_SATELLITE
-		writes_ok = save_UChar(KEY_HA_ASSIST_MODE, config->ha_assist_transport) && writes_ok;
+#if HAS_HA_VOICE
 		writes_ok = save_Bool(KEY_HA_SAT_START, config->ha_satellite_allow_start_conversation) && writes_ok;
 #endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		if (config->ha_api_key_set)
 				writes_ok = preferences.putBytes(KEY_HA_API_KEY, config->ha_api_key, sizeof(config->ha_api_key)) ==
 						sizeof(config->ha_api_key) && writes_ok;
@@ -1451,10 +1446,6 @@ LOGI("Config", "Power: mode=%s dc_wake=%us idle=%us backoff_max=%us",
 		} else {
 				LOGI("Config", "HA REST: disabled");
 		}
-#if HAS_HA_ASSIST_SATELLITE
-		LOGI("Config", "HA Assist transport: %s",
-				config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct");
-#endif
 
 #if HAS_BLE_HID || HAS_USB_HID
 		LOGI("Config", "Keyboard transport: %s", keyboard_transport_name(config->keyboard_transport));

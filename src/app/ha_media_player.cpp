@@ -3,7 +3,7 @@
 #if HAS_HA_MEDIA_PLAYER
 #include "audio.h"
 #include "audio_byte_stream.h"
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 #include "ha_assist.h"
 #endif
 #include "ha_media_http.h"
@@ -55,7 +55,7 @@ bool current(uint32_t id) {
 }
 
 bool assist_active() {
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
     return ha_assist_is_active();
 #else
     return false;
@@ -170,7 +170,7 @@ void run(const Job& job) {
         ha_media_player_stop_generation(job.generation);
         return;
     }
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
     if (job.announcement && !ha_assist_preempt_for_media(job.generation)) {
         if (current(job.generation)) LOGW(TAG, "Could not preempt the active Assist session");
         ha_media_player_stop_generation(job.generation);

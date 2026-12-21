@@ -1,6 +1,6 @@
 #include "ha_satellite.h"
 
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
 #include "config_manager.h"
 #include "ha_assist.h"
 #include "ha_native.h"
@@ -23,7 +23,6 @@ using ha_assist_pipeline::SatelliteRun;
 constexpr const char* TAG = "HA Satellite";
 
 struct Boot {
-    bool selected = false;
     bool allow_start_conversation = false;
 } boot;
 
@@ -67,6 +66,7 @@ bool subscribed() {
 }
 
 void receive_announcement(api::Connection& connection, const uint8_t* payload, size_t size) {
+#if HAS_SOUND_PLAYER
     void* memory = heap_caps_malloc(sizeof(proto::Announcement), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!memory) {
         LOGE(TAG, "Not enough memory for an announcement");
@@ -91,6 +91,11 @@ void receive_announcement(api::Connection& connection, const uint8_t* payload, s
     }
     request->~Announcement();
     heap_caps_free(request);
+#else
+    (void)payload;
+    (void)size;
+    send_announcement_result(connection, false);
+#endif
 }
 
 void visit_event(void* context, const char* name, size_t name_size, const char* value, size_t value_size) {
@@ -115,15 +120,13 @@ bool send_message(uint16_t type, Encode encode, const void* context) {
 } // namespace
 
 void ha_satellite_init(const DeviceConfig& config) {
-    boot.selected = config.ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE;
     boot.allow_start_conversation = config.ha_satellite_allow_start_conversation;
 }
 
-bool ha_satellite_selected() { return boot.selected; }
-bool ha_satellite_allows_start_conversation() { return boot.allow_start_conversation; }
+bool ha_satellite_allows_start_conversation() { return HAS_SOUND_PLAYER && boot.allow_start_conversation; }
 
 void ha_satellite_server_begin() {
-    if (!boot.selected || ready.load(std::memory_order_acquire)) return;
+    if (ready.load(std::memory_order_acquire)) return;
     state_mutex = xSemaphoreCreateMutexStatic(&state_mutex_storage);
     void* memory = heap_caps_malloc(sizeof(State), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!state_mutex || !memory) {
@@ -137,8 +140,7 @@ void ha_satellite_server_begin() {
 
 uint32_t ha_satellite_voice_features() {
     if (!ready.load(std::memory_order_acquire)) return 0;
-    return proto::voice_feature_voice_assistant | proto::voice_feature_api_audio | proto::voice_feature_announce |
-        (boot.allow_start_conversation ? proto::voice_feature_start_conversation : 0);
+    return ha_satellite_advertised_voice_features(boot.allow_start_conversation);
 }
 
 bool ha_satellite_on_message(api::Connection& connection, uint16_t type, const uint8_t* payload, size_t size) {

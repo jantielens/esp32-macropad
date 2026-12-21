@@ -2859,15 +2859,14 @@ timezone and alarm session.
   secret. This includes WiFi, Home Assistant, Basic Auth, and Voice
   Assistant credentials. The e-paper service endpoint follows the same
   write-only pattern with `epaper_service_token_set`.
-- `ha_url` and `ha_token` support entity lookup, chart history, and Direct
-  Assist where compiled. Satellite audio replies need the URL without a token.
-  Native-enabled builds use ESPHome for live bindings and button actions;
-  URL/token access is not a fallback. The token is never returned by
+- `ha_url` and `ha_token` support entity lookup and chart history. Voice
+  replies need the URL without a token. Live bindings and button actions use
+  ESPHome; URL/token access is not a fallback. The token is never returned by
   `GET /api/config`.
-- With `HAS_HA_NATIVE_API`, `GET /api/config` returns `ha_api_status` for this
+- With `HAS_HOME_ASSISTANT`, `GET /api/config` returns `ha_api_status` for this
   boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
   `get_config` reports only `ha_api_key_set` for the connection.
-- At boot, before radio and ADC initialization, native-enabled builds create
+- At boot, before radio and ADC initialization, Home Assistant builds create
   and verify a saved encryption key if none exists. Existing keys are reused;
   unreadable keys are not silently replaced. A storage failure leaves the
   native API disabled. Key provisioning does not mark the rest of the device
@@ -2878,13 +2877,10 @@ timezone and alarm session.
   A missing key returns 503. It does not disclose the HA token. Portal access
   without a password, including recovery access, also permits key retrieval.
   Rotation through `POST /api/config` takes effect after restart.
-- With `HAS_HA_ASSIST_SATELLITE`, `GET /api/config` also returns
-  `ha_assist_transport` (`direct` or `satellite`, saved),
-  `ha_assist_transport_active` (this boot's transport),
-  saved `ha_satellite_allow_start_conversation` and boot-latched
+- With `HAS_HA_VOICE`, `GET /api/config` also returns `ha_satellite_status`.
+  Builds with `HAS_SOUND_PLAYER` additionally return the saved
+  `ha_satellite_allow_start_conversation` and boot-latched
   `ha_satellite_allow_start_conversation_active` booleans.
-  `ha_satellite_status` is present only while Satellite is active. MCP
-  `get_config` also reports the saved transport.
 - `ble_burst_count` and `ble_adv_interval_ms` are present only when `HAS_BLE`
   is enabled. These timings remain sensor-only, stored in NVS and also
   exposed by MCP `get_config`.
@@ -3305,16 +3301,15 @@ Save new configuration. Device reboots after successful save.
   cannot clear a stored credential unless the API documents a clear field.
 - `ha_url` is always updated when present. Other Voice Assistant fields update
   only when present.
-- With `HAS_HA_NATIVE_API`, `POST /api/config` accepts `ha_api_key` (32 bytes
+- With `HAS_HOME_ASSISTANT`, `POST /api/config` accepts `ha_api_key` (32 bytes
   as padded standard base64; empty keeps the saved key) or
   `ha_api_key_clear: true` to remove it. A replacement and removal in one
   request return HTTP 400. Saved changes take effect after restart.
-- With `HAS_HA_ASSIST_SATELLITE`, `POST /api/config` also accepts
-  `ha_assist_transport` (`direct` or `satellite`) and the boolean
-  `ha_satellite_allow_start_conversation` (default `true`). Invalid values, or a
-  result of Satellite without a key, return HTTP 400 without changing settings.
-  Transport, key, and permission changes take effect after restart; the portal
-  marks a reboot pending.
+- With `HAS_HA_VOICE` and `HAS_SOUND_PLAYER`, `POST /api/config` also accepts
+  the boolean `ha_satellite_allow_start_conversation` (default `true`). Invalid values
+  return HTTP 400 without changing settings. Permission changes take effect
+  after restart; the portal marks a reboot pending. Text-only satellite builds
+  reject this field.
   Disabling the permission does not disable plain announcements.
 - Basic Auth password is never returned by `GET /api/config`.
 - `mcp_enabled` / `mcp_control_enabled` are applied live (no reboot needed). Sending `mcp_generate_token: true` mints a new bearer token server-side (hardware RNG); the plaintext token is returned **once** in this POST response as `mcp_token` and never again. Post with `?no_reboot=1` (the portal does) so toggling MCP does not reboot the device.
@@ -3356,14 +3351,11 @@ Reset configuration to factory defaults. Device reboots after reset.
 
 Returns the navigation tree used by the SPA sidebar. Categories contain sorted component items.
 
-Native-enabled builds expose the `home-assistant` category with `ha-overview`
-and `ha-connection` (Overview and Connections). `ha-voice` requires
-`HAS_HA_ASSIST_SATELLITE`; `ha-camera` requires `HAS_CAMERA`. These nav-only
-registrations share the existing `ha_discovery_component.cpp` aggregation path,
-with the same gates as their portal assets. Non-native builds retain the
-Connectivity Home Assistant entry. Old `#ha-discovery` links select Connections
-on native builds; new setup links select the legacy page on non-native builds.
-The legacy fragment and initializer are omitted from native builds.
+Builds with `HAS_HOME_ASSISTANT` expose the `home-assistant` category with
+`ha-overview` and `ha-connection` (Overview and Connections). `ha-voice`
+requires `HAS_HA_VOICE`; `ha-camera` requires `HAS_CAMERA`. These nav-only
+registrations share the `ha_discovery_component.cpp` aggregation path, with the
+same gates as their portal assets.
 
 Configuration loads discard responses from fragments that have been left before
 updating shared state or inputs. Connections reuses its initial settings response

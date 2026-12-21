@@ -1,7 +1,7 @@
 #include "board_config.h"
 #include "ha_binding.h"
 
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include "ha_live.h"
 #include "binding_template.h"
 #include "binding_value.h"
@@ -16,6 +16,16 @@ struct HaEntityVisitor {
 };
 
 static void collect_source(const char* source, void* context);
+
+bool ha_live_valid_entity(const char* entity) {
+    if (!entity || !entity[0] || strlen(entity) >= HA_LIVE_ENTITY_BYTES) return false;
+    const char* dot = strchr(entity, '.');
+    if (!dot || dot == entity || !dot[1] || strchr(dot + 1, '.')) return false;
+    for (const char* p = entity; *p; ++p)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '.'))
+            return false;
+    return true;
+}
 
 static void collect_token(const char* scheme, size_t length, const char* params, void* context) {
     auto& collector = *static_cast<HaEntityVisitor*>(context);
@@ -72,17 +82,10 @@ static const char* ha_binding_status() {
     return status.connected ? nullptr : status.last_error[0] ? status.last_error : status.state;
 }
 
-#if HAS_HA_NATIVE_API
 #define HA_PATH_DOC "Empty, . or state for the state; attributes.<name> for one top-level attribute."
 #define HA_SUMMARY "Live Home Assistant states and attributes through the ESPHome connection."
 #define HA_NOTES "Values arrive as text; boolean attributes read on/off and lists are not addressable. " \
                  "Unknown, unavailable, or missing values use the fallback."
-#else
-#define HA_PATH_DOC "Empty or . for state; state or a dotted path such as attributes.brightness."
-#define HA_SUMMARY "Live Home Assistant states and attributes using the configured HA URL and token."
-#define HA_NOTES "Local HTTP only. Unknown/unavailable entities use the fallback. " \
-                 "Saved pads and temporary previews subscribe automatically."
-#endif
 static const BindingParamDoc params[] = {
     {"entity", "Home Assistant entity ID, such as sensor.solar_power."},
     {"path", HA_PATH_DOC},

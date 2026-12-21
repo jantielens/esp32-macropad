@@ -157,23 +157,21 @@ def board_component_count(board: str) -> int:
             count += registrations_in(component, macros)
             for entry in active_lines(component, macros):
                 nav = NAV_REGISTRATION.search(entry)
-                if nav and (nav[2] == "home-assistant" or nav[1] == "ha-discovery"):
+                if nav and nav[2] == "home-assistant":
                     ha_navigation.append(nav.groups())
     expected = []
-    if expression_is_true("HAS_HA_NATIVE_API", macros):
+    if expression_is_true("HAS_HOME_ASSISTANT", macros):
         expected = [
             ("ha-overview", "home-assistant", "Overview", "ha-overview"),
             ("ha-connection", "home-assistant", "Connections", "ha-connection"),
         ]
-        if expression_is_true("HAS_HA_ASSIST_SATELLITE", macros):
+        if expression_is_true("HAS_HA_VOICE", macros):
             expected.append(("ha-voice", "home-assistant", "Voice Assistant", "ha-voice"))
         if expression_is_true("HAS_CAMERA", macros):
             expected.append(("ha-camera", "home-assistant", "Camera", "ha-camera"))
         categories = "\n".join(active_lines(APP / "web_portal_component_api.cpp", macros))
         if not re.search(r'\{"home-assistant",\s*"Home Assistant",', categories):
             raise RuntimeError("Home Assistant navigation category is not emitted")
-    elif expression_is_true("HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON", macros):
-        expected = [("ha-discovery", "connectivity", "Home Assistant", "ha-discovery")]
     if ha_navigation != expected:
         raise RuntimeError(f"Home Assistant navigation {ha_navigation!r}, expected {expected!r}")
     return count

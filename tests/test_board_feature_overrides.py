@@ -129,7 +129,8 @@ for rtc, frame in ((1, 0), (0, 1), (1, 1)):
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root),
          f"-DHAS_RTC={rtc}", "-DRTC_DRIVER=" + ("RTC_DRIVER_PCF8563" if rtc else "RTC_DRIVER_NONE"),
-         f"-DIS_EPAPER_FRAME={frame}", "-DHAS_EPAPER_PANEL=1", f"-DHAS_DISPLAY={1 - frame}"],
+         f"-DIS_EPAPER_FRAME={frame}", "-DHAS_EPAPER_PANEL=1", f"-DHAS_DISPLAY={1 - frame}",
+         "-DHAS_HOME_ASSISTANT=0"],
         input='#include "src/app/board_config.h"\n', text=True, capture_output=True,
     )
     if rtc and frame:
@@ -177,7 +178,7 @@ for audio in (0, 1):
          "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32S3=1",
          f"-DHAS_AUDIO={audio}"],
         input=f'''#include "src/app/board_config.h"
-static_assert(HAS_AUDIO_INPUT == {audio} && HAS_HA_ASSIST == {audio}, "StopWatch audio profile");
+static_assert(HAS_AUDIO_INPUT == {audio} && HAS_HA_VOICE == {audio}, "StopWatch audio profile");
 static_assert(AUDIO_I2S_DIN == 16 && !HAS_ES7210_MIC &&
               HA_ASSIST_STEREO_CHANNEL == 0, "StopWatch microphone wiring");
 ''',
@@ -363,7 +364,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/app"),
-         "-I", str(arduinojson), "-DHAS_DISPLAY=1"],
+         "-I", str(arduinojson), "-DHAS_DISPLAY=1", "-DHAS_HOME_ASSISTANT=0"],
         input=f'''#include "src/app/action_registry.h"
 #include "src/app/action_storage.h"
 #include "{directory}/action_registry.h"
@@ -378,7 +379,7 @@ for grayscale in (0, 1):
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "tests"),
          "-I", str(arduinojson),
          "-DHAS_DISPLAY=1", "-DHAS_EPAPER_PANEL=1", "-DHAS_LVGL_EPAPER=1",
-         f"-DHAS_EPAPER_GRAYSCALE={grayscale}"],
+         f"-DHAS_EPAPER_GRAYSCALE={grayscale}", "-DHAS_HOME_ASSISTANT=0"],
         input='''#include "src/app/config_manager.h"
 static_assert(config_manager_epaper_mode_supported(EPAPER_RENDER_MODE_BW), "B/W required");
 static_assert(config_manager_epaper_mode_supported(EPAPER_RENDER_MODE_GRAYSCALE) == HAS_EPAPER_GRAYSCALE, "Grayscale capability required");
@@ -466,7 +467,7 @@ for board in ("m5stack-tab5", "m5stack-tab5-sd"):
         input='''#include "src/app/board_config.h"
 static_assert(!HAS_USB_HID && HAS_NATIVE_EXTENSIONS, "USB HID disabled; extensions required");
 static_assert(HAS_BLE_HID && !HAS_BLE, "BLE HID enabled; BLE telemetry disabled");
-static_assert(HAS_AUDIO_INPUT && HAS_ES7210_MIC && HAS_HA_ASSIST && HAS_WAKE_WORD,
+static_assert(HAS_AUDIO_INPUT && HAS_ES7210_MIC && HAS_HA_VOICE && HAS_WAKE_WORD,
               "Tab5 microphone and voice support");
 static_assert(AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED && AUDIO_I2S_DIN == 28 &&
               AUDIO_MIC_ADC_ADDR == 0x40 && WAKE_WORD_ARENA_IN_PSRAM,

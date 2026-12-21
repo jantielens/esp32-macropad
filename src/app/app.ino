@@ -334,13 +334,13 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	esp_ota_mark_app_valid_cancel_rollback();
 	device_telemetry_log_memory_snapshot("setup");
 
-	#if HAS_HA_LIVE
+	#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 	ha_live_init(device_config.ha_url, device_config.ha_token);
 	#endif
-	#if HAS_HA_ASSIST
-	ha_assist_init(device_config.ha_url, device_config.ha_token);
+	#if HAS_HA_VOICE
+	ha_assist_init(device_config.ha_url);
 	#endif
-	#if HAS_HA_NATIVE_API
+	#if HAS_HOME_ASSISTANT
 	ha_native_start();
 	#endif
 	#if HAS_WAKE_WORD
@@ -497,7 +497,7 @@ void setup()
 	device_config.backlight_brightness = 100;  // Default to full brightness
 
 	const bool config_store_ready = config_manager_init();
-	#if HAS_HA_NATIVE_API
+	#if HAS_HOME_ASSISTANT
 	uint8_t ha_boot_key[CONFIG_HA_API_KEY_LEN] = {};
 	const bool ha_key_ready = config_store_ready && config_manager_ensure_ha_api_key(ha_boot_key);
 	#endif
@@ -525,12 +525,12 @@ void setup()
 	// Load persisted settings before creating the display. The Inkplate driver
 	// samples its panel mode during initialization and never changes it live.
 	config_loaded = config_store_ready && config_manager_load(&device_config);
-	#if HAS_HA_NATIVE_API
+	#if HAS_HOME_ASSISTANT
 	device_config.ha_api_key_set = ha_key_ready;
 	memcpy(device_config.ha_api_key, ha_boot_key, sizeof(ha_boot_key));
 	memset(ha_boot_key, 0, sizeof(ha_boot_key));
 	#endif
-	#if HAS_HA_ASSIST_SATELLITE
+	#if HAS_HA_VOICE
 	ha_satellite_init(device_config);
 	#endif
 	#if HAS_AUDIO_INPUT
@@ -551,7 +551,7 @@ void setup()
 		strlcpy(device_config.device_name, default_name.c_str(), CONFIG_DEVICE_NAME_MAX_LEN);
 		device_config.magic = CONFIG_MAGIC;
 	}
-	#if HAS_HA_NATIVE_API
+	#if HAS_HOME_ASSISTANT
 	ha_native_init(device_config);
 	#endif
 	wifi_manager_init_network_snapshot(device_config);
@@ -881,10 +881,10 @@ void setup()
 void loop()
 {
 	reboot_service_loop();
-	#if HAS_HA_NATIVE_API
+	#if HAS_HOME_ASSISTANT
 	ha_native_loop();
 	#endif
-	#if HAS_HA_ASSIST
+	#if HAS_HA_VOICE
 	ha_assist_service_loop();
 	#endif
 	#if HAS_WAKE_WORD

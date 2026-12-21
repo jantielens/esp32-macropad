@@ -623,7 +623,8 @@ foreach(profile display_only history)
         ${HOST_ARDUINOJSON_DIR}
         ${HOST_LVGL_DIR})
     target_compile_definitions(test_data_stream_${profile} PRIVATE
-        HAS_DISPLAY=1 HAS_HA_LIVE=0 HAS_HA_HISTORY=${history_enabled} HAS_PSRAM=0)
+        HAS_DISPLAY=1 HAS_HOME_ASSISTANT=${history_enabled} HAS_HA_HISTORY=${history_enabled}
+        HAS_PSRAM=${history_enabled})
     target_compile_options(test_data_stream_${profile} PRIVATE
         -Wno-deprecated-declarations -Wno-unused-parameter -Wno-unused-variable
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
@@ -678,7 +679,7 @@ foreach(epaper 0 1)
         ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
     target_include_directories(test_ha_assist_view_${epaper} PRIVATE ${HOST_ARDUINOJSON_DIR})
     target_compile_definitions(test_ha_assist_view_${epaper} PRIVATE
-        HAS_HA_ASSIST=1 HAS_MCP=1 DISPLAY_DISABLE_ANIMATIONS=${epaper} HAS_LVGL_EPAPER=${epaper})
+        HAS_HA_VOICE=1 HAS_MCP=1 DISPLAY_DISABLE_ANIMATIONS=${epaper} HAS_LVGL_EPAPER=${epaper})
     target_compile_options(test_ha_assist_view_${epaper} PRIVATE -Wno-deprecated-declarations
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -824,7 +825,7 @@ target_include_directories(test_ha_history_decoder PRIVATE ${HOST_ARDUINOJSON_DI
 target_compile_options(test_ha_history_decoder PRIVATE -Wno-deprecated-declarations)
 
 add_host_gtest(test_ha_live
-    test_ha_live.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_live_state.cpp
+    test_ha_live.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_lookup_data.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
@@ -833,7 +834,7 @@ add_host_gtest(test_ha_live
     ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
 target_include_directories(test_ha_live PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_live PRIVATE HAS_HA_LIVE=1)
+target_compile_definitions(test_ha_live PRIVATE HAS_HOME_ASSISTANT=1)
 target_compile_options(test_ha_live PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
@@ -841,9 +842,9 @@ target_compile_options(test_ha_live PRIVATE
 
 add_host_gtest(test_ha_assist_pipeline
     test_ha_assist_pipeline.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
 target_include_directories(test_ha_assist_pipeline PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_assist_pipeline PRIVATE HAS_HA_ASSIST=1)
+target_compile_definitions(test_ha_assist_pipeline PRIVATE HAS_HA_VOICE=1 HAS_HOME_ASSISTANT=1)
 target_compile_options(test_ha_assist_pipeline PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
 
@@ -851,7 +852,8 @@ add_host_gtest(test_ha_satellite
     test_ha_satellite.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
 target_include_directories(test_ha_satellite PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_ASSIST=1 HAS_HA_ASSIST_SATELLITE=1 HAS_HA_NATIVE_API=1)
+target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_VOICE=1 HAS_HOME_ASSISTANT=1 HAS_SOUND_PLAYER=0
+    HAS_HA_MEDIA_PLAYER=0)
 target_compile_options(test_ha_satellite PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
 
@@ -860,8 +862,8 @@ add_host_gtest(test_ha_media_player test_ha_media_player.cpp
     ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp)
 target_include_directories(test_ha_media_player BEFORE PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/ha_media_player_overrides ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_media_player PRIVATE HAS_AUDIO=1 HAS_HA_ASSIST=1 HAS_SOUND_PLAYER=1
-    HAS_HA_ASSIST_SATELLITE=1 HAS_HA_MEDIA_PLAYER=1 HAS_HA_NATIVE_API=1 TEST_HEAP_CAPS_ALLOCATOR=1)
+target_compile_definitions(test_ha_media_player PRIVATE HAS_AUDIO=1 HAS_HA_VOICE=1 HAS_SOUND_PLAYER=1
+    HAS_HA_MEDIA_PLAYER=1 HAS_HOME_ASSISTANT=1 TEST_HEAP_CAPS_ALLOCATOR=1)
 target_compile_options(test_ha_media_player PRIVATE
     -Wno-narrowing # Host unsigned long is wider than Arduino millis().
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
@@ -1098,7 +1100,7 @@ set(ACTION_TEST_SOURCES
 add_host_legacy_test(test_action_parse
     SOURCES test_action_parse.cpp ${ACTION_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/action_catalog.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1 HAS_HA_ASSIST=1
+    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1 HAS_HA_VOICE=1
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
 )
@@ -1137,7 +1139,7 @@ add_host_legacy_test(test_action_bindings
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
         ${PROJECT_SOURCE_DIR}/src/app/music_analysis.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR} ${PROJECT_SOURCE_DIR}/tests/audio_input_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 HAS_HA_LIVE=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 HAS_HOME_ASSISTANT=1 AUDIO_SAMPLE_RATE=48000
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/freertos/portmacro.h
@@ -1498,38 +1500,37 @@ add_host_legacy_test(test_timer_format SOURCES test_timer_format.cpp ${PROJECT_S
 add_host_legacy_test(test_sound_player_loop
     SOURCES test_sound_player_loop.cpp ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_ASSIST=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_VOICE=1 AUDIO_SAMPLE_RATE=48000
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES m)
 
-foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_assist mp3_satellite mp3_media_player)
+foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_voice mp3_media_player voice_text_only)
     set(profile_audio 1)
     set(profile_mp3 0)
-    set(profile_assist 0)
-    set(profile_satellite 0)
+    set(profile_voice 0)
     set(profile_media 0)
     if(audio_profile STREQUAL "disabled")
         set(profile_audio 0)
-    elseif(audio_profile STREQUAL "mp3" OR audio_profile STREQUAL "mp3_satellite")
+    elseif(audio_profile STREQUAL "mp3")
         set(profile_mp3 1)
-        set(profile_assist 1)
-        if(audio_profile STREQUAL "mp3_satellite")
-            set(profile_satellite 1)
-            set(profile_media 1)
-        endif()
-    elseif(audio_profile STREQUAL "mp3_no_assist")
+        set(profile_voice 1)
+        set(profile_media 1)
+    elseif(audio_profile STREQUAL "mp3_no_voice")
         set(profile_mp3 1)
     elseif(audio_profile STREQUAL "mp3_media_player")
-        # Speaker-only playback: streaming without Assist or a microphone.
+        # Speaker-only playback: streaming without voice or a microphone.
         set(profile_mp3 1)
         set(profile_media 1)
+    elseif(audio_profile STREQUAL "voice_text_only")
+        # Assist microphone streaming does not require MP3 playback hardware.
+        set(profile_voice 1)
     endif()
     add_host_legacy_test(test_audio_worker_${audio_profile}
         SOURCES test_audio_worker.cpp ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
             ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/audio_worker_overrides ${HOST_ARDUINOJSON_DIR}
-        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_ASSIST=${profile_assist} HAS_HA_ASSIST_SATELLITE=${profile_satellite} HAS_HA_MEDIA_PLAYER=${profile_media} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
-            $<$<OR:$<BOOL:${profile_assist}>,$<BOOL:${profile_media}>>:TEST_HEAP_CAPS_ALLOCATOR>
+        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_VOICE=${profile_voice} HAS_HA_MEDIA_PLAYER=${profile_media} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
+            $<$<BOOL:${profile_media}>:TEST_HEAP_CAPS_ALLOCATOR>
         PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/Arduino.h
         LIBRARIES m)
 endforeach()
@@ -1792,7 +1793,7 @@ function(add_binding_schema_profile name definition)
 endfunction()
 
 add_binding_schema_profile(baseline "")
-add_binding_schema_profile(display_only "HAS_HA_LIVE=0")
+add_binding_schema_profile(display_only "HAS_HOME_ASSISTANT=0")
 add_binding_schema_profile(alarm_disabled "ALARM_ENABLED=0")
 add_binding_schema_profile(camera BINDING_SCHEMA_PROFILE_CAMERA)
 add_binding_schema_profile(full "BINDING_SCHEMA_PROFILE_FULL;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
@@ -1802,7 +1803,7 @@ add_test(NAME test_binding_docs_fixture
     COMMAND sh -c "$<TARGET_FILE:test_binding_schema_full> --emit-json | diff -u tools/mock-data/binding-docs.json -")
 set_tests_properties(test_binding_docs_fixture PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=0;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
-add_binding_schema_profile(ha_only "HAS_HA_LIVE=1")
+add_binding_schema_profile(ha_only "HAS_HOME_ASSISTANT=1")
 add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
 function(add_coffee_scale_config_test target backend)

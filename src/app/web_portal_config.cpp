@@ -41,12 +41,12 @@
 #include "web_mcp.h"
 #include "ha_live.h"
 #include "ha_assist.h"
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "ha_native.h"
 #include "ha_native_proto.h"
 #include <mbedtls/base64.h>
 #endif
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
 #include "ha_satellite.h"
 #endif
 #if HAS_EXTERNAL_DATA
@@ -83,7 +83,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 void handleRevealHaKey(AsyncWebServerRequest* request) {
 		if (!portal_auth_gate(request)) return;
 		// A custom header keeps cross-origin forms and ordinary prefetches out.
@@ -304,18 +304,17 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["ha_url"] = current_config->ha_url;
 				(*doc)["ha_token"] = "";
 				(*doc)["ha_token_set"] = (strlen(current_config->ha_token) > 0);
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 				(*doc)["ha_api_key"] = "";
 				(*doc)["ha_api_key_set"] = current_config->ha_api_key_set;
 				(*doc)["ha_api_status"] = ha_native_status_text();
 #endif
-#if HAS_HA_ASSIST_SATELLITE
-				(*doc)["ha_assist_transport"] =
-						current_config->ha_assist_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE ? "satellite" : "direct";
-				(*doc)["ha_assist_transport_active"] = ha_satellite_selected() ? "satellite" : "direct";
+#if HAS_HA_VOICE
+#if HAS_SOUND_PLAYER
 				(*doc)["ha_satellite_allow_start_conversation"] = current_config->ha_satellite_allow_start_conversation;
 				(*doc)["ha_satellite_allow_start_conversation_active"] = ha_satellite_allows_start_conversation();
-				if (ha_satellite_selected()) {
+#endif
+				{
 						const char* reason = ha_satellite_unavailable_reason();
 						(*doc)["ha_satellite_status"] = reason ? reason : "Connected to Home Assistant.";
 				}
@@ -372,7 +371,7 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				caps["usb_hid"] = (bool)HAS_USB_HID;
 				caps["mcp"] = (bool)HAS_MCP;
 				caps["ha_history"] = (bool)HAS_HA_HISTORY;
-				caps["ha_live"] = (bool)HAS_HA_LIVE;
+				caps["ha_live"] = (bool)(HAS_HOME_ASSISTANT && HAS_DISPLAY);
 				caps["boot_appearance"] = (bool)HAS_DISPLAY;
 				caps["boot_logo"] = (bool)HAS_BOOT_LOGO;
 #if HAS_TTF_FONTS
@@ -553,12 +552,11 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		}
 #endif
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		uint8_t api_key[CONFIG_HA_API_KEY_LEN];
 		memcpy(api_key, current_config->ha_api_key, sizeof(api_key));
 		bool api_key_set = current_config->ha_api_key_set;
-#if HAS_HA_ASSIST_SATELLITE
-		uint8_t satellite_transport = current_config->ha_assist_transport;
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
 		bool satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
 #endif
 		{
@@ -578,21 +576,15 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 						if (ha_native_proto::decode_key(key_text, api_key)) api_key_set = true;
 						else ha_error = "ha_api_key must be a base64 encoded 32-byte key";
 				}
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
 				if (!ha_error && doc.containsKey("ha_satellite_allow_start_conversation")) {
 						if (!doc["ha_satellite_allow_start_conversation"].is<bool>())
 								ha_error = "ha_satellite_allow_start_conversation must be a boolean";
 						else satellite_allow_start = doc["ha_satellite_allow_start_conversation"].as<bool>();
 				}
-				if (!ha_error && doc.containsKey("ha_assist_transport")) {
-						const char* mode = doc["ha_assist_transport"] | "";
-						if (!strcmp(mode, "direct")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_DIRECT;
-						else if (!strcmp(mode, "satellite")) satellite_transport = CONFIG_HA_ASSIST_TRANSPORT_SATELLITE;
-						else ha_error = "ha_assist_transport must be direct or satellite";
-				}
-				if (!ha_error && satellite_transport == CONFIG_HA_ASSIST_TRANSPORT_SATELLITE && !api_key_set &&
-						(doc.containsKey("ha_assist_transport") || clear_key))
-						ha_error = "Satellite mode needs an encryption key";
+#elif HAS_HA_VOICE
+				if (doc.containsKey("ha_satellite_allow_start_conversation"))
+						ha_error = "ha_satellite_allow_start_conversation requires speaker playback";
 #endif
 				if (ha_error) {
 						StaticJsonDocument<160> response;
@@ -1312,13 +1304,11 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		current_config->microphone_gain_db = mic_gain;
 		current_config->microphone_reduce_rumble = mic_rumble;
 #endif
-#if HAS_HA_ASSIST_SATELLITE
-		const uint8_t previous_satellite_transport = current_config->ha_assist_transport;
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
 		const bool previous_satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
-		current_config->ha_assist_transport = satellite_transport;
 		current_config->ha_satellite_allow_start_conversation = satellite_allow_start;
 #endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		uint8_t previous_api_key[CONFIG_HA_API_KEY_LEN];
 		memcpy(previous_api_key, current_config->ha_api_key, sizeof(previous_api_key));
 		const bool previous_api_key_set = current_config->ha_api_key_set;
@@ -1345,13 +1335,12 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 #if HAS_BLE || HAS_BLE_HID
 				if (bthome_update) bthome_events_apply_settings(bthome_candidate);
 #endif
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
 						ha_live_configure(current_config->ha_url, current_config->ha_token);
 #endif
-#if HAS_HA_ASSIST
-				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
-						ha_assist_configure(current_config->ha_url, current_config->ha_token);
+#if HAS_HA_VOICE
+				if (doc.containsKey("ha_url")) ha_assist_configure(current_config->ha_url);
 #endif
 #if HAS_HA_HISTORY
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
@@ -1383,11 +1372,10 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				}
 		} else {
 				LOGE("Portal", "Config save failed");
-#if HAS_HA_ASSIST_SATELLITE
-				current_config->ha_assist_transport = previous_satellite_transport;
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
 				current_config->ha_satellite_allow_start_conversation = previous_satellite_allow_start;
 #endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 				memcpy(current_config->ha_api_key, previous_api_key, sizeof(previous_api_key));
 				current_config->ha_api_key_set = previous_api_key_set;
 #endif

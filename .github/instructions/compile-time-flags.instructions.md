@@ -9,7 +9,7 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 
 | Category | Pattern | Example |
 |---|---|---|
-| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_HA_NATIVE_API`, `HAS_AUDIO` |
+| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_HOME_ASSISTANT`, `HAS_AUDIO` |
 | Product / device-class identity | `IS_*` | `IS_SHUTTER_TESTER` |
 | Driver selectors | `*_DRIVER` | `DISPLAY_DRIVER`, `TOUCH_DRIVER` |
 | Hardware geometry | `DISPLAY_*` | `DISPLAY_WIDTH`, `DISPLAY_HEIGHT`, `DISPLAY_ROTATION` |

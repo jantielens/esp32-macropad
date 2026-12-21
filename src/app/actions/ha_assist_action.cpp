@@ -2,7 +2,7 @@
 #include "log_manager.h"
 #include "ha_assist.h"
 
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 namespace {
 constexpr const char* kHaAssistActionTag = "Action";
 
@@ -15,10 +15,11 @@ const ActionArgumentDef kHaAssistArguments[] = {
      "Percentage of master volume; 0 disables the thinking cue. Output capped at 100%.", true},
     {"reply_volume", "Replies volume (%)", ACTION_ARGUMENT_INTEGER, 0, HA_ASSIST_MAX_VOLUME, 0, false, nullptr, "number",
      nullptr, 0, false, nullptr, nullptr, 0, nullptr, HA_ASSIST_DEFAULT_VOLUME, true, "Off",
+#if HAS_SOUND_PLAYER
      "Percentage of master volume; output capped at 100%. 0 disables speech. Requires MP3 playback; text replies always appear.", true},
-    {"pipeline_id", "Pipeline ID", ACTION_ARGUMENT_STRING, 0, 0, HA_ASSIST_PIPELINE_ID_MAX, false, nullptr, "text",
-     nullptr, 0, true, nullptr, nullptr, 0, "", 0, false, nullptr,
-     "Home Assistant Assist pipeline ID, not its name. Leave empty to use the preferred pipeline. Satellite mode ignores it and uses the pipeline selected in Home Assistant.", true},
+#else
+     "Speech playback is unavailable on this device. Text replies always appear; this setting has no effect.", true},
+#endif
 };
 constexpr uint8_t kHaAssistArgumentCount = sizeof(kHaAssistArguments) / sizeof(kHaAssistArguments[0]);
 
@@ -28,7 +29,6 @@ HaAssistOptions options_from(const ActionResolvedArgument* arguments) {
     options.listen_volume = static_cast<uint16_t>(arguments[0].integer);
     options.thinking_volume = static_cast<uint16_t>(arguments[1].integer);
     options.reply_volume = static_cast<uint16_t>(arguments[2].integer);
-    strlcpy(options.pipeline_id, arguments[3].text, sizeof(options.pipeline_id));
     return options;
 }
 #endif
@@ -80,4 +80,4 @@ DEFINE_AND_REGISTER_ACTION_TYPE(kHaAssistActionType, ACTION_TYPE_HA_ASSIST, desc
     ha_assist_action_available, ACTION_EXECUTION_SYNC, true, false, kHaAssistOperations,
     sizeof(kHaAssistOperations) / sizeof(kHaAssistOperations[0]));
 } // namespace
-#endif // HAS_HA_ASSIST
+#endif // HAS_HA_VOICE

@@ -36,7 +36,7 @@
 #include "reboot_service.h"
 #include "version.h"
 #include "wifi_manager.h"
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "ha_native.h"
 #endif
 
@@ -1122,7 +1122,7 @@ static bool run_duty_cycle_hook(DeviceConfig *config) {
 		epaper_frame_wake_journal_checkpoint(EpaperWakeStage::Wifi);
 
 		auto report_frame_state = [&](bool has_result, EpaperRefreshResult result) {
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 			if (ha_native_state() == HaNativeState::NotConfigured) return;
 			ha_native_set_epaper_refresh_result(
 					has_result, static_cast<uint8_t>(result));

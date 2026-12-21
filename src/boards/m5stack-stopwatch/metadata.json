@@ -5,7 +5,7 @@
   "chip_family": "ESP32-S3",
   "flash_mb": 16,
   "psram_mb": 8,
-  "capabilities": ["microphone"],
+  "capabilities": ["microphone", "esphome"],
   "wireless": {
     "wifi": true,
     "ble": false

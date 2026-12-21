@@ -275,7 +275,7 @@ async function loadConfig() {
         // @portal-endif
         updateWriteOnlySecretField('ha_token', 'ha_token_status', config.ha_token_set === true,
             '', 'token', true);
-        // @portal-if HAS_HA_NATIVE_API
+        // @portal-if HAS_HOME_ASSISTANT
         if (typeof updateHaApiSettings === 'function') updateHaApiSettings(config);
         // @portal-endif
 

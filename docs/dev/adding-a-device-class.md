@@ -238,7 +238,7 @@ or live AP exit. Duty-cycle pipelines do not invoke this normal-runtime hook.
 
 ESPHome Native API entities are not `DeviceClass` hooks. Add supported entity
 definitions and state callbacks in `src/app/ha_native_entities.cpp`, guarded by
-`HAS_HA_NATIVE_API` and the owning device-class selector where appropriate.
+`HAS_HOME_ASSISTANT` and the owning device-class selector where appropriate.
 
 ### 3.3 Bind to the Aggregator
 

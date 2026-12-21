@@ -4,6 +4,7 @@
 #include "ha_assist_pipeline.h"
 #include "ha_media_http.h"
 #include "ha_native_proto.h"
+#include "ha_satellite.h"
 
 #include <algorithm>
 #include <string.h>
@@ -231,6 +232,12 @@ TEST(HaSatelliteProto, AdvertisesOnlyProvidedVoiceFeatures) {
         EXPECT_FALSE(reader.error());
         EXPECT_EQ(flags, requested);
     }
+}
+
+TEST(HaSatellite, OmitsSpeakerFeaturesWithoutPlayback) {
+    const uint32_t expected = proto::voice_feature_voice_assistant | proto::voice_feature_api_audio;
+    EXPECT_EQ(ha_satellite_advertised_voice_features(false), expected);
+    EXPECT_EQ(ha_satellite_advertised_voice_features(true), expected);
 }
 
 TEST(HaSatelliteProto, AdvertisesImplementedMediaFormatsAndFeatures) {

@@ -889,7 +889,7 @@ window.init_hid_fragment = function () {
 // Home Assistant
 // ============================================================================
 
-// @portal-if HAS_HA_NATIVE_API
+// @portal-if HAS_HOME_ASSISTANT
 function updateHaApiSettings(config) {
     if (typeof config.ha_api_status !== 'string') return;
     if (document.getElementById('ha-connection-root')) {
@@ -905,18 +905,15 @@ function updateHaApiSettings(config) {
         haUpdatePairing(config);
         return;
     }
-    // @portal-if HAS_HA_ASSIST_SATELLITE
+    // @portal-if HAS_HA_VOICE
+    var voiceStatus = document.getElementById('ha-satellite-active');
+    if (voiceStatus) voiceStatus.textContent = config.ha_satellite_status || '';
+    // @portal-if HAS_SOUND_PLAYER
     if (document.getElementById('ha-voice-save-btn')) {
-        var voiceMode = document.getElementById('ha_assist_transport');
-        voiceMode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
         document.getElementById('ha_satellite_allow_start_conversation').checked =
             config.ha_satellite_allow_start_conversation !== false;
-        var voiceStatus = 'Active method: ' + (config.ha_assist_transport_active === 'satellite' ? 'ESPHome satellite' : 'Direct Assist') + '.';
-        if (config.ha_assist_transport !== config.ha_assist_transport_active) voiceStatus += ' Changes apply after restart.';
-        if (config.ha_satellite_status) voiceStatus += ' ' + config.ha_satellite_status;
-        document.getElementById('ha-satellite-active').textContent = voiceStatus;
-        haUpdateVoiceMethod();
     }
+    // @portal-endif
     // @portal-endif
 }
 
@@ -930,96 +927,7 @@ function validateHaApiKey(config) {
 }
 // @portal-endif
 
-// @portal-if !HAS_HA_NATIVE_API && (HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON)
-window.init_ha_discovery_fragment = function () {
-    if (typeof registerConfigFields === 'function') {
-        registerConfigFields(['ha_url', 'ha_token']);
-    }
-    initConfigFragment('ha-save-btn', false);
-    // @portal-if HAS_HA_ASSIST
-    var assistHelp = document.createElement('p');
-    assistHelp.className = 'text-muted small';
-    assistHelp.textContent = 'The Home Assistant Voice Assistant widget also uses this URL and token. It requires local HTTP and sends microphone audio and conversation text in plaintext. Use it only on a trusted local network.';
-    document.getElementById('ha_url').closest('.mb-3').appendChild(assistHelp);
-    // @portal-endif
-    // @portal-if HAS_HA_LIVE
-    var root = document.getElementById('ha-rest-section');
-    var section = document.getElementById('ha-live-section');
-    var status = document.getElementById('ha-live-status');
-    var counters = document.getElementById('ha-live-counters');
-    var error = document.getElementById('ha-live-error');
-    if (!root || !section || !status || !counters || !error) return;
-    var setupHint = '. Configure the HA URL and token above.';
-    var disposed = false;
-    var timer = 0;
-    var controller = null;
-
-    function dispose() {
-        disposed = true;
-        clearTimeout(timer);
-        if (controller) controller.abort();
-        window.removeEventListener('portal-fragment-leave', dispose);
-    }
-
-    async function poll() {
-        if (disposed || !root.isConnected) return;
-        if (document.hidden) {
-            timer = setTimeout(poll, 5000);
-            return;
-        }
-        controller = new AbortController();
-        var deadline = setTimeout(function () { controller.abort(); }, 8000);
-        try {
-            var response = await fetch('/api/ha/live', { signal: controller.signal, cache: 'no-store' });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            var live = await response.json();
-            if (disposed || !root.isConnected) return;
-            status.textContent = 'State: ' + live.state + ' — ' +
-                (live.connected ? 'connected' : 'not connected') +
-                (live.configured ? '' : setupHint);
-            counters.textContent = 'Entities: ' + live.entity_count + ' / 64 · Messages: ' +
-                live.messages + ' · Reconnects: ' + live.reconnects;
-            error.textContent = live.last_error || '';
-        } catch (err) {
-            if (disposed || !root.isConnected) return;
-            status.textContent = 'Live connection status unavailable.';
-            counters.textContent = '';
-            error.textContent = 'Could not load live status: ' +
-                (err.name === 'AbortError' ? 'request timed out' : err.message);
-        } finally {
-            clearTimeout(deadline);
-            controller = null;
-            if (!disposed && root.isConnected) timer = setTimeout(poll, 5000);
-        }
-    }
-
-    window.addEventListener('portal-fragment-leave', dispose);
-    controller = new AbortController();
-    var configDeadline = setTimeout(function () { if (controller) controller.abort(); }, 8000);
-    fetch('/api/config', { signal: controller.signal, cache: 'no-store' })
-        .then(function (response) {
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            return response.json();
-        })
-        .then(function (config) {
-            clearTimeout(configDeadline);
-            controller = null;
-            if (disposed || !root.isConnected) return;
-            if (!config.caps || config.caps.ha_live !== true) return;
-            section.hidden = false;
-            section.classList.remove('d-none');
-            poll();
-        })
-        .catch(function (err) {
-            if (!disposed && root.isConnected) showMessage('Could not check live HA support: ' +
-                (err.name === 'AbortError' ? 'request timed out' : err.message), 'error');
-        })
-        .finally(function () { clearTimeout(configDeadline); });
-    // @portal-endif
-};
-// @portal-endif
-
-// @portal-if HAS_HA_NATIVE_API
+// @portal-if HAS_HOME_ASSISTANT
 function haUpdateExternalLinks(root, config) {
     var field = root.querySelector('#ha_url');
     var value = field ? field.value.trim() : config.ha_url;
@@ -1070,14 +978,14 @@ function haUpdatePairing(config) {
 
 function haServerFeatures() {
     var features = [];
-    // @portal-if HAS_HA_LIVE
+    // @portal-if HAS_HOME_ASSISTANT && HAS_DISPLAY
     features.push('entity search');
     // @portal-endif
     // @portal-if HAS_HA_HISTORY
     features.push('chart history');
     // @portal-endif
-    // @portal-if HAS_HA_ASSIST
-    features.push('Direct Assist');
+    // @portal-if HAS_HA_VOICE && HAS_SOUND_PLAYER
+    features.push('spoken voice replies');
     // @portal-endif
     return features;
 }
@@ -1087,11 +995,14 @@ function haNativeFeatures() {
     // @portal-if HAS_DISPLAY || HAS_BUTTON
     features.push('button actions');
     // @portal-endif
-    // @portal-if HAS_HA_LIVE
+    // @portal-if HAS_HOME_ASSISTANT && HAS_DISPLAY
     features.push('live entity values');
     // @portal-endif
-    // @portal-if HAS_HA_ASSIST_SATELLITE
+    // @portal-if HAS_HA_VOICE && HAS_SOUND_PLAYER
     features.push('satellite voice');
+    // @portal-endif
+    // @portal-if HAS_HA_VOICE && !HAS_SOUND_PLAYER
+    features.push('text-only voice satellite');
     // @portal-endif
     // @portal-if HAS_CAMERA
     features.push('camera presence and snapshot controls');
@@ -1186,9 +1097,11 @@ window.init_ha_overview_fragment = function () {
     // @portal-if HAS_DISPLAY
     document.getElementById('ha-task-pads').hidden = false;
     // @portal-endif
-    // @portal-if HAS_HA_ASSIST_SATELLITE
+    // @portal-if HAS_HA_VOICE
     document.getElementById('ha-task-voice').hidden = false;
+    // @portal-if HAS_SOUND_PLAYER
     document.getElementById('ha-overview-media-url').hidden = false;
+    // @portal-endif
     // @portal-endif
     // @portal-if HAS_CAMERA
     document.getElementById('ha-task-camera').hidden = false;
@@ -1328,9 +1241,9 @@ window.init_ha_connection_fragment = function () {
     var usesToken = uses.length > 0;
     var usesUrl = usesToken;
     var help = uses.length ? 'Required for ' + uses.join(', ') + '.' : '';
-    // @portal-if HAS_HA_ASSIST_SATELLITE
+    // @portal-if HAS_HA_VOICE && HAS_SOUND_PLAYER
     usesUrl = true;
-    help += (help ? ' ' : '') + 'Satellite audio replies need only the Home Assistant URL.';
+    help += (help ? ' ' : '') + 'Spoken satellite replies need only the Home Assistant URL.';
     // @portal-endif
     server.hidden = !usesUrl;
     document.getElementById('ha_token').closest('.mb-3').hidden = !usesToken;
@@ -1355,18 +1268,12 @@ window.init_ha_camera_fragment = function () {
 };
 // @portal-endif
 
-// @portal-if HAS_HA_ASSIST_SATELLITE
-function haUpdateVoiceMethod() {
-    var satellite = document.getElementById('ha_assist_transport').value === 'satellite';
-    document.getElementById('ha-voice-help').textContent = satellite ?
-        'Home Assistant manages the voice pipeline. Pair with ESPHome and set the Home Assistant URL for audio replies.' :
-        'Uses the Home Assistant URL and access token.';
-    document.getElementById('ha-voice-conversations').hidden = !satellite;
-}
-
+// @portal-if HAS_HA_VOICE
 window.init_ha_voice_fragment = function () {
     var root = document.getElementById('ha-voice-settings');
-    document.getElementById('ha_assist_transport').addEventListener('change', haUpdateVoiceMethod);
+    // @portal-if HAS_SOUND_PLAYER
+    document.getElementById('ha-voice-start-settings').hidden = false;
+    // @portal-endif
     loadConfig().then(function (config) {
         if (!root.isConnected) return;
         var loading = document.getElementById('ha-voice-loading');
@@ -1377,16 +1284,14 @@ window.init_ha_voice_fragment = function () {
         loading.hidden = true;
         root.disabled = false;
     });
+    // @portal-if HAS_SOUND_PLAYER
     document.getElementById('ha-voice-save-btn').addEventListener('click', function () {
         return saveFragmentConfig(function (config) {
-            return config.ha_assist_transport !== window.deviceConfig.ha_assist_transport_active ||
-                config.ha_satellite_allow_start_conversation !== window.deviceConfig.ha_satellite_allow_start_conversation_active;
-        }, ['ha_assist_transport', 'ha_satellite_allow_start_conversation'], function (config) {
-            if (config.ha_assist_transport === 'satellite' && !window.deviceConfig.ha_api_key_set)
-                return { valid: false, message: 'Satellite mode needs an encryption key.' };
-            return { valid: true };
-        });
+            return config.ha_satellite_allow_start_conversation !==
+                window.deviceConfig.ha_satellite_allow_start_conversation_active;
+        }, ['ha_satellite_allow_start_conversation']);
     });
+    // @portal-endif
 };
 // @portal-endif
 // @portal-endif

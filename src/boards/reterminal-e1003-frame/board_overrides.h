@@ -33,9 +33,6 @@
 #define HAS_IMAGE_FETCH false
 #define HAS_BUTTON false  // see HAS_EPAPER_FRAME_WAKE_BUTTON below for the e-paper-specific wake handler
 
-// The Frame reports its current refresh result and cached battery over ESPHome.
-#define HAS_HA_NATIVE_API true
-
 // --- E-paper device class ---------------------------------------------------
 #define HAS_EPAPER_PANEL true
 #define IS_EPAPER_FRAME true

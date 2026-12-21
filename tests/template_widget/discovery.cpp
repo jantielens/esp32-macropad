@@ -1,7 +1,7 @@
 // Compile the production entity-discovery path with a local display fixture.
 #include "pad_config.h"
-#undef HAS_HA_LIVE
-#define HAS_HA_LIVE 1
+#undef HAS_HOME_ASSISTANT
+#define HAS_HOME_ASSISTANT 1
 #include <vector>
 #include "../../src/app/binding_sources.cpp"
 #include "../../src/app/ha_binding.cpp"

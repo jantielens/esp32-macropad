@@ -25,6 +25,8 @@
 #define HAS_BLE false
 #define HAS_IMAGE_FETCH false
 #define HAS_BUTTON false  // see HAS_EPAPER_FRAME_WAKE_BUTTON below for the e-paper-specific wake handler
+// The low-power Frame does not connect to Home Assistant.
+#define HAS_HOME_ASSISTANT false
 
 
 // --- E-paper device class ---------------------------------------------------

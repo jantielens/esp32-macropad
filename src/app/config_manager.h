@@ -47,11 +47,7 @@
 // Home Assistant REST API (for ha_service button actions)
 #define CONFIG_HA_URL_MAX_LEN 48
 #define CONFIG_HA_TOKEN_MAX_LEN 184
-#if HAS_HA_ASSIST_SATELLITE
-#define CONFIG_HA_ASSIST_TRANSPORT_DIRECT 0
-#define CONFIG_HA_ASSIST_TRANSPORT_SATELLITE 1
-#endif
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #define CONFIG_HA_API_KEY_LEN 32
 #endif
 
@@ -133,12 +129,11 @@ struct DeviceConfig {
 		// Optional Home Assistant REST API for features that still require it.
 		char ha_url[CONFIG_HA_URL_MAX_LEN];      // e.g. http://192.168.1.50:8123 (empty = disabled)
 		char ha_token[CONFIG_HA_TOKEN_MAX_LEN];  // HA long-lived access token
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		uint8_t ha_api_key[CONFIG_HA_API_KEY_LEN]; // Exported only by the explicit portal Reveal/Copy request
 		bool ha_api_key_set;
 #endif
-#if HAS_HA_ASSIST_SATELLITE
-		uint8_t ha_assist_transport;                                 // CONFIG_HA_ASSIST_TRANSPORT_*; applied at boot
+#if HAS_HA_VOICE
 		bool ha_satellite_allow_start_conversation;                   // Applied at boot
 #endif
 
@@ -276,7 +271,7 @@ bool config_manager_save_volume(DeviceConfig *config, uint8_t volume);
 bool config_manager_save_current_volume(DeviceConfig *config);
 #endif
 bool config_manager_factory_reset();                  // Erase entire NVS partition + wipe user filesystem (pads, icons, sounds, indexed stores)
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 // Boot only, before radio and ADC initialization. Never replaces an existing key.
 bool config_manager_ensure_ha_api_key(uint8_t (&key)[CONFIG_HA_API_KEY_LEN]);
 #endif

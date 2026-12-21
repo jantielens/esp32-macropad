@@ -381,7 +381,7 @@ For portable settings and pad backups, see
 | [Home Assistant Integration](docs/user/integrations/home-assistant.md) | Live entity bindings, discovery, service access, and controls |
 | [Specialized Workflows](docs/user/specialized/README.md) | Instruments, sensor nodes, voice, and e-paper experiences |
 | [Hardware Reference](docs/user/hardware.md) | Exact targets, connections, power warnings, and recovery |
-| [Home Assistant ESPHome Native API (dev)](docs/dev/home-assistant-esphome.md) | ESPHome pairing, native entities, state bindings, and service calls |
+| [Home Assistant ESPHome Native API (dev)](docs/dev/home-assistant-native-api.md) | ESPHome pairing, native entities, state bindings, and service calls |
 | [Extension Developer Guide](docs/dev/extensions.md) | Build, install, and author trusted native ESP32-P4, ESP32-S3, and classic ESP32 Extensions |
 
 ### Developer Documentation

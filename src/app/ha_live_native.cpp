@@ -1,8 +1,7 @@
 #include "ha_live_native.h"
 
-#if HAS_HA_LIVE && HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include "ha_live.h"
-#include "ha_live_state.h"
 #include "ha_lookup.h"
 #include "ha_native.h"
 #include "ha_native_api.h"

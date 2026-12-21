@@ -6,7 +6,7 @@
 #include <string>
 using std::min;
 #include "../src/app/sound_player.cpp"
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 #include "../src/app/audio_byte_stream.h"
 #endif
 
@@ -96,7 +96,7 @@ int main() {
     assert(!sound_player_play(&output, "corrupt", &stopped, playback_guard, 7, true));
     assert(!sound_player_play(&output, "missing", &stopped, playback_guard, 7, true));
     assert(output.frames == 0);
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
     const std::string clip = frame + frame + frame;
     std::string tag("ID3\x04\x00\x00\x00\x00\x00\x14", 10);
     tag += std::string(20, 'T');

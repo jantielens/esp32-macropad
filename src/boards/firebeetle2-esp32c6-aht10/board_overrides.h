@@ -13,7 +13,6 @@
 #define CONFIG_DEFAULT_PORTAL_IDLE_SECONDS 30
 
 #define HAS_BLE true
-#define HAS_HA_NATIVE_API true
 #define HAS_STORAGE_BROWSER false
 
 // Keep the OTA-only filesystem-less build small and suitable for the C6's RAM.

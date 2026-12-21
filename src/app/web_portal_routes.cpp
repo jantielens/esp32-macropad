@@ -65,7 +65,7 @@ static const char* const core_preflight_paths[] = {
 #endif
 	"/api/info",
 	"/api/bindings",
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 	"/api/ha/live",
 	"/api/ha/lookup",
 #endif
@@ -223,10 +223,10 @@ void web_portal_register_routes(AsyncWebServer* server) {
 #endif
 		server->on("/api/info", HTTP_GET, handleGetVersion);
 		server->on("/api/bindings", HTTP_GET, handleGetBindings);
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 		server->on("/api/ha/key", HTTP_POST, handleRevealHaKey);
 #endif
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 		server->on("/api/ha/live", HTTP_GET, handleGetHaLive);
 		server->on("/api/ha/lookup", HTTP_GET, handleGetHaLookup);
 #endif

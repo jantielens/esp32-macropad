@@ -4,22 +4,22 @@ description: Pair through ESPHome, display live Home Assistant state, configure 
 ---
 
 Home Assistant integration works in both directions: HA can monitor or control
-the device, while the device can display HA state and call HA services. The
-ESPHome Native API, direct HA access, and BTHome Bluetooth serve different
-purposes and can be configured independently.
+the device, while the device can display HA state and call HA services. Every
+Wi-Fi firmware with Home Assistant support connects through HA's built-in
+ESPHome integration. BTHome Bluetooth is separate and can be configured
+independently.
 
 ## Choose a connection path
 
-On firmware that shows **ESPHome integration**, HA's built-in ESPHome
-integration can read live entity values on the device. Pad actions can call HA
-services, and [`[ha:...]` bindings](#live-values-over-esphome) read HA states
-through the same connection. Supported boards can also expose device controls
-and diagnostics. Pairing
-uses an encryption key and does not require an HA URL or access token.
+HA's built-in ESPHome integration reads the device's entities. Pad actions call
+HA services, and [`[ha:...]` bindings](#live-values-over-esphome) read HA states
+through the same connection. Display boards also expose device controls and
+diagnostics. Pairing uses an encryption key and does not require an HA URL or
+access token.
 
-Sparkline history and the HA entity picker use HA URL/token settings. On
-boards without the ESPHome connection, live bindings and service actions use
-them too. These direct-access features are separate from ESPHome pairing.
+A few optional features also use [HA URL and token settings](#configure-the-ha-url-and-token):
+sparkline history and the HA entity picker use both, and voice replies use the
+URL only. Live values and service actions never use them.
 
 BTHome broadcasts button events over Bluetooth. It needs HA's Bluetooth and
 BTHome integrations, but no HA URL/token or BLE keyboard pairing.
@@ -54,9 +54,7 @@ HA with the replacement key; the old key will no longer connect.
 
 The Overview shows the ESPHome connection separately from **Home Assistant
 API** settings. API **Configured** means the URL and token are saved, not that
-access has been verified. ESPHome can work without those settings. URL/token
-access alone does not provide native live values, button actions, or device
-entities on native-enabled builds.
+access has been verified. ESPHome works without those settings.
 
 To let pad buttons run HA actions, open the device's ESPHome entry in HA,
 select **Configure**, and turn on **Allow the device to perform Home Assistant
@@ -65,9 +63,8 @@ actions**. HA ignores action calls from the device until this is enabled.
 ### ESPHome entities
 
 Every ESPHome-capable board reports **Wi-Fi signal** (Diagnostics), the
-signal strength in dBm. The standard JC4880P433 and Darkroom Timer firmwares
-add these entities. The JC4880P433 SD variant exposes Wi-Fi diagnostics but
-omits screen and speaker controls.
+signal strength in dBm. Display boards add the screen entities below. Boards
+with a speaker add **Speaker**.
 
 | Entity | Type | Behavior |
 |---|---|---|
@@ -77,7 +74,7 @@ omits screen and speaker controls.
 | **Restart** | Button (Diagnostics) | Restarts the device. |
 | **Internal heap free** | Sensor (Diagnostics) | Free internal RAM in bytes. Disabled by default; enable it in HA when troubleshooting. |
 
-Camera firmware, currently the standard JC4880P433, also adds these entities:
+Firmware with camera support also exposes these entities:
 
 | Entity | Type | Behavior |
 |---|---|---|
@@ -98,9 +95,8 @@ for refresh-result meanings.
 
 ### Play media on the speaker
 
-The **Speaker** media player is available on the standard JC4880P433, its Darkroom
-Timer variant, and boards with satellite mode. It needs no microphone or
-voice assistant. Use `media_player.play_media` for a supported local file or
+The **Speaker** media player is available on boards with MP3 speaker playback.
+It needs no microphone or voice assistant. Use `media_player.play_media` for a supported local file or
 live radio source, or use `tts.speak` with the speaker as the media player.
 Home Assistant must convert the source to MP3 through its ESPHome FFmpeg
 proxy.
@@ -193,7 +189,7 @@ On supported interactive BLE firmware, configure pad or
 events above. Set up the matching HA automations, then select **Offline** under
 **Device > Operating Mode**, save, and reboot. The device starts local controls
 without a Wi-Fi connection attempt or automatic AP and can broadcast BTHome
-events without direct HA URL/token settings.
+events without HA URL/token settings.
 
 HA still needs a Bluetooth adapter or proxy within range; the receiver's own
 network requirements are separate. Input feedback or event queue acceptance
@@ -215,54 +211,58 @@ entity IDs in dashboards and automations; do not assume every board exposes the
 same set. See [Home Assistant controls](home-assistant-control.md) for the
 supported device controls and their behavior.
 
-## Configure direct HA access
+## Configure the HA URL and token
 
-Open **Home Assistant > Connections > Home Assistant API**, or
-**Connectivity > Home Assistant** on firmware without ESPHome support.
-Enter the base URL including scheme/port, such as `http://192.168.1.50:8123`,
-and a long-lived access token created in the HA user profile's Security area.
-On ESPHome-enabled firmware, the **Open Home Assistant: Security** link opens
-that page in a new tab using the URL you entered. Under **Long-lived access
-tokens**, choose **Create token**, then copy and paste the token into the portal.
-Select **Save API settings** (**Save** on firmware without ESPHome support).
-The settings apply without reboot.
+Open **Home Assistant > Connections > Home Assistant API**. Enter the base URL
+including scheme/port, such as `http://192.168.1.50:8123`, and a long-lived
+access token created in the HA user profile's Security area. The **Open Home
+Assistant: Security** link opens that page in a new tab using the URL you
+entered. Under **Long-lived access tokens**, choose **Create token**, then copy
+and paste the token into the portal. Select **Save API settings**. The settings
+apply without reboot.
 Blank token input preserves the saved token; it cannot be retrieved by export.
-An empty URL disables direct HA access.
+An empty URL disables these optional features.
 
 > [!WARNING]
 > Use a trusted network and a suitably restricted HA account. HTTP exposes the
-> bearer credential and entity data on the network in plaintext. Live bindings
-> support HTTP/plain WebSocket only; HTTPS is rejected, never downgraded.
-> REST actions and history retain their existing HTTPS behavior (server
-> certificates are not verified). Do not expose this path as an internet endpoint.
+> bearer credential and entity data on the network in plaintext. History and
+> entity lookup keep their existing HTTPS behavior (server certificates are
+> not verified). Do not expose this path as an internet endpoint.
 
 ## Home Assistant Voice Assistant
 
-The **Home Assistant Voice Assistant** widget sends a spoken request to your
-Home Assistant Assist pipeline and shows the transcript and reply. It does not
-support satellite timers or room context. Boards with
-wake word support can start it hands-free; see [Wake word](#wake-word).
+The **Home Assistant Voice Assistant** widget sends a spoken request to Home
+Assistant and shows the transcript and reply. The device joins Home Assistant
+as an Assist satellite through the ESPHome connection; you choose the assistant
+on the device's page in Home Assistant. It does not support satellite timers or
+room context. Boards with wake word support can start it hands-free; see
+[Wake word](#wake-word).
 
-The widget requires firmware with a touch display, PSRAM, microphone input,
-and HA Live support. Check your board's firmware support in the
-[hardware index](../hardware.md). Sound output is optional.
-Firmware without speech playback shows the transcript and text reply without
-requesting a spoken response. Tone-capable output can still play listening
-and thinking cues.
+Voice requires firmware with a touch display, PSRAM, and microphone input.
+Without a speaker, the satellite shows the transcript and reply as text.
+It does not play audio or support announcements or Home Assistant-started
+conversations. Check your board's firmware support in the
+[hardware index](../hardware.md).
 
 > [!WARNING]
-> Use this widget only on a trusted local network. The HA token,
-> microphone audio, and conversation text travel in plaintext.
-> The widget accepts local HTTP only and never downgrades HTTPS.
+> The ESPHome connection is encrypted with your key. On devices with a speaker,
+> the device downloads spoken replies, announcements, chimes, and media over
+> plain local HTTP from the configured HA URL. Anyone on that network can
+> observe the downloaded audio. Use voice only on a trusted local network.
 
-1. Set up an Assist pipeline with speech-to-text and a conversation agent
-   in Home Assistant. Test that the pipeline can answer a spoken request.
-2. [Configure direct HA access](#configure-direct-ha-access) with the local
-   HTTP URL and token, then select **Save**.
-3. In **Pads > Pad Editor**, choose **Home Assistant Voice Assistant** in a
-   button's **Content**. Listening cues, thinking cues, and spoken replies
-   each default to 100% of master volume. Select **Save Pad**.
-4. Tap the widget and wait for **Listening** before speaking. Pause at the
+1. [Pair through ESPHome](#pair-through-esphome).
+2. On devices with a speaker, set the Home Assistant URL in
+   [HA URL and token settings](#configure-the-ha-url-and-token). Voice uses
+   only the URL to download audio; it does not need the token. Downloads must
+   come from that local HTTP address and port. Text-only satellites do not need
+   the URL.
+3. On the device's page in Home Assistant, select the assistant to use. On
+   devices with a speaker, choose a TTS provider that returns MP3.
+4. In **Pads > Pad Editor**, choose **Home Assistant Voice Assistant** in a
+   button's **Content**. Listening and thinking cues default to 100% of master
+   volume. On devices with a speaker, spoken replies also default to 100%.
+   Select **Save Pad**.
+5. Tap the widget and wait for **Listening** before speaking. Pause at the
    end of your request so Home Assistant can detect that you have finished.
 
 Tap the widget again while a session is active to cancel. Cancel does not undo
@@ -271,60 +271,13 @@ pad without ending the conversation. The widget keeps the result for 20 seconds.
 Assist widgets share one conversation, with context for up to five minutes
 after the last successful turn.
 
-To use a specific assistant, enter its **Pipeline ID** in the widget settings.
-Enter the ID, not the assistant's name. Leave it empty to use Home Assistant's
-preferred pipeline. Home Assistant's
-[Assist pipeline WebSocket API](https://contributors.home-assistant.io/core/internals/assist-pipelines/)
-can list pipeline names and IDs using `assist_pipeline/pipeline/list`.
+**Home Assistant > Voice Assistant** reports whether Home Assistant is
+connected. If a request fails because Home Assistant is not connected, check
+the ESPHome integration and the key.
 
-Widgets show the shared conversation only when their Pipeline ID matches the ID
-that started it. An empty ID matches another empty ID, even if an explicit ID
-selects the same preferred pipeline. Switching IDs clears conversation context.
-Changing Home Assistant's preferred pipeline while the ID remains empty does
-not clear context. Tapping any Assist widget during a conversation cancels it,
-even if that widget is idle because its Pipeline ID does not match.
+### Speaker-only satellite controls
 
-### Use satellite mode
-
-Firmware that supports satellite mode can join Home Assistant as an Assist
-satellite through the ESPHome integration instead of running Assist with your
-token. Home Assistant then lists the device with its own satellite entity, and
-you choose the assistant on that device's page in Home Assistant. The widget,
-actions, bindings, wake word, cues, and volumes work the same way. Satellite
-mode is a prototype; check your board's firmware support in the
-[hardware index](../hardware.md).
-
-> [!WARNING]
-> The ESPHome connection is encrypted with your key, but the device downloads
-> spoken replies, announcements, chimes, and media over plain local HTTP from
-> the configured HA URL. Audio and conversation text can be observed on that
-> network. Use satellite mode only on a trusted local network.
-
-1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
-   Satellite mode uses only the URL, to download audio; it does not need the
-   token. Downloads must come from that local HTTP address and port.
-2. Open **Home Assistant > Connections** and copy the saved encryption key.
-   The device creates it automatically; **Reveal** displays it again.
-3. Open **Home Assistant > Voice Assistant**, set **Connection method** to
-   **ESPHome satellite**, select **Save**, and restart when prompted.
-   The method, replacement keys, and the **Allow Home
-   Assistant to start conversations** option apply only after a restart; the
-   status line shows the active transport until then.
-4. In Home Assistant, add the discovered ESPHome device, or add the ESPHome
-   integration manually with the device's IP address and port `6053`. Enter
-   the same key when asked for the encryption key.
-5. On the new device's page in Home Assistant, select the assistant to use.
-   The device ignores **Pipeline ID** in satellite mode, so every Assist widget
-   shows the conversation.
-
-Select a TTS provider that returns MP3. The status line under **Connection method** reports
-whether Home Assistant is connected. If a request fails because Home Assistant
-is not connected, check the ESPHome integration and the key. To return to the
-token-based connection, select **Direct Assist**, save, and restart.
-Satellite mode does not support satellite timers or room context.
-
-### Announce or start a conversation from Home Assistant
-
+These controls are available only on devices with a speaker.
 Use the satellite entity with Home Assistant's **Announce** or **Start
 conversation** action. Announcements play the optional pre-announcement chime
 and then the MP3 announcement at master volume, including master mute. A
@@ -386,12 +339,10 @@ These are percentages of master volume, not absolute output volumes.
 `100` matches master; higher values can make an item louder, with final output
 capped at 100%. For example, master at 70% and replies at 140% gives 98% output.
 `0` disables the item; master mute applies to all three, including during playback.
-Start and toggle actions also accept an optional **Pipeline ID**, with the same
-empty default as the widget. This applies to actions started by the wake word
-as well. If no visible widget has the matching ID, use the Assist bindings to
-show the conversation.
+If no Assist widget is visible, use the Assist bindings to show the
+conversation.
 
-The stock widget has Pipeline, Volume, Appearance, and Labels groups.
+The stock widget has Volume, Appearance, and Labels groups.
 The Volume group has the same three volume settings.
 Replies volume is disabled when the firmware cannot play speech; text replies
 remain available.
@@ -460,8 +411,8 @@ For spoken replies, select a TTS provider that returns MP3, set
 **Replies volume (%)** above `0`, and use a device with MP3 playback. Playback
 starts while the reply downloads from the configured HA origin. Unavailable
 speech leaves the text reply intact. If the request fails, check the URL,
-token, and the pipeline's speech-to-text configuration, then start a new
-session.
+the ESPHome connection, and the assistant's speech-to-text configuration, then
+start a new session.
 
 The visual design follows the
 [Tessera Voice Assist plugin](https://github.com/MaxGramser/tessera-plugins/tree/83952baaee92dc5d828d866fb8577b7f3e93c653/plugins/voice_assist)
@@ -509,7 +460,7 @@ listening, paused, microphone busy, or error), `enabled` (true or false),
 
 ## Display live entity state
 
-On ESPHome-enabled firmware, **Home Assistant > Overview** shows the ESPHome
+**Home Assistant > Overview** shows the ESPHome
 connection state separately from API configuration. A connected integration
 does not guarantee that a particular entity exists or is readable.
 
@@ -524,8 +475,8 @@ To display a temperature with a fallback while unavailable:
 [ha:sensor.living_room_temperature;;%.1f C|---]
 ```
 
-The syntax is `[ha:entity_id;path;format]`. An empty path or `.` reads the state.
-Explicit `state` and dotted paths read from the entity's state document:
+The syntax is `[ha:entity_id;path;format]`. An empty path, `.`, or `state`
+reads the state; `attributes.<name>` reads one top-level attribute:
 
 ```text
 [ha:light.living_room;state;|---]
@@ -538,37 +489,14 @@ instead of an ordinary value. Removed entities and missing/disconnected data
 are also unavailable. A connected entity's value does not expire merely
 because it has not changed.
 
-Live access requires PSRAM and supports at most 64 referenced entities, a
-2048-byte serialized snapshot per entity (including its terminating NUL), and
-full reassembled messages up to 15 KiB. Large
-attribute sets can exceed these bounds even with few entities. Inspect the
-card's error before assuming a blank value is valid; verify the entity ID,
-token permissions, and local HTTP URL. The connection pauses during competing
-OTA activity and reconnects after transient network failures.
-Authentication rejection and terminal protocol/frame/JSON errors stop automatic
-retries until you reapply the HA configuration. Correct the reported problem
-before saving again; testing another binding does not reset these errors.
-
-References in all saved pads count toward the limit, including named bindings
-and nested expression bindings, not just the pad currently on screen. Testing
-an unsaved HA binding adds its entity on the existing live connection without
-reconnecting saved-pad subscriptions or clearing their values. Preview
-references expire after 60 seconds unless referenced again; expiry unsubscribes
-only entities no longer owned by saved pads. An authenticated connection may
-remain open with no referenced entities. Resources are allocated only when HA
-is configured and an entity is referenced.
-
 ESPHome bindings read current entity state, not Recorder history. For
 historical data, use Sparkline backfill below.
 
 ### Live values over ESPHome
 
-On firmware with the ESPHome connection, HA forwards live binding values over
-that connection, and no URL or token is needed. The device subscribes to each
-referenced value when a pad first shows it. Only these paths are supported:
-
-* An empty path, `.`, or `state` reads the entity state.
-* `attributes.<name>` reads one top-level attribute.
+HA forwards live binding values over the ESPHome connection, and no URL or
+token is needed. The device subscribes to each referenced value when a pad
+first shows it. Live values require PSRAM.
 
 HA sends values as text. Boolean attributes read `on` or `off`. Lists, nested
 paths, and values longer than 255 characters are not supported. An unsupported
@@ -576,8 +504,7 @@ path shows a binding error instead of the fallback. The Live Entity State card
 counts up to 64 subscribed states or attributes. A value unused for a minute
 can be replaced when that limit is reached. Values are unavailable until HA
 connects and after it disconnects. Formatting, fallbacks, and the treatment of
-`unknown` and `unavailable` states follow the rules above. The limits, errors,
-and preview expiry described above apply only to the URL and token connection.
+`unknown` and `unavailable` states follow the rules above.
 
 ## Build an HA binding
 
@@ -628,7 +555,7 @@ the `ha` syntax reference remain available without a successful lookup.
 
 Entity search uses HA's template API and requires an administrator user's
 token. A non-admin token can still load readable entities by exact ID, generate
-bindings, and supply normal live HA values. Search permission failures explain
+and bindings. Search permission failures explain
 this distinction; invalid credentials and connection failures are reported
 separately. Manual binding generation remains available even when lookup fails.
 
@@ -638,8 +565,8 @@ value in watts. Percent suffixes are escaped automatically. Samples reflect the
 fetched snapshot, not continuous live updates, and may be truncated. Attribute
 suggestions include up to 32 scalar dotted paths, not array indices.
 Large entity responses can exceed the lookup limit; enter the ID and path
-manually in that case. Successful lookup does not waive the live snapshot limits
-above.
+manually in that case. Lookup can suggest nested paths that live values over
+ESPHome do not support; use the state or a top-level `attributes.<name>` path.
 
 ## Add a service action
 
@@ -657,16 +584,16 @@ Service Data containing a JSON object:
 The domain comes from the entity prefix. Service names use lowercase letters,
 digits, and underscores, not `light.turn_on`.
 Entity ID, service name, and Service Data accept the action editor's supported
-value templates. Use the ESPHome connection for live values and service calls.
+value templates.
 Save the host/pad, test a harmless call, and inspect the HA result/log.
 
-On boards with the ESPHome connection, the device sends the call through it
-and needs no HA URL or token. HA must be connected and allow device actions
+The device sends the call through the ESPHome connection and needs no HA URL
+or token. HA must be connected and allow device actions
 (see [Pair through ESPHome](#pair-through-esphome)); otherwise the action
 fails. Service Data values must be strings, numbers, or booleans; nested
 objects, arrays, and `null` are rejected when saved. A successful button means
 the call reached HA, not that the service ran. Check the HA log for service
-errors. Other boards call HA's REST API with the HA URL and token.
+errors.
 
 Requests can be queued; a displayed button response is not a remote completion
 receipt. MCP can track eligible calls with

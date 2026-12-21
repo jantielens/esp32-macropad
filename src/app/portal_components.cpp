@@ -81,7 +81,7 @@
 #include "components/templates_component.cpp"
 #endif
 
-#if HAS_HA_NATIVE_API || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
+#if HAS_HOME_ASSISTANT
 #include "components/ha_discovery_component.cpp"
 #endif
 #if HAS_EXTERNAL_DATA

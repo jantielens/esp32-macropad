@@ -8,8 +8,6 @@
 static const WidgetType* registered_widget;
 static HaAssistSnapshot service_state;
 static unsigned toggles;
-static bool satellite_mode;
-bool ha_assist_uses_ha_pipeline() { return satellite_mode; }
 void widget_register(const WidgetType* type) { registered_widget = type; }
 const HaAssistSnapshot& ha_assist_display_state() { return service_state; }
 bool ha_assist_toggle(HaAssistOptions options) {
@@ -116,21 +114,15 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     EXPECT_EQ(service_state.options.reply_volume, 100);
     EXPECT_EQ(service_state.options.listen_volume, 100);
     EXPECT_EQ(service_state.options.thinking_volume, 100);
-    EXPECT_STREQ(service_state.options.pipeline_id, "");
     btn["widget_ha_assist_listen_volume"] = 0;
     btn["widget_ha_assist_thinking_volume"] = 140;
     btn["widget_ha_assist_reply_volume"] = 500;
-    btn["widget_ha_assist_pipeline_id"] = "pipeline-1";
     ASSERT_EQ(registered_widget->validateConfig(btn), nullptr);
     registered_widget->parseConfig(btn, storage.data);
     registered_widget->tap(&storage);
     EXPECT_EQ(service_state.options.listen_volume, 0);
     EXPECT_EQ(service_state.options.thinking_volume, 140);
     EXPECT_EQ(service_state.options.reply_volume, 500);
-    EXPECT_STREQ(service_state.options.pipeline_id, "pipeline-1");
-    btn["widget_ha_assist_pipeline_id"] = std::string(256, 'x');
-    EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
-    btn["widget_ha_assist_pipeline_id"] = "pipeline-1";
     for (const char* key : {"widget_ha_assist_listen_volume", "widget_ha_assist_thinking_volume", "widget_ha_assist_reply_volume"}) {
         for (const char* invalid : {"-1", "501", "65536", "true", "0.5", "\"500\"", "null"}) {
             JsonDocument value;
@@ -165,53 +157,6 @@ TEST_F(HaAssistView, ParsesValidatesAndTogglesOptions) {
     EXPECT_STREQ(config.labels[1], "");
     btn["lp_actions"].to<JsonArray>().add("not supported");
     EXPECT_NE(registered_widget->validateConfig(btn), nullptr);
-}
-
-TEST_F(HaAssistView, ShowsOnlyMatchingPipelineConversation) {
-    JsonDocument doc;
-    auto btn = doc.to<JsonObject>();
-    WidgetConfig default_config{}, other_config{};
-    registered_widget->parseConfig(btn, default_config.data);
-    btn["widget_ha_assist_pipeline_id"] = "pipeline-1";
-    registered_widget->parseConfig(btn, other_config.data);
-    WidgetState default_runtime{}, other_runtime{};
-    registered_widget->createUI(panel(0, 0, 230, 160), &default_config, nullptr, nullptr, nullptr, &default_runtime);
-    registered_widget->createUI(panel(240, 0, 230, 160), &other_config, nullptr, nullptr, nullptr, &other_runtime);
-    auto& default_view = *reinterpret_cast<View*>(default_runtime.data);
-    auto& other_view = *reinterpret_cast<View*>(other_runtime.data);
-    lv_obj_update_layout(lv_screen_active());
-
-    service_state.session = 1;
-    service_state.revision = 1;
-    service_state.phase = Phase::Complete;
-    strcpy(service_state.response, "Default reply");
-    registered_widget->tick(nullptr, &default_config, &default_runtime);
-    registered_widget->tick(nullptr, &other_config, &other_runtime);
-    EXPECT_STREQ(lv_label_get_text(default_view.reply), "Default reply");
-    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(default_view.reply), LV_OBJ_FLAG_HIDDEN));
-    EXPECT_TRUE(lv_obj_has_flag(lv_obj_get_parent(other_view.reply), LV_OBJ_FLAG_HIDDEN));
-
-    ++service_state.session;
-    ++service_state.revision;
-    strcpy(service_state.options.pipeline_id, "pipeline-1");
-    strcpy(service_state.response, "Other reply");
-    registered_widget->tick(nullptr, &default_config, &default_runtime);
-    registered_widget->tick(nullptr, &other_config, &other_runtime);
-    EXPECT_TRUE(lv_obj_has_flag(lv_obj_get_parent(default_view.reply), LV_OBJ_FLAG_HIDDEN));
-    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(other_view.reply), LV_OBJ_FLAG_HIDDEN));
-    EXPECT_STREQ(lv_label_get_text(other_view.reply), "Other reply");
-
-    // Satellite runs use HA's pipeline, so every Assist widget shows them.
-    satellite_mode = true;
-    ++service_state.session;
-    ++service_state.revision;
-    registered_widget->tick(nullptr, &default_config, &default_runtime);
-    registered_widget->tick(nullptr, &other_config, &other_runtime);
-    satellite_mode = false;
-    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(default_view.reply), LV_OBJ_FLAG_HIDDEN));
-    EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(other_view.reply), LV_OBJ_FLAG_HIDDEN));
-    registered_widget->destroyUI(&default_runtime);
-    registered_widget->destroyUI(&other_runtime);
 }
 
 TEST_F(HaAssistView, PositionsBothHeadersAboveOutlinedRequestAndFilledAnswer) {

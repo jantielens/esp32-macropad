@@ -116,9 +116,11 @@ struct HwButtonDef {
 #define DEBUG_CRASH_API_ENABLED 0
 #endif
 
-// Direct Home Assistant live bindings; requires PSRAM.
-#ifndef HAS_HA_LIVE
-#define HAS_HA_LIVE (HAS_DISPLAY && HAS_PSRAM)
+// Home Assistant connection through its built-in ESPHome integration. On display
+// boards it also provides live [ha:...] bindings, pad service actions, and screen
+// controls. Turn off only for boards without a usable Wi-Fi Home Assistant path.
+#ifndef HAS_HOME_ASSISTANT
+#define HAS_HOME_ASSISTANT true
 #endif
 
 // External HTTP JSON sources and bindings require a display and PSRAM.
@@ -1718,49 +1720,30 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define HAS_TOUCH false
 #endif
 
-// Enable the tap-to-talk Home Assistant Assist widget.
-#ifndef HAS_HA_ASSIST
-#define HAS_HA_ASSIST false
+// Home Assistant voice through the ESPHome Assist satellite and tap-to-talk widget.
+#ifndef HAS_HA_VOICE
+#define HAS_HA_VOICE false
 #endif
 
-#if HAS_HA_ASSIST && (!HAS_DISPLAY || !HAS_TOUCH || !HAS_AUDIO_INPUT || !HAS_PSRAM || !HAS_HA_LIVE)
-#error "HAS_HA_ASSIST requires HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, HAS_PSRAM, and HAS_HA_LIVE."
-#endif
-
-// Add an encrypted ESPHome-native-API Assist satellite mode (port 6053) beside Direct Assist.
-#ifndef HAS_HA_ASSIST_SATELLITE
-#define HAS_HA_ASSIST_SATELLITE false
-#endif
-
-// Encrypted ESPHome API connection for Home Assistant.
-#ifndef HAS_HA_NATIVE_API
-#define HAS_HA_NATIVE_API HAS_HA_ASSIST_SATELLITE
-#endif
-
-// Screen, active screen, restart, and internal heap entities on the ESPHome connection.
-#ifndef HAS_HA_NATIVE_DEVICE_ENTITIES
-#define HAS_HA_NATIVE_DEVICE_ENTITIES false
-#endif
-
-#if HAS_HA_NATIVE_DEVICE_ENTITIES && (!HAS_HA_NATIVE_API || !HAS_DISPLAY)
-#error "HAS_HA_NATIVE_DEVICE_ENTITIES requires HAS_HA_NATIVE_API and HAS_DISPLAY."
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY && !HAS_PSRAM
+#error "HAS_HOME_ASSISTANT on a display board requires PSRAM for live bindings."
 #endif
 
 // Speaker media player entity on the ESPHome connection; needs no microphone or voice assistant.
 #ifndef HAS_HA_MEDIA_PLAYER
-#define HAS_HA_MEDIA_PLAYER HAS_HA_ASSIST_SATELLITE
+#define HAS_HA_MEDIA_PLAYER (HAS_HOME_ASSISTANT && HAS_SOUND_PLAYER)
 #endif
 
-#if HAS_HA_MEDIA_PLAYER && (!HAS_HA_NATIVE_API || !HAS_SOUND_PLAYER)
-#error "HAS_HA_MEDIA_PLAYER requires HAS_HA_NATIVE_API and HAS_SOUND_PLAYER."
+#if HAS_HA_MEDIA_PLAYER && (!HAS_HOME_ASSISTANT || !HAS_SOUND_PLAYER)
+#error "HAS_HA_MEDIA_PLAYER requires HAS_HOME_ASSISTANT and HAS_SOUND_PLAYER."
 #endif
 
-// Network MP3 streaming shared by Assist replies and the Home Assistant media player.
-#define AUDIO_MP3_STREAMING (HAS_HA_ASSIST || HAS_HA_MEDIA_PLAYER)
-
-#if HAS_HA_ASSIST_SATELLITE && (!HAS_HA_ASSIST || !HAS_AUDIO_INPUT || !HAS_HA_MEDIA_PLAYER)
-#error "HAS_HA_ASSIST_SATELLITE requires HAS_HA_ASSIST, HAS_AUDIO_INPUT, and HAS_HA_MEDIA_PLAYER."
+#if HAS_HA_VOICE && (!HAS_HOME_ASSISTANT || !HAS_DISPLAY || !HAS_TOUCH || !HAS_AUDIO_INPUT || !HAS_PSRAM)
+#error "HAS_HA_VOICE requires HAS_HOME_ASSISTANT, HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, and HAS_PSRAM."
 #endif
+
+// Network MP3 streaming is needed for voice replies only when the board has a speaker.
+#define AUDIO_MP3_STREAMING ((HAS_HA_VOICE && HAS_SOUND_PLAYER) || HAS_HA_MEDIA_PLAYER)
 
 // Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
 #ifndef HAS_WAKE_WORD
@@ -1775,8 +1758,8 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #error "Set WAKE_WORD_ARENA_IN_PSRAM (true saves ~21 KB internal RAM; false is faster) in board_overrides.h."
 #endif
 
-#if HAS_WAKE_WORD && !HAS_HA_ASSIST
-#error "HAS_WAKE_WORD requires HAS_HA_ASSIST."
+#if HAS_WAKE_WORD && !HAS_HA_VOICE
+#error "HAS_WAKE_WORD requires HAS_HA_VOICE."
 #endif
 
 // Touch driver selection
@@ -1999,8 +1982,13 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 
 // Requires PSRAM for the background fetch task and response buffers.
 // Backfill sparkline history from Home Assistant Recorder statistics after a reboot.
+// Uses the optional Home Assistant URL and token, not the ESPHome connection.
 #ifndef HAS_HA_HISTORY
-#define HAS_HA_HISTORY (HAS_DISPLAY && HAS_HA_LIVE && HAS_PSRAM)
+#define HAS_HA_HISTORY (HAS_HOME_ASSISTANT && HAS_DISPLAY && HAS_PSRAM)
+#endif
+
+#if HAS_HA_HISTORY && (!HAS_HOME_ASSISTANT || !HAS_DISPLAY || !HAS_PSRAM)
+#error "HAS_HA_HISTORY requires HAS_HOME_ASSISTANT, HAS_DISPLAY, and HAS_PSRAM."
 #endif
 
 #endif // BOARD_CONFIG_H

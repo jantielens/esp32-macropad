@@ -50,7 +50,7 @@
 extern DeviceConfig device_config;
 extern TaskHandle_t loopTaskHandle;
 
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 void handleGetHaLive(AsyncWebServerRequest* request) {
     if (!portal_auth_gate(request)) return;
     HaLiveStatus status{};

@@ -35,9 +35,9 @@ Persistent files use internal flash. Voice Notes requires the
 [SD-primary variant](../esp32-p4-lcd4b-sd/README.md).
 
 The standard and SD-primary firmware include the
-[HA Assist widget](../../../docs/user/integrations/home-assistant.md#talk-to-home-assistant-assist)
-with optional MP3 replies. The separate Azure Voice Assistant firmware does
-not include this widget by default.
+[Home Assistant Voice Assistant](../../../docs/user/integrations/home-assistant.md#home-assistant-voice-assistant)
+with spoken MP3 replies. The separate Azure Voice Assistant firmware does
+not include it.
 
 > [!IMPORTANT]
 > This firmware deliberately uses only 16 MB of the physical 32 MB flash for

@@ -16,7 +16,7 @@
 #include "alarm_manager.h"
 #include "psram_json_allocator.h"
 #include "wifi_manager.h"
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 #include "ha_assist.h"
 extern HaAssistSnapshot binding_test_assist_state;
 #endif
@@ -927,7 +927,7 @@ int main(int argc, char** argv) {
            "removed health Table binding is rejected");
     expect(binding_template_validate_params("health", 6, "extended_table") != nullptr,
            "removed extended health Table binding is rejected");
-    expect(scheme_is_registered("ha") == bool(HAS_HA_LIVE), "HA registration matches gate");
+    expect(scheme_is_registered("ha") == bool((HAS_HOME_ASSISTANT && HAS_DISPLAY)), "HA registration matches gate");
     expect(scheme_is_registered("battery") == bool(HAS_BATTERY_INFO), "battery registration matches gate");
 #if !HAS_BATTERY_INFO
     {
@@ -941,7 +941,7 @@ int main(int argc, char** argv) {
            "voice recorder registration matches gate");
     expect(scheme_is_registered("pad") == bool(HAS_DISPLAY),
            "named bindings are registered whenever display is enabled");
-    expect(scheme_is_registered("ha") == bool(HAS_HA_LIVE), "HA registration matches gate");
+    expect(scheme_is_registered("ha") == bool((HAS_HOME_ASSISTANT && HAS_DISPLAY)), "HA registration matches gate");
 #if HAS_EXTERNAL_DATA
     {
         char value[192] = {};
@@ -1021,7 +1021,7 @@ int main(int argc, char** argv) {
                    std::strcmp(value, "[health:cpu]") == 0,
                "stored templates are not evaluated recursively");
     }
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
     {
         char value[64] = {};
         binding_template_resolve("[ha:sensor.power]", value, sizeof(value));
@@ -1106,7 +1106,7 @@ int main(int argc, char** argv) {
     expect(all_registered_finite_keys_are_recognized(),
            "every production finite key is not unknown to its real resolver");
     expect_structural_resolvers_are_invoked();
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
     {
         char value[64] = {};
         binding_test_assist_state.source = HaAssistSource::None;

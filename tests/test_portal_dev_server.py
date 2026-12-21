@@ -107,7 +107,8 @@ class PortalDevServerTest(unittest.TestCase):
 
     def test_ha_assist_editor(self):
         for profile, enabled in (("esp32-p4-lcd4b", True), ("esp32-p4-lcd4b-sd", True),
-                                 ("reterminal-sticky-interactive", False)):
+                                 ("reterminal-sticky-interactive", True),
+                                 ("reterminal-sticky-interactive-sd", True)):
             fragment = self.request("/api/section/pad-editor", profile=profile, raw=True)[1]
             self.assertEqual('id="pad-edit-ha-assist-volume-section"' in fragment, enabled)
             info = self.request("/api/info?catalog=1", profile=profile)[1]
@@ -130,6 +131,13 @@ class PortalDevServerTest(unittest.TestCase):
             self.assertIs(self.request("/api/config", profile=profile)[1][field], False)
         finally:
             self.server.mock_config = previous
+        text_only = self.request("/api/config", profile="reterminal-sticky-interactive")[1]
+        self.assertIn("ha_satellite_status", text_only)
+        self.assertNotIn("ha_satellite_allow_start_conversation", text_only)
+        self.assertEqual(self.request(
+            "/api/config?no_reboot=1", "POST",
+            {"ha_satellite_allow_start_conversation": False},
+            profile="reterminal-sticky-interactive")[0], 400)
 
     def test_esphome_key_without_voice(self):
         path = "/api/config?no_reboot=1"
@@ -157,9 +165,6 @@ class PortalDevServerTest(unittest.TestCase):
                     self.assertEqual(config["ha_api_key"], "")
                     self.assertEqual(self.request("/api/ha/key", "POST", profile=profile,
                                                   extra_headers=reveal_headers)[1]["key"], mock_key)
-                    self.assertNotIn("ha_api_key", self.request("/api/config", profile="jc3248w535")[1])
-                    self.assertEqual(self.request("/api/ha/key", "POST", profile="jc3248w535",
-                                                  extra_headers=reveal_headers)[0], 404)
                     self.assertEqual(self.request(path, "POST", {"ha_api_key_clear": True}, profile=profile)[0], 200)
                     self.assertFalse(self.request("/api/config", profile=profile)[1]["ha_api_key_set"])
                     self.assertEqual(self.request("/api/ha/key", "POST", profile=profile,
@@ -179,31 +184,19 @@ class PortalDevServerTest(unittest.TestCase):
             "speaker-only-preview": ["ha-overview", "ha-connection"],
             "jc4880p433": ["ha-overview", "ha-connection", "ha-camera"],
             "esp32-p4-lcd4b-sd": ["ha-overview", "ha-connection", "ha-voice"],
+            "esp32-p4-lcd4b": ["ha-overview", "ha-connection", "ha-voice"],
+            "jc3248w535": ["ha-overview", "ha-connection"],
+            "reterminal-e1003-frame": ["ha-overview", "ha-connection"],
         }
         for profile, expected in profiles.items():
             with self.subTest(profile=profile):
                 nav = self.request("/api/portal/nav", profile=profile)[1]
-                self.assertFalse(any(item["id"] == "ha-discovery"
-                                     for category in nav["categories"] for item in category["items"]))
-                self.assertEqual(self.request("/api/section/ha-discovery", profile=profile, raw=True)[0], 404)
                 category = next(category for category in nav["categories"] if category["id"] == "home-assistant")
                 self.assertEqual([item["id"] for item in category["items"]], expected)
                 for fragment in expected:
                     self.assertEqual(self.request("/api/section/" + fragment, profile=profile, raw=True)[0], 200)
                 for fragment in set(("ha-voice", "ha-camera")) - set(expected):
                     self.assertEqual(self.request("/api/section/" + fragment, profile=profile, raw=True)[0], 404)
-        for profile in ("jc3248w535", "esp32-p4-lcd4b"):
-            with self.subTest(profile=profile):
-                nav = self.request("/api/portal/nav", profile=profile)[1]
-                self.assertFalse(any(category["id"] == "home-assistant" for category in nav["categories"]))
-                category = next(category for category in nav["categories"] if category["id"] == "connectivity")
-                legacy = next(item for item in category["items"] if item["id"] == "ha-discovery")
-                self.assertEqual(legacy["display_name"], "Home Assistant")
-                self.assertEqual(self.request("/api/section/ha-discovery", profile=profile, raw=True)[0], 200)
-        nav = self.request("/api/portal/nav", profile="reterminal-e1003-frame")[1]
-        self.assertFalse(any(item["id"].startswith("ha-")
-                             for category in nav["categories"] for item in category["items"]))
-        self.assertEqual(self.request("/api/section/ha-discovery", profile="reterminal-e1003-frame", raw=True)[0], 404)
         profile = "jc4880p433"
         for state, expected in (("waiting", "Waiting"), ("connected", "Connected"),
                                 ("key-error", "Encryption key unavailable")):
@@ -859,7 +852,7 @@ class PortalDevServerTest(unittest.TestCase):
         for profile, display in (("jc3248w535", True), ("reterminal-e1003-frame", False)):
             other_bundle = self.request("/portal.js", profile=profile, raw=True)[1]
             self.assertEqual("function showBindingHelp(" in other_bundle, display)
-            self.assertNotIn("function haBindingBuilderHTML(", other_bundle)
+            self.assertEqual("function haBindingBuilderHTML(" in other_bundle, display)
             self.assertEqual("function bindingSourcePickerHTML(" in other_bundle, display)
             self.assertNotIn("const mqttBindingProvider =", other_bundle)
             other_styles = self.request("/portal-all.css", profile=profile, raw=True)[1]
@@ -1059,7 +1052,7 @@ class PortalDevServerTest(unittest.TestCase):
         widgets = portal_widgets(load_widgets(), {
             "HAS_DISPLAY", "HAS_TOUCH", "HAS_PSRAM", "HAS_FILESYSTEM",
             "HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET", "HAS_STATE_ICON_WIDGET",
-            "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID", "HAS_HA_ASSIST"
+            "HAS_NATIVE_EXTENSIONS", "HAS_USB_HID", "HAS_HA_VOICE"
         })
         self.assertEqual(parser.types, [widget["type"] for widget in widgets])
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "Duplicate mounted control IDs")

@@ -2,8 +2,7 @@
 
 #include "ha_assist.h"
 
-#if HAS_HA_ASSIST
-#include <ArduinoJson.h>
+#if HAS_HA_VOICE
 #include <stddef.h>
 
 namespace ha_assist_pipeline {
@@ -12,26 +11,24 @@ constexpr uint32_t capture_timeout = 30000;
 constexpr uint32_t session_timeout = 90000;
 constexpr uint32_t end_settle = 250;
 
+constexpr size_t url_max = 512;
+
+// Recent conversation reused by the next run; HA selects the satellite pipeline.
 struct Context {
     char id[128]{};
-    char pipeline_id[HA_ASSIST_PIPELINE_ID_MAX + 1]{};
     uint32_t last_success = 0;
 
-    const char* recent(uint32_t now, const char* pipeline);
+    const char* recent(uint32_t now) const;
     void remember(const char* conversation_id, uint32_t now);
 };
 
-enum class Send { Nothing, Auth, Run };
-
+// Satellite progress merged into the published snapshot.
 struct Run {
     HaAssistSnapshot view;
     const char* error = nullptr;
     const char* speech_warning = nullptr;
     char conversation_id[128]{};
-    char tts_url[512]{};
-    char tts_mime[48]{};
     uint32_t end_time = 0;
-    uint8_t handler = 0;
     bool speak = false;
     bool acknowledged = false;
     bool end_audio = false;
@@ -39,22 +36,16 @@ struct Run {
     bool intent_finished = false;
     bool tts_finished = false;
 
-    Send receive(JsonObjectConst message, uint32_t now);
     bool finished(uint32_t now) const;
 };
 
-void build_request(JsonDocument& doc, uint32_t id, bool speak, uint32_t sample_rate,
-                   const char* conversation_id, const char* pipeline_id);
-void pack_mono(uint8_t* output, const int16_t* input, size_t frames, uint8_t channels,
-               uint8_t stereo_channel);
-
-const char* tts_path(const char* url);
+// Writes 16-bit samples as little-endian bytes.
+void pack_pcm16(uint8_t* output, const int16_t* input, size_t samples);
 
 inline bool current(uint32_t epoch, uint32_t current_epoch, bool busy, bool connected) {
     return !busy && connected && epoch == current_epoch;
 }
 
-#if HAS_HA_ASSIST_SATELLITE
 struct SatelliteText {
     const char* data = nullptr;
     size_t size = 0;
@@ -86,8 +77,8 @@ struct SatelliteRun {
     char transcript[sizeof(HaAssistSnapshot::transcript)]{};
     char response[sizeof(HaAssistSnapshot::response)]{};
     char conversation_id[sizeof(Run::conversation_id)]{};
-    char early_url[sizeof(Run::tts_url)]{};
-    char tts_url[sizeof(Run::tts_url)]{};
+    char early_url[url_max]{};
+    char tts_url[url_max]{};
 
     void accept(bool refused);
     void apply(const SatelliteEvent& event, uint32_t now);
@@ -100,7 +91,6 @@ struct SatelliteRun {
 void merge_satellite(Run& run, const SatelliteRun& satellite);
 // Returns the path of an http media URL on the configured origin, or nullptr.
 const char* satellite_media_path(const char* url, const char* host, uint16_t port);
-#endif
 
 } // namespace ha_assist_pipeline
 #endif

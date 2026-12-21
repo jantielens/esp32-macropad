@@ -165,7 +165,7 @@ TEST(cycle_pad_operation_defaults_and_validation) {
 }
 
 TEST(ha_assist_volume_options) {
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
     for (const char* op : {"ha_assist.start", "ha_assist.toggle"}) {
         JsonDocument input;
         input["op"] = op;
@@ -182,13 +182,11 @@ TEST(ha_assist_volume_options) {
         action_to_json(action, output.to<JsonObject>());
         for (const char* key : {"listen_volume", "thinking_volume", "reply_volume"})
             ASSERT_EQ(output["args"][key].as<int>(), 100);
-        ASSERT_STR(output["args"]["pipeline_id"].as<const char*>(), "");
         action_storage_clear(storage);
 
         args["listen_volume"] = 0;
         args["thinking_volume"] = 140;
         args["reply_volume"] = 500;
-        args["pipeline_id"] = "pipeline-1";
         ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) == nullptr);
         {
             ActionStorageScope scope(&storage);
@@ -199,11 +197,7 @@ TEST(ha_assist_volume_options) {
         ASSERT_EQ(output["args"]["listen_volume"].as<int>(), 0);
         ASSERT_EQ(output["args"]["thinking_volume"].as<int>(), 140);
         ASSERT_EQ(output["args"]["reply_volume"].as<int>(), 500);
-        ASSERT_STR(output["args"]["pipeline_id"].as<const char*>(), "pipeline-1");
         action_storage_clear(storage);
-        args["pipeline_id"] = std::string(256, 'x');
-        ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) != nullptr);
-        args["pipeline_id"] = "";
         for (const char* invalid : {"-1", "501", "65536", "true", "0.5"}) {
             JsonDocument value;
             ASSERT_TRUE(!deserializeJson(value, invalid));

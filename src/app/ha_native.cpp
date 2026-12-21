@@ -1,6 +1,6 @@
 #include "ha_native.h"
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "config_manager.h"
 #include "ha_native_api.h"
 #include "ha_native_entities.h"
@@ -11,13 +11,13 @@
 #include "rtos_task_utils.h"
 #include "version.h"
 #include "wifi_manager.h"
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
 #include "ha_satellite.h"
 #endif
 #if HAS_HA_MEDIA_PLAYER
 #include "ha_media_player.h"
 #endif
-#if HAS_HA_LIVE
+#if HAS_DISPLAY
 #include "ha_live_native.h"
 #endif
 
@@ -118,7 +118,7 @@ std::atomic<uint32_t> pending_target_v4{0};
 class Handler : public api::Handler {
 public:
     uint32_t voice_feature_flags() override {
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
         return ha_satellite_voice_features();
 #else
         return 0;
@@ -137,13 +137,13 @@ public:
     bool on_message(api::Connection& connection, uint16_t type, const uint8_t* payload, size_t size) override {
         // HA waits for the hello response before sending feature requests, so the link is active by then.
         if (receiving != active_link) return true;
-#if HAS_HA_LIVE
+#if HAS_DISPLAY
         if (type == ha_native_proto::HomeAssistantStateResponse) return ha_live_native_on_state(payload, size);
 #endif
         bool handled = false;
         const bool ok = ha_native_entities_on_message(type, payload, size, handled);
         if (handled) return ok;
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
         return ha_satellite_on_message(connection, type, payload, size);
 #else
         (void)connection;
@@ -198,13 +198,13 @@ void close_link(const char* reason) {
     }
     if (!closing) return;
     connected.store(false, std::memory_order_release);
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
     ha_satellite_link_closed();
 #endif
 #if HAS_HA_MEDIA_PLAYER
     ha_media_player_stop();
 #endif
-#if HAS_HA_LIVE
+#if HAS_DISPLAY
     ha_live_native_link_closed();
 #endif
     destroy(closing);
@@ -485,7 +485,7 @@ void update_states() {
         api::Connection& connection = active_link->connection;
         if (!connection.ready()) return;
         if (connection.states_subscribed()) ok = ha_native_entities_update(connection);
-#if HAS_HA_LIVE
+#if HAS_DISPLAY
         if (ok && connection.home_states_subscribed()) ok = ha_live_native_send_subscriptions(connection);
 #endif
     }
@@ -497,7 +497,7 @@ void server(void*) {
 #if HAS_HA_MEDIA_PLAYER
     ha_media_player_init(); // Logs failure; the speaker entity is then not listed.
 #endif
-#if HAS_HA_ASSIST_SATELLITE
+#if HAS_HA_VOICE
     ha_satellite_server_begin();
 #endif
     bool outgoing_attempted = false;

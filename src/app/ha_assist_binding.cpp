@@ -2,7 +2,7 @@
 
 #include "board_config.h"
 
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 
 #include "binding_template.h"
 #include "ha_assist.h"

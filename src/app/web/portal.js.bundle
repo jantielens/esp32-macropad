@@ -35,7 +35,7 @@ portal_expression_builder.js
 # [chunk:catalog_bindings HAS_DISPLAY]
 portal_binding_builder_catalog.js
 
-# [chunk:ha_bindings HAS_HA_LIVE]
+# [chunk:ha_bindings HAS_HOME_ASSISTANT && HAS_DISPLAY]
 portal_binding_builder_ha.js
 
 # [chunk:button_builder HAS_DISPLAY]

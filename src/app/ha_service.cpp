@@ -2,30 +2,18 @@
 
 #if HAS_DISPLAY || HAS_BUTTON
 
-#include "config_manager.h"
-#include "web_portal_state.h"  // web_portal_get_current_config()
 #include "log_manager.h"
-#include "net_activity.h"
+#include <Arduino.h>
 #include "ota_activity.h"
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "ha_native.h"
 #include "ha_native_proto.h"
 #include <ArduinoJson.h>
-#else
-#include <HTTPClient.h>
-#include <WiFiClient.h>
-#include <WiFiClientSecure.h>
 #endif
 
-#include <WiFi.h>
 #include <string.h>
 
 #define TAG "HASvc"
-// Bounds the worst-case stall on the main loop() when HA is slow/unreachable:
-// the synchronous POST runs on loop(), so this is the longest one call can block
-// other loop() work (power manager, device-class loop). A local HA responds in
-// well under a second; keep this short enough that an outage is barely felt.
-#define HA_HTTP_TIMEOUT_MS 4000
 
 static HaServiceDelivery g_ha_delivery;
 static portMUX_TYPE g_ha_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -83,7 +71,7 @@ HaExecutionLookupResult ha_service_execution_snapshot(
 }
 #endif
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 // Sends the call over the ESPHome connection. Strings stay strings; numbers and
 // booleans are rendered by HA as native values. Nested values are rejected.
 static HaServiceStatus send_native(const HaServicePayload& req, int domain_len) {
@@ -161,84 +149,11 @@ static HaServiceResult execute_request(const HaServiceRequest& request) {
         return finish(HA_STATUS_INVALID_REQUEST);
     }
     const int domain_len = (int)(dot - req.entity_id);
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
     return finish(send_native(req, domain_len));
 #else
-    const DeviceConfig* cfg = web_portal_get_current_config();
-    if (!cfg || !cfg->ha_url[0] || !cfg->ha_token[0]) {
-        LOGW(TAG, "HA URL/token not configured — skipping");
-        return finish(HA_STATUS_NOT_CONFIGURED);
-    }
-    if (WiFi.status() != WL_CONNECTED) {
-        LOGW(TAG, "WiFi not connected — skipping");
-        return finish(HA_STATUS_WIFI_DISCONNECTED);
-    }
-
-    // Build URL: {ha_url}/api/services/{domain}/{service}
-    char url[CONFIG_HA_URL_MAX_LEN + sizeof(req.entity_id) + sizeof(req.service) + 24];
-    snprintf(url, sizeof(url), "%s/api/services/%.*s/%s",
-             cfg->ha_url, domain_len, req.entity_id, req.service);
-
-    // Build body. data_json (if a non-empty object) is a complete JSON object
-    // like {"brightness_pct":80}; splice entity_id in by dropping its opening
-    // brace. An empty object ("{}" / "{ }") falls back to the entity-only body
-    // so we never emit a trailing comma.
-    char body[sizeof(req.entity_id) + sizeof(req.data_json) + 24];
-    bool has_data = false;
-    if (req.data_json[0] == '{') {
-        const char* p = req.data_json + 1;
-        while (*p == ' ' || *p == '\t') p++;
-        has_data = (*p != '}' && *p != '\0');
-    }
-    if (has_data) {
-        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\",%s",
-                 req.entity_id, req.data_json + 1);
-    } else {
-        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", req.entity_id);
-    }
-
-    const bool is_https = strncmp(cfg->ha_url, "https://", 8) == 0;
-
-    HTTPClient http;
-    http.setConnectTimeout(HA_HTTP_TIMEOUT_MS);
-    http.setTimeout(HA_HTTP_TIMEOUT_MS);
-
-    WiFiClientSecure tls_client;
-    WiFiClient plain_client;
-    bool began;
-    if (is_https) {
-        tls_client.setInsecure();  // HA installs often use self-signed certs
-        tls_client.setTimeout(HA_HTTP_TIMEOUT_MS);
-        began = http.begin(tls_client, url);
-    } else {
-        plain_client.setTimeout(HA_HTTP_TIMEOUT_MS);
-        began = http.begin(plain_client, url);
-    }
-    if (!began) {
-        LOGW(TAG, "HTTP begin failed: entity=%s service=%s", req.entity_id, req.service);
-        return finish(HA_STATUS_HTTP_BEGIN_FAILED);
-    }
-
-    char auth[CONFIG_HA_TOKEN_MAX_LEN + 12];
-    snprintf(auth, sizeof(auth), "Bearer %s", cfg->ha_token);
-    http.addHeader("Authorization", auth);
-    http.addHeader("Content-Type", "application/json");
-
-    if (ota_activity_is_active()) { http.end(); return finish(HA_STATUS_TRANSPORT_ERROR); }
-    const int code = http.POST((uint8_t*)body, strlen(body));
-    net_activity_mark(NET_CH_HTTP);
-    if (code > 0) result.http_status = (int16_t)code;
-    if (code >= 200 && code < 300) {
-        LOGI(TAG, "entity=%s service=%s HTTP=%d", req.entity_id, req.service, code);
-    } else {
-        LOGW(TAG, "entity=%s service=%s HTTP=%d (%s)", req.entity_id, req.service, code,
-             HTTPClient::errorToString(code).c_str());
-    }
-    http.end();
-    if (code >= 200 && code < 300) return finish(HA_STATUS_SUCCESS);
-    if (code == HTTPC_ERROR_READ_TIMEOUT) return finish(HA_STATUS_TIMEOUT);
-    if (code < 0) return finish(HA_STATUS_TRANSPORT_ERROR);
-    return finish(HA_STATUS_HTTP_ERROR);
+    (void)domain_len;
+    return finish(HA_STATUS_NOT_CONFIGURED);
 #endif
 }
 

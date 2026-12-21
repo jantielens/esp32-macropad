@@ -2414,7 +2414,7 @@ static bool real_operations_survive_pause() {
 }
 #endif
 
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
 #error Runtime variable action test requires network bindings disabled
 #endif
 

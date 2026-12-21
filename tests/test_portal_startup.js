@@ -288,22 +288,6 @@ async function testHaSetupPolling() {
         assert.strictEqual(timers.size, 0, 'Leaving must not schedule another poll');
         assert.strictEqual(listeners.size, 0, 'Leaving must release the fragment listener');
     }
-
-    const source = fs.readFileSync('src/app/web/portal_nav.js', 'utf8');
-    const routing = { window: { location: {} }, itemMap: {} };
-    vm.createContext(routing);
-    vm.runInContext(source.slice(source.indexOf('  function getItemFromHash()'),
-        source.indexOf('  // ---------- Hamburger')), routing);
-    for (const [hash, available, expected] of [
-        ['#ha-discovery', ['ha-overview', 'ha-connection'], 'ha-connection'],
-        ['#ha-overview', ['ha-discovery'], 'ha-discovery'],
-        ['#ha-connection', ['ha-discovery'], 'ha-discovery'],
-        ['#ha-camera', ['ha-overview', 'ha-connection'], 'ha-camera']
-    ]) {
-        routing.window.location.hash = hash;
-        routing.itemMap = Object.fromEntries(available.map(fragment => [fragment, {}]));
-        assert.strictEqual(routing.getItemFromHash(), expected);
-    }
 }
 
 async function testPortalOperationCancellation() {

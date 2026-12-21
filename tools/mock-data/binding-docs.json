@@ -384,7 +384,7 @@
         },
         {
           "code": "[health:wifi_state]",
-          "desc": "Overall Wi-Fi state, including AP operation; not internet or service readiness."
+          "desc": "Overall Wi-Fi state, including AP operation; not internet or Home Assistant API readiness."
         },
         {
           "code": "[health:wifi_ip|off]",
@@ -1436,7 +1436,7 @@
         "presence"
       ],
       "category": "Device",
-      "summary": "Latest local sensor readings from the shared sampling cache.",
+      "summary": "Latest local sensor readings.",
       "note": "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
       "params": [
         {
@@ -2199,8 +2199,8 @@
       "validation_mode": 0,
       "free_form": true,
       "category": "Data",
-      "summary": "Live Home Assistant states and attributes using the configured HA URL and token.",
-      "note": "Local HTTP only. Unknown/unavailable entities use the fallback. Saved pads and temporary previews subscribe automatically.",
+      "summary": "Live Home Assistant states and attributes through the ESPHome connection.",
+      "note": "Values arrive as text; boolean attributes read on/off and lists are not addressable. Unknown, unavailable, or missing values use the fallback.",
       "params": [
         {
           "name": "entity",
@@ -2209,7 +2209,7 @@
         },
         {
           "name": "path",
-          "desc": "Empty or . for state; state or a dotted path such as attributes.brightness.",
+          "desc": "Empty, . or state for the state; attributes.<name> for one top-level attribute.",
           "required": false
         },
         {
@@ -2221,7 +2221,7 @@
       "examples": [
         {
           "code": "[ha:sensor.solar_power]",
-          "desc": "Live Home Assistant entity state."
+          "desc": "Live entity state from Home Assistant."
         },
         {
           "code": "[ha:sensor.solar_power;;%.2f kW]",

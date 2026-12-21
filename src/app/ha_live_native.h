@@ -2,7 +2,7 @@
 
 #include "board_config.h"
 
-#if HAS_HA_LIVE && HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include <stddef.h>
 #include <stdint.h>
 

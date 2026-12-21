@@ -10,7 +10,7 @@ bool named_color_get(const char* name, char* out, size_t size) {
     return true;
 }
 
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 #include "ha_assist.h"
 HaAssistSnapshot binding_test_assist_state;
 const HaAssistSnapshot& ha_assist_display_state() {
@@ -100,7 +100,7 @@ bool image_library_runtime_current(char* out, size_t size) {
 }
 #endif
 
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
 void ha_live_status(HaLiveStatus& status) {
     status = {true, true, 1, 0, 0, "connected", ""};
 }

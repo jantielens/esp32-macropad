@@ -55,7 +55,7 @@ const char* validate_ha_service_data(const char* data) {
     if (!data[0]) return nullptr;
     if (strlen(data) >= sizeof(((HaServicePayload*)nullptr)->data_json)) return "ha_service data_json too long";
     if (!action_json_object_valid(data)) return "ha_service data_json must contain a JSON object";
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
     JsonDocument doc;
     deserializeJson(doc, data);
     for (JsonPairConst pair : doc.as<JsonObjectConst>()) {

@@ -2,26 +2,21 @@
   <h2><span class="portal-icon" aria-hidden="true">record_voice_over</span>Voice Assistant</h2>
 </div>
 <div class="card mb-3">
-  <div class="card-header"><h5 class="mb-0">Connection Method</h5></div>
+  <div class="card-header"><h5 class="mb-0">Assist Satellite</h5></div>
   <div class="card-body">
     <p id="ha-voice-loading" role="status">Loading settings...</p>
     <fieldset id="ha-voice-settings" disabled>
-      <div class="mb-3">
-        <label class="form-label" for="ha_assist_transport">Connection method</label>
-        <select class="form-select" id="ha_assist_transport" name="ha_assist_transport">
-          <option value="satellite">ESPHome satellite</option>
-          <option value="direct">Direct Assist</option>
-        </select>
-      </div>
-      <p id="ha-voice-help"></p>
+      <p>Home Assistant manages the voice pipeline through the ESPHome connection. Text-only satellites return the transcript without playing a reply. On devices with a speaker, set the Home Assistant URL to enable spoken replies.</p>
       <p class="small" id="ha-satellite-active" role="status" aria-live="polite"></p>
-      <div class="form-check mb-3" id="ha-voice-conversations" hidden>
-        <input class="form-check-input" type="checkbox" id="ha_satellite_allow_start_conversation" name="ha_satellite_allow_start_conversation">
-        <label class="form-check-label" for="ha_satellite_allow_start_conversation">Allow Home Assistant to start conversations</label>
-        <div class="form-text">Home Assistant can start the microphone after an announcement. Plain announcements remain available when disabled.</div>
+      <div id="ha-voice-start-settings" hidden>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="ha_satellite_allow_start_conversation" name="ha_satellite_allow_start_conversation">
+          <label class="form-check-label" for="ha_satellite_allow_start_conversation">Allow Home Assistant to start conversations</label>
+          <div class="form-text">Home Assistant can start the microphone after an announcement. Plain announcements remain available when disabled.</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="ha-voice-save-btn">Save voice settings</button>
+        <p class="small text-muted mt-3 mb-0">Changes apply after restart.</p>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" id="ha-voice-save-btn">Save voice settings</button>
-      <p class="small text-muted mt-3 mb-0">Changes apply after restart.</p>
       <a href="#ha-connection">Home Assistant connections</a>
     </fieldset>
   </div>

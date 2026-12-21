@@ -72,8 +72,8 @@ reboot accordingly.
 * Check a representative round trip before finishing. For `ha_url`,
   `config_manager_load()`/`config_manager_save()` persist the NVS key,
   `handleGetConfig()`/`handlePostConfig()` expose it, and
-  `ha-discovery.fragment.html` supplies `id="ha_url" name="ha_url"`.
-  `init_ha_discovery_fragment()` registers it before `initConfigFragment()`;
+  `ha-connection.fragment.html` supplies `id="ha_url" name="ha_url"`.
+  `init_ha_connection_fragment()` registers it with `registerConfigFields()`;
   `loadConfig()` populates it and `saveFragmentConfig()` posts it.
 * Verify the mapping from NVS key to API field and keep the API name
   consistent across registration and DOM. Never expose secrets in GET

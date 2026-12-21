@@ -163,7 +163,7 @@ For a single field rather than a complete button, use the
    and show a settings link. Unsupported integrations are hidden.
    Configuring an integration is not required to use built-in values.
 3. Load the value:
-   * For **Home Assistant**, [configure the URL and token](../integrations/home-assistant.md#configure-direct-ha-access)
+   * For **Home Assistant**, [configure the URL and token](../integrations/home-assistant.md#configure-the-ha-url-and-token)
      if needed. Search for an entity and select a match, or enter its exact ID
      and press Enter. Search requires an administrator token;
      exact-ID lookup also works with other tokens that can read the entity.

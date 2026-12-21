@@ -19,7 +19,7 @@
 #endif
 #include "bthome_action.cpp"
 #include "ha_service_action.cpp"
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
 #include "ha_assist_action.cpp"
 #endif
 #if HAS_WAKE_WORD

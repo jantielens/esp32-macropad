@@ -166,7 +166,7 @@ FRAGMENTS=(
     wifi device-name network mode brightness pad-editor
     button-defaults swipe-actions boot-actions timers ble
     volume screensaver sensor-data version-info ota-update
-    manual-upload ha-discovery welcome thresholds sounds
+    manual-upload welcome thresholds sounds
 )
 
 frag_pass=0

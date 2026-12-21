@@ -6,6 +6,7 @@
 #include "../src/app/action_continuation.h"
 #include "../src/app/auto_shutdown.h"
 #include "../src/app/device_dialog.h"
+#include "../src/app/ha_assist.h"
 #include "../src/app/power_manager.h"
 #if HAS_VOICE_NOTES
 #include "../src/app/voice_notes.h"
@@ -88,6 +89,10 @@ static PowerMode runtimeMode = PowerMode::AlwaysOn;
 bool sticky_display_is_busy() { return displayBusy; }
 bool ota_activity_is_busy() { return otaActive || configWriteActive || transitionActive; }
 PowerMode power_manager_get_current_mode() { return runtimeMode; }
+#if HAS_HA_VOICE
+static bool assistActive = false;
+bool ha_assist_is_active() { return assistActive; }
+#endif
 void display_manager_lock_if_needed(bool* did_lock) {
     *did_lock = !displayLocked;
     displayLocked = true;
@@ -803,9 +808,16 @@ int main() {
     CHECK(automaticRequests == 0);
     setPower(0);
     auto_shutdown_loop();
+#if HAS_HA_VOICE
+    assistActive = true;
+    setPower(0);
+    auto_shutdown_loop();
+    CHECK(!actionBusy && !visibleNotification && powerLatched);
+    assistActive = false;
+#endif
     clockMs += 999;
     auto_shutdown_loop();
-    CHECK(automaticRequests == 0);
+    CHECK(automaticRequests == 0 && !actionBusy);
     auto_shutdown_notify_activity();
     clockMs += 999;
     auto_shutdown_loop();

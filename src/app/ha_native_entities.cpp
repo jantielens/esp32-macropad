@@ -1,6 +1,6 @@
 #include "ha_native_entities.h"
 
-#if HAS_HA_NATIVE_API
+#if HAS_HOME_ASSISTANT
 #include "ha_native_api.h"
 #include "ha_native_proto.h"
 #include "log_manager.h"
@@ -12,7 +12,7 @@
 #if IS_EPAPER_FRAME
 #include "device_classes/epaper_frame/epaper_frame_refresh.h"
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
 #include "display_manager.h"
 #include "pad_config.h"
 #include "reboot_service.h"
@@ -47,7 +47,7 @@ struct Reported {
     float battery_voltage = NAN;
     float battery_percentage = NAN;
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     uint32_t heap = 0;
     bool screen_on = false;
     const char* screen = nullptr;
@@ -159,7 +159,7 @@ bool list_sensor(api::Connection& connection, const proto::SensorInfo& info) {
     });
 }
 
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
 // Commands received under the connection lock, run after it is released.
 struct Pending {
     bool restart = false;
@@ -248,7 +248,7 @@ bool send_diagnostics(api::Connection& connection, int rssi) {
     reported.rssi = rssi;
     reported.diagnostics_at = millis();
     bool ok = send_sensor(connection, proto::wifi_signal_sensor.key, static_cast<float>(rssi), rssi == 0);
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     reported.heap = current_heap();
     ok = ok && send_sensor(connection, proto::internal_heap_sensor.key, static_cast<float>(reported.heap), false);
 #endif
@@ -308,7 +308,7 @@ bool battery_changed() {
 #endif
 
 bool diagnostics_changed(int rssi) {
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     if (current_heap() != reported.heap) return true;
 #endif
 #if HAS_BATTERY_INFO
@@ -323,7 +323,7 @@ bool ha_native_entities_list(api::Connection& connection) {
 #if HAS_BATTERY_INFO
            && list_battery_entities(connection)
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
            && list_device_entities(connection)
 #endif
 #if HAS_HA_MEDIA_PLAYER
@@ -348,7 +348,7 @@ bool ha_native_entities_send_states(api::Connection& connection) {
 #if HAS_BATTERY_INFO
            && send_battery_states(connection)
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
            && send_screen_on(connection, screen_is_on()) && send_screen(connection, current_screen())
 #endif
 #if HAS_HA_MEDIA_PLAYER
@@ -393,7 +393,7 @@ bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t
         return true;
     }
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     if (type == proto::ButtonCommandRequest && command.key == proto::restart_button.key) {
         pending.restart = true;
         return true;
@@ -420,7 +420,7 @@ void ha_native_entities_run_commands() {
             LOGW(TAG, "Home Assistant snapshot skipped: main loop is busy");
     }
 #endif
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     if (pending.screen[0]) {
         bool shown = false;
         display_manager_show_screen(pending.screen, &shown, true);
@@ -447,7 +447,7 @@ bool ha_native_entities_update(api::Connection& connection) {
         if (diagnostics_changed(rssi)) ok = send_diagnostics(connection, rssi);
         else reported.diagnostics_at = millis();
     }
-#if HAS_HA_NATIVE_DEVICE_ENTITIES
+#if HAS_DISPLAY
     const bool on = screen_is_on();
     if (ok && on != reported.screen_on) ok = send_screen_on(connection, on);
     const char* screen = current_screen();

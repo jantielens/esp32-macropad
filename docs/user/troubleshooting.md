@@ -19,7 +19,7 @@ settings.
 | Conditional division still fails            | [Eager expression evaluation](pads/expressions.md)                                                                   |
 | Widget scale/lines look wrong               | [Widget-specific ranges, pairing, and data contracts](widgets/README.md)                                             |
 | HID output/pairing fails                    | [Transport, data cable, reboot, and host state](integrations/keyboard-mouse-gamepad.md)                              |
-| Home Assistant state or actions are missing | [ESPHome pairing and direct HA access](integrations/home-assistant.md)                                                |
+| Home Assistant state or actions are missing | [ESPHome pairing and HA URL/token settings](integrations/home-assistant.md)                                                |
 | AI tools are missing/refused                | [MCP permissions, token, identity, and client origin](integrations/ai-assistants.md)                                 |
 | Font/icon/image is missing                  | [Media sources and limits](media/README.md)                                                                          |
 | No sound or unexpected interruption         | [Audio output, volume, and ownership](media/audio.md)                                                                |

@@ -13,7 +13,7 @@ mkdir -p "$WORK"
 cat > "$WORK/harness_config.h" <<'EOF'
 #ifndef BOARD_CONFIG_H
 #define BOARD_CONFIG_H
-#define HAS_HA_NATIVE_API 1
+#define HAS_HOME_ASSISTANT 1
 #define HAS_PSRAM 0
 #endif
 EOF

@@ -38,13 +38,12 @@
 #define HAS_MCP false
 #define HAS_IMAGE_FETCH true
 #define HAS_IMAGE_LIBRARY false
-#define HAS_HA_HISTORY true
 #define HAS_MUSIC_ANALYSIS false
 #ifndef HAS_AUDIO_INPUT
 #define HAS_AUDIO_INPUT HAS_AUDIO
 #endif
-#ifndef HAS_HA_ASSIST
-#define HAS_HA_ASSIST HAS_AUDIO_INPUT
+#ifndef HAS_HA_VOICE
+#define HAS_HA_VOICE HAS_AUDIO_INPUT
 #endif
 #define HA_ASSIST_STEREO_CHANNEL 0
 #define HAS_ES7210_MIC false

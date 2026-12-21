@@ -12,6 +12,9 @@
 #include "display_manager_lock.h"
 #include "screen_saver_manager.h"
 #endif
+#if HAS_HA_VOICE
+#include "ha_assist.h"
+#endif
 
 #include <Arduino.h>
 #include <atomic>
@@ -60,6 +63,13 @@ void auto_shutdown_notify_activity() {
 
 void auto_shutdown_loop() {
     const uint32_t now = millis();
+#if HAS_HA_VOICE
+    if (ha_assist_is_active()) {
+        if (shutdownToken && !shutdownRequested) clear_shutdown();
+        lastActivityMs.store(now);
+        return;
+    }
+#endif
     const uint16_t seconds = timeoutSeconds.load();
     if (shutdownRequested) {
         if (!seconds) wasEligible = false;

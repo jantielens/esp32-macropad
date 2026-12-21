@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-20
+ms.date: 2026-12-21
 ms.topic: reference
 ---
 
@@ -14,22 +14,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+* Remove MQTT support, including discovery, telemetry, publish actions, and
+  bindings. BTHome over Bluetooth is unchanged.
+* Remove direct Home Assistant connections for live bindings, service actions,
+  and Voice Assistant. These features now use ESPHome. Select the Assist
+  pipeline in Home Assistant rather than in each widget or action.
+
 ### Added
 
-* Play Home Assistant media, live radio, and TTS through the existing satellite
-  Assist speaker. Supports play, stop, and master-volume control; Home Assistant
-  must proxy audio as MP3. See [Assist speaker playback](docs/user/integrations/home-assistant.md#play-media-on-the-assist-speaker)
+* Pair supported Wi-Fi devices through Home Assistant's built-in ESPHome
+  integration. Devices report Wi-Fi signal and, where supported, battery
+  readings and online E-Paper Frame refresh results. Display devices also
+  expose screen controls.
+  Pairing, live `[ha:...]` bindings, and pad service actions don't need an
+  HA URL or token. See
+  [Home Assistant setup](docs/user/integrations/home-assistant.md#pair-through-esphome).
+* Expose **Camera presence** and **Save snapshot** on camera-capable firmware.
+  The MJPEG stream is not exposed as a Home Assistant camera entity.
+* Play Home Assistant media, live radio, and TTS on supported speakers without
+  a microphone or Voice Assistant. Supports play, stop, and master-volume
+  control; Home Assistant must proxy audio as MP3. See
+  [speaker playback](docs/user/integrations/home-assistant.md#play-media-on-the-speaker)
   for playback priority and limitations.
-* Support Home Assistant satellite announcements and start-conversation
-  prompts, with a reboot-latched permission to disable remote microphone
-  starts and an `[assist:source]` binding.
-* Add a prototype Home Assistant satellite mode for Assist on the ESP32-P4 LCD
-  4B SD board. Home Assistant adds the device through the encrypted ESPHome
-  integration and selects its pipeline; spoken replies stream while they
-  download. Direct mode remains the default.
-* Select a Home Assistant Assist pipeline by ID for each Voice Assistant widget
-  and start or toggle action. An empty ID uses the preferred pipeline; widgets
-  display conversations started with a matching ID.
+* Support Home Assistant satellite announcements and start-conversation prompts
+  on voice-capable boards with a speaker. A restart is required to apply
+  changes to the remote microphone permission. The `[assist:source]` binding
+  distinguishes conversations from announcements.
+* Support text-only Assist on reTerminal Sticky and its SD variant. The device
+  shows the transcript and reply without playing audio or accepting
+  announcements or Home Assistant-started conversations.
 * Add `jc4880p443-v3` and SD-primary `jc4880p443-v3-sd` targets for Guition
   JC4880P443C_I_W boards with ESP32-P4 production silicon. The existing
   `jc4880p433` targets remain for pre-v3 hardware.
@@ -50,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Group Home Assistant settings in a top-level portal category with Overview,
+  Connections, and Voice Assistant and Camera sections where supported. The HA
+  URL and token are used only for optional features such as entity search and
+  history; spoken Assist replies use only the URL.
 * Pause local Music during Home Assistant Assist conversations and
   announcements; interrupted Home Assistant media stops. Neither resumes
   automatically. Media-player announcements wait for Assist to release the
@@ -70,8 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library instead of a development commit while retaining ESP-IDF 5.x PPA support.
 * Replace Home Assistant Voice Assistant cue and reply toggles with independent
   volumes from 0-500% of master, each defaulting to 100%. Final output is capped
-  at 100%; zero disables an item. Supported devices now speak replies by default.
-  Split the widget editor into sibling Pipeline, Volume, Appearance, and Labels groups.
+  at 100%; zero disables an item. Boards with speaker playback can speak replies
+  by default. Group widget settings into Volume, Appearance, and Labels.
 * Redesign the Home Assistant Voice Assistant widget with outlined request and
   filled answer bubbles, roomier padding, responsive minimum sizes, and centered
   pending-text placeholders. Replace automatic icon positioning with

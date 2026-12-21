@@ -24,9 +24,6 @@ XPT2046_Touchscreen@1.4.0
 
 # Add additional libraries below:
 
-# Home Assistant live-data WebSocket transport
-WebSockets@2.7.1
-
 # Sticky broadcast-only BLE backend
 NimBLE-Arduino@2.5.0
 

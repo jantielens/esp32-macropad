@@ -50,7 +50,7 @@ void binding_builtin_schemes_init() {
 #if HAS_EXTERNAL_DATA
     external_binding_init();
 #endif
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
     ha_binding_init();
 #endif
 #if HAS_DISPLAY
@@ -62,7 +62,7 @@ void binding_builtin_schemes_init() {
     alarm_binding_init();
 #endif
     music_binding_init();
-#if HAS_HA_ASSIST
+#if HAS_HA_VOICE
     ha_assist_binding_init();
 #endif
 #if HAS_WAKE_WORD

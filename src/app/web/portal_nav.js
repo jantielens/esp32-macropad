@@ -310,9 +310,6 @@
 
   function getItemFromHash() {
     var hash = window.location.hash.replace('#', '');
-    if (hash === 'ha-discovery' && itemMap['ha-connection']) return 'ha-connection';
-    if ((hash === 'ha-overview' || hash === 'ha-connection') &&
-        !itemMap[hash] && itemMap['ha-discovery']) return 'ha-discovery';
     return hash || null;
   }
 
