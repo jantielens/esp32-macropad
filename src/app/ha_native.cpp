@@ -715,7 +715,7 @@ HaNativeState ha_native_state() {
 
 const char* ha_native_status_text() {
     switch (ha_native_state()) {
-    case HaNativeState::NotConfigured: return "No encryption key. Save a key, then restart.";
+    case HaNativeState::NotConfigured: return "Encryption key unavailable. Restart to retry setup.";
     case HaNativeState::Failed: return "The Home Assistant API could not start. Restart the device.";
     case HaNativeState::Offline: return "ESPHome API is offline. Check Wi-Fi and operating mode.";
     case HaNativeState::Waiting: return "Waiting for Home Assistant. Add this device in the ESPHome integration.";

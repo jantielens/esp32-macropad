@@ -141,7 +141,7 @@ TEST(PowerManager, DutyCycleRecoveryFollowsResetReason) {
         const char* name;
         PowerMode mode;
     } modes[] = {
-        {"duty_cycle", PowerMode::DutyCycle},
+        {"duty_cycle_ha", PowerMode::DutyCycle},
         {"duty_cycle_ble", PowerMode::DutyCycleBle},
     };
     for (const auto& mode : modes) {

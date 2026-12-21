@@ -1,39 +1,11 @@
 <div class="section-header">
   <h2><span class="portal-icon" aria-hidden="true">home</span>Home Assistant</h2>
-  <p>Choose the connections supported by your device and workflow.</p>
-</div>
-<div class="card mb-3">
-  <div class="card-header"><h5 class="mb-0">How It Connects</h5></div>
-  <div class="card-body">
-    <p class="text-muted small">Use the ESPHome connection for device pairing, live state, and service actions. Direct Home Assistant access is available for history, entity lookup, and supported voice-assistant features.</p>
-    <div class="table-responsive">
-      <table class="table table-sm small mb-2">
-        <thead>
-          <tr><th>Path</th><th>Direction</th><th>What it needs</th><th>What it gives you</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><b>ESPHome Native API</b></td>
-            <td>device&nbsp;&harr;&nbsp;HA</td>
-            <td>Encryption key<br>(set below)</td>
-            <td>Live <code>[ha:&hellip;]</code> bindings and Home Assistant service actions; supported boards also expose device entities.</td>
-          </tr>
-          <tr>
-            <td><b>Direct Home Assistant access</b></td>
-            <td>device&nbsp;&rarr;&nbsp;HA</td>
-            <td>HA URL + token<br>(set below)</td>
-            <td>Entity lookup, Sparkline history, and supported direct voice-assistant features.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="text-muted small mb-0">ESPHome pairing uses its encryption key and does not require the direct-access URL or token.</p>
-  </div>
+  <p>Configure direct access to Home Assistant.</p>
 </div>
 <div class="card mb-3" id="ha-rest-section">
   <div class="card-header"><h5 class="mb-0">Home Assistant Access</h5></div>
   <div class="card-body">
-    <p class="text-muted small" id="ha-rest-help">The URL and token are used for entity lookup, Sparkline history, and supported direct voice-assistant features. A successful Save applies these settings without reboot.</p>
+    <p class="text-muted small" id="ha-rest-help">Supported features use this URL and token for live values, service actions, entity lookup, chart history, and Direct Assist. A successful Save applies these settings without reboot.</p>
     <div class="mb-3">
       <label class="form-label" for="ha_url">Home Assistant URL</label>
       <input type="text" class="form-control" id="ha_url" name="ha_url" maxlength="47" placeholder="http://192.168.1.50:8123">

@@ -890,127 +890,47 @@ window.init_hid_fragment = function () {
 // ============================================================================
 
 // @portal-if HAS_HA_NATIVE_API
-var HA_API_FIELDS = ['ha_api_key', 'ha_api_key_clear',
-    // @portal-if HAS_HA_ASSIST_SATELLITE
-    'ha_assist_transport', 'ha_satellite_allow_start_conversation',
-    // @portal-endif
-];
-
 function updateHaApiSettings(config) {
     if (typeof config.ha_api_status !== 'string') return;
-    createHaApiSection(config.ha_assist_transport_active !== undefined);
-    var status = document.getElementById('ha-api-status');
-    if (!status) return;
-    status.textContent = config.ha_api_status;
-    document.getElementById('ha_api_key_clear').checked = false;
-    document.getElementById('ha_api_key').type = 'password';
-    updateWriteOnlySecretField('ha_api_key', 'ha_api_key_status', config.ha_api_key_set === true,
-        'No key saved.', 'key');
-    // @portal-if HAS_HA_ASSIST_SATELLITE
-    var active = document.getElementById('ha-satellite-active');
-    if (!active) return;
-    var mode = document.getElementById('ha_assist_transport');
-    mode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
-    var allowStart = document.getElementById('ha_satellite_allow_start_conversation');
-    allowStart.checked = config.ha_satellite_allow_start_conversation !== false;
-    var text = 'Active transport: ' + (config.ha_assist_transport_active === 'satellite' ? 'Satellite' : 'Direct') + '.';
-    if (config.ha_assist_transport && config.ha_assist_transport !== config.ha_assist_transport_active) {
-        text += ' The saved transport applies after restart.';
+    if (document.getElementById('ha-connection-root')) {
+        var key = document.getElementById('ha_api_key');
+        key.type = 'password';
+        key.value = '';
+        key.dataset.draft = '';
+        key.placeholder = config.ha_api_key_set ? 'Saved on device' : 'Key unavailable';
+        document.getElementById('ha_api_key_status').textContent = config.ha_api_key_set ?
+            'Ready to copy into Home Assistant.' : 'No saved key. Restart to retry automatic key setup.';
+        document.getElementById('ha-api-save-btn').hidden = true;
+        document.getElementById('ha-api-reveal').textContent = 'Reveal';
+        haUpdatePairing(config);
+        return;
     }
-    if (config.ha_satellite_status) text += ' ' + config.ha_satellite_status;
-    active.textContent = text;
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    if (document.getElementById('ha-voice-save-btn')) {
+        var voiceMode = document.getElementById('ha_assist_transport');
+        voiceMode.value = config.ha_assist_transport === 'satellite' ? 'satellite' : 'direct';
+        document.getElementById('ha_satellite_allow_start_conversation').checked =
+            config.ha_satellite_allow_start_conversation !== false;
+        var voiceStatus = 'Active method: ' + (config.ha_assist_transport_active === 'satellite' ? 'ESPHome satellite' : 'Direct Assist') + '.';
+        if (config.ha_assist_transport !== config.ha_assist_transport_active) voiceStatus += ' Changes apply after restart.';
+        if (config.ha_satellite_status) voiceStatus += ' ' + config.ha_satellite_status;
+        document.getElementById('ha-satellite-active').textContent = voiceStatus;
+        haUpdateVoiceMethod();
+    }
     // @portal-endif
 }
 
-function validateHaApiFields(config) {
+function validateHaApiKey(config) {
     var key = config.ha_api_key.trim();
     config.ha_api_key = key;
-    if (key && !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) {
+    if (!/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) {
         return { valid: false, message: 'The encryption key must be 32 bytes in base64 (44 characters ending in =).' };
     }
-    if (key && config.ha_api_key_clear) {
-        return { valid: false, message: 'Enter a new encryption key or remove the saved key, not both.' };
-    }
-    // @portal-if HAS_HA_ASSIST_SATELLITE
-    var saved = window.deviceConfig || {};
-    var hasKey = key || (!config.ha_api_key_clear && saved.ha_api_key_set === true);
-    if (config.ha_assist_transport === 'satellite' && !hasKey) {
-        return { valid: false, message: 'Satellite mode needs an encryption key.' };
-    }
-    // @portal-endif
     return { valid: true };
-}
-
-function haApiSaved(config) {
-    var saved = window.deviceConfig || {};
-    var changed = !!config.ha_api_key || (config.ha_api_key_clear && saved.ha_api_key_set === true);
-    if (config.ha_api_key) saved.ha_api_key_set = true;
-    else if (config.ha_api_key_clear) saved.ha_api_key_set = false;
-    // @portal-if HAS_HA_ASSIST_SATELLITE
-    if (config.ha_assist_transport !== undefined) {
-        saved.ha_assist_transport = config.ha_assist_transport;
-        saved.ha_satellite_allow_start_conversation = config.ha_satellite_allow_start_conversation;
-        changed = changed || config.ha_assist_transport !== saved.ha_assist_transport_active ||
-            config.ha_satellite_allow_start_conversation !== saved.ha_satellite_allow_start_conversation_active;
-    }
-    // @portal-endif
-    updateHaApiSettings(saved);
-    return changed;
-}
-
-function createHaApiSection(showVoice) {
-    var anchor = document.getElementById('ha-rest-section');
-    if (!anchor || document.getElementById('ha-api-section')) return;
-    var card = document.createElement('div');
-    card.className = 'card mb-3';
-    card.id = 'ha-api-section';
-    card.innerHTML =
-        '<div class="card-header"><h5 class="mb-0">ESPHome Connection</h5></div>' +
-        '<div class="card-body">' +
-        '<p class="small">Generate or enter an encryption key, save, and restart the device. ' +
-        'In Home Assistant, add the discovered ESPHome device or enter its IP address (port 6053). ' +
-        'Use the same key. Pairing does not need a Home Assistant URL or access token.</p>' +
-        '<p class="small" id="ha-api-status" role="status">Reading connection status...</p>' +
-        '<div class="mb-3"><label class="form-label" for="ha_api_key">Encryption key</label>' +
-        '<div class="input-group"><input type="password" class="form-control" id="ha_api_key" ' +
-        'name="ha_api_key" maxlength="44" autocomplete="off" spellcheck="false">' +
-        '<button type="button" class="btn btn-outline-secondary" id="ha-api-generate">Generate</button></div>' +
-        '<div class="form-text" id="ha_api_key_status"></div>' +
-        '<div class="form-text">Copy a generated key before saving. Keep it private.</div>' +
-        '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ha_api_key_clear" ' +
-        'name="ha_api_key_clear"><label class="form-check-label" for="ha_api_key_clear">Remove the saved key</label></div></div>' +
-        // @portal-if HAS_HA_ASSIST_SATELLITE
-        (showVoice ? '<p class="small">Direct Assist uses the URL and token. Satellite Assist runs the pipeline selected in ' +
-        'Home Assistant. Both use the configured URL for audio; use it only on a trusted local network.</p>' +
-        '<div class="mb-3"><label class="form-label" for="ha_assist_transport">Transport</label>' +
-        '<select class="form-select" id="ha_assist_transport" name="ha_assist_transport">' +
-        '<option value="direct">Direct (URL and token)</option>' +
-        '<option value="satellite">Satellite (ESPHome integration)</option></select>' +
-        '<div class="form-text" id="ha-satellite-active" role="status" aria-live="polite"></div></div>' +
-        '<div class="form-check mb-3"><input class="form-check-input" type="checkbox" ' +
-        'id="ha_satellite_allow_start_conversation" name="ha_satellite_allow_start_conversation">' +
-        '<label class="form-check-label" for="ha_satellite_allow_start_conversation">Allow Home Assistant to start conversations</label>' +
-        '<div class="form-text">When enabled, Home Assistant can start the microphone after an announcement. ' +
-        'Plain announcements remain available when disabled. This setting applies after restart.</div></div>' : '') +
-        // @portal-endif
-        '<div class="save-bar"><button type="button" class="btn btn-primary btn-sm" id="ha-api-save-btn">Save</button></div>' +
-        '</div>';
-    anchor.insertAdjacentElement('beforebegin', card);
-    document.getElementById('ha-api-generate').addEventListener('click', function () {
-        var bytes = new Uint8Array(32);
-        crypto.getRandomValues(bytes);
-        var key = document.getElementById('ha_api_key');
-        key.type = 'text';
-        key.value = btoa(String.fromCharCode.apply(null, bytes));
-        key.dispatchEvent(new Event('input'));
-    });
-    document.getElementById('ha-api-save-btn').addEventListener('click', function () {
-        return saveFragmentConfig(haApiSaved, HA_API_FIELDS, validateHaApiFields);
-    });
 }
 // @portal-endif
 
-// @portal-if HAS_HA_NATIVE_API || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
+// @portal-if !HAS_HA_NATIVE_API && (HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON)
 window.init_ha_discovery_fragment = function () {
     if (typeof registerConfigFields === 'function') {
         registerConfigFields(['ha_url', 'ha_token']);
@@ -1030,22 +950,6 @@ window.init_ha_discovery_fragment = function () {
     var error = document.getElementById('ha-live-error');
     if (!root || !section || !status || !counters || !error) return;
     var setupHint = '. Configure the HA URL and token above.';
-    // @portal-if HAS_HA_NATIVE_API
-    setupHint = '. Pair the ESPHome connection above.';
-    document.getElementById('ha-rest-help').textContent = 'The URL and token are optional. They serve ' +
-        'Sparkline history and the Pad Editor entity picker' +
-        // @portal-if HAS_HA_ASSIST
-        ', and the Direct Voice Assistant' +
-        // @portal-endif
-        '. Live bindings and service actions use the ESPHome connection. A successful Save applies the ' +
-        'URL and token without reboot.';
-    document.getElementById('ha-live-help').innerHTML = 'Home Assistant forwards these values over the ' +
-        'ESPHome connection. An empty path, <code>.</code>, or <code>state</code> reads the state; ' +
-        '<code>attributes.&lt;name&gt;</code> reads one top-level attribute as text.';
-    document.getElementById('ha-live-limits').textContent = 'Unknown, unavailable, removed, or disconnected values ' +
-        'use the fallback. Limits: 64 entity ' +
-        'states or attributes, 255 characters each; lists and nested attribute paths are not supported.';
-    // @portal-endif
     var disposed = false;
     var timer = 0;
     var controller = null;
@@ -1113,6 +1017,378 @@ window.init_ha_discovery_fragment = function () {
         .finally(function () { clearTimeout(configDeadline); });
     // @portal-endif
 };
+// @portal-endif
+
+// @portal-if HAS_HA_NATIVE_API
+function haUpdateExternalLinks(root, config) {
+    var field = root.querySelector('#ha_url');
+    var value = field ? field.value.trim() : config.ha_url;
+    var base = null;
+    var invalid = false;
+    if (value) {
+        try {
+            base = new URL(value);
+            if (base.protocol !== 'http:' && base.protocol !== 'https:') throw new Error('Unsupported Home Assistant URL');
+        } catch (error) {
+            base = null;
+            invalid = true;
+            if (!field) console.warn('Cannot open configured Home Assistant URL:', error);
+        }
+    }
+    if (field) {
+        if (invalid) field.setAttribute('aria-invalid', 'true');
+        else field.removeAttribute('aria-invalid');
+        root.querySelector('#ha-url-help').textContent = invalid ?
+            'Enter a full URL starting with http:// or https://.' :
+            'Include http:// or https:// and the port, if needed.';
+    }
+    [
+        ['[data-ha-integrations]', '/config/integrations/dashboard', 'integrations'],
+        ['[data-ha-security]', '/profile/security', 'profile_security']
+    ].forEach(function (entry) {
+        var href = 'https://my.home-assistant.io/redirect/' + entry[2];
+        if (base) {
+            var url = new URL(base.href);
+            url.pathname = url.pathname.replace(/\/$/, '') + entry[1];
+            url.search = '';
+            url.hash = '';
+            href = url.href;
+        }
+        root.querySelectorAll(entry[0]).forEach(function (link) { link.href = href; });
+    });
+}
+
+function haUpdatePairing(config) {
+    var connected = config.ha_api_status === 'Connected to Home Assistant.';
+    var restartRequired = config.ha_api_key_set === true &&
+        config.ha_api_status === 'Encryption key unavailable. Restart to retry setup.';
+    document.getElementById('ha-pairing-instructions').hidden = connected || restartRequired || !config.ha_api_key_set;
+    var root = document.getElementById('ha-connection-root');
+    haUpdateApiStatus(root, config);
+    haUpdateExternalLinks(root, config);
+}
+
+function haServerFeatures() {
+    var features = [];
+    // @portal-if HAS_HA_LIVE
+    features.push('entity search');
+    // @portal-endif
+    // @portal-if HAS_HA_HISTORY
+    features.push('chart history');
+    // @portal-endif
+    // @portal-if HAS_HA_ASSIST
+    features.push('Direct Assist');
+    // @portal-endif
+    return features;
+}
+
+function haNativeFeatures() {
+    var features = ['device sensors and controls'];
+    // @portal-if HAS_DISPLAY || HAS_BUTTON
+    features.push('button actions');
+    // @portal-endif
+    // @portal-if HAS_HA_LIVE
+    features.push('live entity values');
+    // @portal-endif
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    features.push('satellite voice');
+    // @portal-endif
+    // @portal-if HAS_CAMERA
+    features.push('camera presence and snapshot controls');
+    // @portal-endif
+    // @portal-if HAS_HA_MEDIA_PLAYER
+    features.push('speaker playback');
+    // @portal-endif
+    return features;
+}
+
+function haUpdateApiStatus(root, config) {
+    var configured = config.ha_url && (!haServerFeatures().length || config.ha_token_set === true);
+    var status = root.querySelector('[data-ha-api-status]');
+    status.textContent = configured ? 'Configured' : 'Not configured';
+    status.parentElement.querySelector('.status-dot').className = 'status-dot ' + (configured ? 'connected' : 'warning');
+}
+
+function haPollStatus(root, target, onConfig, initialConfig) {
+    var stopped = false;
+    var timer;
+    var controller;
+    function showStatus(text, indicator) {
+        target.textContent = text;
+        target.parentElement.querySelector('.status-dot').className = 'status-dot ' + indicator;
+    }
+    function dispose() {
+        stopped = true;
+        clearTimeout(timer);
+        if (controller) controller.abort();
+        window.removeEventListener('portal-fragment-leave', dispose);
+    }
+    async function poll() {
+        if (stopped || !root.isConnected) return;
+        if (document.hidden && root.id !== 'ha-connection-root') {
+            timer = setTimeout(poll, 5000);
+            return;
+        }
+        controller = new AbortController();
+        var deadline = setTimeout(function () { controller.abort(); }, 8000);
+        try {
+            var config = initialConfig;
+            initialConfig = null;
+            if (!config) {
+                var response = await fetch('/api/config', { signal: controller.signal, cache: 'no-store' });
+                if (!response.ok) throw new Error('Status request failed');
+                config = await response.json();
+            }
+            if (stopped || !root.isConnected) return;
+            var status = config.ha_api_status;
+            if (status === 'Connected to Home Assistant.') {
+                showStatus('Connected', 'connected');
+            } else if (status === 'Waiting for Home Assistant. Add this device in the ESPHome integration.') {
+                showStatus('Waiting for Home Assistant', 'warning');
+            } else if (status === 'Encryption key unavailable. Restart to retry setup.') {
+                showStatus(config.ha_api_key_set === true ?
+                    'Restart required' : 'Encryption key unavailable', 'unconfigured');
+                if (config.ha_api_key_set === true && typeof pendingRebootFlag !== 'undefined' && !pendingRebootFlag) {
+                    setPendingReboot();
+                }
+            } else {
+                showStatus(typeof status === 'string' && status ? status : 'Status unavailable', 'unconfigured');
+            }
+            if (onConfig) onConfig(config);
+        } catch (error) {
+            if (!stopped && root.isConnected) {
+                showStatus('Status unavailable', 'unconfigured');
+                var apiStatus = root.querySelector('[data-ha-api-status]');
+                if (apiStatus) {
+                    apiStatus.textContent = 'Settings unavailable';
+                    apiStatus.parentElement.querySelector('.status-dot').className = 'status-dot unconfigured';
+                }
+            }
+        } finally {
+            clearTimeout(deadline);
+            controller = null;
+            if (!stopped && root.isConnected) timer = setTimeout(poll, 5000);
+        }
+    }
+    window.addEventListener('portal-fragment-leave', dispose);
+    poll();
+}
+
+window.init_ha_overview_fragment = function () {
+    var root = document.getElementById('ha-overview-root');
+    var apiFeatures = haServerFeatures();
+    document.getElementById('ha-overview-api').hidden = !apiFeatures.length;
+    document.getElementById('ha-api-features').textContent = 'Required for ' + apiFeatures.join(', ') + '.';
+    haPollStatus(root, document.getElementById('ha-overview-status'), function (config) {
+        haUpdateApiStatus(root, config);
+        haUpdateExternalLinks(root.parentElement, config);
+    });
+    // @portal-if HAS_DISPLAY
+    document.getElementById('ha-task-pads').hidden = false;
+    // @portal-endif
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    document.getElementById('ha-task-voice').hidden = false;
+    document.getElementById('ha-overview-media-url').hidden = false;
+    // @portal-endif
+    // @portal-if HAS_CAMERA
+    document.getElementById('ha-task-camera').hidden = false;
+    // @portal-endif
+    // @portal-if HAS_HA_MEDIA_PLAYER
+    document.getElementById('ha-task-speaker').hidden = false;
+    // @portal-endif
+    document.getElementById('ha-native-features').textContent = 'Enables ' + haNativeFeatures().join(', ') + '.';
+};
+
+window.init_ha_connection_fragment = function () {
+    var root = document.getElementById('ha-connection-root');
+    document.getElementById('ha-connection-features').textContent = 'Enables ' + haNativeFeatures().join(', ') + '.';
+    var keyField = document.getElementById('ha_api_key');
+    var keySettings = document.getElementById('ha-key-settings');
+    var keyController;
+    var disposed = false;
+    function disposeKey() {
+        disposed = true;
+        if (keyController) keyController.abort();
+        keyField.value = '';
+        window.removeEventListener('portal-fragment-leave', disposeKey);
+    }
+    window.addEventListener('portal-fragment-leave', disposeKey);
+    async function readKey() {
+        if (keyField.dataset.draft === 'true') return keyField.value;
+        keyController = new AbortController();
+        var deadline = setTimeout(function () { if (keyController) keyController.abort(); }, 8000);
+        try {
+            var response = await fetch('/api/ha/key', {
+                method: 'POST', headers: { 'X-Portal-Key': 'reveal' },
+                cache: 'no-store', signal: keyController.signal
+            });
+            var result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Could not retrieve the saved key.');
+            if (typeof result.key !== 'string' || !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(result.key))
+                throw new Error('The saved key response is invalid.');
+            return result.key;
+        } finally {
+            clearTimeout(deadline);
+            keyController = null;
+        }
+    }
+    async function useKey(copy) {
+        keySettings.disabled = true;
+        try {
+            var key = await readKey();
+            if (disposed || !root.isConnected) return;
+            if (copy) {
+                await copyTextToClipboard(key);
+                if (!disposed) showMessage('Encryption key copied.', 'success');
+            } else {
+                keyField.value = key;
+                keyField.type = 'text';
+                document.getElementById('ha-api-reveal').textContent = 'Hide';
+            }
+        } catch (error) {
+            if (!disposed) showMessage('Could not ' + (copy ? 'copy' : 'reveal') + ' the encryption key: ' +
+                (error.name === 'AbortError' ? 'request timed out' : error.message), 'error');
+        } finally {
+            if (!disposed) keySettings.disabled = false;
+        }
+    }
+    registerConfigFields(['ha_url', 'ha_token']);
+    loadConfig().then(function (config) {
+        if (!root.isConnected) return;
+        haPollStatus(root, document.getElementById('ha-connection-status'), haUpdatePairing, config);
+        var loading = document.getElementById('ha-settings-loading');
+        if (!config) {
+            loading.textContent = 'Settings unavailable. Leave and return to try again.';
+            return;
+        }
+        loading.hidden = true;
+        document.getElementById('ha-key-settings').disabled = false;
+        document.getElementById('ha-server-settings').disabled = false;
+        haUpdateExternalLinks(root, config);
+    });
+    document.getElementById('ha_url').addEventListener('input', function () {
+        haUpdateExternalLinks(root, window.deviceConfig || {});
+    });
+    document.getElementById('ha-server-save-btn').addEventListener('click', async function () {
+        if (await saveFragmentConfig(false, ['ha_url', 'ha_token'])) {
+            if (root.isConnected) {
+                haUpdateApiStatus(root, window.deviceConfig);
+                haUpdateExternalLinks(root, window.deviceConfig);
+            }
+        }
+    });
+    document.getElementById('ha-api-generate').addEventListener('click', function () {
+        if (!confirm('Generate a replacement encryption key? After saving and restarting, Home Assistant must use the new key.')) return;
+        try {
+            var bytes = new Uint8Array(32);
+            crypto.getRandomValues(bytes);
+            keyField.type = 'text';
+            keyField.value = btoa(String.fromCharCode.apply(null, bytes));
+            keyField.dataset.draft = 'true';
+            document.getElementById('ha-api-reveal').textContent = 'Hide';
+            document.getElementById('ha-api-save-btn').hidden = false;
+            document.getElementById('ha_api_key_status').textContent =
+                'New key not saved. Save and restart to activate it, then update Home Assistant.';
+        } catch (error) {
+            showMessage('Could not generate an encryption key: ' + error.message, 'error');
+        }
+    });
+    document.getElementById('ha-api-reveal').addEventListener('click', function () {
+        if (keyField.type === 'text') {
+            keyField.type = 'password';
+            if (keyField.dataset.draft !== 'true') keyField.value = '';
+            document.getElementById('ha-api-reveal').textContent = 'Reveal';
+        } else {
+            return useKey(false);
+        }
+    });
+    document.getElementById('ha-api-copy').addEventListener('click', function () { return useKey(true); });
+    document.getElementById('ha-api-save-btn').addEventListener('click', async function () {
+        if (keyField.dataset.draft !== 'true') return;
+        keySettings.disabled = true;
+        try {
+            // Individual controls stay enabled so the shared save helper includes the draft.
+            if (await saveFragmentConfig(true, ['ha_api_key'], validateHaApiKey)) {
+                window.deviceConfig.ha_api_key_set = true;
+                if (!disposed) {
+                    updateHaApiSettings(window.deviceConfig);
+                    document.getElementById('ha_api_key_status').textContent =
+                        'New key saved. Restart to activate it, then update Home Assistant.';
+                }
+            }
+        } finally {
+            if (!disposed) keySettings.disabled = false;
+        }
+    });
+    // @portal-if HAS_DISPLAY || HAS_BUTTON
+    document.getElementById('ha-action-permission').hidden = false;
+    // @portal-endif
+    var server = document.getElementById('ha-server-access');
+    var uses = haServerFeatures();
+    var usesToken = uses.length > 0;
+    var usesUrl = usesToken;
+    var help = uses.length ? 'Required for ' + uses.join(', ') + '.' : '';
+    // @portal-if HAS_HA_ASSIST_SATELLITE
+    usesUrl = true;
+    help += (help ? ' ' : '') + 'Satellite audio replies need only the Home Assistant URL.';
+    // @portal-endif
+    server.hidden = !usesUrl;
+    document.getElementById('ha_token').closest('.mb-3').hidden = !usesToken;
+    document.getElementById('ha_token').disabled = !usesToken;
+    document.getElementById('ha-server-help').textContent = help;
+};
+
+// @portal-if HAS_CAMERA
+window.init_ha_camera_fragment = function () {
+    [['stream', '/api/camera/stream'], ['snapshot', '/api/camera/snapshot.jpg']].forEach(function (entry) {
+        var field = document.getElementById('ha-camera-' + entry[0] + '-url');
+        field.value = window.location.origin + entry[1];
+        document.getElementById('ha-camera-' + entry[0] + '-copy').addEventListener('click', async function () {
+            try {
+                await copyTextToClipboard(field.value);
+                showMessage('URL copied.', 'success');
+            } catch (error) {
+                showMessage('Could not copy the URL. Select and copy it manually.', 'error');
+            }
+        });
+    });
+};
+// @portal-endif
+
+// @portal-if HAS_HA_ASSIST_SATELLITE
+function haUpdateVoiceMethod() {
+    var satellite = document.getElementById('ha_assist_transport').value === 'satellite';
+    document.getElementById('ha-voice-help').textContent = satellite ?
+        'Home Assistant manages the voice pipeline. Pair with ESPHome and set the Home Assistant URL for audio replies.' :
+        'Uses the Home Assistant URL and access token.';
+    document.getElementById('ha-voice-conversations').hidden = !satellite;
+}
+
+window.init_ha_voice_fragment = function () {
+    var root = document.getElementById('ha-voice-settings');
+    document.getElementById('ha_assist_transport').addEventListener('change', haUpdateVoiceMethod);
+    loadConfig().then(function (config) {
+        if (!root.isConnected) return;
+        var loading = document.getElementById('ha-voice-loading');
+        if (!config) {
+            loading.textContent = 'Settings unavailable. Leave and return to try again.';
+            return;
+        }
+        loading.hidden = true;
+        root.disabled = false;
+    });
+    document.getElementById('ha-voice-save-btn').addEventListener('click', function () {
+        return saveFragmentConfig(function (config) {
+            return config.ha_assist_transport !== window.deviceConfig.ha_assist_transport_active ||
+                config.ha_satellite_allow_start_conversation !== window.deviceConfig.ha_satellite_allow_start_conversation_active;
+        }, ['ha_assist_transport', 'ha_satellite_allow_start_conversation'], function (config) {
+            if (config.ha_assist_transport === 'satellite' && !window.deviceConfig.ha_api_key_set)
+                return { valid: false, message: 'Satellite mode needs an encryption key.' };
+            return { valid: true };
+        });
+    });
+};
+// @portal-endif
 // @portal-endif
 
 // ============================================================================

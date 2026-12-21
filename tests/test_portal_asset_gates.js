@@ -243,8 +243,11 @@ try {
             ['HAS_MCP', 'init_mcp_fragment'],
             ['HAS_SOUND_PLAYER', 'init_sounds_fragment'],
             ['HAS_HA_LIVE', 'function haBindingBuilderHTML('],
-            // Config load renders the ESPHome card; boards may have it without voice.
             ['HAS_HA_NATIVE_API', 'typeof updateHaApiSettings'],
+            ['HAS_HA_NATIVE_API', 'init_ha_overview_fragment'],
+            ['HAS_HA_NATIVE_API && HAS_HA_ASSIST_SATELLITE', 'init_ha_voice_fragment'],
+            ['HAS_HA_NATIVE_API && HAS_CAMERA', 'init_ha_camera_fragment'],
+            ['!HAS_HA_NATIVE_API && (HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON)', 'init_ha_discovery_fragment'],
             ['HAS_NATIVE_EXTENSIONS', 'init_extensions_fragment'],
             ['HAS_IMAGE_LIBRARY', 'init_image_library_fragment'],
             ['IS_COFFEE_SCALE', 'function actionEditorLoadBrewTemplates(']
@@ -272,7 +275,7 @@ try {
         assert.equal(pad.includes('id="pad-edit-ha-assist-volume-section"'), assistEnabled, board + '/HA Assist editor');
         assert.equal(js.includes('widget_ha_assist_font_size'), assistEnabled, board + '/HA Assist script');
         assert.equal(js.includes('sends microphone audio and conversation text in plaintext'),
-            assistEnabled, board + '/HA Assist privacy warning');
+            assistEnabled && !conditions.HAS_HA_NATIVE_API, board + '/legacy HA Assist privacy warning');
         for (const [gate, symbol] of [
             ['ALARM_ENABLED', 'portal_alarms_js_gz'],
             ['HAS_EXTERNAL_DATA', 'portal_external_data_js_gz'],
@@ -293,6 +296,11 @@ try {
             ['HAS_AUDIO_INPUT', 'microphone_fragment_html_gz'],
             ['HAS_DISPLAY', 'fonts_fragment_html_gz'],
             ['HAS_DISPLAY', 'pad_defaults_fragment_html_gz'],
+            ['!HAS_HA_NATIVE_API && (HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON)', 'ha_discovery_fragment_html_gz'],
+            ['HAS_HA_NATIVE_API', 'ha_overview_fragment_html_gz'],
+            ['HAS_HA_NATIVE_API', 'ha_connection_fragment_html_gz'],
+            ['HAS_HA_NATIVE_API && HAS_HA_ASSIST_SATELLITE', 'ha_voice_fragment_html_gz'],
+            ['HAS_HA_NATIVE_API && HAS_CAMERA', 'ha_camera_fragment_html_gz'],
             ['HAS_BLE || HAS_BLE_HID', 'bluetooth_fragment_html_gz']
         ]) {
             assert.equal(assets.has(symbol), conditions[gate], board + '/' + symbol);

@@ -181,6 +181,131 @@ async function testFetchConcurrency() {
     assert(emptyResponses.every(response => response.status === 204 && response.body === null));
 }
 
+async function testConfigFragmentOwnership() {
+    for (const outcome of ['success', 'failure']) {
+        const fragment = { isConnected: true };
+        const content = { firstElementChild: fragment };
+        const name = { value: 'Unsaved name' };
+        const currentConfig = { device_name: 'Current device', caps: {} };
+        const messages = [];
+        let respond;
+        const context = {
+            console,
+            window: { deviceConfig: currentConfig },
+            document: {
+                getElementById(id) {
+                    if (id === 'content-pane') return content;
+                    return id === 'device_name' ? name : null;
+                },
+                querySelector() { return null; }
+            },
+            API_CONFIG: '/api/config',
+            showMessage(message) { messages.push(message); },
+            fetch: () => new Promise(resolve => { respond = resolve; })
+        };
+        vm.createContext(context);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_config.js', 'utf8'), context);
+        const pending = context.loadConfig();
+        let finishBody;
+        respond({ ok: true, json: () => new Promise((resolve, reject) => {
+            finishBody = outcome === 'success' ? () => resolve({ device_name: 'Old device' }) :
+                () => reject(new Error('Old request failed'));
+        }) });
+        await new Promise(resolve => setImmediate(resolve));
+        fragment.isConnected = false;
+        content.firstElementChild = { isConnected: true };
+        finishBody();
+        await pending;
+        assert.strictEqual(context.window.deviceConfig, currentConfig,
+            'A previous fragment must not replace the current configuration cache');
+        assert.strictEqual(name.value, 'Unsaved name', 'A previous fragment must not overwrite edits');
+        assert.deepStrictEqual(messages, [], 'A previous fragment must not report errors on the new fragment');
+
+        const active = context.loadConfig();
+        respond({ ok: true, json: async () => currentConfig });
+        assert.strictEqual(await active, currentConfig);
+        assert.strictEqual(name.value, 'Current device', 'The current fragment must still load normally');
+        assert.deepStrictEqual(messages, []);
+    }
+}
+
+async function testHaSetupPolling() {
+    for (const [id, initialConfig] of [
+        ['ha-connection-root'],
+        ['ha-overview-root'],
+        ['ha-connection-root', { ha_api_status: 'Connected to Home Assistant.' }]
+    ]) {
+        const timers = new Map();
+        const listeners = new Map();
+        const root = { id, isConnected: true };
+        const indicator = {};
+        const target = { parentElement: { querySelector: () => indicator } };
+        const requests = [];
+        let nextTimer = 0;
+        let holdRequest = false;
+        const context = {
+            AbortController, DOMException,
+            document: { hidden: true },
+            window: {
+                addEventListener(name, callback) { listeners.set(name, callback); },
+                removeEventListener(name) { listeners.delete(name); }
+            },
+            setTimeout(callback, delay) {
+                const timer = ++nextTimer;
+                timers.set(timer, { callback, delay });
+                return timer;
+            },
+            clearTimeout(timer) { timers.delete(timer); },
+            fetch: async (url, options) => {
+                requests.push({ url, options });
+                if (holdRequest) {
+                    return new Promise((resolve, reject) => {
+                        options.signal.addEventListener('abort', () =>
+                            reject(new DOMException('Aborted', 'AbortError')), { once: true });
+                    });
+                }
+                return { ok: true, json: async () => ({ ha_api_status: 'Connected to Home Assistant.' }) };
+            }
+        };
+        vm.createContext(context);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_fragment_init.js', 'utf8'), context);
+        context.haPollStatus(root, target, null, initialConfig);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(requests.length, id === 'ha-connection-root' && !initialConfig ? 1 : 0,
+            'Connections must reuse initial settings and poll in the background without duplicate requests');
+        if (id === 'ha-connection-root') assert.strictEqual(target.textContent, 'Connected');
+
+        context.document.hidden = false;
+        holdRequest = true;
+        const [timer, poll] = [...timers].find(([, task]) => task.delay === 5000);
+        timers.delete(timer);
+        poll.callback();
+        const request = requests[requests.length - 1];
+        assert.strictEqual(request.url, '/api/config');
+        listeners.get('portal-fragment-leave')();
+        assert.strictEqual(request.options.signal.aborted, true, 'Leaving must abort an in-flight status request');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(timers.size, 0, 'Leaving must not schedule another poll');
+        assert.strictEqual(listeners.size, 0, 'Leaving must release the fragment listener');
+    }
+
+    const source = fs.readFileSync('src/app/web/portal_nav.js', 'utf8');
+    const routing = { window: { location: {} }, itemMap: {} };
+    vm.createContext(routing);
+    vm.runInContext(source.slice(source.indexOf('  function getItemFromHash()'),
+        source.indexOf('  // ---------- Hamburger')), routing);
+    for (const [hash, available, expected] of [
+        ['#ha-discovery', ['ha-overview', 'ha-connection'], 'ha-connection'],
+        ['#ha-overview', ['ha-discovery'], 'ha-discovery'],
+        ['#ha-connection', ['ha-discovery'], 'ha-discovery'],
+        ['#ha-camera', ['ha-overview', 'ha-connection'], 'ha-camera']
+    ]) {
+        routing.window.location.hash = hash;
+        routing.itemMap = Object.fromEntries(available.map(fragment => [fragment, {}]));
+        assert.strictEqual(routing.getItemFromHash(), expected);
+    }
+}
+
 async function testPortalOperationCancellation() {
     const nodes = new Map();
     const listeners = new Map();
@@ -268,6 +393,8 @@ async function testPortalOperationCancellation() {
 }
 
 async function main() {
+    await testConfigFragmentOwnership();
+    await testHaSetupPolling();
     await testOtaModeReboot();
     await testRebootRedirect();
     await testFirmwareUploadResponses();

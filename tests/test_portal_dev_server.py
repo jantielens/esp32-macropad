@@ -55,6 +55,7 @@ class PortalDevServerTest(unittest.TestCase):
 
     def setUp(self):
         PORTAL.reset_pad_fixtures(self.server)
+        self.server.mock_ha_key = PORTAL.MOCK_HA_KEY
         self.server.mock_config.pop("external_data", None)
         for key in [key for key in self.server.mock_config if key.startswith("voice_notes_")]:
             self.server.mock_config.pop(key, None)
@@ -138,8 +139,14 @@ class PortalDevServerTest(unittest.TestCase):
                 self.server.mock_config = copy.deepcopy(previous)
                 try:
                     config = self.request("/api/config", profile=profile)[1]
-                    self.assertFalse(config["ha_api_key_set"])
+                    self.assertTrue(config["ha_api_key_set"])
                     self.assertNotIn("ha_assist_transport", config)
+                    reveal_headers = {"X-Portal-Key": "reveal"}
+                    self.assertEqual(self.request("/api/ha/key", "POST", profile=profile)[0], 403)
+                    status, revealed = self.request("/api/ha/key", "POST", profile=profile,
+                                                    extra_headers=reveal_headers)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(revealed["key"], PORTAL.MOCK_HA_KEY)
                     mock_key = "A" * 43 + "="
                     self.assertEqual(self.request(path, "POST", {"ha_api_key": mock_key}, profile=profile)[0], 200)
                     self.assertEqual(self.request(path, "POST", {"ha_api_key": ""}, profile=profile)[0], 200)
@@ -148,11 +155,73 @@ class PortalDevServerTest(unittest.TestCase):
                     config = self.request("/api/config", profile=profile)[1]
                     self.assertTrue(config["ha_api_key_set"])
                     self.assertEqual(config["ha_api_key"], "")
+                    self.assertEqual(self.request("/api/ha/key", "POST", profile=profile,
+                                                  extra_headers=reveal_headers)[1]["key"], mock_key)
                     self.assertNotIn("ha_api_key", self.request("/api/config", profile="jc3248w535")[1])
+                    self.assertEqual(self.request("/api/ha/key", "POST", profile="jc3248w535",
+                                                  extra_headers=reveal_headers)[0], 404)
                     self.assertEqual(self.request(path, "POST", {"ha_api_key_clear": True}, profile=profile)[0], 200)
                     self.assertFalse(self.request("/api/config", profile=profile)[1]["ha_api_key_set"])
+                    self.assertEqual(self.request("/api/ha/key", "POST", profile=profile,
+                                                  extra_headers=reveal_headers)[0], 503)
                 finally:
                     self.server.mock_config = previous
+                    self.server.mock_ha_key = PORTAL.MOCK_HA_KEY
+
+        request = Request(self.base + "/api/ha/key", method="POST",
+                          headers={"Cookie": "portal_mock_profile=jc4880p433", "X-Portal-Key": "reveal"})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_ha_preview_navigation_and_status(self):
+        profiles = {
+            "firebeetle2-esp32c6-aht10": ["ha-overview", "ha-connection"],
+            "speaker-only-preview": ["ha-overview", "ha-connection"],
+            "jc4880p433": ["ha-overview", "ha-connection", "ha-camera"],
+            "esp32-p4-lcd4b-sd": ["ha-overview", "ha-connection", "ha-voice"],
+        }
+        for profile, expected in profiles.items():
+            with self.subTest(profile=profile):
+                nav = self.request("/api/portal/nav", profile=profile)[1]
+                self.assertFalse(any(item["id"] == "ha-discovery"
+                                     for category in nav["categories"] for item in category["items"]))
+                self.assertEqual(self.request("/api/section/ha-discovery", profile=profile, raw=True)[0], 404)
+                category = next(category for category in nav["categories"] if category["id"] == "home-assistant")
+                self.assertEqual([item["id"] for item in category["items"]], expected)
+                for fragment in expected:
+                    self.assertEqual(self.request("/api/section/" + fragment, profile=profile, raw=True)[0], 200)
+                for fragment in set(("ha-voice", "ha-camera")) - set(expected):
+                    self.assertEqual(self.request("/api/section/" + fragment, profile=profile, raw=True)[0], 404)
+        for profile in ("jc3248w535", "esp32-p4-lcd4b"):
+            with self.subTest(profile=profile):
+                nav = self.request("/api/portal/nav", profile=profile)[1]
+                self.assertFalse(any(category["id"] == "home-assistant" for category in nav["categories"]))
+                category = next(category for category in nav["categories"] if category["id"] == "connectivity")
+                legacy = next(item for item in category["items"] if item["id"] == "ha-discovery")
+                self.assertEqual(legacy["display_name"], "Home Assistant")
+                self.assertEqual(self.request("/api/section/ha-discovery", profile=profile, raw=True)[0], 200)
+        nav = self.request("/api/portal/nav", profile="reterminal-e1003-frame")[1]
+        self.assertFalse(any(item["id"].startswith("ha-")
+                             for category in nav["categories"] for item in category["items"]))
+        self.assertEqual(self.request("/api/section/ha-discovery", profile="reterminal-e1003-frame", raw=True)[0], 404)
+        profile = "jc4880p433"
+        for state, expected in (("waiting", "Waiting"), ("connected", "Connected"),
+                                ("key-error", "Encryption key unavailable")):
+            with self.subTest(state=state):
+                headers = {"Cookie": "portal_mock_profile=" + profile + "; portal_mock_ha_state=" + state}
+                config = self.request("/api/config", profile=profile, extra_headers=headers)[1]
+                self.assertIn(expected, config["ha_api_status"])
+                self.assertEqual(config["ha_api_key"], "")
+
+        previous = copy.deepcopy(self.server.mock_config)
+        try:
+            self.server.mock_config["ha_api_key_set"] = False
+            headers = {"Cookie": "portal_mock_profile=" + profile + "; portal_mock_ha_state=connected"}
+            config = self.request("/api/config", profile=profile, extra_headers=headers)[1]
+            self.assertFalse(config["ha_api_key_set"])
+            self.assertEqual(config["ha_api_status"], "Connected to Home Assistant.")
+        finally:
+            self.server.mock_config = previous
 
     def test_asset_cache_policy(self):
         for path in ("/", "/portal.js?v=dev-mock", "/portal-all.css?v=dev-mock",

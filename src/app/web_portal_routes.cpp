@@ -223,6 +223,9 @@ void web_portal_register_routes(AsyncWebServer* server) {
 #endif
 		server->on("/api/info", HTTP_GET, handleGetVersion);
 		server->on("/api/bindings", HTTP_GET, handleGetBindings);
+#if HAS_HA_NATIVE_API
+		server->on("/api/ha/key", HTTP_POST, handleRevealHaKey);
+#endif
 #if HAS_HA_LIVE
 		server->on("/api/ha/live", HTTP_GET, handleGetHaLive);
 		server->on("/api/ha/lookup", HTTP_GET, handleGetHaLookup);

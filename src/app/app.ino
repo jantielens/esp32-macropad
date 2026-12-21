@@ -496,6 +496,12 @@ void setup()
 	memset(&device_config, 0, sizeof(DeviceConfig));
 	device_config.backlight_brightness = 100;  // Default to full brightness
 
+	const bool config_store_ready = config_manager_init();
+	#if HAS_HA_NATIVE_API
+	uint8_t ha_boot_key[CONFIG_HA_API_KEY_LEN] = {};
+	const bool ha_key_ready = config_store_ready && config_manager_ensure_ha_api_key(ha_boot_key);
+	#endif
+
 	#if HAS_TOUCH || HAS_CAMERA || HAS_AUDIO || HAS_RTC || defined(BOARD_HARDWARE_SOURCE)
 	i2c_bus_init();
 	#endif
@@ -518,10 +524,11 @@ void setup()
 
 	// Load persisted settings before creating the display. The Inkplate driver
 	// samples its panel mode during initialization and never changes it live.
-	const bool config_store_ready = config_manager_init();
 	config_loaded = config_store_ready && config_manager_load(&device_config);
 	#if HAS_HA_NATIVE_API
-	ha_native_init(device_config);
+	device_config.ha_api_key_set = ha_key_ready;
+	memcpy(device_config.ha_api_key, ha_boot_key, sizeof(ha_boot_key));
+	memset(ha_boot_key, 0, sizeof(ha_boot_key));
 	#endif
 	#if HAS_HA_ASSIST_SATELLITE
 	ha_satellite_init(device_config);
@@ -544,6 +551,9 @@ void setup()
 		strlcpy(device_config.device_name, default_name.c_str(), CONFIG_DEVICE_NAME_MAX_LEN);
 		device_config.magic = CONFIG_MAGIC;
 	}
+	#if HAS_HA_NATIVE_API
+	ha_native_init(device_config);
+	#endif
 	wifi_manager_init_network_snapshot(device_config);
 
 	#if HAS_USB_HID

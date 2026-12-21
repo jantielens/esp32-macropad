@@ -1,0 +1,56 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">link</span>Home Assistant Connections</h2>
+</div>
+<div id="ha-connection-root">
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">ESPHome integration</h5></div>
+  <div class="card-body">
+    <p class="mb-0" role="status" aria-live="polite"><span class="status-dot unconfigured" aria-hidden="true"></span><strong id="ha-connection-status">Checking connection...</strong></p>
+    <p class="mt-2" id="ha-connection-features"></p>
+    <p class="small text-muted" id="ha-settings-loading" role="status">Loading settings...</p>
+    <fieldset id="ha-key-settings" disabled>
+      <div class="mb-3">
+        <label class="form-label" for="ha_api_key">Encryption key</label>
+        <div class="input-group">
+          <input type="password" class="form-control" id="ha_api_key" name="ha_api_key" maxlength="44" autocomplete="off" spellcheck="false" readonly>
+          <button type="button" class="btn btn-outline-secondary" id="ha-api-reveal">Reveal</button>
+          <button type="button" class="btn btn-outline-secondary" id="ha-api-copy">Copy</button>
+        </div>
+        <div class="form-text" id="ha_api_key_status"></div>
+        <div class="form-text">Created and saved automatically on first boot. Keep it private. Anyone with portal access can retrieve it; enable a portal password on shared networks.</div>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="ha-api-generate">Generate new key</button>
+      <button type="button" class="btn btn-primary btn-sm" id="ha-api-save-btn" hidden>Save new key</button>
+    </fieldset>
+    <div class="mt-3" id="ha-pairing-instructions" hidden>
+      <p>Copy the encryption key above, add this device from the Discovered section, and paste the key when prompted. No Home Assistant URL or token is needed for pairing.</p>
+    </div>
+    <div class="mt-3" id="ha-action-permission" hidden>
+      <p class="mb-0">To let buttons control Home Assistant, enable <strong>Allow the device to perform Home Assistant actions</strong> in this device's ESPHome integration options.</p>
+    </div>
+    <p class="mt-3 mb-0"><a data-ha-integrations href="https://my.home-assistant.io/redirect/integrations" target="_blank" rel="noopener">Open Home Assistant: Devices &amp; services<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>
+  </div>
+</div>
+<div class="card mb-3" id="ha-server-access" hidden>
+  <div class="card-header"><h5 class="mb-0">Home Assistant API</h5></div>
+  <div class="card-body">
+    <p class="mb-0" role="status" aria-live="polite"><span class="status-dot unconfigured" aria-hidden="true"></span><strong id="ha-connection-api-status" data-ha-api-status>Checking settings...</strong></p>
+    <p class="mt-2" id="ha-server-help"></p>
+    <fieldset id="ha-server-settings" disabled>
+      <div class="mb-3">
+        <label class="form-label" for="ha_url">Home Assistant URL</label>
+        <input type="text" class="form-control" id="ha_url" name="ha_url" maxlength="47" placeholder="http://192.168.1.50:8123" aria-describedby="ha-url-help">
+        <div class="form-text" id="ha-url-help">Include http:// or https:// and the port, if needed.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="ha_token">Long-lived access token</label>
+        <input type="password" class="form-control" id="ha_token" name="ha_token" maxlength="183">
+        <div class="form-text" id="ha_token_status"></div>
+        <div class="form-text">In Home Assistant, open your profile &gt; Security &gt; Long-lived access tokens &gt; Create token. Copy the token and paste it here.</div>
+        <a data-ha-security href="https://my.home-assistant.io/redirect/profile_security" target="_blank" rel="noopener">Open Home Assistant: Security<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" id="ha-server-save-btn">Save API settings</button>
+    </fieldset>
+  </div>
+</div>
+</div>

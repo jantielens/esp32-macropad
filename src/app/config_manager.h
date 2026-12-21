@@ -134,7 +134,7 @@ struct DeviceConfig {
 		char ha_url[CONFIG_HA_URL_MAX_LEN];      // e.g. http://192.168.1.50:8123 (empty = disabled)
 		char ha_token[CONFIG_HA_TOKEN_MAX_LEN];  // HA long-lived access token
 #if HAS_HA_NATIVE_API
-		uint8_t ha_api_key[CONFIG_HA_API_KEY_LEN]; // ESPHome API encryption key; never exported
+		uint8_t ha_api_key[CONFIG_HA_API_KEY_LEN]; // Exported only by the explicit portal Reveal/Copy request
 		bool ha_api_key_set;
 #endif
 #if HAS_HA_ASSIST_SATELLITE
@@ -276,6 +276,10 @@ bool config_manager_save_volume(DeviceConfig *config, uint8_t volume);
 bool config_manager_save_current_volume(DeviceConfig *config);
 #endif
 bool config_manager_factory_reset();                  // Erase entire NVS partition + wipe user filesystem (pads, icons, sounds, indexed stores)
+#if HAS_HA_NATIVE_API
+// Boot only, before radio and ADC initialization. Never replaces an existing key.
+bool config_manager_ensure_ha_api_key(uint8_t (&key)[CONFIG_HA_API_KEY_LEN]);
+#endif
 bool config_manager_is_valid(const DeviceConfig *config); // Check if config is valid
 void config_manager_print(const DeviceConfig *config); // Debug print config
 void config_manager_sanitize_device_name(const char *input, char *output, size_t max_len); // Sanitize name for mDNS

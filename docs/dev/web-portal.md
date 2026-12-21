@@ -2859,10 +2859,25 @@ timezone and alarm session.
   secret. This includes WiFi, Home Assistant, Basic Auth, and Voice
   Assistant credentials. The e-paper service endpoint follows the same
   write-only pattern with `epaper_service_token_set`.
-- `ha_url` is the Home Assistant base URL used by the **Home Assistant Service** button action. `ha_token` (the long-lived access token) is never returned by `GET /api/config`.
+- `ha_url` and `ha_token` support entity lookup, chart history, and Direct
+  Assist where compiled. Satellite audio replies need the URL without a token.
+  Native-enabled builds use ESPHome for live bindings and button actions;
+  URL/token access is not a fallback. The token is never returned by
+  `GET /api/config`.
 - With `HAS_HA_NATIVE_API`, `GET /api/config` returns `ha_api_status` for this
   boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
   `get_config` reports only `ha_api_key_set` for the connection.
+- At boot, before radio and ADC initialization, native-enabled builds create
+  and verify a saved encryption key if none exists. Existing keys are reused;
+  unreadable keys are not silently replaced. A storage failure leaves the
+  native API disabled. Key provisioning does not mark the rest of the device
+  configuration as complete.
+- `POST /api/ha/key`, with `X-Portal-Key: reveal`, returns `{"key":"<base64>"}`.
+  This explicit Reveal/Copy operation uses the portal authentication gate and
+  returns `Cache-Control: no-store`; it is unavailable without native support.
+  A missing key returns 503. It does not disclose the HA token. Portal access
+  without a password, including recovery access, also permits key retrieval.
+  Rotation through `POST /api/config` takes effect after restart.
 - With `HAS_HA_ASSIST_SATELLITE`, `GET /api/config` also returns
   `ha_assist_transport` (`direct` or `satellite`, saved),
   `ha_assist_transport_active` (this boot's transport),
@@ -3341,6 +3356,25 @@ Reset configuration to factory defaults. Device reboots after reset.
 
 Returns the navigation tree used by the SPA sidebar. Categories contain sorted component items.
 
+Native-enabled builds expose the `home-assistant` category with `ha-overview`
+and `ha-connection` (Overview and Connections). `ha-voice` requires
+`HAS_HA_ASSIST_SATELLITE`; `ha-camera` requires `HAS_CAMERA`. These nav-only
+registrations share the existing `ha_discovery_component.cpp` aggregation path,
+with the same gates as their portal assets. Non-native builds retain the
+Connectivity Home Assistant entry. Old `#ha-discovery` links select Connections
+on native builds; new setup links select the legacy page on non-native builds.
+The legacy fragment and initializer are omitted from native builds.
+
+Configuration loads discard responses from fragments that have been left before
+updating shared state or inputs. Connections reuses its initial settings response
+to render status, then polls without reloading editable fields.
+
+Connections polls `/api/config` while mounted, including in a background tab,
+so existing portal activity keeps a battery setup session awake
+while the user pairs in Home Assistant. Fragment leave aborts the request and
+clears the poll timer. This does not disable idle sleep, change recovery, or
+guarantee keep-alive when the browser suspends the tab or the network disconnects.
+
 **Response:**
 ```json
 {
@@ -3373,7 +3407,7 @@ When a board defines `PORTAL_PRIMARY_CATEGORY` (non-empty), the response include
 ```
 
 **Notes:**
-- In AP mode, only the `device` category is returned; `primary` is omitted.
+- Recovery AP mode emits only the `device` setup entry and sets `primary.fragment` to `setup`.
 - Empty categories are skipped.
 - Items within each category are sorted by `nav_order`.
 

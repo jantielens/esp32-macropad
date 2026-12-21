@@ -4,6 +4,7 @@
 #include <ESPAsyncWebServer.h>
 
 void handleGetConfig(AsyncWebServerRequest *request);
+void handleRevealHaKey(AsyncWebServerRequest *request);
 void handlePostConfig(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total);
 void handleDeleteConfig(AsyncWebServerRequest *request);
 void handleGetExternalData(AsyncWebServerRequest *request);

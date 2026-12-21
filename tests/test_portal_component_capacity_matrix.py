@@ -15,6 +15,9 @@ APP = ROOT / "src/app"
 AGGREGATORS = (APP / "portal_components.cpp", APP / "route_components.cpp")
 REGISTRY_HEADER = APP / "component_registry.h"
 REGISTRATION = re.compile(r"\bREGISTER_(?:NAV_)?COMPONENT(?:\s*\([^;]+\))?\s*\(")
+NAV_REGISTRATION = re.compile(
+    r'REGISTER_NAV_COMPONENT\(\w+,\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",'
+    r'\s*\d+,\s*"([^"]+)"\)')
 INCLUDE = re.compile(r'^\s*#include\s+"([^"]+\.cpp)"')
 DIRECTIVE = re.compile(r"^\s*#(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)$")
 DEFINE = re.compile(r"^#define\s+(\w+)(?:\s+(.*))?$")
@@ -142,6 +145,7 @@ def registrations_in(path: pathlib.Path, macros: dict[str, str]) -> int:
 def board_component_count(board: str) -> int:
     macros = board_macros(board)
     count = 0
+    ha_navigation = []
     for aggregator in AGGREGATORS:
         for line in active_lines(aggregator, macros):
             include = INCLUDE.match(line)
@@ -151,6 +155,27 @@ def board_component_count(board: str) -> int:
             if not component.is_file():
                 raise RuntimeError(f"missing included component: {component}")
             count += registrations_in(component, macros)
+            for entry in active_lines(component, macros):
+                nav = NAV_REGISTRATION.search(entry)
+                if nav and (nav[2] == "home-assistant" or nav[1] == "ha-discovery"):
+                    ha_navigation.append(nav.groups())
+    expected = []
+    if expression_is_true("HAS_HA_NATIVE_API", macros):
+        expected = [
+            ("ha-overview", "home-assistant", "Overview", "ha-overview"),
+            ("ha-connection", "home-assistant", "Connections", "ha-connection"),
+        ]
+        if expression_is_true("HAS_HA_ASSIST_SATELLITE", macros):
+            expected.append(("ha-voice", "home-assistant", "Voice Assistant", "ha-voice"))
+        if expression_is_true("HAS_CAMERA", macros):
+            expected.append(("ha-camera", "home-assistant", "Camera", "ha-camera"))
+        categories = "\n".join(active_lines(APP / "web_portal_component_api.cpp", macros))
+        if not re.search(r'\{"home-assistant",\s*"Home Assistant",', categories):
+            raise RuntimeError("Home Assistant navigation category is not emitted")
+    elif expression_is_true("HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON", macros):
+        expected = [("ha-discovery", "connectivity", "Home Assistant", "ha-discovery")]
+    if ha_navigation != expected:
+        raise RuntimeError(f"Home Assistant navigation {ha_navigation!r}, expected {expected!r}")
     return count
 
 

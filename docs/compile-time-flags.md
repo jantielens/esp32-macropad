@@ -827,6 +827,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/camera_motion.h
   - src/app/camera_service.cpp
   - src/app/components/camera_component.cpp
+  - src/app/components/ha_discovery_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/drivers/ov02c10_p4_driver.cpp
@@ -1235,6 +1236,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 - **HAS_HA_ASSIST_SATELLITE**
   - src/app/app.ino
   - src/app/board_config.h
+  - src/app/components/ha_discovery_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/ha_assist.cpp
@@ -1295,6 +1297,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/ha_service_action.cpp
   - src/app/app.ino
   - src/app/board_config.h
+  - src/app/components/ha_discovery_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/device_classes/epaper_frame_device_class.cpp
@@ -1314,7 +1317,9 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_service.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/portal_components.cpp
+  - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
+  - src/app/web_portal_routes.cpp
   - src/app/wifi_manager.cpp
   - src/boards/jc4880p433/board_overrides.h
 - **HAS_HA_NATIVE_DEVICE_ENTITIES**

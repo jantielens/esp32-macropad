@@ -414,7 +414,7 @@ const haButtonBuilderProvider = {
     noResultsMessage: 'No matching entities. Try another name or enter an exact entity ID.',
     moreResultsMessage: 'Showing 20 matches. Keep typing to narrow the results.',
     controlOperation: 'ha.service.call',
-    setupHref: '#ha-discovery',
+    setupHref: '#ha-connection',
     supported: config => config.caps?.ha_live === true,
     availability(config) {
         if (config.caps?.ha_live !== true) {

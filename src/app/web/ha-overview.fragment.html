@@ -1,0 +1,35 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">home</span>Home Assistant</h2>
+</div>
+<div class="card mb-3" id="ha-overview-root">
+  <div class="card-header"><h5 class="mb-0">Connections</h5></div>
+  <div class="card-body">
+    <h6>ESPHome integration</h6>
+    <div class="ms-3">
+      <p class="mb-0" role="status" aria-live="polite"><span class="status-dot unconfigured" aria-hidden="true"></span><strong id="ha-overview-status">Checking connection...</strong></p>
+      <p class="mt-2 mb-0" id="ha-native-features"></p>
+    </div>
+    <div class="mt-4" id="ha-overview-api" hidden>
+      <h6>Home Assistant API</h6>
+      <div class="ms-3">
+        <p class="mb-0" role="status" aria-live="polite"><span class="status-dot unconfigured" aria-hidden="true"></span><strong id="ha-overview-api-status" data-ha-api-status>Checking settings...</strong></p>
+        <p class="mt-2 mb-0" id="ha-api-features"></p>
+      </div>
+    </div>
+    <div class="ms-3 mt-2" id="ha-overview-media-url" hidden>
+      <p class="mb-0">Satellite audio replies also need the Home Assistant URL, without a token.</p>
+    </div>
+    <p class="mt-3 mb-0"><a href="#ha-connection">Configure connections</a></p>
+  </div>
+</div>
+<div class="card">
+  <div class="card-header"><h5 class="mb-0">Set up features</h5></div>
+  <div class="card-body">
+    <p>Once the connections you need are set up, choose a feature below to get started.</p>
+    <div id="ha-task-pads" hidden><a href="#pad-editor">Pad Editor</a></div>
+    <div id="ha-task-voice" hidden><a href="#ha-voice">Voice Assistant</a></div>
+    <div id="ha-task-camera" hidden><a href="#ha-camera">Camera</a></div>
+    <div id="ha-task-speaker" hidden><a href="#volume">Speaker volume</a></div>
+    <a data-ha-integrations href="https://my.home-assistant.io/redirect/integrations" target="_blank" rel="noopener">Open Home Assistant: Devices &amp; services<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+  </div>
+</div>

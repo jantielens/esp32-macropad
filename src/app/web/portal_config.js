@@ -97,7 +97,7 @@ function updateAmplifierSettings() {
 }
 // @portal-endif
 
-function updateWriteOnlySecretField(fieldId, statusId, isSet, emptyMessage, valueName) {
+function updateWriteOnlySecretField(fieldId, statusId, isSet, emptyMessage, valueName, plainText) {
     const name = valueName || 'value';
     const field = document.getElementById(fieldId);
     if (field) {
@@ -110,13 +110,6 @@ function updateWriteOnlySecretField(fieldId, statusId, isSet, emptyMessage, valu
     const updateStatus = function (hasPendingValue) {
         if (!status) return;
         const isPending = hasPendingValue === true;
-        status.classList.add('secret-status');
-        status.classList.toggle('is-set', isSet && !isPending);
-        status.classList.toggle('is-empty', !isSet && !isPending);
-        status.classList.toggle('is-pending', isPending);
-        const indicator = document.createElement('span');
-        indicator.className = 'status-dot ' + (isPending ? 'warning' : (isSet ? 'connected' : 'unconfigured'));
-        indicator.setAttribute('aria-hidden', 'true');
         const statusText = isPending
             ? (isSet
                 ? 'New ' + name + ' entered. It will replace the saved ' + name + ' when you save.'
@@ -124,6 +117,17 @@ function updateWriteOnlySecretField(fieldId, statusId, isSet, emptyMessage, valu
             : (isSet
                 ? 'Saved on device. Leave this field empty to keep it.'
                 : (emptyMessage || 'Not configured.'));
+        if (plainText === true) {
+            status.textContent = statusText;
+            return;
+        }
+        status.classList.add('secret-status');
+        status.classList.toggle('is-set', isSet && !isPending);
+        status.classList.toggle('is-empty', !isSet && !isPending);
+        status.classList.toggle('is-pending', isPending);
+        const indicator = document.createElement('span');
+        indicator.className = 'status-dot ' + (isPending ? 'warning' : (isSet ? 'connected' : 'unconfigured'));
+        indicator.setAttribute('aria-hidden', 'true');
         status.replaceChildren(indicator, document.createTextNode(statusText));
     };
     updateStatus(false);
@@ -181,6 +185,7 @@ function updateScreenSaverMode(config) {
 // @portal-endif
 
 async function loadConfig() {
+    const fragment = document.getElementById('content-pane')?.firstElementChild;
     try {
         
         const response = await fetch(API_CONFIG);
@@ -189,6 +194,7 @@ async function loadConfig() {
         }
         
         const config = await response.json();
+        if (fragment && !fragment.isConnected) return;
         // Cache for validation logic (e.g., whether passwords are already set)
         window.deviceConfig = config;
         if (typeof bindingToolsRefresh === 'function') bindingToolsRefresh();
@@ -268,7 +274,7 @@ async function loadConfig() {
         }
         // @portal-endif
         updateWriteOnlySecretField('ha_token', 'ha_token_status', config.ha_token_set === true,
-            '', 'token');
+            '', 'token', true);
         // @portal-if HAS_HA_NATIVE_API
         if (typeof updateHaApiSettings === 'function') updateHaApiSettings(config);
         // @portal-endif
@@ -435,6 +441,7 @@ async function loadConfig() {
         }
         return config;
     } catch (error) {
+        if (fragment && !fragment.isConnected) return;
         showMessage('Error loading configuration: ' + error.message, 'error');
         console.error('Load error:', error);
     }

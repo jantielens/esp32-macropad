@@ -10,7 +10,7 @@ purposes and can be configured independently.
 
 ## Choose a connection path
 
-On firmware that shows **ESPHome Connection**, HA's built-in ESPHome
+On firmware that shows **ESPHome integration**, HA's built-in ESPHome
 integration can read live entity values on the device. Pad actions can call HA
 services, and [`[ha:...]` bindings](#live-values-over-esphome) read HA states
 through the same connection. Supported boards can also expose device controls
@@ -26,23 +26,37 @@ BTHome integrations, but no HA URL/token or BLE keyboard pairing.
 
 ## Pair through ESPHome
 
-1. Connect the device to Wi-Fi in **Always-On** mode. In the device portal,
-   open **Connectivity > Home Assistant > ESPHome Connection**.
-2. Select **Generate** or enter your own key (32 random bytes in standard
-   base64, for example from `openssl rand -base64 32`). Copy the key, select
-   **Save**, and restart the device. The portal cannot show the saved key.
-   Keep it private.
+1. Connect the device to Wi-Fi and open **Home Assistant > Connections**
+   in the device portal. For battery-powered devices, keep this page open
+   while adding the device in another Home Assistant tab.
+2. Select **Copy** beside the encryption key. The device creates and saves
+   its key automatically on first boot. **Reveal** displays the saved key.
+   No initial key save or restart is needed. Keep the key private.
 3. In HA, go to **Settings > Devices & services** and add the discovered
    ESPHome device. If it isn't listed, add **ESPHome** using the device's IP
    address and port `6053`. Enter the same encryption key.
 4. Open the paired device and check **Wi-Fi signal** under Diagnostics. The
-   firmware sends the current reading when HA subscribes and checks for
-   changes once a minute.
+   firmware reports the signal strength recorded when Wi-Fi last connected.
+   It sends this cached reading when HA subscribes and checks for changes
+   once a minute; the reading is refreshed when Wi-Fi reconnects.
 
-Reload the portal section to check the current connection status. If HA
-cannot connect, confirm the device is on Wi-Fi, HA can reach port `6053`,
+The connection status updates automatically, including while the Connections
+tab is in the background. Browser suspension or lost connectivity can still
+allow a battery-powered device's setup timeout to expire; re-enter setup to retry.
+If HA cannot connect, confirm the device is on Wi-Fi, HA can reach port `6053`,
 and both are using the same key. Use a trusted local network and don't expose
 the port to the internet.
+
+Anyone with portal access can retrieve the key. Enable a portal password on
+shared networks. To replace the key, choose **Generate new key**, confirm,
+then **Save new key** and restart. Update the device's ESPHome integration in
+HA with the replacement key; the old key will no longer connect.
+
+The Overview shows the ESPHome connection separately from **Home Assistant
+API** settings. API **Configured** means the URL and token are saved, not that
+access has been verified. ESPHome can work without those settings. URL/token
+access alone does not provide native live values, button actions, or device
+entities on native-enabled builds.
 
 To let pad buttons run HA actions, open the device's ESPHome entry in HA,
 select **Configure**, and turn on **Allow the device to perform Home Assistant
@@ -203,10 +217,15 @@ supported device controls and their behavior.
 
 ## Configure direct HA access
 
-Open **Connectivity > Home Assistant**.
+Open **Home Assistant > Connections > Home Assistant API**, or
+**Connectivity > Home Assistant** on firmware without ESPHome support.
 Enter the base URL including scheme/port, such as `http://192.168.1.50:8123`,
 and a long-lived access token created in the HA user profile's Security area.
-A successful Save applies HA client URL/token settings safely without reboot.
+On ESPHome-enabled firmware, the **Open Home Assistant: Security** link opens
+that page in a new tab using the URL you entered. Under **Long-lived access
+tokens**, choose **Create token**, then copy and paste the token into the portal.
+Select **Save API settings** (**Save** on firmware without ESPHome support).
+The settings apply without reboot.
 Blank token input preserves the saved token; it cannot be retrieved by export.
 An empty URL disables direct HA access.
 
@@ -284,12 +303,11 @@ mode is a prototype; check your board's firmware support in the
 1. Set the Home Assistant URL in [direct HA access](#configure-direct-ha-access).
    Satellite mode uses only the URL, to download audio; it does not need the
    token. Downloads must come from that local HTTP address and port.
-2. Open **Connectivity > Home Assistant** and find **ESPHome Connection**.
-   Select **Generate**, or paste your own key. A key is 32 random bytes in
-   base64, such as the output of `openssl rand -base64 32`. Copy it before you
-   save, because the portal cannot show a saved key again.
-3. Set **Transport** to **Satellite (ESPHome integration)**, select **Save**,
-   and restart the device when prompted. Transport, key, and the **Allow Home
+2. Open **Home Assistant > Connections** and copy the saved encryption key.
+   The device creates it automatically; **Reveal** displays it again.
+3. Open **Home Assistant > Voice Assistant**, set **Connection method** to
+   **ESPHome satellite**, select **Save**, and restart when prompted.
+   The method, replacement keys, and the **Allow Home
    Assistant to start conversations** option apply only after a restart; the
    status line shows the active transport until then.
 4. In Home Assistant, add the discovered ESPHome device, or add the ESPHome
@@ -299,10 +317,10 @@ mode is a prototype; check your board's firmware support in the
    The device ignores **Pipeline ID** in satellite mode, so every Assist widget
    shows the conversation.
 
-Select a TTS provider that returns MP3. The status line under **Transport** reports
+Select a TTS provider that returns MP3. The status line under **Connection method** reports
 whether Home Assistant is connected. If a request fails because Home Assistant
 is not connected, check the ESPHome integration and the key. To return to the
-token-based connection, select **Direct (URL and token)**, save, and restart.
+token-based connection, select **Direct Assist**, save, and restart.
 Satellite mode does not support satellite timers or room context.
 
 ### Announce or start a conversation from Home Assistant
@@ -315,7 +333,7 @@ The usual Assist silence detection and timeouts apply.
 
 **Allow Home Assistant to start conversations** defaults to enabled. To prevent
 Home Assistant from opening the microphone this way, turn it off under
-**Connectivity > Home Assistant**, save, and restart. Announcements remain
+**Home Assistant > Voice Assistant**, save, and restart. Announcements remain
 available. The device does not wake the screen or switch pads for either
 action. An Assist widget already on the current pad can display announcement
 text.
@@ -491,10 +509,9 @@ listening, paused, microphone busy, or error), `enabled` (true or false),
 
 ## Display live entity state
 
-On firmware with live HA support, **Connectivity > Home Assistant** shows a
-**Live Entity State** card with connection state, entity count, counters, and
-the last error. The card is hidden on unsupported firmware. A configured
-connection is not a guarantee that a particular entity exists or is readable.
+On ESPHome-enabled firmware, **Home Assistant > Overview** shows the ESPHome
+connection state separately from API configuration. A connected integration
+does not guarantee that a particular entity exists or is readable.
 
 Use entity IDs directly in Pad Editor bindings, or use the HA binding builder
 described below. To create a complete value button or a toggle button for a light

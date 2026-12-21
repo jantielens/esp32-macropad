@@ -4,6 +4,7 @@
 #include "ha_native_api.h"
 #include "ha_native_proto.h"
 #include "log_manager.h"
+#include "wifi_manager.h"
 #if HAS_BATTERY_INFO
 #include "sensors/sensor_manager.h"
 #include <math.h>
@@ -29,7 +30,6 @@
 #include "main_loop_bridge.h"
 #endif
 
-#include <WiFi.h>
 #include <string.h>
 
 namespace {
@@ -64,8 +64,12 @@ struct Reported {
 #endif
 } reported;
 
-// Arduino reports 0 when the signal is unknown.
-int current_rssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
+int current_rssi() {
+    // Avoid live ESP-Hosted RPCs from the HA task; use the last association reading.
+    WifiConnectionDiagnostics diagnostics{};
+    wifi_manager_get_diagnostics(&diagnostics);
+    return diagnostics.associated ? diagnostics.rssi : 0;
+}
 
 #if IS_EPAPER_FRAME
 const char* epaper_refresh_result_name(uint8_t result) {

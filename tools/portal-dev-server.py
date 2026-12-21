@@ -25,6 +25,7 @@ import sys
 import subprocess
 import threading
 from _render_html_template import render
+from portal_assets import source_blocks
 from widget_manifest import expand_bundle
 from urllib.parse import parse_qs, quote, urlparse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -42,9 +43,12 @@ SD_PROFILE_BASES = {
     "reterminal-sticky-interactive-sd": "reterminal-sticky-interactive",
 }
 JC4880P433_PROFILES = ("jc4880p433", "jc4880p433-sd")
+BASIC_HA_PROFILE = "firebeetle2-esp32c6-aht10"
+SPEAKER_HA_PROFILE = "speaker-only-preview"
 PROFILES = ("esp32-p4-lcd4b", "jc3248w535", "reterminal-e1003-frame", "crowpanel-4.2-interactive",
-            "reterminal-sticky-interactive", *JC4880P433_PROFILES, *SD_PROFILE_BASES)
-HA_API_PROFILES = ("esp32-p4-lcd4b-sd", *JC4880P433_PROFILES)
+            "reterminal-sticky-interactive", BASIC_HA_PROFILE, SPEAKER_HA_PROFILE, *JC4880P433_PROFILES, *SD_PROFILE_BASES)
+HA_API_PROFILES = ("esp32-p4-lcd4b-sd", BASIC_HA_PROFILE, SPEAKER_HA_PROFILE, *JC4880P433_PROFILES)
+MOCK_HA_KEY = base64.b64encode(bytes(range(32))).decode("ascii")
 SCENARIOS = ("normal", "load-error", "save-error", "invalid-bindings")
 
 
@@ -647,9 +651,18 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def _profile(self):
         profile = self._selected_profile()
-        if profile in JC4880P433_PROFILES:
+        if profile in (*JC4880P433_PROFILES, SPEAKER_HA_PROFILE):
             return "esp32-p4-lcd4b"
         return SD_PROFILE_BASES.get(profile, profile)
+
+    def _ha_state(self):
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        selected = cookie.get("portal_mock_ha_state")
+        return selected.value if selected else ""
+
+    def _legacy_ha_capable(self):
+        flags = self._portal_flags()
+        return "HAS_HA_NATIVE_API" not in flags and bool(flags & {"HAS_HA_LIVE", "HAS_DISPLAY", "HAS_BUTTON"})
 
     def _ha_assist_capable(self):
         return self._selected_profile() in ("esp32-p4-lcd4b", "esp32-p4-lcd4b-sd")
@@ -877,10 +890,16 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("ha_token_set", False)
             if self._selected_profile() in HA_API_PROFILES:
                 config["ha_api_key"] = ""
-                config.setdefault("ha_api_key_set", False)
-                config["ha_api_status"] = "Mock connection: no Home Assistant session."
+                state = self._ha_state()
+                config.setdefault("ha_api_key_set", state != "key-error")
+                config["ha_api_status"] = {
+                    "waiting": "Waiting for Home Assistant. Add this device in the ESPHome integration.",
+                    "connected": "Connected to Home Assistant.",
+                    "key-error": "Encryption key unavailable. Restart to retry setup.",
+                }.get(state, "Waiting for Home Assistant. Add this device in the ESPHome integration.")
             else:
                 config.pop("ha_api_key_set", None)
+                config.pop("ha_api_key", None)
             if self._selected_profile() == "esp32-p4-lcd4b-sd":
                 config.setdefault("ha_assist_transport", "direct")
                 config["ha_assist_transport_active"] = "direct"
@@ -1369,6 +1388,18 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if fragment in ("voice-notes", "voice-notes-settings") and not self._voice_notes_capable():
                 self.send_error(404, "Voice notes unavailable")
                 return
+            if fragment in ("ha-overview", "ha-connection") and self._selected_profile() not in HA_API_PROFILES:
+                self.send_error(404, "Home Assistant unavailable")
+                return
+            if fragment == "ha-discovery" and not self._legacy_ha_capable():
+                self.send_error(404, "Legacy Home Assistant unavailable")
+                return
+            if fragment == "ha-voice" and self._selected_profile() != "esp32-p4-lcd4b-sd":
+                self.send_error(404, "Voice Assistant unavailable")
+                return
+            if fragment == "ha-camera" and self._selected_profile() not in JC4880P433_PROFILES:
+                self.send_error(404, "Camera unavailable")
+                return
             if fragment == "bluetooth" and not self._bthome_capable():
                 self.send_error(404, "BTHome events unavailable")
                 return
@@ -1810,6 +1841,17 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_bytes(b"", "application/json", 204)
             return
 
+        if path == "/api/ha/key":
+            if self._selected_profile() not in HA_API_PROFILES:
+                self._serve_json({"error": "ESPHome is unavailable on this firmware"}, 404)
+            elif self.headers.get("X-Portal-Key") != "reveal":
+                self._serve_json({"error": "Use Reveal or Copy in the portal"}, 403)
+            elif not self.server.mock_config.get("ha_api_key_set", self._ha_state() != "key-error"):
+                self._serve_json({"error": "No saved encryption key. Restart to retry key setup."}, 503)
+            else:
+                self._serve_json({"key": getattr(self.server, "mock_ha_key", MOCK_HA_KEY)})
+            return
+
         if path == "/api/config":
             try:
                 update = json.loads(body.decode("utf-8"))
@@ -1940,7 +1982,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     mode = update.pop("ha_assist_transport", self.server.mock_config.get("ha_assist_transport", "direct"))
                     key = update.pop("ha_api_key", "")
                     clear = update.pop("ha_api_key_clear", False)
-                    key_set = self.server.mock_config.get("ha_api_key_set", False)
+                    key_set = self.server.mock_config.get("ha_api_key_set", self._ha_state() != "key-error")
                     allow_start = update.pop("ha_satellite_allow_start_conversation",
                                              self.server.mock_config.get("ha_satellite_allow_start_conversation", True))
                     if not isinstance(allow_start, bool):
@@ -1963,6 +2005,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         self._serve_json({"success": False, "message": "Satellite mode needs an encryption key"}, 400)
                         return
                     self.server.mock_config["ha_api_key_set"] = key_set
+                    if key or clear:
+                        self.server.mock_ha_key = key if key else None
                     if voice_update:
                         self.server.mock_config["ha_assist_transport"] = mode
                         self.server.mock_config["ha_satellite_allow_start_conversation"] = allow_start
@@ -2148,6 +2192,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"error": "Unknown mock profile"}, 400)
             return
         self.profile_cookie = "portal_mock_profile=" + profile + "; Path=/; SameSite=Lax"
+        state = query.get("ha_state", [""])[0]
+        if state not in ("", "waiting", "connected", "key-error"):
+            self._serve_json({"error": "Unknown Home Assistant state"}, 400)
+            return
+        self.ha_state_cookie = "portal_mock_ha_state=" + state + "; Path=/; SameSite=Lax"
         profile = SD_PROFILE_BASES.get(profile, profile)
         shell = (APP_WEB_DIR / "shell.html").read_text(encoding="utf-8")
         replacements = {
@@ -2181,19 +2230,27 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def _portal_flags(self):
         flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME"}
         if self._profile() == "esp32-p4-lcd4b":
-            flags.add("HAS_HA_LIVE")
+            flags.update(("HAS_HA_LIVE", "HAS_HA_HISTORY"))
         if self._ha_assist_capable():
             flags.add("HAS_HA_ASSIST")
         if self._selected_profile() in HA_API_PROFILES:
             flags.add("HAS_HA_NATIVE_API")
+        if self._selected_profile() in ("jc4880p433", SPEAKER_HA_PROFILE, "esp32-p4-lcd4b-sd"):
+            flags.add("HAS_HA_MEDIA_PLAYER")
         if self._selected_profile() == "esp32-p4-lcd4b-sd":
             flags.add("HAS_HA_ASSIST_SATELLITE")
         if self._profile() == "crowpanel-4.2-interactive":
             flags = {"HAS_DISPLAY"}
         if self._profile() == "reterminal-sticky-interactive":
             flags = {"HAS_DISPLAY", "HAS_AUTO_SHUTDOWN"}
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            flags = {"HAS_HA_NATIVE_API", "HAS_BLE"}
         flags.update(("HAS_FILESYSTEM", "HAS_STORAGE_BROWSER"))
         info = self._device_info()
+        flags.update(gate for gate in ("HAS_AUDIO", "HAS_SOUND_PLAYER", "HAS_BLE", "HAS_USB_HID", "HAS_BLE_HID")
+                     if info.get(gate.lower()) is True)
+        if self._microphone_capable():
+            flags.add("HAS_AUDIO_INPUT")
         if info.get("has_camera"):
             flags.add("HAS_CAMERA")
         if self._fonts_available():
@@ -2243,7 +2300,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
             elif enabled and line and not line.startswith("#"):
                 source = APP_WEB_DIR / line
                 files.append(source if source.is_file() else EPAPER_WEB_DIR / line)
-        bundle = "\n\n".join(path.read_text(encoding="utf-8") for path in files)
+        bundle = "\n\n".join(source_blocks(path.read_text(encoding="utf-8"), condition)
+                             if path.suffix == ".js" else path.read_text(encoding="utf-8")
+                             for path in files)
         self._serve_bytes(bundle.encode("utf-8"), content_type)
 
     def _serve_production_styles(self):
@@ -2283,6 +2342,23 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def _navigation(self, profile):
         nav = json.loads((MOCK_DIR / "nav.json").read_text(encoding="utf-8"))
         info = self._device_info()
+        if not self._legacy_ha_capable():
+            connectivity = next(category for category in nav["categories"] if category["id"] == "connectivity")
+            connectivity["items"] = [item for item in connectivity["items"] if item["id"] != "ha-discovery"]
+        if self._selected_profile() in HA_API_PROFILES:
+            items = [{"id": "ha-overview", "display_name": "Overview"},
+                     {"id": "ha-connection", "display_name": "Connections"}]
+            if self._selected_profile() == "esp32-p4-lcd4b-sd":
+                items.append({"id": "ha-voice", "display_name": "Voice Assistant"})
+            if self._selected_profile() in JC4880P433_PROFILES:
+                items.append({"id": "ha-camera", "display_name": "Camera"})
+            nav["categories"].insert(5, {"id": "home-assistant", "display_name": "Home Assistant",
+                                         "icon": "home", "items": items})
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            nav["categories"] = [category for category in nav["categories"]
+                                 if category["id"] in ("device", "home-assistant", "firmware")]
+            nav["primary"] = {"fragment": "welcome", "label": "Device"}
+            return nav
         if self._alarm_capable():
             actions_index = next(index for index, category in enumerate(nav["categories"]) if category["id"] == "actions")
             nav["categories"].insert(actions_index + 1, {"id": "alarm", "display_name": "Alarm", "icon": "\u23f0", "items": [
@@ -2379,6 +2455,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             "ap_active": False, "has_alarm": False,
             "has_audio_amplifier_mute": self._profile() == "esp32-p4-lcd4b",
             "has_touch": True, "has_usb_hid": True, "has_ttf_fonts": self._fonts_available()}
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            info.update(device_class="Sensor", board=BASIC_HA_PROFILE, chip_model="ESP32-C6",
+                        chip_cores=1, flash_chip_size=4 * 1024 * 1024, psram_size=0, has_display=False, has_touch=False,
+                        has_usb_hid=False, has_audio=False, has_sound_player=False,
+                        has_camera=False, has_ble=True)
         if self._profile() in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive", "reterminal-sticky-interactive"):
             info.update(device_class="Macropad", board=self._selected_profile(), has_display=True,
                         has_backlight=True, has_audio=True, has_sound_player=True, has_alarm=True,
@@ -2493,7 +2574,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self._serve_bytes(data, content_type)
 
     def _serve_json(self, payload, status=200):
-        headers = {"Cache-Control": "no-store"} if self.path.startswith("/api/files/") else None
+        headers = {"Cache-Control": "no-store"} if self.path.startswith(("/api/files/", "/api/ha/key")) else None
         self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status, headers)
 
     def _serve_bytes(self, data, content_type, status=200, headers=None):
@@ -2506,6 +2587,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self.send_header(name, value)
         if hasattr(self, "profile_cookie"):
             self.send_header("Set-Cookie", self.profile_cookie)
+        if hasattr(self, "ha_state_cookie"):
+            self.send_header("Set-Cookie", self.ha_state_cookie)
         self.end_headers()
         self.wfile.write(data)
 

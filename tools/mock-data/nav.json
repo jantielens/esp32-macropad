@@ -48,7 +48,7 @@
       "icon": "🌐",
       "items": [
         { "id": "ble", "display_name": "BLE Keyboard" },
-        { "id": "ha-discovery", "display_name": "HA Discovery" }
+        { "id": "ha-discovery", "display_name": "Home Assistant" }
       ]
     },
     {

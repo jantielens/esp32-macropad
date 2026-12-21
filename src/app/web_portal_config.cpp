@@ -44,6 +44,7 @@
 #if HAS_HA_NATIVE_API
 #include "ha_native.h"
 #include "ha_native_proto.h"
+#include <mbedtls/base64.h>
 #endif
 #if HAS_HA_ASSIST_SATELLITE
 #include "ha_satellite.h"
@@ -81,6 +82,35 @@
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+
+#if HAS_HA_NATIVE_API
+void handleRevealHaKey(AsyncWebServerRequest* request) {
+		if (!portal_auth_gate(request)) return;
+		// A custom header keeps cross-origin forms and ordinary prefetches out.
+		if (!request->hasHeader("X-Portal-Key") ||
+				request->getHeader("X-Portal-Key")->value() != "reveal") {
+				request->send(403, "application/json", "{\"error\":\"Use Reveal or Copy in the portal\"}");
+				return;
+		}
+		const DeviceConfig* config = web_portal_get_current_config();
+		if (!config || !config->ha_api_key_set) {
+				request->send(503, "application/json", "{\"error\":\"No saved encryption key. Restart to retry key setup.\"}");
+				return;
+		}
+		unsigned char encoded[45] = {};
+		size_t length = 0;
+		if (mbedtls_base64_encode(encoded, sizeof(encoded), &length,
+				config->ha_api_key, sizeof(config->ha_api_key)) != 0) {
+				LOGE("Portal", "Could not encode ESPHome key");
+				request->send(500, "application/json", "{\"error\":\"Could not read the encryption key\"}");
+				return;
+		}
+		String body = String("{\"key\":\"") + reinterpret_cast<const char*>(encoded) + "\"}";
+		AsyncWebServerResponse* response = request->beginResponse(200, "application/json", body);
+		response->addHeader("Cache-Control", "no-store");
+		request->send(response);
+}
+#endif
 
 // Parse a bool value from a JSON field that may arrive as string ("true"/"1"/"on") or native bool.
 static bool parseBoolField(const JsonDocument &doc, const char* key) {
