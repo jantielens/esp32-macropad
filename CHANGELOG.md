@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Trigger Home Assistant automations with named events or one discoverable
+  event entity offering 20 event types. See
+  [Home Assistant event actions](docs/user/integrations/home-assistant.md#trigger-home-assistant-automations).
 * Set up Home Assistant from **Home Assistant > Overview** with a guided
   three-step sign-in, device pairing, and automatic reconnection flow. Access is saved
   automatically; retrying a failed save reuses the created credential.

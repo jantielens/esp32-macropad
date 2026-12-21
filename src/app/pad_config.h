@@ -176,6 +176,7 @@ void label_style_parse(const char* dsl, LabelStyle* out,
 #define ACTION_TYPE_CONFIRM  "confirm"
 #define ACTION_TYPE_SYSTEM   "system"
 #define ACTION_TYPE_HA_SERVICE "ha_service"
+#define ACTION_TYPE_HA_EVENT "ha_event"
 #define ACTION_TYPE_VISUAL_ALERT "visual_alert"
 #define ACTION_TYPE_CYCLE_PAD "cycle_pad"
 #define ACTION_TYPE_DELAY    "delay"

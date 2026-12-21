@@ -5,6 +5,10 @@
 #include "ha_native_api.h"
 #include "ha_native_entities.h"
 #include "ha_native_proto.h"
+#include "ha_events.h"
+#if HAS_PSRAM && (HAS_DISPLAY || HAS_BUTTON)
+#include "bounded_psram_json_allocator.h"
+#endif
 #include "log_manager.h"
 #include "ota_activity.h"
 #include "power_manager.h"
@@ -32,6 +36,7 @@
 #include <fcntl.h>
 #include <freertos/semphr.h>
 #include <initializer_list>
+#include <ArduinoJson.h>
 #include <lwip/sockets.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -191,8 +196,17 @@ struct Link {
     uint32_t last_receive = 0;
     uint8_t rx[api::receive_buffer_size];
     uint8_t tx[tx_capacity];
+#if HAS_DISPLAY || HAS_BUTTON
+    HaEventQueue events;
+    bool event_actions_subscribed = false;
+    bool event_states_subscribed = false;
+#endif
 };
 Link* active_link = nullptr; // Authenticated connection; guarded by connection_mutex.
+#if HAS_DISPLAY || HAS_BUTTON
+portMUX_TYPE event_mux = portMUX_INITIALIZER_UNLOCKED;
+Link* event_link = nullptr; // Protected by event_mux, including the link's event queue.
+#endif
 Link* pending = nullptr;   // Newer connection still proving the key; promoted only when ready. Server task only.
 Link* receiving = nullptr; // Link whose bytes are being processed; server task only.
 int listener = -1;
@@ -310,6 +324,11 @@ void close_link(const char* reason) {
         closing = active_link;
         active_link = nullptr;
     }
+#if HAS_DISPLAY || HAS_BUTTON
+    portENTER_CRITICAL(&event_mux);
+    if (event_link == closing) event_link = nullptr;
+    portEXIT_CRITICAL(&event_mux);
+#endif
     if (!closing) return;
     connected.store(false, std::memory_order_release);
 #if HAS_HA_VOICE
@@ -334,6 +353,13 @@ void promote_pending() {
         Lock lock(connection_mutex);
         active_link = next;
     }
+#if HAS_DISPLAY || HAS_BUTTON
+    portENTER_CRITICAL(&event_mux);
+    next->event_actions_subscribed = next->connection.actions_subscribed();
+    next->event_states_subscribed = next->connection.states_subscribed();
+    event_link = next;
+    portEXIT_CRITICAL(&event_mux);
+#endif
     connected.store(true, std::memory_order_release);
 }
 
@@ -575,6 +601,14 @@ void receive_from(Link* from) {
         ok = from->connection.receive(buffer, static_cast<size_t>(received));
         reason = from->connection.close_reason();
         ready = from->connection.ready();
+#if HAS_DISPLAY || HAS_BUTTON
+        if (active) {
+            portENTER_CRITICAL(&event_mux);
+            from->event_actions_subscribed = from->connection.actions_subscribed();
+            from->event_states_subscribed = from->connection.states_subscribed();
+            portEXIT_CRITICAL(&event_mux);
+        }
+#endif
         receiving = nullptr;
     }
     if (!ok) {
@@ -590,6 +624,73 @@ void receive_from(Link* from) {
     }
 }
 
+#if HAS_DISPLAY || HAS_BUTTON
+bool send_event(Link& link, const HaEventRequest& event) {
+    namespace proto = ha_native_proto;
+    if (event.entity) {
+        return link.connection.send_encoded(proto::EventResponse,
+            [&](uint8_t* out, size_t capacity, size_t& size) {
+                return proto::encode_event_state(out, capacity, size, proto::automation_event.key, event.name);
+            });
+    }
+
+    constexpr size_t max_fields = HA_EVENT_DATA_MAX / 6 + 1;
+    proto::ActionField fields[2 + max_fields] = {
+        {"event_name", event.name, false}, {"source_id", link.mac_compact, false}
+    };
+    char literals[HA_EVENT_DATA_MAX * 2 + 1]{};
+    size_t literal_used = 0;
+    size_t count = 2;
+#if HAS_PSRAM
+    BoundedPsramJsonAllocator allocator(HA_EVENT_JSON_BUDGET);
+    JsonDocument document(&allocator);
+#else
+    JsonDocument document;
+#endif
+    if (event.data[0] && (deserializeJson(document, event.data) || !document.is<JsonObjectConst>())) {
+        LOGW(TAG, "Discarded invalid queued Home Assistant event data");
+        return true;
+    }
+    for (JsonPairConst pair : document.as<JsonObjectConst>()) {
+        if (count == 2 + max_fields) {
+            LOGW(TAG, "Discarded Home Assistant event with too many data fields");
+            return true;
+        }
+        const JsonVariantConst value = pair.value();
+        proto::ActionField& field = fields[count++];
+        field.key = pair.key().c_str();
+        if (value.is<const char*>()) {
+            field.value = value.as<const char*>();
+            field.parsed = false;
+        } else {
+            const size_t remaining = sizeof(literals) - literal_used;
+            char* destination = literals + literal_used;
+            const size_t length = value.is<bool>()
+                ? (value.as<bool>() ? 4 : 5) : measureJson(value);
+            if (length >= remaining) {
+                LOGW(TAG, "Discarded Home Assistant event with oversized data");
+                return true;
+            }
+            if (value.is<bool>()) memcpy(destination, value.as<bool>() ? "True" : "False", length + 1);
+            else serializeJson(value, destination, remaining);
+            field.value = destination;
+            field.parsed = true;
+            literal_used += length + 1;
+        }
+    }
+    const bool ota_active = ota_activity_is_active();
+    const uint32_t epoch = ota_activity_epoch();
+    if (!ha_event_deliverable(event, epoch, ota_active)) {
+        LOGW(TAG, "Discarded Home Assistant event after OTA started");
+        return true;
+    }
+    return link.connection.send_encoded(proto::HomeassistantActionRequest,
+        [&](uint8_t* out, size_t capacity, size_t& size) {
+            return proto::encode_action_request(out, capacity, size, "esphome.macropad", fields, count, true);
+        });
+}
+#endif
+
 // Runs received commands, then sends state changes and HA state subscriptions. Server task only.
 void update_states() {
     ha_native_entities_run_commands();
@@ -602,6 +703,22 @@ void update_states() {
         if (connection.states_subscribed()) ok = ha_native_entities_update(connection);
 #if HAS_DISPLAY
         if (ok && connection.home_states_subscribed()) ok = ha_live_native_send_subscriptions(connection);
+#endif
+#if HAS_DISPLAY || HAS_BUTTON
+        HaEventRequest event;
+        portENTER_CRITICAL(&event_mux);
+        const bool queued = active_link->events.pop(event);
+        portEXIT_CRITICAL(&event_mux);
+        if (queued) {
+            const bool ota_active = ota_activity_is_active();
+            const uint32_t epoch = ota_activity_epoch();
+            if (!ha_event_deliverable(event, epoch, ota_active))
+                LOGW(TAG, "Discarded Home Assistant event after OTA started");
+            else if (ok)
+                ok = send_event(*active_link, event);
+            else
+                LOGW(TAG, "Discarded Home Assistant event after a connection send failure");
+        }
 #endif
     }
     if (!ok) close_link("send failed");
@@ -697,6 +814,34 @@ bool seed_random() {
     return result == 0;
 }
 } // namespace
+
+#if HAS_DISPLAY || HAS_BUTTON
+bool ha_native_enqueue_event(bool entity, const char* name, const char* data) {
+    if (!name || !name[0] || strlen(name) > HA_EVENT_NAME_MAX ||
+        !data || strlen(data) > HA_EVENT_DATA_MAX) {
+        LOGW(TAG, "Cannot queue an invalid Home Assistant event");
+        return false;
+    }
+    const uint32_t epoch = ota_activity_epoch();
+    if (ota_activity_is_active()) {
+        LOGW(TAG, "Cannot queue a Home Assistant event during OTA");
+        return false;
+    }
+    bool subscribed = false;
+    bool accepted = false;
+    portENTER_CRITICAL(&event_mux);
+    if (event_link) {
+        subscribed = entity ? event_link->event_states_subscribed : event_link->event_actions_subscribed;
+        if (subscribed) accepted = event_link->events.push(entity, name, data, epoch);
+    }
+    portEXIT_CRITICAL(&event_mux);
+    if (!accepted) {
+        if (subscribed) LOGW(TAG, "Home Assistant event queue is full");
+        else LOGW(TAG, "Home Assistant is not connected and subscribed for this event");
+    }
+    return accepted;
+}
+#endif
 
 // Called by noise-c on the server task during the handshake only.
 extern "C" void noise_rand_bytes(void* bytes, size_t size) {

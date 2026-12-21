@@ -766,6 +766,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/delay_action.cpp
   - src/app/actions/display_refresh_action.cpp
   - src/app/actions/gamepad_action.cpp
+  - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/mouse_button_action.cpp
@@ -788,6 +789,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/event_binding.h
   - src/app/expr_binding.cpp
   - src/app/gamepad_hid.cpp
+  - src/app/ha_events.h
+  - src/app/ha_native.cpp
+  - src/app/ha_native.h
+  - src/app/ha_native_entities.cpp
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/hw_button_config.cpp
@@ -871,6 +876,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/delay_action.cpp
   - src/app/actions/display_refresh_action.cpp
   - src/app/actions/gamepad_action.cpp
+  - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/list_navigation_action.cpp
@@ -953,6 +959,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/fs_indexed_store.cpp
   - src/app/gamepad_hid.cpp
   - src/app/ha_binding.cpp
+  - src/app/ha_events.h
   - src/app/ha_live.h
   - src/app/ha_live_native.cpp
   - src/app/ha_live_native.h
@@ -961,6 +968,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_lookup_data.cpp
   - src/app/ha_lookup_data.h
   - src/app/ha_native.cpp
+  - src/app/ha_native.h
   - src/app/ha_native_entities.cpp
   - src/app/ha_service.cpp
   - src/app/ha_service.h
@@ -1261,6 +1269,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b/board_overrides.h
   - src/boards/m5stack-stopwatch/board_overrides.h
 - **HAS_HOME_ASSISTANT**
+  - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/app.ino
   - src/app/binding_builtin_schemes.cpp
@@ -1274,6 +1283,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/display_task.cpp
   - src/app/duty_cycle.cpp
   - src/app/ha_binding.cpp
+  - src/app/ha_events.h
   - src/app/ha_live.h
   - src/app/ha_live_native.cpp
   - src/app/ha_live_native.h

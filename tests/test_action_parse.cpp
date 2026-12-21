@@ -585,6 +585,51 @@ TEST(typed_home_assistant_validation) {
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
 }
 
+#if HAS_HOME_ASSISTANT
+TEST(home_assistant_event_validation) {
+    JsonDocument document;
+    document["op"] = "ha.event.send";
+    JsonObject args = document["args"].to<JsonObject>();
+    args["event_name"] = "door_opened";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    for (const char* data : {"", "{}", "{\"room\":\"office\",\"count\":2,\"on\":true}"}) {
+        args["data_json"] = data;
+        ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    }
+    for (const char* data : {"{", "[]", "{\"x\":null}", "{\"x\":[]}", "{\"x\":{}}",
+                             "{\"event_name\":1}", "{\"source_id\":1}", "{\"device_id\":1}",
+                             "{\"x\":\"a\\u0000b\"}", "{\"x\":1e999}"}) {
+        args["data_json"] = data;
+        ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    }
+    args["data_json"] = std::string(128, ' ');
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["data_json"] = "{}";
+    args["event_name"] = std::string(63, 'x');
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event_name"] = std::string(64, 'x');
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event_name"].to<JsonObject>()["$template"] = "[var:name]";
+    args["data_json"].to<JsonObject>()["$template"] = "[var:data]";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+
+    document.clear();
+    document["op"] = "ha.event_entity.trigger";
+    args = document["args"].to<JsonObject>();
+    args["event"] = "event_20";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event"] = "event_21";
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event"].to<JsonObject>()["$template"] = "[var:event]";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    const ActionOperationDef* entity = action_operation_find("ha.event_entity.trigger");
+    ASSERT_TRUE(entity);
+    const char* normalized = nullptr;
+    ASSERT_TRUE(!action_argument_normalize_text(entity->arguments[0], "event_01", &normalized, nullptr));
+    ASSERT_TRUE(action_argument_normalize_text(entity->arguments[0], "event_21", &normalized, nullptr));
+}
+#endif
+
 TEST(home_assistant_catalog_examples_are_valid) {
     JsonDocument catalog;
     action_catalog_emit(catalog.to<JsonArray>());
@@ -777,6 +822,9 @@ int main(int argc, char** argv) {
     RUN(typed_operation_round_trips);
     RUN(incompatible_action_documents_are_rejected);
     RUN(typed_home_assistant_validation);
+#if HAS_HOME_ASSISTANT
+    RUN(home_assistant_event_validation);
+#endif
     RUN(home_assistant_catalog_examples_are_valid);
     RUN(image_metadata_capabilities_and_fields);
     RUN(typed_operation_boundaries_and_capabilities);

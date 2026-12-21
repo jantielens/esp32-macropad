@@ -3,6 +3,7 @@
 #if HAS_HOME_ASSISTANT
 #include "ha_native_api.h"
 #include "ha_native_proto.h"
+#include "ha_events.h"
 #include "log_manager.h"
 #include "wifi_manager.h"
 #if HAS_BATTERY_INFO
@@ -320,6 +321,13 @@ bool diagnostics_changed(int rssi) {
 
 bool ha_native_entities_list(api::Connection& connection) {
     return list_sensor(connection, proto::wifi_signal_sensor)
+#if HAS_DISPLAY || HAS_BUTTON
+           && connection.send_encoded(proto::ListEntitiesEventResponse,
+               [](uint8_t* out, size_t capacity, size_t& size) {
+                   return proto::encode_event_info(out, capacity, size, proto::automation_event,
+                                                   ha_event_types(), HA_EVENT_TYPE_COUNT);
+               })
+#endif
 #if HAS_BATTERY_INFO
            && list_battery_entities(connection)
 #endif

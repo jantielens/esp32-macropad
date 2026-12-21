@@ -526,7 +526,7 @@ bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, const
 }
 
 bool encode_action_request(uint8_t* out, size_t capacity, size_t& size, const char* action,
-                           const ActionField* fields, size_t count) {
+                           const ActionField* fields, size_t count, bool is_event) {
     bool entries_fit = true;
     const bool fits = encode(out, capacity, size, [&](Writer& w) {
         w.string(1, action);
@@ -539,8 +539,29 @@ bool encode_action_request(uint8_t* out, size_t capacity, size_t& size, const ch
             });
             w.bytes(fields[i].parsed ? 3 : 2, entry, entry_size);
         }
+        w.boolean(5, is_event);
     });
     return fits && entries_fit;
+}
+
+bool encode_event_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info,
+                       const char* const* types, size_t count) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.string(1, info.object_id);
+        w.fixed32(2, info.key);
+        w.string(3, info.name);
+        w.string(5, info.icon);
+        w.uint(7, info.entity_category);
+        w.string(8, info.device_class);
+        for (size_t i = 0; i < count; ++i) w.string(9, types[i]);
+    });
+}
+
+bool encode_event_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, const char* type) {
+    return encode(out, capacity, size, [&](Writer& w) {
+        w.fixed32(1, key);
+        w.string(2, type);
+    });
 }
 
 bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,

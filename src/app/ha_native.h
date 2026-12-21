@@ -35,4 +35,8 @@ bool ha_native_with_connection(bool (*fn)(ha_native_api::Connection& connection,
 // Sends a "domain.service" action call. Returns false when Home Assistant is not connected
 // and subscribed, or the call could not be sent. HA does not confirm that the action ran.
 bool ha_native_call_action(const char* action, const ha_native_proto::ActionField* fields, size_t count);
+#if HAS_DISPLAY || HAS_BUTTON
+// Enqueues a best-effort event for the current subscribed connection without network I/O.
+bool ha_native_enqueue_event(bool entity, const char* name, const char* data);
+#endif
 #endif

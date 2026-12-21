@@ -50,6 +50,8 @@ enum MessageType : uint16_t {
     VoiceAssistantResponse = 91,
     VoiceAssistantEventResponse = 92,
     VoiceAssistantAudio = 106,
+    ListEntitiesEventResponse = 107,
+    EventResponse = 108,
     VoiceAssistantAnnounceRequest = 119,
     VoiceAssistantAnnounceFinished = 120,
     VoiceAssistantConfigurationRequest = 121,
@@ -279,6 +281,9 @@ bool encode_select_info(uint8_t* out, size_t capacity, size_t& size, const Entit
                         const char* const* options, size_t option_count);
 // A null or missing option reports the select as unknown in Home Assistant.
 bool encode_select_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, const char* option);
+bool encode_event_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info,
+                       const char* const* types, size_t count);
+bool encode_event_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, const char* type);
 
 // Device entities. Keys are stable; changing one creates a new entity in Home Assistant.
 constexpr SensorInfo wifi_signal_sensor{
@@ -294,6 +299,7 @@ constexpr EntityInfo active_screen_select{0x50414745, "active_screen", "Active s
                                           0}; // "PAGE"
 constexpr EntityInfo restart_button{0x52535452, "restart", "Restart", nullptr, "restart",
                                     entity_category_diagnostic}; // "RSTR"
+constexpr EntityInfo automation_event{0x41555445, "automation_event", "Automation event", nullptr, nullptr, 0};
 constexpr EntityInfo speaker_media_player{0x4d505331, "speaker", "Speaker", nullptr, nullptr, 0}; // "MPS1"
 bool encode_media_player_info(uint8_t* out, size_t capacity, size_t& size, const EntityInfo& info);
 bool encode_media_player_state(uint8_t* out, size_t capacity, size_t& size, uint32_t key, uint32_t state,
@@ -307,7 +313,7 @@ struct ActionField {
 };
 // `action` is "domain.service".
 bool encode_action_request(uint8_t* out, size_t capacity, size_t& size, const char* action,
-                           const ActionField* fields, size_t count);
+                           const ActionField* fields, size_t count, bool is_event = false);
 bool encode_voice_start(uint8_t* out, size_t capacity, size_t& size, const char* conversation_id);
 bool encode_voice_stop(uint8_t* out, size_t capacity, size_t& size);
 bool encode_voice_audio(uint8_t* out, size_t capacity, size_t& size, const uint8_t* pcm, size_t pcm_size,

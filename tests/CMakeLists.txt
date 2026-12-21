@@ -1100,6 +1100,13 @@ add_host_legacy_test(test_action_parse
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
 )
+add_host_legacy_test(test_action_parse_ha
+    SOURCES test_action_parse.cpp ${ACTION_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/action_catalog.cpp
+    INCLUDES ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1 HAS_HOME_ASSISTANT=1
+    OPTIONS -Wno-deprecated-declarations
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+)
 add_host_legacy_test(test_action_parse_no_psram
     SOURCES test_action_parse.cpp ${ACTION_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/action_catalog.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
@@ -1248,6 +1255,20 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
     endif()
 endif()
 endforeach()
+
+add_library(test_ha_event_action_hardware OBJECT ${PROJECT_SOURCE_DIR}/src/app/actions/ha_event_action.cpp)
+target_include_directories(test_ha_event_action_hardware PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src/app ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_event_action_hardware PRIVATE ARDUINO=10819 HAS_HOME_ASSISTANT=1 HAS_PSRAM=1
+    ARDUINOJSON_ENABLE_ARDUINO_STRING=0 ARDUINOJSON_ENABLE_ARDUINO_STREAM=0
+    ARDUINOJSON_ENABLE_ARDUINO_PRINT=0 ARDUINOJSON_ENABLE_PROGMEM=0)
+target_compile_options(test_ha_event_action_hardware PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+target_sources(test_runtime_variable_actions_display PRIVATE $<TARGET_OBJECTS:test_ha_event_action_hardware>)
+target_compile_definitions(test_runtime_variable_actions_display PRIVATE TEST_HA_EVENTS=1)
+
 add_library(test_mcp_direct_control_actions OBJECT
     ${PROJECT_SOURCE_DIR}/src/app/actions/volume_action.cpp
     ${PROJECT_SOURCE_DIR}/src/app/actions/visual_alert_action.cpp)
@@ -1931,6 +1952,10 @@ foreach(script
     add_host_command_test(${name} node ${PROJECT_SOURCE_DIR}/tests/${script})
     if(script STREQUAL "test_portal_action_picker.js" OR script STREQUAL "test_portal_recipes.js")
         set_tests_properties(${name} PROPERTIES ENVIRONMENT "ACTION_CATALOG_BINARY=$<TARGET_FILE:test_action_parse>")
+    endif()
+    if(script STREQUAL "test_portal_action_picker.js")
+        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
+            "ACTION_CATALOG_FULL_BINARY=$<TARGET_FILE:test_action_parse_ha>")
     endif()
 endforeach()
 set_tests_properties(test_portal_asset_gates PROPERTIES COST 66)

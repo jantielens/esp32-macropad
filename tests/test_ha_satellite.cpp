@@ -4,6 +4,7 @@
 #include "ha_assist_pipeline.h"
 #include "ha_media_http.h"
 #include "ha_native_proto.h"
+#include "ha_events.h"
 #include "ha_satellite.h"
 
 #include <algorithm>
@@ -135,6 +136,85 @@ TEST(HaSatelliteProto, EncodersReportOverflow) {
     EXPECT_FALSE(proto::encode_voice_audio(out, 900, size, pcm, sizeof(pcm), false));
     EXPECT_TRUE(proto::encode_voice_audio(out, sizeof(out), size, nullptr, 0, true));
     EXPECT_EQ(size, 2u); // Only end=true.
+}
+
+TEST(HaEvents, EncodesDiscoveryAndMomentaryEvent) {
+    uint8_t payload[512];
+    size_t size = 0;
+    ASSERT_TRUE(proto::encode_event_info(payload, sizeof(payload), size, proto::automation_event,
+                                         ha_event_types(), HA_EVENT_TYPE_COUNT));
+    proto::Reader info(payload, size);
+    proto::Field field;
+    std::vector<std::string> types;
+    bool key_seen = false;
+    while (info.next(field)) {
+        if (field.number == 2) {
+            EXPECT_EQ(field.value, proto::automation_event.key);
+            key_seen = true;
+        }
+        if (field.number == 9)
+            types.emplace_back(reinterpret_cast<const char*>(field.data), field.size);
+    }
+    ASSERT_TRUE(key_seen);
+    ASSERT_EQ(types.size(), HA_EVENT_TYPE_COUNT);
+    EXPECT_EQ(types.front(), "event_01");
+    EXPECT_EQ(types.back(), "event_20");
+    ASSERT_TRUE(proto::encode_event_state(payload, sizeof(payload), size, proto::automation_event.key, "event_02"));
+    proto::Reader state(payload, size);
+    ASSERT_TRUE(state.next(field));
+    EXPECT_EQ(field.number, 1u);
+    EXPECT_EQ(field.value, proto::automation_event.key);
+    ASSERT_TRUE(state.next(field));
+    EXPECT_EQ(field.number, 2u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(field.data), field.size), "event_02");
+    EXPECT_FALSE(state.next(field));
+}
+
+TEST(HaEvents, MarksBusEventsWithoutChangingServiceRequests) {
+    uint8_t payload[256];
+    size_t size = 0;
+    const proto::ActionField data[] = {{"event_name", "pressed", false}, {"count", "2", true}};
+    for (bool event : {false, true}) {
+        ASSERT_TRUE(proto::encode_action_request(payload, sizeof(payload), size, "esphome.macropad", data, 2, event));
+        proto::Reader reader(payload, size);
+        proto::Field field;
+        bool marked = false;
+        bool plain = false;
+        bool parsed = false;
+        while (reader.next(field)) {
+            if (field.number == 2) plain = true;
+            if (field.number == 3) parsed = true;
+            if (field.number == 5) marked = field.value == 1;
+        }
+        EXPECT_TRUE(plain);
+        EXPECT_TRUE(parsed);
+        EXPECT_EQ(marked, event);
+    }
+}
+
+TEST(HaEvents, QueuePreservesDuplicatesAndOrderAndRejectsOverflow) {
+    HaEventQueue queue;
+    ASSERT_TRUE(queue.push(false, "pressed", "{}", 2));
+    ASSERT_TRUE(queue.push(false, "pressed", "{}", 2));
+    ASSERT_TRUE(queue.push(true, "event_20", "", 3));
+    EXPECT_FALSE(queue.push(true, "event_01", "", 3));
+    HaEventRequest event;
+    ASSERT_TRUE(queue.pop(event));
+    EXPECT_FALSE(event.entity);
+    EXPECT_STREQ(event.name, "pressed");
+    EXPECT_EQ(event.ota_epoch, 2u);
+    EXPECT_TRUE(ha_event_deliverable(event, 2, false));
+    EXPECT_FALSE(ha_event_deliverable(event, 2, true));
+    EXPECT_FALSE(ha_event_deliverable(event, 3, false));
+    ASSERT_TRUE(queue.pop(event));
+    EXPECT_STREQ(event.name, "pressed");
+    ASSERT_TRUE(queue.pop(event));
+    EXPECT_TRUE(event.entity);
+    EXPECT_STREQ(event.name, "event_20");
+    EXPECT_EQ(event.ota_epoch, 3u);
+    EXPECT_FALSE(queue.pop(event));
+    HaEventQueue reconnected;
+    EXPECT_FALSE(reconnected.pop(event));
 }
 
 TEST(HaSatelliteProto, DecodesAnnouncementAndOptionalFields) {

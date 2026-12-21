@@ -15,6 +15,8 @@ const catalogBinary = process.env.ACTION_CATALOG_BINARY || path.resolve('build/h
 const productionCatalogs = JSON.parse(execFileSync(catalogBinary, ['--catalog'], {encoding:'utf8'}));
 const voiceCatalogs = JSON.parse(execFileSync(path.join(path.dirname(catalogBinary), 'test_action_parse_voice_notes'),
     ['--catalog'], {encoding:'utf8'}));
+const fullCatalogs = process.env.ACTION_CATALOG_FULL_BINARY
+    ? JSON.parse(execFileSync(process.env.ACTION_CATALOG_FULL_BINARY, ['--catalog'], {encoding:'utf8'})) : null;
 assert.deepStrictEqual(productionCatalogs.portal, productionCatalogs.mcp.map(entry => {
     const metadata = {...entry};
     delete metadata.fields;
@@ -191,9 +193,7 @@ assert.strictEqual(restoredSelect.value, '');
 assert.strictEqual(document.getElementById('restored-remove').hidden, true);
 const mockCatalog = JSON.parse(fs.readFileSync('tools/mock-data/pad-editor.json', 'utf8')).catalog;
 const catalogsToCheck = [productionCatalogs.portal, voiceCatalogs.portal];
-if (process.env.ACTION_CATALOG_FULL_BINARY) {
-    catalogsToCheck.push(JSON.parse(execFileSync(process.env.ACTION_CATALOG_FULL_BINARY, ['--catalog'], {encoding:'utf8'})).portal);
-}
+if (fullCatalogs) catalogsToCheck.push(fullCatalogs.portal);
 for (const catalog of catalogsToCheck) {
     for (const entry of catalog) {
         assert.deepStrictEqual(mockCatalog.find(item => item.type === entry.type), entry);
@@ -278,6 +278,23 @@ assert.strictEqual(context.actionEditorBuild('operation-test').args.data_json, '
 haAction.args.data_json = { $template: '[var:service_data]' };
 context.actionEditorLoad('operation-test', haAction);
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('operation-test'))), haAction);
+if (fullCatalogs) {
+    const savedCatalog = context.deviceInfoCache.catalog;
+    context.deviceInfoCache.catalog = fullCatalogs.portal;
+    for (const action of [
+        { op: 'ha.event.send', args: { event_name: 'door_opened', data_json: '{"room":"office"}' } },
+        { op: 'ha.event.send', args: { event_name: { $template: '[var:name]' }, data_json: { $template: '[var:data]' } } },
+        { op: 'ha.event_entity.trigger', args: { event: 'event_20' } },
+        { op: 'ha.event_entity.trigger', args: { event: { $template: '[var:event]' } } }
+    ]) {
+        context.actionEditorLoad('operation-test', action);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('operation-test'))), action);
+    }
+    context.actionEditorLoad('operation-test', { op: 'ha.event_entity.trigger', args: { event: 'event_01' } });
+    document.getElementById('operation-test-op-ha.event_entity.trigger-event-fixed').value = 'event_21';
+    assert.throws(() => context.actionEditorBuild('operation-test'), /available choice/);
+    context.deviceInfoCache.catalog = savedCatalog;
+}
 for (const button of [1, 10]) {
     const saved = { op: 'bthome.send', args: { button, event: 'press' } };
     context.actionEditorLoad('operation-test', saved);

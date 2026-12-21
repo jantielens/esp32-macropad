@@ -1161,6 +1161,71 @@ static bool bthome_operation_boundaries() {
     return ok;
 }
 
+#if TEST_HA_EVENTS
+static unsigned ha_event_calls = 0;
+static bool ha_event_accept = true;
+static bool ha_event_entity = false;
+static char ha_event_name[64];
+static char ha_event_data[128];
+bool ha_native_enqueue_event(bool entity, const char* name, const char* data) {
+    ++ha_event_calls;
+    ha_event_entity = entity;
+    strlcpy(ha_event_name, name, sizeof(ha_event_name));
+    strlcpy(ha_event_data, data, sizeof(ha_event_data));
+    return ha_event_accept;
+}
+
+static bool home_assistant_event_operations() {
+    const unsigned saved_screen_calls = screen_calls;
+    char saved_screen[sizeof(shown_screen)];
+    strlcpy(saved_screen, shown_screen, sizeof(saved_screen));
+    JsonDocument input;
+    if (deserializeJson(input, R"([
+        {"op":"ha.event.send","args":{"event_name":{"$template":"[event:value]"},"data_json":{"$template":"[var:ha_data]"}}},
+        {"op":"screen.open","args":{"target":"pad_1"}},
+        {"op":"ha.event_entity.trigger","args":{"event":{"$template":"[event:value]"}}}
+    ])")) return false;
+    ActionStorage storage = {};
+    ButtonAction actions[3] = {};
+    {
+        ActionStorageScope scope(&storage);
+        for (size_t i = 0; i < 3; ++i) action_parse(input[i].as<JsonObject>(), actions[i]);
+    }
+    runtime_variable_set("ha_data", "{\"room\":\"office\"}");
+    bool ok = !storage.failed && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) &&
+        ha_event_calls == 1 && !ha_event_entity && !strcmp(ha_event_name, "opened") &&
+        !strcmp(ha_event_data, "{\"room\":\"office\"}");
+    ha_event_accept = false;
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    ha_event_accept = true;
+    runtime_variable_set("ha_data", "{\"device_id\":1}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    runtime_variable_set("ha_data", "{\"value\":[]}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    const std::string max_data = "{\"x\":\"" + std::string(119, 'a') + "\"}";
+    runtime_variable_set("ha_data", max_data.c_str());
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) &&
+        ha_event_calls == 3 && !strcmp(ha_event_data, max_data.c_str());
+    runtime_variable_set("ha_data", "{\"a\":0,\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0,\"i\":0,\"j\":0,\"k\":0,\"l\":0,\"m\":0,\"n\":0,\"o\":0,\"p\":0,\"q\":0,\"r\":0,\"s\":0,\"t\":0}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) && ha_event_calls == 4;
+    ActionEventData event = {"event_20", nullptr, BINDING_VALUE_KIND_UNKNOWN};
+    {
+        EventBindingScope scope(&event);
+        ok = ok && action_dispatch(actions[2], "event") == ACTION_COMPLETE &&
+            ha_event_calls == 5 && ha_event_entity && !strcmp(ha_event_name, "event_20");
+    }
+    event.value = "event_21";
+    {
+        EventBindingScope scope(&event);
+        ok = ok && action_dispatch(actions[2], "event") == ACTION_FAILED && ha_event_calls == 5;
+    }
+    action_storage_clear(storage);
+    screen_calls = saved_screen_calls;
+    strlcpy(shown_screen, saved_screen, sizeof(shown_screen));
+    return ok;
+}
+#endif
+
 static bool navigation_operation_boundaries() {
     const unsigned saved_screen_calls = screen_calls;
     char saved_screen[sizeof(shown_screen)];
@@ -3926,6 +3991,12 @@ int main() {
         std::puts("FAIL: BTHome operation dispatch and suffix failure");
         return 1;
     }
+#if TEST_HA_EVENTS
+    if (!home_assistant_event_operations()) {
+        std::puts("FAIL: Home Assistant event dispatch and suffix failure");
+        return 1;
+    }
+#endif
     if (!wifi_operation_boundaries()) {
         std::puts("FAIL: Wi-Fi operation dispatch and suffix failure");
         return 1;

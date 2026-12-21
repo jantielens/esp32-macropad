@@ -1,11 +1,11 @@
 ---
 title: Set up Home Assistant
-description: Pair through ESPHome with Home Assistant or a manual key, display live state, configure service actions, and send BTHome events.
+description: Pair through ESPHome with Home Assistant, display live state, and configure service and event actions.
 ---
 
 Home Assistant integration works in both directions: HA can monitor or control
-the device, while the device can display HA state and call HA services. Every
-Wi-Fi firmware with Home Assistant support connects through HA's built-in
+the device, while the device can display HA state and send actions and events.
+Every Wi-Fi firmware with Home Assistant support connects through HA's built-in
 ESPHome integration. BTHome Bluetooth is separate and can be configured
 independently.
 
@@ -150,6 +150,77 @@ Assist by touch to interrupt it.
 The device downloads the plain `http://` URL that Home Assistant sends over
 the encrypted connection; no HA URL or token is needed. HTTPS, embedded
 credentials, unsafe paths, redirects, and non-MP3 responses are not supported.
+
+## Trigger Home Assistant automations
+
+On interactive firmware with Home Assistant support, pair through ESPHome and
+add either event action in the button action editor. These actions use the
+ESPHome connection; they do not need an HA URL or token. Save the pad after
+editing it; action changes do not need a reboot.
+
+### Send a named event
+
+Choose **Connectivity > Send Home Assistant event**. Enter an **Event name**,
+such as `door_opened`, and optionally enter **Event data (JSON object)**, such
+as `{"room":"office","count":2}`. The HA event type is always
+`esphome.macropad`; the name you enter is its `event_name` data field. This
+HA automation displays a notification when it receives the example event:
+
+```yaml
+alias: Test macropad event
+triggers:
+  - trigger: event
+    event_type: esphome.macropad
+    event_data:
+      event_name: door_opened
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Macropad event received
+      message: >-
+        Source: {{ trigger.event.data.source_id }},
+        room: {{ trigger.event.data.room }},
+        count: {{ trigger.event.data.count }}
+mode: queued
+```
+
+Save the automation in HA, then activate the button to check for the
+notification.
+
+The firmware also includes `source_id`, the device's full Wi-Fi MAC address
+in lowercase without separators. Use it to distinguish devices or filter
+events in HA. HA supplies `device_id`. The event data cannot override
+`event_name`, `source_id`, or `device_id`. Event data must be a flat JSON
+object with nonempty keys and string, finite number, or boolean values; arrays,
+nested objects, null, and NUL characters are not supported. The name is limited to
+63 UTF-8 bytes and the JSON text to 127 UTF-8 bytes.
+
+Both fields support **Dynamic** bindings. Substitution is textual, not JSON
+escaping: a quote or backslash in a substituted value can make the resulting
+JSON invalid. The resolved name and data must still meet the limits and rules
+above.
+
+### Trigger an event entity
+
+Choose **Connectivity > Trigger Home Assistant event entity**, then select
+**Event 01** through **Event 20**. These are device-wide logical events, not
+physical gestures. The same choice on different buttons triggers the same event
+type. **Dynamic** accepts exactly `event_01` through `event_20`.
+
+The device exposes one **Automation event** entity through ESPHome. In a recent
+HA version, add an automation trigger for that event entity and select the
+matching event type. Event entities require HA 2024.5 or later; the available
+automation editor options depend on the HA version. Event entities do not
+carry custom data; use the named event action when an automation needs data.
+
+Both event actions are best-effort: queue acceptance does not confirm that HA
+received the event or ran an automation. Up to three events can wait; a full
+queue, an unavailable subscription, invalid values, or OTA rejects an action
+and stops its remaining action list. Events queued before a disconnect or OTA
+are discarded, not replayed. A later delivery failure cannot stop actions that
+have already run. Event actions share their queue, but their order relative to
+separately queued HA service actions is not guaranteed. Check device logs and
+the ESPHome integration if an event does not arrive.
 
 ## Send a BTHome button event
 

@@ -19,6 +19,7 @@
 #endif
 #include "bthome_action.cpp"
 #include "ha_service_action.cpp"
+#include "ha_event_action.cpp"
 #if HAS_HA_VOICE
 #include "ha_assist_action.cpp"
 #endif
