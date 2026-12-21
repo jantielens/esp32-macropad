@@ -102,12 +102,14 @@ static void bme280_sample(JsonObject &doc) {
 
 void register_bme280_sensor(SensorRegistry &registry) {
 		static const SensorField fields[] = {
-				{"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37"},
-				{"humidity", "Relative humidity in percent.", "%", "54.2"},
-				{"pressure", "Atmospheric pressure in hPa.", "hPa", "1013.25"},
+				{"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37", 0.1f},
+				{"humidity", "Relative humidity in percent.", "%", "54.2", 1.0f},
+				{"pressure", "Atmospheric pressure in hPa.", "hPa", "1013.25", 0.5f},
 		};
 		SensorCallbacks callbacks = {};
 		callbacks.name = "BME280";
+		callbacks.report_min_interval_ms = 60000;
+		callbacks.report_max_interval_ms = 900000;
 		callbacks.init = bme280_init;
 		callbacks.sample = bme280_sample;
 		callbacks.fields = fields;

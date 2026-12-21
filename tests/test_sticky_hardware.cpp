@@ -453,7 +453,7 @@ int main() {
     sensor_manager_append_api(sensorObject);
     CHECK(std::fabs(sensorJson["battery_voltage"].as<double>() - 3.801) < 0.001);
     CHECK(sensorJson["battery_percentage"].as<int>() == 80);
-    CHECK(sensorJson["temperature"].as<float>() == 22 && sensorJson["humidity"].as<float>() == 50);
+    CHECK(sensorJson["temperature"].as<float>() == 22 && sensorJson["humidity"].isNull());
     CHECK(shtTestLockHeld && Wire.address == 0x55 && Wire1.begins == 0);
     Wire.nackRegister = -1;
     Wire.shortRegister = 0x2c;
@@ -512,20 +512,26 @@ int main() {
     sensor_manager_append_api(sensorObject);
     CHECK(std::string(sensorJson["battery_status"].as<const char *>()) == "Full");
     CHECK(sensorJson["battery_time_to_full"].isNull());
-    for (const auto sample : {std::pair<float, float>{-6, 0}, {100.813f, 100},
-                              {NAN, 100}, {INFINITY, 100}}) {
+    for (const auto sample : {std::pair<float, float>{-6, 0}, {100.813f, 100}}) {
         shtTestHumidity = sample.first;
         clockMs += 5000;
         sensor_manager_loop();
         sensor_manager_append_api(sensorObject);
         CHECK(sensorJson["humidity"].as<float>() == sample.second);
     }
+    for (const float invalid : {NAN, INFINITY}) {
+        shtTestHumidity = invalid;
+        clockMs += 5000;
+        sensor_manager_loop();
+        sensor_manager_append_api(sensorObject);
+        CHECK(sensorJson["humidity"].isNull());
+    }
     shtTestError = 1;
     shtTestHumidity = 30;
     clockMs += 5000;
     sensor_manager_loop();
     sensor_manager_append_api(sensorObject);
-    CHECK(sensorJson["humidity"].as<float>() == 100);
+    CHECK(sensorJson["humidity"].isNull());
     shtTestError = 0;
     clockMs += 5000;
     sensor_manager_loop();

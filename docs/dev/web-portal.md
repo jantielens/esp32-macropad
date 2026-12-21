@@ -1809,11 +1809,17 @@ not an MCP password-retention mechanism.
 Display builds with local sensors register `[sensor:key;format]`. Its keys
 and descriptions come from the sensor registrations, including board-specific
 providers. For example, `[sensor:temperature;%.1f|N/A]` reads the shared cache
-without hardware I/O. API and ESPHome entity reads use the same sampled values.
+without hardware I/O. Providers that share measurement names can use
+`instance_id` to generate distinct `<instance_id>_<measurement>` keys. API,
+bindings, and ESPHome entities use the same sampled values; ESPHome publishes
+only fields with a compatible key and unit mapping.
 Adapters default to two-second sampling and may declare a different interval;
-Home Assistant/BLE duty-cycle wakes sample once before reporting. Failed samples retain
-last-good values until reboot; fields with no successful sample are unavailable.
+Home Assistant/BLE duty-cycle wakes sample once before reporting. An omitted
+field leaves its cached value unchanged; explicit null or invalid values clear
+it. Fields with no successful sample are unavailable.
 Boolean bindings resolve as `0` or `1`, while APIs retain native JSON booleans.
+ESPHome reporting intervals and per-field change thresholds do not affect
+sampling, API values or local bindings.
 See the [sensor registration contract](sensors.md#sampling-contract).
 
 Battery providers use the separate `[battery:key;format]` scheme, compiled only
@@ -1823,7 +1829,8 @@ measurements use fallbacks. Key-doc groups identify board support, and provider
 notes explain measurement/averaging and calibration limits. Text status and
 numeric values carry explicit authoring types. Battery readings share the sensor
 manager's scheduling and lock, but use a typed cache with bounded freshness
-rather than generic sensors' indefinite last-good retention.
+rather than generic fields, which retain omitted values indefinitely and clear
+explicitly invalid samples.
 Disabled builds omit battery metadata from the portal and MCP reference and
 resolve battery tokens as `ERR:unknown`, even with a fallback. The portal uses
 generic binding assets; there are no separate battery assets to include.

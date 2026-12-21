@@ -13,7 +13,20 @@ struct SensorField {
 	const char *summary;
 	const char *unit = nullptr;
 	const char *example_value = nullptr;
+	float report_min_change = 0;
 };
+
+struct SensorReportPolicy {
+	uint32_t min_interval_ms;
+	uint32_t max_interval_ms;
+};
+
+constexpr size_t SENSOR_MANAGER_MAX_FIELDS = 32;
+constexpr size_t SENSOR_MANAGER_MAX_FIELDS_PER_PROVIDER = 8;
+constexpr size_t SENSOR_INSTANCE_ID_MAX_LEN = 24;
+constexpr size_t SENSOR_MEASUREMENT_KEY_MAX_LEN = 32;
+constexpr size_t SENSOR_LOCAL_KEY_MAX_LEN =
+	SENSOR_INSTANCE_ID_MAX_LEN + 1 + SENSOR_MEASUREMENT_KEY_MAX_LEN;
 
 struct SensorCallbacks {
 	const char *name;
@@ -28,6 +41,9 @@ struct SensorCallbacks {
 #if HAS_BATTERY_INFO
 	const BatteryProvider *battery = nullptr;
 #endif
+	const char *instance_id = nullptr;
+	uint32_t report_min_interval_ms = 0;
+	uint32_t report_max_interval_ms = 0;
 };
 
 
@@ -47,6 +63,7 @@ void sensor_manager_loop();
 
 void sensor_manager_sample_once();
 bool sensor_manager_get_number(const char *key, double *value, bool *is_bool = nullptr);
+bool sensor_manager_get_uint32(const char *key, uint32_t *value);
 #if HAS_BATTERY_INFO
 void sensor_manager_get_battery(BatterySnapshot &snapshot);
 // For event-driven battery providers whose owning driver already samples.
@@ -54,6 +71,11 @@ void sensor_manager_record_battery(const BatterySample &sample);
 #endif
 size_t sensor_manager_field_count();
 const SensorField *sensor_manager_field_at(size_t index);
+const char *sensor_manager_key_at(size_t index);
+bool sensor_manager_field_report_policy_at(size_t index, SensorReportPolicy &policy);
+#if HAS_BATTERY_INFO
+bool sensor_manager_battery_report_policy(SensorReportPolicy &policy);
+#endif
 
 // Append cached sensor readings into the API payload.
 void sensor_manager_append_api(JsonObject &doc);

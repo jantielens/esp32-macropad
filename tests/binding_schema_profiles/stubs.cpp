@@ -132,6 +132,10 @@ size_t sensor_manager_field_count() {
 const SensorField *sensor_manager_field_at(size_t index) {
     return index < sensor_manager_field_count() ? &kFixtureSensorFields[index] : nullptr;
 }
+const char *sensor_manager_key_at(size_t index) {
+    const SensorField *field = sensor_manager_field_at(index);
+    return field ? field->key : nullptr;
+}
 bool sensor_manager_get_number(const char*, double*, bool*) { return false; }
 #if HAS_BATTERY_INFO
 void sensor_manager_get_battery(BatterySnapshot &snapshot) {

@@ -88,6 +88,8 @@ void register_battery_adc_sensor(SensorRegistry &registry) {
 	};
 	SensorCallbacks callbacks = {};
 	callbacks.name = "Battery ADC";
+	callbacks.report_min_interval_ms = 60000;
+	callbacks.report_max_interval_ms = 900000;
 	callbacks.init = battery_adc_init;
 	callbacks.battery = &provider;
 	registry.add(callbacks);

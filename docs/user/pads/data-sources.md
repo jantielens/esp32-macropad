@@ -178,9 +178,11 @@ Use `[sensor:key;format|fallback]`, for example:
 [health:wifi_ip]
 ```
 
-Sensor keys depend on registered hardware. Boolean sensor values are 0/1.
-Failed samples can retain last-good data until reboot; a displayed number is not
-proof of a fresh sample. `[audio:input.rms]`, `input.peak`, and `input.active`
+Sensor keys depend on registered hardware. When providers share a measurement
+name, the board may expose it as `<instance_id>_<measurement>`. Boolean sensor
+values are 0/1. A skipped update can retain the cached value; an explicitly
+unavailable reading clears it, so a displayed number is not proof of freshness.
+`[audio:input.rms]`, `input.peak`, and `input.active`
 report microphone level/activity on capable firmware; visible binding demand
 starts sampling. Music analysis is a [separate source](../media/audio.md).
 

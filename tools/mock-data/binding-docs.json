@@ -1437,7 +1437,7 @@
       ],
       "category": "Device",
       "summary": "Latest local sensor readings.",
-      "note": "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
+      "note": "Failed samples are unavailable; skipped samples do not change the cached value. Booleans are 0 or 1. Named providers use instance_id_measurement keys.",
       "params": [
         {
           "name": "key",

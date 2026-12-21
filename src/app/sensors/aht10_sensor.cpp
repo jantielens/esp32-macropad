@@ -71,11 +71,13 @@ static void aht10_sample(JsonObject &doc) { g_aht10_adapter.appendJson(doc); }
 
 void register_aht10_sensor(SensorRegistry &registry) {
 	static const SensorField fields[] = {
-		{"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37"},
-		{"humidity", "Relative humidity in percent.", "%", "54.2"},
+		{"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37", 0.1f},
+		{"humidity", "Relative humidity in percent.", "%", "54.2", 1.0f},
 	};
 	SensorCallbacks callbacks = {};
 	callbacks.name = "AHT10";
+	callbacks.report_min_interval_ms = 60000;
+	callbacks.report_max_interval_ms = 900000;
 	callbacks.init = aht10_init;
 	callbacks.sample = aht10_sample;
 	callbacks.fields = fields;

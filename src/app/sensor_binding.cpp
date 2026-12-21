@@ -90,12 +90,11 @@ void sensor_binding_init() {
     }
     for (size_t field = 0; field < field_count; ++field) {
         const SensorField *definition = sensor_manager_field_at(field);
-        uint8_t index = 0;
-        while (index < s_sensor_key_count && strcmp(s_sensor_keys[index].key, definition->key) != 0) ++index;
-        if (index == s_sensor_key_count) ++s_sensor_key_count;
-        s_sensor_keys[index] = {definition->key, definition->summary, nullptr};
+        const char *key = sensor_manager_key_at(field);
+        const uint8_t index = s_sensor_key_count++;
+        s_sensor_keys[index] = {key, definition->summary, nullptr};
         s_sensor_authoring_keys[index] = {
-            definition->key, BINDING_AUTHORING_KIND_NUMBER, definition->unit,
+            key, BINDING_AUTHORING_KIND_NUMBER, definition->unit,
             BINDING_AUTHORING_FORMAT_RAW | BINDING_AUTHORING_FORMAT_NUMBER, nullptr,
             BINDING_AUTHORING_CAP_DISPLAY | BINDING_AUTHORING_CAP_NUMERIC_WIDGET |
                 BINDING_AUTHORING_CAP_LIVE_SAMPLING,
@@ -108,7 +107,7 @@ void sensor_binding_init() {
         "Device", "Latest local sensor readings.",
         BINDING_DOC_LIST(kSensorParams), s_sensor_keys, s_sensor_key_count, BINDING_DOC_LIST(kSensorExamples),
         nullptr, false, BINDING_DOC_NONE,
-        "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
+        "Failed samples are unavailable; skipped samples do not change the cached value. Booleans are 0 or 1. Named providers use instance_id_measurement keys.",
         nullptr,
     };
     if (!binding_template_register("sensor", sensor_binding_resolve,

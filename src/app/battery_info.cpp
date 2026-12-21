@@ -4,15 +4,15 @@
 
 namespace {
 const BatteryFieldInfo fields[] = {
-    {"voltage", "battery_voltage", "Battery pack voltage in volts.", "V", "3.85"},
-    {"percentage", "battery_percentage", "Battery state of charge in percent; may be voltage-estimated.", "%", "73"},
-    {"current", "battery_current", "Battery current in amperes; positive charging, negative discharging. See provider measurement notes.", "A", "-0.25"},
-    {"power", "battery_power", "Signed battery power in watts, calculated from voltage and current in the same sample; not USB/device input power.", "W", "-0.96"},
-    {"discharge_power", "battery_discharge_power", "Positive battery discharge power in watts; zero when not discharging. Not total device consumption on external power.", "W", "0.96"},
-    {"status", "battery_status", "Charging, Discharging, Idle or Full, only when the provider can establish the state.", "", "Discharging"},
-    {"external_power_present", "external_power_present", "External supply detected: 1 or 0. Does not establish battery charging.", "", "0"},
-    {"time_remaining", "battery_time_remaining", "Provider-estimated minutes to empty at the current load; unavailable unless discharging.", "min", "120"},
-    {"time_to_full", "battery_time_to_full", "Provider-estimated minutes to full; unavailable unless charging.", "min", "45"},
+    {"voltage", "battery_voltage", "Battery pack voltage in volts.", "V", "3.85", 0.01f},
+    {"percentage", "battery_percentage", "Battery state of charge in percent; may be voltage-estimated.", "%", "73", 1.0f},
+    {"current", "battery_current", "Battery current in amperes; positive charging, negative discharging. See provider measurement notes.", "A", "-0.25", 0.01f},
+    {"power", "battery_power", "Signed battery power in watts, calculated from voltage and current in the same sample; not USB/device input power.", "W", "-0.96", 0.05f},
+    {"discharge_power", "battery_discharge_power", "Positive battery discharge power in watts; zero when not discharging. Not total device consumption on external power.", "W", "0.96", 0.05f},
+    {"status", "battery_status", "Charging, Discharging, Idle or Full, only when the provider can establish the state.", "", "Discharging", 0},
+    {"external_power_present", "external_power_present", "External supply detected: 1 or 0. Does not establish battery charging.", "", "0", 0},
+    {"time_remaining", "battery_time_remaining", "Provider-estimated minutes to empty at the current load; unavailable unless discharging.", "min", "120", 1.0f},
+    {"time_to_full", "battery_time_to_full", "Provider-estimated minutes to full; unavailable unless charging.", "min", "45", 1.0f},
 };
 static_assert(sizeof(fields) / sizeof(fields[0]) == BATTERY_FIELD_COUNT);
 

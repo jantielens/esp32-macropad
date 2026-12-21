@@ -11,10 +11,11 @@ Key points:
   facade; board-specific register transactions stay in that facade.
 - Adapters declare their fields and sampling interval, and produce one JSON sample.
 - The manager schedules sampling and shares cached readings with the API,
-  and `[sensor:key;format]` or `[battery:key;format]` bindings; consumers never
+  `[sensor:key;format]` and `[battery:key;format]` bindings; consumers never
   trigger hardware reads.
-- ESPHome Native API entities are registered separately; sensor fields are not
-  automatically published as Home Assistant entities.
+- ESPHome maps registered generic fields only when their key and unit have a
+  compatible entity definition. Supported battery fields use the same typed
+  cache; unmapped generic fields are not published as ESPHome entities.
 - Only enabled sensors are compiled (guarded in `src/app/sensors.cpp`).
 
 Optional testing helper:
@@ -43,8 +44,9 @@ No new task or user-facing sampling setting is required.
   returning `true` when its sampled fields changed. Existing event publishing
   remains in that callback; the manager refreshes its cache on the same loop.
 - Sampling pauses during OTA. Pending event snapshots are refreshed afterward.
-- Return `null` for failed readings. The manager accepts finite numbers and
-  booleans, retaining each field's last good value indefinitely after failure.
+- Omit a field when sampling was skipped to keep its cached value. Set it to
+  `null` when the current reading is invalid; the manager accepts finite numbers
+  and booleans and marks explicit null or invalid values unavailable.
   Before the first successful sample, consumers see an unavailable value.
 - Cached values live only in RAM and are reset by reboot or deep sleep.
 - Declare every field in a static `SensorField` array with a description,
@@ -52,12 +54,63 @@ No new task or user-facing sampling setting is required.
   known unitless value and `nullptr` for an unknown unit. Only declared fields
   are cached. The array and strings must
   remain valid for the lifetime of the firmware.
-- Duplicate flat keys use the later registered sensor, even if it has never
-  produced a valid sample. Prefer unique names for new measurements.
+- A provider can set `instance_id` when another provider publishes the same
+  measurement key. Its local key becomes `<instance_id>_<measurement>`; without
+  an ID, the measurement key stays unchanged. Duplicate local keys are rejected.
 
-The API retains field names and native JSON booleans. Cached readings remain
-available to bindings even when a sensor is not represented by an ESPHome
-entity.
+The API retains native JSON booleans. Cached readings remain available to
+bindings even when a sensor is not represented by an ESPHome entity. A provider
+with `instance_id` exposes the generated local key in the API and binding
+reference.
+
+Unnamed providers reuse their declared field keys. The registry allocates
+generated keys only for named providers, and the ESPHome publisher allocates
+its entity and reporting state table once, based on the registered fields and
+supported battery fields. Both allocations prefer PSRAM and fall back to the
+default heap. If generated-key allocation fails, the registry logs and rejects
+the named provider. If the ESPHome table cannot be allocated, local sensor
+consumers still work.
+
+## ESPHome Reporting
+
+ESPHome reporting is separate from sampling. The manager continues sampling and
+updating the cache at each provider's normal rate; the Native API publisher
+applies reporting policy when sending states.
+
+Set `report_min_interval_ms` and `report_max_interval_ms` on `SensorCallbacks`.
+Set `report_min_change` on each numeric `SensorField`; its unit is the field's
+declared unit. Battery field thresholds live in `BatteryFieldInfo` and are
+shared by all battery providers. Each value defaults to zero, which disables
+that filter. A nonzero maximum interval must not be less than the minimum.
+
+The minimum change is measured against the last value reported to Home
+Assistant, not the last sample. Numeric changes report only when the change
+reaches the threshold and the minimum interval has elapsed. The heartbeat
+resends the current valid state when the maximum interval elapses, even if the
+value has not changed. The publisher checks the latest cached value each loop;
+it does not queue intermediate samples or cause additional sampling.
+
+The initial state after connection, changes to or from unavailable, and changes
+to non-numeric states are sent immediately. The heartbeat can resend unchanged
+valid numeric, binary, and text states. With all three settings zero, changed
+states are sent immediately and unchanged states are not repeated.
+
+If two local fields produce the same ESPHome wire key, the publisher logs and
+omits the later entity. Built-in entities take precedence. The sensor cache,
+bindings, and local API still use the original local keys.
+
+Current reporting policies:
+
+| Provider | Minimum interval | Heartbeat | Minimum change |
+|---|---:|---:|---|
+| BME280, AHT10, Sticky SHT40 | 60 s | 15 min | Temperature 0.1 °C; humidity 1 percentage point; pressure 0.5 hPa |
+| Battery providers | 60 s | 15 min | Shared per-field values below |
+| HX711 / NAU7802 | 1 s | Off | Off |
+| Presence, camera motion, dummy | Off | Off | Off |
+
+Battery thresholds are 0.01 V, 1 percentage point, 0.01 A, 0.05 W for power
+and discharge power, and 1 minute for runtime estimates. Battery status and
+external-power presence have no delta; their changes still report immediately.
 
 ## Shared battery contract
 
@@ -118,7 +171,8 @@ Each field expires after three sampling intervals without a successful sample,
 excluding OTA pauses observed by the sensor loop or cache readers. Status and
 runtime clear immediately on invalid or inapplicable samples. State changes
 invalidate incompatible cached current/power before applying the new sample.
-Unrelated sensors retain their existing last-good-value policy.
+Generic sensor fields omitted from a sample retain their cached values;
+explicit invalid values clear them.
 
 Driver-owned sampling uses an event-driven registration with a null provider
 callback. The driver calls `sensor_manager_record_battery()` after its existing
@@ -330,8 +384,9 @@ Sensor values are nested under `sensors`:
   }
 }
 ```
-Before a field has a successful sample, it is `null`. Later failures retain
-the last good value; BME280 no longer emits missing-sensor sentinels.
+Before a field has a successful sample, it is `null`. Omitted fields retain
+their cached value; explicit null or invalid readings clear it. BME280 no
+longer emits missing-sensor sentinels.
 ```json
 {
   "sensors": {
@@ -358,7 +413,8 @@ catalog. Current-value bindings do not change existing history feature gates.
 
 ## Troubleshooting
 - **Sensor missing**: `/api/health` shows `null` before the first successful
-  sample, or the last good value after a later failure.
+  sample and after an explicitly invalid reading. A skipped update leaves the
+  previous cached value in place.
 - **Wrong I2C address**: Try `0x76` and `0x77` (depending on SDO wiring).
 - **No values in portal**: Ensure sensor is enabled in board overrides and device rebuilt.
 - **Library missing**: add to `arduino-libraries.txt` and run `./setup.sh`.

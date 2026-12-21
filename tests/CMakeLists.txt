@@ -263,6 +263,7 @@ foreach(voice_notes 0 1)
     SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp
         ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/sticky_driver_test_overrides ${HOST_ARDUINOJSON_DIR}
         ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/boards/${sticky_hardware_board}
@@ -273,6 +274,7 @@ endforeach()
 add_host_legacy_test(test_sticky_hardware_sd
     SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/sticky_driver_test_overrides ${HOST_ARDUINOJSON_DIR}
         ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/boards/reterminal-sticky-interactive-sd
@@ -347,6 +349,19 @@ add_host_command_test(test_sensor_manager_battery $<TARGET_FILE:test_sensor_mana
 add_host_command_test(test_sensor_manager_battery_adc $<TARGET_FILE:test_sensor_manager> --battery-adc)
 add_host_command_test(test_sensor_manager_battery_frame $<TARGET_FILE:test_sensor_manager> --battery-frame)
 add_host_command_test(test_sensor_manager_concurrent_init $<TARGET_FILE:test_sensor_manager> --concurrent-init)
+add_host_command_test(test_sensor_manager_duplicate_unnamed $<TARGET_FILE:test_sensor_manager> --duplicate-unnamed)
+
+add_host_legacy_test(test_ha_sensor_entities
+    SOURCES test_ha_sensor_entities.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    INCLUDES ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_HOME_ASSISTANT=1 HAS_BATTERY_INFO=1 HAS_DISPLAY=0 HAS_BUTTON=0
+        HAS_CAMERA=0 HAS_HA_MEDIA_PLAYER=0 IS_EPAPER_FRAME=0 HAS_PSRAM=0
+    OPTIONS -Wno-deprecated-declarations -ffunction-sections -fdata-sections
+    LIBRARIES -Wl,--gc-sections
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/ha_sensor_entities_config.h
+        ${PROJECT_SOURCE_DIR}/tests/Arduino.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
+)
 
 file(READ "${PROJECT_SOURCE_DIR}/src/app/web_portal_component_api.cpp" PORTAL_ROUTE_SOURCE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

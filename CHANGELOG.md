@@ -14,6 +14,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Expose environmental readings, presence, last camera motion, scale readings,
+  and supported battery measurements through
+  [Home Assistant's ESPHome integration](docs/user/integrations/home-assistant.md#esphome-entities).
+  Local sensor providers can use instance IDs to distinguish multiple sources
+  of the same measurement.
+
+### Changed
+
+* Reduce ESPHome sensor traffic with a one-minute minimum between numeric
+  environmental and battery change reports, per-measurement change thresholds,
+  and a 15-minute refresh for valid readings. Scale changes report at most
+  once per second. Availability and on/off changes still report immediately,
+  and local sampling is unchanged. Check dashboards and automations if Home
+  Assistant discovers a replacement for an existing sensor entity.
+* Show an explicitly invalid local sensor reading as unavailable in bindings
+  and the health API. Skipped updates leave the last reading in place.
+
 ## [1.54.0] - 2026-12-21
 
 ### Breaking changes

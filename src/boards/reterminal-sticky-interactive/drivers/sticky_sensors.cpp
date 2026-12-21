@@ -123,11 +123,13 @@ void gauge_sample(BatterySample &sample) {
 
 void board_register_sensors(SensorRegistry &registry) {
     static const SensorField environmental[] = {
-        {"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37"},
-        {"humidity", "Relative humidity in percent.", "%", "54.2"},
+        {"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37", 0.1f},
+        {"humidity", "Relative humidity in percent.", "%", "54.2", 1.0f},
     };
     SensorCallbacks env = {};
     env.name = "SHT40";
+    env.report_min_interval_ms = 60000;
+    env.report_max_interval_ms = 900000;
     env.init = sht_init;
     env.sample = sht_sample;
     env.sample_interval_ms = 5000;
@@ -146,6 +148,8 @@ void board_register_sensors(SensorRegistry &registry) {
     };
     SensorCallbacks gauge = {};
     gauge.name = "BQ27220 and external power";
+    gauge.report_min_interval_ms = 60000;
+    gauge.report_max_interval_ms = 900000;
     gauge.sample_interval_ms = 2000;
     gauge.battery = &battery;
     registry.add(gauge);

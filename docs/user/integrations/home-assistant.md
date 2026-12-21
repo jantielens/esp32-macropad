@@ -92,8 +92,19 @@ Every ESPHome-capable board reports **Wi-Fi signal** (Diagnostics), the
 signal strength in dBm. Display boards add the screen entities below. Boards
 with a speaker add **Speaker**.
 
+Boards with local sensors also expose registered fields that have a compatible
+ESPHome mapping for their key and unit. Other fields remain available to local
+bindings but do not appear as Home Assistant entities. Environmental and
+battery measurements report numeric changes only after the configured minimum
+change and interval; their current minimum interval is one minute, with a
+15-minute heartbeat. Scale measurements report changes at most once per second.
+These limits affect ESPHome reporting only, not local sampling or bindings.
+Changes to or from unavailable, and changes to on/off, text, or timestamp
+values, are sent immediately.
+
 | Entity | Type | Behavior |
 |---|---|---|
+| Registered local sensor fields | Sensor, binary sensor, or text sensor | Exposes compatible fields from the device's shared sensor cache. Changing a provider's instance ID or measurement key can create a new entity, without transferring its Recorder history. |
 | **Screen** | Switch | Turns the display on or puts it to sleep, like the screen saver. |
 | **Active screen** | Select | Shows a pad (`pad_0` to `pad_15`) or a system screen and wakes the display. |
 | **Speaker** | Media player | Plays MP3 media from HA. See [Play media on the speaker](#play-media-on-the-speaker). |
@@ -112,8 +123,9 @@ controls update **Screen** and **Active screen** too. While the device shows
 a screen outside the list, such as Wi-Fi setup, **Active screen** is unknown.
 Diagnostic sensors are checked once a minute.
 
-Boards with battery measurements report **Battery voltage** and/or **Battery**
-diagnostic sensors when those readings are supported.
+Boards with battery measurements report supported battery fields as diagnostic
+entities, including voltage, percentage, current, power, status, external-power
+presence, or runtime estimates. The available fields depend on the provider.
 E-Paper Frame firmware reports **E-paper refresh result** during an online
 wake. Offline outcomes are not replayed, and Frame values can be stale while
 the device sleeps. See [Frame status](../specialized/epaper-frame/status.md)
