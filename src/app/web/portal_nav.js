@@ -18,6 +18,21 @@
   var activeFetchController = null;
   var fragmentLoadGeneration = 0;
   var backdropEl = null;
+  var haSignInCallback = null;
+
+  var callbackUrl = new URL(window.location.href);
+  if (callbackUrl.searchParams.get('ha_signin') === '1') {
+    haSignInCallback = {
+      code: callbackUrl.searchParams.get('code'),
+      state: callbackUrl.searchParams.get('state'),
+      error: callbackUrl.searchParams.get('error')
+    };
+    window.__haSignInCallback = haSignInCallback;
+    ['ha_signin', 'code', 'state', 'error', 'error_description'].forEach(function (name) {
+      callbackUrl.searchParams.delete(name);
+    });
+    history.replaceState(null, '', callbackUrl.pathname + callbackUrl.search + callbackUrl.hash);
+  }
 
   // ---------- Utility ----------
 
@@ -448,6 +463,9 @@
         var itemId = null;
         if ((data.recovery_ap ?? data.ap_mode) && primary && primary.fragment && itemMap[primary.fragment]) {
           itemId = primary.fragment;
+        }
+        if (!itemId && haSignInCallback && itemMap['ha-connection']) {
+          itemId = 'ha-connection';
         }
         if (!itemId) {
           itemId = getItemFromHash();

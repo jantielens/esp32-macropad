@@ -223,21 +223,47 @@ supported device controls and their behavior.
 
 ## Configure the HA URL and token
 
-Open **Home Assistant > Connections > Home Assistant API**. Enter the base URL
-including scheme/port, such as `http://192.168.1.50:8123`, and a long-lived
-access token created in the HA user profile's Security area. The **Open Home
-Assistant: Security** link opens that page in a new tab using the URL you
-entered. Under **Long-lived access tokens**, choose **Create token**, then copy
-and paste the token into the portal. Select **Save API settings**. The settings
-apply without reboot.
-Blank token input preserves the saved token; it cannot be retrieved by export.
-An empty URL disables these optional features.
+Open **Home Assistant > Connections > Home Assistant API** and enter the HA
+URL. The device must be able to reach the URL you use, including remote URLs.
+Sign-in does not test device reachability or remove feature-specific limits:
+entity search requires an administrator token, while voice audio uses local
+HTTP.
+
+Choose one of two ways to configure the token:
+
+1. Select **Sign in and create token automatically**. Sign in to HA in the
+   browser; the portal creates a uniquely named 10-year token, saves it with
+   the URL, and shows progress. If a token is already saved on the device, the
+   button offers to replace it. The token field remains empty because tokens
+   cannot be retrieved from the device. Its status note confirms when a token
+   is saved. Creating a replacement does not remove older tokens from HA; you
+   can remove them from your HA profile.
+2. Expand **Enter a token manually**. In your HA profile's Security area,
+   choose **Create token** under **Long-lived access tokens**, then paste it
+   into the portal and select **Save URL and token**. The **Open Home
+   Assistant: Security** link opens that page in a new tab using the URL you
+   entered. Leave the token field empty to keep the saved token.
+
+For manual setup, enter the base URL without credentials, query parameters, or
+a fragment, including scheme and port, such as
+`http://192.168.1.50:8123`. An empty URL disables these optional features.
+Token setup appears only on firmware with features that require an API token.
+On voice-only firmware, enter the URL and select **Save Home Assistant URL**.
 
 > [!WARNING]
-> Use a trusted network and a suitably restricted HA account. HTTP exposes the
-> bearer credential and entity data on the network in plaintext. History and
-> entity lookup keep their existing HTTPS behavior (server certificates are
-> not verified). Do not expose this path as an internet endpoint.
+> Sign in only on a trusted network. The device portal uses HTTP, so someone
+> on the network could observe the temporary authorization code. A portal
+> password does not encrypt this connection. HTTP HA URLs also expose the
+> bearer credential and API traffic in plaintext. History and entity lookup
+> keep their existing HTTPS behavior, but server certificates are not
+> verified. Do not expose this path as an internet endpoint.
+
+Keep the device active until settings are saved. The portal may time out while
+you are signing in; if that happens, return to **Home Assistant > Connections**
+and start again. Sign-in does not keep a device awake during duty-cycle sleep.
+If Home Assistant created a token but the device could not save it, retry the
+save before leaving or reloading the portal. Reloading discards the unsaved
+token from the page; remove any unused token from your HA profile.
 
 ## Home Assistant Voice Assistant
 

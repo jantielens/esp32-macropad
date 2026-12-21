@@ -37,6 +37,7 @@
 #include "config_nvs_write.h"
 #include <nvs_flash.h>
 #include <atomic>
+
 // NVS namespace
 #define CONFIG_NAMESPACE "device_cfg"
 
@@ -940,10 +941,15 @@ static bool save_config_locked(const DeviceConfig *config) {
 		writes_ok = save_String(KEY_GATEWAY, config->gateway) && writes_ok;
 		writes_ok = save_String(KEY_DNS1, config->dns1) && writes_ok;
 		writes_ok = save_String(KEY_DNS2, config->dns2) && writes_ok;
-
-		// Save Home Assistant REST API settings
+		if (!memchr(config->ha_url, '\0', sizeof(config->ha_url)) ||
+				!memchr(config->ha_token, '\0', sizeof(config->ha_token))) {
+				LOGE("Config", "Save failed: invalid Home Assistant API settings");
+				preferences.end();
+				return false;
+		}
 		writes_ok = save_String(KEY_HA_URL, config->ha_url) && writes_ok;
 		writes_ok = save_String(KEY_HA_TOKEN, config->ha_token) && writes_ok;
+
 #if HAS_HA_VOICE
 		writes_ok = save_Bool(KEY_HA_SAT_START, config->ha_satellite_allow_start_conversation) && writes_ok;
 #endif

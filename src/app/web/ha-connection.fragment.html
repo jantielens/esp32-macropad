@@ -44,17 +44,30 @@
     <fieldset id="ha-server-settings" disabled>
       <div class="mb-3">
         <label class="form-label" for="ha_url">Home Assistant URL</label>
-        <input type="text" class="form-control" id="ha_url" name="ha_url" maxlength="47" placeholder="http://192.168.1.50:8123" aria-describedby="ha-url-help">
+        <input type="text" class="form-control" id="ha_url" name="ha_url" maxlength="127" placeholder="http://homeassistant.local:8123" aria-describedby="ha-url-help">
         <div class="form-text" id="ha-url-help">Include http:// or https:// and the port, if needed.</div>
       </div>
-      <div class="mb-3">
-        <label class="form-label" for="ha_token">Long-lived access token</label>
-        <input type="password" class="form-control" id="ha_token" name="ha_token" maxlength="183">
-        <div class="form-text" id="ha_token_status"></div>
-        <div class="form-text">In Home Assistant, open your profile &gt; Security &gt; Long-lived access tokens &gt; Create token. Copy the token and paste it here.</div>
-        <a data-ha-security href="https://my.home-assistant.io/redirect/profile_security" target="_blank" rel="noopener">Open Home Assistant: Security<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+      <button type="button" class="btn btn-primary btn-sm mb-3" id="ha-url-save-btn" hidden>Save Home Assistant URL</button>
+      <div class="mb-3" id="ha-signin-section" hidden>
+        <div class="alert alert-warning" role="alert">
+          Sign-in uses this unencrypted HTTP portal. The temporary authorization code could be observed on the network. Continue only on a trusted network; a portal password does not encrypt this connection. Keep the device active until settings are saved. This flow does not keep a duty-cycle device awake.
+        </div>
+        <p>Sign in to create a 10-year token in Home Assistant and save it to this device. Replacing the device token does not remove older tokens from Home Assistant.</p>
+        <button type="button" class="btn btn-primary btn-sm" id="ha-signin-btn">Sign in and create token automatically</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="ha-signin-retry-btn" hidden>Retry saving token</button>
+        <p class="form-text mb-0 mt-2" id="ha-signin-status" role="status" aria-live="polite"></p>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" id="ha-server-save-btn">Save API settings</button>
+      <p class="form-text" id="ha_token_status" role="status" aria-live="polite"></p>
+      <details id="ha-manual-token-settings">
+        <summary>Enter a token manually</summary>
+        <div class="mb-3 mt-3">
+          <label class="form-label" for="ha_token">Long-lived access token</label>
+          <input type="password" class="form-control" id="ha_token" name="ha_token" maxlength="183">
+          <div class="form-text">In Home Assistant, open your profile &gt; Security &gt; Long-lived access tokens &gt; Create token. Copy the token and paste it here.</div>
+          <a data-ha-security href="https://my.home-assistant.io/redirect/profile_security" target="_blank" rel="noopener">Open Home Assistant: Security<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="ha-server-save-btn">Save URL and token</button>
+      </details>
     </fieldset>
   </div>
 </div>

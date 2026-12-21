@@ -2862,7 +2862,10 @@ timezone and alarm session.
 - `ha_url` and `ha_token` support entity lookup and chart history. Voice
   replies need the URL without a token. Live bindings and button actions use
   ESPHome; URL/token access is not a fallback. The token is never returned by
-  `GET /api/config`.
+  `GET /api/config`. The URL supports 127 characters and the token supports
+  183. The URL and token are persisted as separate NVS strings, so a failed
+  flash write can leave one updated. If a config save fails, the config API
+  restores the prior in-memory URL/token pair.
 - With `HAS_HOME_ASSISTANT`, `GET /api/config` returns `ha_api_status` for this
   boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
   `get_config` reports only `ha_api_key_set` for the connection.

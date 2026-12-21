@@ -45,7 +45,7 @@
 #define CONFIG_IP_STR_MAX_LEN 16
 
 // Home Assistant REST API (for ha_service button actions)
-#define CONFIG_HA_URL_MAX_LEN 48
+#define CONFIG_HA_URL_MAX_LEN 128
 #define CONFIG_HA_TOKEN_MAX_LEN 184
 #if HAS_HOME_ASSISTANT
 #define CONFIG_HA_API_KEY_LEN 32

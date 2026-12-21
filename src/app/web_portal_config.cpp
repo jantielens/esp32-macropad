@@ -477,6 +477,30 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 
 static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* current_config, JsonDocument& doc,
                                   bool reboot_after_save) {
+		char candidate_ha_url[CONFIG_HA_URL_MAX_LEN];
+		char candidate_ha_token[CONFIG_HA_TOKEN_MAX_LEN];
+		strlcpy(candidate_ha_url, current_config->ha_url, sizeof(candidate_ha_url));
+		strlcpy(candidate_ha_token, current_config->ha_token, sizeof(candidate_ha_token));
+		if (doc.containsKey("ha_url")) {
+				JsonString value = doc["ha_url"].as<JsonString>();
+				if (!doc["ha_url"].is<const char*>() || !value.c_str() ||
+						strlen(value.c_str()) != value.size() || value.size() >= sizeof(candidate_ha_url)) {
+						request->send(400, "application/json",
+								"{\"success\":false,\"message\":\"ha_url must be a string shorter than 128 characters\"}");
+						return;
+				}
+				strlcpy(candidate_ha_url, value.c_str(), sizeof(candidate_ha_url));
+		}
+		if (doc.containsKey("ha_token")) {
+				JsonString value = doc["ha_token"].as<JsonString>();
+				if (!doc["ha_token"].is<const char*>() || !value.c_str() ||
+						strlen(value.c_str()) != value.size() || value.size() >= sizeof(candidate_ha_token)) {
+						request->send(400, "application/json",
+								"{\"success\":false,\"message\":\"ha_token must be a string shorter than 184 characters\"}");
+						return;
+				}
+				if (value.size()) strlcpy(candidate_ha_token, value.c_str(), sizeof(candidate_ha_token));
+		}
 #if HAS_AUDIO_INPUT
 		const int8_t previous_mic_gain = current_config->microphone_gain_db;
 		const bool previous_mic_rumble = current_config->microphone_reduce_rumble;
@@ -919,20 +943,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				strlcpy(current_config->dns2, doc["dns2"] | "", CONFIG_IP_STR_MAX_LEN);
 		}
 
-		// Home Assistant REST API URL
-		if (doc.containsKey("ha_url")) {
-				strlcpy(current_config->ha_url, doc["ha_url"] | "", CONFIG_HA_URL_MAX_LEN);
-		}
-
-		// Home Assistant token (only update if provided and not empty)
-		if (doc.containsKey("ha_token")) {
-				const char* ha_token = doc["ha_token"];
-				if (ha_token && strlen(ha_token) > 0) {
-						strlcpy(current_config->ha_token, ha_token, CONFIG_HA_TOKEN_MAX_LEN);
-				}
-		}
-
-
 		// Operating mode (online/offline runtime + duty cycle selector)
 		if (doc.containsKey("operating_mode")) {
 				strlcpy(current_config->operating_mode, doc["operating_mode"] | "always_on", CONFIG_OPERATING_MODE_MAX_LEN);
@@ -1315,6 +1325,12 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		memcpy(current_config->ha_api_key, api_key, sizeof(api_key));
 		current_config->ha_api_key_set = api_key_set;
 #endif
+		char previous_ha_url[CONFIG_HA_URL_MAX_LEN];
+		char previous_ha_token[CONFIG_HA_TOKEN_MAX_LEN];
+		strlcpy(previous_ha_url, current_config->ha_url, sizeof(previous_ha_url));
+		strlcpy(previous_ha_token, current_config->ha_token, sizeof(previous_ha_token));
+		strlcpy(current_config->ha_url, candidate_ha_url, sizeof(current_config->ha_url));
+		strlcpy(current_config->ha_token, candidate_ha_token, sizeof(current_config->ha_token));
 #if HAS_EXTERNAL_DATA
 		if (config_manager_save(current_config, external_candidate.get())) {
 #else
@@ -1372,6 +1388,8 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				}
 		} else {
 				LOGE("Portal", "Config save failed");
+				strlcpy(current_config->ha_url, previous_ha_url, sizeof(current_config->ha_url));
+				strlcpy(current_config->ha_token, previous_ha_token, sizeof(current_config->ha_token));
 #if HAS_HA_VOICE && HAS_SOUND_PLAYER
 				current_config->ha_satellite_allow_start_conversation = previous_satellite_allow_start;
 #endif

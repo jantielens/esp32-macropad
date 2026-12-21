@@ -928,27 +928,210 @@ function validateHaApiKey(config) {
 // @portal-endif
 
 // @portal-if HAS_HOME_ASSISTANT
+function normalizeHaUrl(value) {
+    var input = typeof value === 'string' ? value.trim() : '';
+    if (!input) return { valid: true, value: '' };
+    try {
+        var url = new URL(input);
+        if ((url.protocol !== 'http:' && url.protocol !== 'https:') ||
+                !url.hostname || url.username || url.password || url.search || url.hash) {
+            throw new Error('Unsupported Home Assistant URL');
+        }
+        var normalized = url.href.replace(/\/+$/, '');
+        if (normalized.length >= 128) {
+            return { valid: false, message: 'Home Assistant URL must be shorter than 128 characters.' };
+        }
+        return { valid: true, value: normalized };
+    } catch (error) {
+        return {
+            valid: false,
+            message: 'Enter a full http:// or https:// URL without credentials, query parameters, or a fragment.'
+        };
+    }
+}
+
+function validateHaUrl(config) {
+    var result = normalizeHaUrl(config.ha_url);
+    if (!result.valid) return { valid: false, message: result.message };
+    config.ha_url = result.value;
+    return { valid: true };
+}
+
+function haTokenClientName(deviceName, state) {
+    var name = 'ESP32 Macropad' + (deviceName ? ' (' + deviceName + ')' : '');
+    return name + ' ' + new Date(Date.now()).toISOString().replace(/[:.]/g, '-') +
+        ' ' + state.slice(0, 12);
+}
+
+async function haExchangeAuthCode(record, code) {
+    var body = new FormData();
+    body.append('grant_type', 'authorization_code');
+    body.append('code', code);
+    body.append('client_id', record.clientId);
+    var response = await fetch(record.hassUrl.replace(/\/+$/, '') + '/auth/token', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: body
+    });
+    if (!response.ok) throw new Error('Unable to exchange the Home Assistant authorization code.');
+    var tokens = await response.json();
+    if (!tokens || typeof tokens.access_token !== 'string' || !tokens.access_token) {
+        throw new Error('Home Assistant returned an invalid sign-in response.');
+    }
+    tokens.hassUrl = record.hassUrl;
+    tokens.clientId = record.clientId;
+    return { data: tokens };
+}
+
+function haRequestLongLivedToken(auth, deviceName, state, onAuthenticated) {
+    return new Promise(function (resolve, reject) {
+        if (!auth || !auth.data || typeof auth.data.access_token !== 'string' ||
+                !auth.data.access_token) {
+            reject(new Error('Home Assistant sign-in did not provide an access token.'));
+            return;
+        }
+
+        var socket = null;
+        var settled = false;
+        var authenticated = false;
+        var authSent = false;
+        var timeout = setTimeout(function () {
+            finish(new Error('Home Assistant WebSocket request timed out.'));
+        }, 15000);
+
+        function finish(error, result) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            if (socket) {
+                socket.removeEventListener('message', onMessage);
+                socket.removeEventListener('error', onError);
+                socket.removeEventListener('close', onClose);
+                socket.close();
+            }
+            if (error) reject(error);
+            else resolve(result);
+        }
+
+        function send(message) {
+            try {
+                socket.send(JSON.stringify(message));
+                return true;
+            } catch (error) {
+                finish(new Error('Could not send a request to the Home Assistant WebSocket API.'));
+                return false;
+            }
+        }
+
+        function onMessage(event) {
+            var message;
+            try {
+                message = JSON.parse(event.data);
+            } catch (error) {
+                finish(new Error('Home Assistant returned an invalid WebSocket response.'));
+                return;
+            }
+            if (message.type === 'auth_required') {
+                if (authSent) {
+                    finish(new Error('Home Assistant requested authorization more than once.'));
+                    return;
+                }
+                authSent = true;
+                send({
+                    type: 'auth',
+                    access_token: auth.data.access_token
+                });
+            } else if (message.type === 'auth_invalid') {
+                finish(new Error('Home Assistant rejected the temporary authorization.'));
+            } else if (message.type === 'auth_ok') {
+                if (!authSent || authenticated) return;
+                authenticated = true;
+                if (onAuthenticated) onAuthenticated();
+                send({
+                    id: 1,
+                    type: 'auth/long_lived_access_token',
+                    client_name: haTokenClientName(deviceName, state),
+                    lifespan: 3650
+                });
+            } else if (message.type === 'result' && message.id === 1) {
+                if (!authenticated) {
+                    finish(new Error('Home Assistant returned a token response before authorization.'));
+                } else if (!message.success) {
+                    var detail = message.error &&
+                        (message.error.message || message.error.code);
+                    finish(new Error(typeof detail === 'string'
+                        ? detail
+                        : 'Home Assistant rejected the token request.'));
+                } else {
+                    finish(null, message.result);
+                }
+            }
+        }
+
+        function onError() {
+            finish(new Error('Could not connect to the Home Assistant WebSocket API.'));
+        }
+
+        function onClose() {
+            finish(new Error('Home Assistant closed the WebSocket before completing the request.'));
+        }
+
+        try {
+            var url = new URL(auth.data.hassUrl);
+            url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+            url.pathname = url.pathname.replace(/\/+$/, '') + '/api/websocket';
+            url.search = '';
+            url.hash = '';
+            socket = new WebSocket(url.href);
+            socket.addEventListener('message', onMessage);
+            socket.addEventListener('error', onError);
+            socket.addEventListener('close', onClose);
+        } catch (error) {
+            finish(new Error('Could not open the Home Assistant WebSocket API.'));
+        }
+    });
+}
+
+function haOAuthRedirectUrl() {
+    var redirect = new URL(window.location.pathname, window.location.origin);
+    redirect.searchParams.set('ha_signin', '1');
+    return redirect.href;
+}
+
+function consumeHaOAuthState(state) {
+    if (typeof state !== 'string' || !/^[a-f0-9]{64}$/.test(state)) {
+        throw new Error('The Home Assistant sign-in response is invalid or expired.');
+    }
+    var key = 'ha-oauth-' + state;
+    var stored = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (!stored) throw new Error('The Home Assistant sign-in response is invalid or expired.');
+    var record = JSON.parse(stored);
+    var age = Date.now() - record.createdAt;
+    var normalized = normalizeHaUrl(record.hassUrl);
+    if (record.state !== state || record.clientId !== window.location.origin + '/' ||
+            record.redirectUrl !== haOAuthRedirectUrl() || age < 0 || age > 600000 ||
+            !normalized.valid || normalized.value !== record.hassUrl) {
+        throw new Error('The Home Assistant sign-in response is invalid or expired.');
+    }
+    return record;
+}
+
 function haUpdateExternalLinks(root, config) {
     var field = root.querySelector('#ha_url');
     var value = field ? field.value.trim() : config.ha_url;
     var base = null;
-    var invalid = false;
-    if (value) {
-        try {
-            base = new URL(value);
-            if (base.protocol !== 'http:' && base.protocol !== 'https:') throw new Error('Unsupported Home Assistant URL');
-        } catch (error) {
-            base = null;
-            invalid = true;
-            if (!field) console.warn('Cannot open configured Home Assistant URL:', error);
-        }
-    }
+    var normalized = normalizeHaUrl(value);
+    var invalid = !normalized.valid;
+    if (!invalid && normalized.value) base = new URL(normalized.value);
     if (field) {
         if (invalid) field.setAttribute('aria-invalid', 'true');
         else field.removeAttribute('aria-invalid');
         root.querySelector('#ha-url-help').textContent = invalid ?
-            'Enter a full URL starting with http:// or https://.' :
+            normalized.message :
             'Include http:// or https:// and the port, if needed.';
+    } else if (invalid) {
+        console.warn('Cannot open configured Home Assistant URL:', normalized.message);
     }
     [
         ['[data-ha-integrations]', '/config/integrations/dashboard', 'integrations'],
@@ -1029,6 +1212,12 @@ function haUpdateApiStatus(root, config) {
     var status = root.querySelector('[data-ha-api-status]');
     status.textContent = configured ? 'Configured' : 'Not configured';
     status.parentElement.querySelector('.status-dot').className = 'status-dot ' + (configured ? 'connected' : 'warning');
+    var signInButton = root.querySelector('#ha-signin-btn');
+    if (signInButton) {
+        signInButton.textContent = config.ha_token_set === true
+            ? 'Sign in and replace device token'
+            : 'Sign in and create token automatically';
+    }
 }
 
 function haPollStatus(root, target, onConfig, initialConfig) {
@@ -1130,6 +1319,260 @@ window.init_ha_connection_fragment = function () {
     var keySettings = document.getElementById('ha-key-settings');
     var keyController;
     var disposed = false;
+    var haUrlField = document.getElementById('ha_url');
+    var haTokenField = document.getElementById('ha_token');
+    var signInButton = document.getElementById('ha-signin-btn');
+    var retrySignInButton = document.getElementById('ha-signin-retry-btn');
+    var signInStatus = document.getElementById('ha-signin-status');
+    var pendingHaSignIn = window.__haPendingSignIn || null;
+
+    function setSignInStatus(message, isError) {
+        signInStatus.textContent = message;
+        signInStatus.classList.toggle('text-danger', !!isError);
+        signInStatus.classList.toggle('text-muted', !isError);
+    }
+
+    function refreshHaTokenStatus() {
+        updateWriteOnlySecretField(
+            'ha_token',
+            'ha_token_status',
+            window.deviceConfig && window.deviceConfig.ha_token_set === true,
+            '',
+            'token',
+            true
+        );
+    }
+
+    function updatePendingHaSignIn() {
+        var pending = !!pendingHaSignIn;
+        signInButton.disabled = pending;
+        retrySignInButton.hidden = !pending;
+        haUrlField.readOnly = pending;
+        haTokenField.readOnly = pending;
+        if (pending) {
+            haUrlField.value = pendingHaSignIn.url;
+            haTokenField.value = pendingHaSignIn.token;
+            setSignInStatus('A token was created but not saved. Retry the save without signing in again.', true);
+            var tokenStatus = document.getElementById('ha_token_status');
+            if (tokenStatus) tokenStatus.textContent = 'A new token is waiting to be saved to this device.';
+        }
+    }
+
+    function clearHaAuth(auth) {
+        if (!auth || !auth.data) return;
+        auth.data.access_token = '';
+        auth.data.refresh_token = '';
+    }
+
+    async function revokeTemporaryHaAuth(auth) {
+        if (!auth || !auth.data || !auth.data.refresh_token) {
+            throw new Error('Temporary Home Assistant authorization is unavailable.');
+        }
+        var body = new FormData();
+        body.append('token', auth.data.refresh_token);
+        var response = await fetch(auth.data.hassUrl.replace(/\/+$/, '') + '/auth/revoke', {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: body
+        });
+        if (!response.ok) throw new Error('Home Assistant did not confirm authorization cleanup.');
+    }
+
+    async function finishPendingHaSignIn(operation, progressSteps) {
+        if (!pendingHaSignIn || haUrlField.value !== pendingHaSignIn.url ||
+                haTokenField.value !== pendingHaSignIn.token) return;
+        var completed = pendingHaSignIn;
+        pendingHaSignIn = null;
+        window.__haPendingSignIn = null;
+        haTokenField.value = '';
+        updatePendingHaSignIn();
+        haUpdateApiStatus(root, window.deviceConfig || {});
+        haUpdateExternalLinks(root, window.deviceConfig || {});
+        if (operation) operation.stage('Removing temporary sign-in authorization', progressSteps - 1, progressSteps);
+        var cleanupFailed = false;
+        try {
+            await revokeTemporaryHaAuth(completed.auth);
+        } catch (error) {
+            cleanupFailed = true;
+        } finally {
+            clearHaAuth(completed.auth);
+        }
+        if (operation) operation.stage('Token saved to this device', progressSteps, progressSteps);
+        setSignInStatus(cleanupFailed
+            ? 'Token saved to this device, but the temporary sign-in authorization could not be revoked. Remove it from your Home Assistant profile.'
+            : 'Token saved to this device. Older Home Assistant tokens are not removed automatically.',
+            cleanupFailed);
+    }
+
+    async function saveHaApiSettings(operation, progressSteps) {
+        if (operation) {
+            var completedSteps = progressSteps === 2 ? 0 : 2;
+            operation.stage('Saving token to this device', completedSteps, progressSteps);
+        }
+        var saved = await saveFragmentConfig(false, ['ha_url', 'ha_token'], validateHaUrl);
+        if (!saved) {
+            if (pendingHaSignIn) {
+                retrySignInButton.hidden = false;
+                setSignInStatus('The Home Assistant token was created but could not be saved to this device. Retry before leaving or reloading; reloading loses the token.', true);
+            }
+            return false;
+        }
+        if (root.isConnected) {
+            haUpdateApiStatus(root, window.deviceConfig);
+            haUpdateExternalLinks(root, window.deviceConfig);
+        }
+        await finishPendingHaSignIn(operation, progressSteps || 4);
+        refreshHaTokenStatus();
+        return true;
+    }
+
+    function createHaOAuthState() {
+        var bytes = new Uint8Array(32);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, function (byte) {
+            return byte.toString(16).padStart(2, '0');
+        }).join('');
+    }
+
+    async function beginHaSignIn() {
+        if (pendingHaSignIn) return;
+        var normalized = normalizeHaUrl(haUrlField.value);
+        if (!normalized.valid || !normalized.value) {
+            setSignInStatus(normalized.message || 'Enter the Home Assistant URL before signing in.', true);
+            return;
+        }
+        try {
+            var state = createHaOAuthState();
+            var clientId = window.location.origin + '/';
+            var redirectUrl = haOAuthRedirectUrl();
+            var record = {
+                state: state,
+                hassUrl: normalized.value,
+                clientId: clientId,
+                redirectUrl: redirectUrl,
+                createdAt: Date.now()
+            };
+            sessionStorage.setItem('ha-oauth-' + state, JSON.stringify(record));
+            var authorizeUrl = new URL(normalized.value.replace(/\/+$/, '') + '/auth/authorize');
+            authorizeUrl.searchParams.set('response_type', 'code');
+            authorizeUrl.searchParams.set('client_id', clientId);
+            authorizeUrl.searchParams.set('redirect_uri', redirectUrl);
+            authorizeUrl.searchParams.set('state', state);
+            haUrlField.value = normalized.value;
+            signInButton.disabled = true;
+            haUrlField.readOnly = true;
+            document.getElementById('ha-server-save-btn').disabled = true;
+            document.getElementById('ha-url-save-btn').disabled = true;
+            setSignInStatus('Opening Home Assistant sign-in...', false);
+            window.location.assign(authorizeUrl.href);
+        } catch (error) {
+            signInButton.disabled = false;
+            haUrlField.readOnly = false;
+            document.getElementById('ha-server-save-btn').disabled = false;
+            document.getElementById('ha-url-save-btn').disabled = false;
+            setSignInStatus('Could not start Home Assistant sign-in. Check browser support and try again.', true);
+        }
+    }
+
+    async function completeHaSignIn(callback) {
+        if (portalOperation.active) {
+            signInButton.disabled = false;
+            setSignInStatus('Another operation is in progress. Try signing in again when it finishes.', true);
+            return;
+        }
+        signInButton.disabled = true;
+        try {
+            await portalOperation.run({ title: 'Set up Home Assistant connection' }, async function (operation) {
+                var auth = null;
+                var stage = 'sign-in';
+                var cleanupFailed = false;
+                try {
+                    operation.stage('Signing in to Home Assistant', 0, 4);
+                    var record = consumeHaOAuthState(callback.state);
+                    if (callback.error) {
+                        throw new Error(callback.error === 'access_denied' ?
+                            'Home Assistant sign-in was cancelled or denied.' :
+                            'Home Assistant sign-in was not completed.');
+                    }
+                    if (!callback.code) throw new Error('Home Assistant did not return an authorization code.');
+                    auth = await haExchangeAuthCode(record, callback.code);
+                    operation.stage('Creating a long-lived token', 1, 4);
+                    stage = 'connection';
+                    var deviceName = window.deviceConfig &&
+                        (window.deviceConfig.device_name_sanitized || window.deviceConfig.device_name);
+                    var token = await haRequestLongLivedToken(
+                        auth,
+                        deviceName,
+                        record.state,
+                        function () { stage = 'token'; }
+                    );
+                    if (typeof token !== 'string' || !token || token.length >= 184) {
+                        throw new Error('Home Assistant returned an invalid long-lived token.');
+                    }
+                    pendingHaSignIn = { url: record.hassUrl, token: token, auth: auth };
+                    window.__haPendingSignIn = pendingHaSignIn;
+                    auth = null;
+                    updatePendingHaSignIn();
+                    stage = 'save';
+                    if (!await saveHaApiSettings(operation, 4)) {
+                        throw new Error('The token could not be saved to this device.');
+                    }
+                } catch (error) {
+                    if (auth) {
+                        try {
+                            await revokeTemporaryHaAuth(auth);
+                        } catch (revokeError) {
+                            cleanupFailed = true;
+                        } finally {
+                            clearHaAuth(auth);
+                        }
+                    }
+                    var message;
+                    if (stage === 'save') {
+                        message = 'The token was created but could not be saved to this device. Use Retry saving token before leaving or reloading.';
+                    } else if (stage === 'token' && error && /already exists|already in use|duplicate/i.test(error.message || '')) {
+                        message = 'Home Assistant already has a token with this name. Remove it from your Home Assistant profile and try again.';
+                    } else if (error && error.message === 'Home Assistant sign-in was cancelled or denied.') {
+                        message = error.message;
+                    } else if (error && error.message === 'Home Assistant sign-in was not completed.') {
+                        message = error.message;
+                    } else if (error && error.message === 'The Home Assistant sign-in response is invalid or expired.') {
+                        message = error.message;
+                    } else if (error && error.message === 'Home Assistant did not return an authorization code.') {
+                        message = error.message;
+                    } else if (error && error.message === 'Home Assistant returned an invalid long-lived token.') {
+                        message = error.message;
+                    } else if (stage === 'token') {
+                        message = 'Home Assistant could not create the token. Check permissions and network access. If HA reports a duplicate name, remove that token from your HA profile and try again.';
+                    } else {
+                        message = 'Home Assistant sign-in failed. Check the URL, permissions, and network, then try again.';
+                    }
+                    if (cleanupFailed) {
+                        message += ' Temporary sign-in cleanup could not be confirmed; remove it from your Home Assistant profile.';
+                    }
+                    setSignInStatus(message, true);
+                    throw new Error(message);
+                }
+            });
+        } catch (error) {
+            setSignInStatus('Could not show sign-in progress. Reload the Connections page and try again.', true);
+        }
+        signInButton.disabled = !!pendingHaSignIn;
+    }
+
+    async function retryPendingHaSignIn() {
+        if (!pendingHaSignIn) return;
+        try {
+            await portalOperation.run({ title: 'Save Home Assistant token' }, async function (operation) {
+                if (!await saveHaApiSettings(operation, 2)) {
+                    throw new Error('The token could not be saved to this device. Try again.');
+                }
+            });
+        } catch (error) {
+            setSignInStatus('Could not show save progress. Try saving the token again.', true);
+        }
+    }
+
     function disposeKey() {
         disposed = true;
         if (keyController) keyController.abort();
@@ -1183,24 +1626,37 @@ window.init_ha_connection_fragment = function () {
         var loading = document.getElementById('ha-settings-loading');
         if (!config) {
             loading.textContent = 'Settings unavailable. Leave and return to try again.';
+            var callback = window.__haSignInCallback;
+            window.__haSignInCallback = null;
+            if (callback && typeof callback.state === 'string' && /^[a-f0-9]{64}$/.test(callback.state)) {
+                sessionStorage.removeItem('ha-oauth-' + callback.state);
+                setSignInStatus('Settings are unavailable. Reload the Connections section and sign in again.', true);
+            }
             return;
         }
         loading.hidden = true;
         document.getElementById('ha-key-settings').disabled = false;
         document.getElementById('ha-server-settings').disabled = false;
         haUpdateExternalLinks(root, config);
+        updatePendingHaSignIn();
+        var callback = window.__haSignInCallback;
+        window.__haSignInCallback = null;
+        if (callback) {
+            if (usesToken) completeHaSignIn(callback);
+            else setSignInStatus('This device does not need a Home Assistant API token for its available features.', true);
+        }
     });
     document.getElementById('ha_url').addEventListener('input', function () {
         haUpdateExternalLinks(root, window.deviceConfig || {});
     });
-    document.getElementById('ha-server-save-btn').addEventListener('click', async function () {
-        if (await saveFragmentConfig(false, ['ha_url', 'ha_token'])) {
-            if (root.isConnected) {
-                haUpdateApiStatus(root, window.deviceConfig);
-                haUpdateExternalLinks(root, window.deviceConfig);
-            }
-        }
+    document.getElementById('ha-server-save-btn').addEventListener('click', function () {
+        return saveHaApiSettings();
     });
+    document.getElementById('ha-url-save-btn').addEventListener('click', function () {
+        return saveHaApiSettings();
+    });
+    signInButton.addEventListener('click', beginHaSignIn);
+    retrySignInButton.addEventListener('click', retryPendingHaSignIn);
     document.getElementById('ha-api-generate').addEventListener('click', function () {
         try {
             var bytes = new Uint8Array(32);
@@ -1276,6 +1732,10 @@ window.init_ha_connection_fragment = function () {
     help += (help ? ' ' : '') + 'Spoken satellite replies need only the Home Assistant URL.';
     // @portal-endif
     server.hidden = !usesUrl;
+    document.getElementById('ha-url-save-btn').hidden = usesToken;
+    document.getElementById('ha-signin-section').hidden = !usesToken;
+    document.getElementById('ha-manual-token-settings').hidden = !usesToken;
+    document.getElementById('ha_token_status').hidden = !usesToken;
     document.getElementById('ha_token').closest('.mb-3').hidden = !usesToken;
     document.getElementById('ha_token').disabled = !usesToken;
     document.getElementById('ha-server-help').textContent = help;
