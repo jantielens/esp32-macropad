@@ -1,5 +1,6 @@
 import base64
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 from html.parser import HTMLParser
@@ -65,7 +66,7 @@ class PortalDevServerTest(unittest.TestCase):
         self.server.mock_config.pop("current_microphone_reduce_rumble", None)
 
     def request(self, path, method="GET", body=None, profile="esp32-p4-lcd4b", raw=False,
-                content_type="application/json", extra_headers=None):
+                content_type="application/json", extra_headers=None, wait_for_file_manager=True):
         headers = {"Cookie": "portal_mock_profile=" + profile, "Content-Type": content_type}
         headers.update(extra_headers or {})
         data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None
@@ -76,9 +77,14 @@ class PortalDevServerTest(unittest.TestCase):
             response = error
         with response:
             if response.headers.get_content_type() == "image/png":
-                return response.status, response.read()
-            text = response.read().decode()
-            return response.status, text if raw else json.loads(text)
+                result = response.status, response.read()
+            else:
+                text = response.read().decode()
+                result = response.status, text if raw else json.loads(text)
+        if wait_for_file_manager and path.startswith("/api/files/") and method in ("POST", "DELETE"):
+            self.assertTrue(self.server.mock_file_lock.acquire(timeout=5), "File manager did not become idle")
+            self.server.mock_file_lock.release()
+        return result
 
     def test_production_assets_and_templates(self):
         status, shell = self.request("/", raw=True)
@@ -322,6 +328,32 @@ class PortalDevServerTest(unittest.TestCase):
         self.assertEqual(self.request(create + "&recursive=1", "DELETE")[0], 200)
         self.assertNotIn("/new/nested", self.server.mock_directories)
         self.assertNotIn("/new/nested/two.txt", self.server.mock_file_data)
+
+    def test_file_manager_concurrent_mutations_and_invalid_delete(self):
+        started = threading.Event()
+        finish = threading.Event()
+        original = PORTAL.PortalHandler._file_manager_mutate_locked
+
+        def hold_mutation(handler, route, query, method):
+            started.set()
+            if not finish.wait(timeout=5):
+                raise TimeoutError("Timed out waiting to finish the file mutation")
+            return original(handler, route, query, method)
+
+        with patch.object(PORTAL.PortalHandler, "_file_manager_mutate_locked", hold_mutation):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                first = executor.submit(self.request, "/api/files/storage/directory?path=%2Ffirst", "POST")
+                try:
+                    self.assertTrue(started.wait(timeout=5), "File mutation did not start")
+                    busy = self.request("/api/files/storage/directory?path=%2Fsecond", "POST",
+                                        wait_for_file_manager=False)
+                    self.assertEqual(busy[0], 503)
+                    invalid = self.request("/api/files/storage/directory?path=%2Ffirst", "DELETE",
+                                           wait_for_file_manager=False)
+                    self.assertEqual(invalid[0], 400)
+                finally:
+                    finish.set()
+                self.assertEqual(first.result(timeout=5)[0], 201)
 
     def test_file_manager_storage_upload_round_trip_and_duplicates(self):
         target = "/api/files/storage/file?path=%2Fconfig%2Fdevice.json"

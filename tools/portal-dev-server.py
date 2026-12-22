@@ -526,6 +526,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
             {b"fvar", b"CFF ", b"CFF2"} & tables)
 
     def _file_manager_mutate(self, route, query, method):
+        parts = route.split("/")
+        if method == "DELETE" and len(parts) == 5 and parts[4] == "directory":
+            descriptor = self._file_manager_descriptor(parts[3])
+            if descriptor and descriptor["operations"]["delete_folder"] and query.get("recursive") != ["1"]:
+                self._serve_json({"success": False, "message": "Recursive folder deletion must be explicitly requested"}, 400)
+                return
         if not self.server.mock_file_lock.acquire(blocking=False):
             self._serve_json({"success": False, "message": "File manager is busy"}, 503)
             return
@@ -616,9 +622,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         self.server.mock_images[target] = body
                 self._serve_json({"success": True}, 201)
         elif resource == "directory":
-            if query.get("recursive") != ["1"]:
-                self._serve_json({"success": False, "message": "Recursive folder deletion must be explicitly requested"}, 400)
-            elif target in self.server.mock_file_data:
+            if target in self.server.mock_file_data:
                 self._serve_json({"success": False, "message": "Invalid file path"}, 400)
             elif target not in self.server.mock_directories:
                 self._serve_json({"success": False, "message": "File or directory not found"}, 404)
