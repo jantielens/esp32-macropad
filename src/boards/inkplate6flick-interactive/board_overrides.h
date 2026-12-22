@@ -30,8 +30,7 @@
 // Keep decoded ARGB icon buffers modest on the classic ESP32's 8 MB PSRAM.
 #define ICON_MAX_DIMENSION 128
 
-// MQTT is omitted for the same firmware-size limit.
-#define HAS_MQTT false
+// Home Assistant history is omitted for the same firmware-size limit.
 #define HAS_HA_HISTORY false
 #define HAS_MCP false
 

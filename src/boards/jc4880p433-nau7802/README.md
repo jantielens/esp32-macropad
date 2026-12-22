@@ -31,7 +31,7 @@ flash, not the SD-primary backend.
 
 USB HID is disabled in this variant. The native USB connection is configured
 for hardware CDC serial rather than the standard Macropad's HID transport.
-BLE keyboard support, Wi-Fi/MQTT, audio, and the inherited camera/Extension
+BLE keyboard support, Wi-Fi, audio, and the inherited camera/Extension
 features remain configured.
 
 First flash and recovery use the base board's download procedure with this

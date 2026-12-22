@@ -34,9 +34,10 @@ OWNERS = {
     "HAS_DISPLAY && HAS_PSRAM && HAS_FILESYSTEM": "templates portal_templates",
     "HAS_DISPLAY && !SCREENSAVER_BACKLIGHT_ONLY": "screensaver",
     "HAS_IMAGE_LIBRARY": "image_library",
-    "HAS_MQTT": "mqtt",
-    "HAS_MQTT || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON": "ha_discovery",
-    "HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)": "mqtt_triggers",
+    "HAS_HOME_ASSISTANT": "ha_overview ha_connection",
+    "HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)": "ha_remote_actions",
+    "HAS_HOME_ASSISTANT && HAS_HA_VOICE": "ha_voice",
+    "HAS_HOME_ASSISTANT && HAS_CAMERA": "ha_camera",
     "HAS_BUTTON": "hw_buttons",
     "HAS_MCP": "mcp",
     "HAS_NATIVE_EXTENSIONS": "extensions",
@@ -49,6 +50,7 @@ OWNERS = {
     "HAS_SOUND_PLAYER": "sounds music",
     "HAS_VOICE_NOTES": "voice_notes voice_notes_settings portal_voice_notes",
     "HAS_AUDIO_INPUT": "microphone portal_microphone",
+    "HAS_WAKE_WORD": "wake_word",
     "HAS_MICROPHONE_STREAMING": "portal_live_microphone",
     "HAS_TTF_FONTS": "portal_fonts",
     "HAS_STORAGE_BROWSER": "storage",
@@ -60,7 +62,6 @@ OWNERS = {
     "IS_SHUTTER_TESTER": "shutter shutter_tests shutter_sessions shutter_session_actions",
     "IS_COFFEE_SCALE": "scale brews brew_templates",
     "IS_DARKROOM_TIMER": "darkroom prints",
-    "IS_VOICE_ASSISTANT": "voice",
 }
 ASSET_GATES = {name: gate for gate, names in OWNERS.items() for name in names.split()}
 

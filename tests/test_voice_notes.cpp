@@ -533,7 +533,7 @@ int main(int argc, char**) {
     assert(saved.duration_ms == static_cast<uint64_t>(info.data_bytes / 2) * 1000 / 16000);
     if (!no_psram) {
         const BindingSchemeSpec spec = {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true};
-        assert(binding_template_register("loaded", resolve_loaded_test, nullptr, spec));
+        assert(binding_template_register("loaded", resolve_loaded_test, spec));
         loaded_expect("status", "idle");
         assert(!voice_notes_load_request("invalid"));
         ActionResolvedArgument note_arg[] = {{saved.last_clip, 0, 0}};
@@ -1037,10 +1037,6 @@ int main(int argc, char**) {
     for (JsonObject item : listing["entries"].as<JsonArray>())
         found_clip |= item["path"].as<String>() == path.c_str();
     assert(found_clip);
-    const String extra_path = "/storage/voice-notes/extra.wav";
-    LittleFS.files[extra_path.c_str()] = {1, 2, 3};
-    assert(storage_browser_remove(extra_path, storage_error));
-    assert(!LittleFS.exists(extra_path.c_str()));
     assert(voice_notes_exists(saved.last_clip));
 
     block_start = true;

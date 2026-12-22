@@ -46,16 +46,21 @@ benefit from a lower rate.
 
 Use a **Camera** action in the button editor. Its **Save to** choice is
 latest, roll, or both. Latest writes `/camera/latest.jpg`; the camera roll
-uses UTC date folders and numbered images.
+uses UTC date folders and numbered images. On firmware paired through ESPHome,
+the Home Assistant **Save snapshot** button saves to both.
 
 > [!IMPORTANT]
 > Camera-roll storage requires valid synchronized time. Without it, a latest
 > copy can still be saved but the dated roll copy is skipped. Check
 > [device time](../device/time.md) before relying on roll capture.
 
-Open **Camera > Snapshots** to view latest and expand dated groups.
-Each group initially loads 48 entries; use **Show more snapshots** for more.
-Deletion can remove one image, a day's folder, or the latest copy.
+Open **Camera > Snapshots** to browse the shared file list. The latest copy is
+an ordinary `latest.jpg` file; dated folders contain the camera roll.
+Folders and files default to descending filename order. Use the breadcrumbs
+to navigate, change Name/Modified sorting, and select **Load more** for another
+page. See [shared file controls](../device/storage.md#browse-and-download).
+Deletion can remove one image, a dated folder and all its contents, or the latest copy.
+Snapshots does not offer uploads or folder creation.
 Download anything you need before deleting; the operation is not undoable.
 Monitor [free storage](../device/storage.md) during repeated capture.
 
@@ -110,7 +115,10 @@ Score [camera:score]/[camera:score_threshold]
 Compare scores with thresholds rather than raising sensitivity blindly.
 Global-change rejection helps identify broad illumination changes; sample age
 helps detect stalled analysis. The Binding reference provides the other motion
-keys. MQTT publishes presence when that integration is configured.
+keys.
+
+On firmware paired through ESPHome, Home Assistant also shows presence as the
+**Camera presence** binary sensor.
 
 Camera images and recordings can contain private information. Keep access on
 a trusted network and include saved captures in your separate backup/privacy

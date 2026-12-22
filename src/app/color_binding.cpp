@@ -39,7 +39,7 @@ const BindingAuthoringSpec kColorAuthoring = {kColorAuthoringKeys, 1};
 
 void color_binding_init() {
     named_colors_init();
-    binding_template_register("color", resolve_color_name, nullptr,
+    binding_template_register("color", resolve_color_name,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
          &kColorDoc, &kColorAuthoring, named_color_name_valid});
 }

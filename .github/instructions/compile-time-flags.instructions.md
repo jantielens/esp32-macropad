@@ -9,7 +9,7 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 
 | Category | Pattern | Example |
 |---|---|---|
-| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_MQTT`, `HAS_AUDIO` |
+| Feature gates (hardware capability) | `HAS_*` | `HAS_DISPLAY`, `HAS_HOME_ASSISTANT`, `HAS_AUDIO` |
 | Product / device-class identity | `IS_*` | `IS_SHUTTER_TESTER` |
 | Driver selectors | `*_DRIVER` | `DISPLAY_DRIVER`, `TOUCH_DRIVER` |
 | Hardware geometry | `DISPLAY_*` | `DISPLAY_WIDTH`, `DISPLAY_HEIGHT`, `DISPLAY_ROTATION` |
@@ -18,7 +18,7 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 
 ### `HAS_*` vs `IS_*`
 
-- **`HAS_*`** describes a **hardware capability** ("this board has a display / MQTT stack / sound codec"). Multiple boards across different product classes can share the same `HAS_*` flag.
+- **`HAS_*`** describes a **hardware capability** ("this board has a display / ESPHome API / sound codec"). Multiple boards across different product classes can share the same `HAS_*` flag.
 - **`IS_*`** declares a **product / device-class identity** ("this build is a shutter tester"). It selects which feature-specific modules link in, drives device-class registry routing, and gates large subsystems that are meaningless on other boards.
 - When porting a feature branch back to main, pick the `IS_*` name on the feature branch from day 1 — renaming `HAS_X` → `IS_X` later touches every guard in the subsystem.
 
@@ -27,6 +27,8 @@ applyTo: "**/board_config.h, **/board_overrides.h, **/display_drivers.cpp, **/to
 - **Defaults**: `src/app/board_config.h` defines all defaults for every flag.
 - **Per-board overrides**: `src/boards/[board-name]/board_overrides.h` overrides specific flags. Included before `board_config.h` so that `#ifndef` guards in `board_config.h` pick up the override.
 - **Derived flags**: Some flags derive from others (e.g., `HAS_CUSTOM_FONTS` defaults to `HAS_DISPLAY`, `HAS_SOUND_PLAYER` defaults to `HAS_AUDIO`).
+
+- **Required tuning flags**: When a feature's best setting depends on the board and a wrong default silently costs RAM or CPU, leave the flag undefined and fail the build with `#error` only when the feature is enabled. `WAKE_WORD_ARENA_IN_PSRAM` is the example: a board enabling `HAS_WAKE_WORD` must set it in `board_overrides.h` (`true` saves ~21 KB internal RAM; `false` runs faster with fewer microphone overruns).
 
 ## Conditional Compilation Patterns
 

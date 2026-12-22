@@ -1,0 +1,50 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">home</span>Home Assistant</h2>
+</div>
+<div class="card mb-3" id="ha-overview-root">
+  <div class="card-body">
+    <ol class="ha-setup-steps" aria-label="Home Assistant setup progress">
+      <li class="ha-setup-step is-current" aria-current="step">
+        <span class="ha-setup-step-marker" aria-hidden="true">1</span>
+        <span>Sign in</span><span class="visually-hidden" data-ha-step-state> (current step)</span>
+      </li>
+      <li class="ha-setup-step">
+        <span class="ha-setup-step-marker" aria-hidden="true">2</span>
+        <span>Add device</span><span class="visually-hidden" data-ha-step-state></span>
+      </li>
+      <li class="ha-setup-step">
+        <span class="ha-setup-step-marker" aria-hidden="true">3</span>
+        <span>Connected</span><span class="visually-hidden" data-ha-step-state></span>
+      </li>
+    </ol>
+    <p id="ha-settings-loading" role="status">Loading settings...</p>
+    <div id="ha-setup-signin" hidden>
+      <h5>Connect to Home Assistant</h5>
+      <fieldset id="ha-server-settings" disabled>
+        <div class="mb-3">
+          <label class="form-label" for="ha_url">Home Assistant URL</label>
+          <input type="text" class="form-control" id="ha_url" name="ha_url" maxlength="127" placeholder="http://homeassistant.local:8123" aria-describedby="ha-signin-status">
+        </div>
+        <input type="hidden" id="ha_token" name="ha_token">
+        <button type="button" class="btn btn-primary" id="ha-signin-btn">Sign in to Home Assistant</button>
+        <button type="button" class="btn btn-primary" id="ha-signin-retry-btn" hidden>Try again</button>
+        <p class="small text-muted mt-2 mb-0">Continue only on a trusted network. This device portal uses unencrypted HTTP.</p>
+        <p class="form-text mb-0 mt-2" id="ha-signin-status" role="status" aria-live="polite"></p>
+      </fieldset>
+    </div>
+    <div id="ha-setup-pairing" hidden>
+      <h5>Add your device</h5>
+      <p>In Home Assistant's <strong>Devices &amp; services</strong>, find <strong id="ha-setup-device-name"></strong> under <strong>Discovered</strong> and select <strong>Add</strong>. After adding it, your device will reboot and you can close the Home Assistant tab.</p>
+      <p><a class="btn btn-primary" id="ha-setup-open" data-ha-integrations href="https://my.home-assistant.io/redirect/integrations" target="_blank" rel="noopener">Open Home Assistant<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>
+      <p class="mt-3 mb-0" id="ha-setup-status" role="status" aria-live="polite" hidden></p>
+      <button type="button" class="btn btn-outline-primary mt-2" id="ha-setup-retry" hidden>Try again</button>
+    </div>
+    <div id="ha-setup-complete" hidden>
+      <span class="ha-setup-success-icon" id="ha-setup-success-icon" aria-hidden="true">&#10003;</span>
+      <h5 id="ha-setup-complete-title">This device is connected to Home Assistant.</h5>
+      <p role="status" aria-live="polite" hidden><span class="status-dot connected" aria-hidden="true"></span><span id="ha-overview-status"></span></p>
+      <p class="mb-0"><a data-ha-integrations href="https://my.home-assistant.io/redirect/integrations" target="_blank" rel="noopener">Open Home Assistant<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>
+      <p class="small text-muted mt-3 mb-0"><strong>Using button actions?</strong> Enable <strong>Allow the device to perform Home Assistant actions</strong> in the device's ESPHome integration options.</p>
+    </div>
+  </div>
+</div>

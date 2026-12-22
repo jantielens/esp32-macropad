@@ -7,6 +7,7 @@
 #if HAS_AUDIO
 typedef bool (*AudioPlaybackGuard)(uint32_t generation);
 typedef void (*AudioPlaybackFinished)(uint32_t generation);
+enum class AudioVolumeMode : uint8_t { Absolute, RelativeToMaster };
 
 // Initialize the board-selected audio output driver, I2S TX channel, and background audio task.
 // I2C-attached codec boards must call this after Wire.begin() (e.g. after
@@ -39,9 +40,11 @@ uint8_t audio_get_volume();
 //                  0 = use current device volume.
 void audio_beep(const char* pattern, uint8_t volume_override);
 void audio_feedback(const char* pattern);
-bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
+// RelativeToMaster scales the current master volume, capped at 100, including mute.
+bool audio_submit_tone(const char* pattern, uint16_t volume_override, bool loop,
                        AudioPlaybackGuard guard = nullptr, uint32_t generation = 0,
-                       bool alarm = false, AudioPlaybackFinished finished = nullptr);
+                       bool alarm = false, AudioPlaybackFinished finished = nullptr,
+                       AudioVolumeMode volume_mode = AudioVolumeMode::Absolute);
 
 // Start looping a beep pattern until audio_stop() is called.
 // The pattern should include a trailing silence gap to control repeat cadence.
@@ -81,7 +84,6 @@ void audio_log_starvation(const AudioStarvationStats& stats);
 
 #if HAS_SOUND_PLAYER
 #include "music_catalog.h"
-#include "music_catalog_store.h"
 #include "music_command.h"
 
 // Play an MP3 sound file from LittleFS. Non-blocking (queued).
@@ -96,6 +98,22 @@ bool audio_submit_sound(const char* filename, uint8_t volume_override,
 // The buffer ownership transfers on every call and is released by the audio task.
 void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_override,
                            AudioPlaybackGuard guard, uint32_t generation);
+
+#if AUDIO_MP3_STREAMING
+enum class AudioMp3Event : uint8_t { Started, Complete, Failed };
+using AudioMp3Observer = void (*)(uint32_t generation, AudioMp3Event event);
+class AudioByteStream;
+// Plays MP3 bytes as a producer writes them. Retains the stream only when queued;
+// the audio task closes its consumer side when playback ends. Observer callbacks
+// run on the audio task only for queued work, including cancellation before the
+// first PCM block. volume_percent scales the current master volume, capped at 100,
+// including live changes. An announcement pauses local Music.
+bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
+                             uint32_t generation, AudioMp3Observer observer, bool media = false,
+                             bool announcement = false);
+bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation);
+bool audio_music_playing_or_interrupted();
+#endif
 
 enum AudioMusicStatus : uint8_t {
     AUDIO_MUSIC_STOPPED,
@@ -130,10 +148,6 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command,
 
 // Snapshot read-only Music state for bindings and management views.
 void audio_get_music_info(AudioMusicInfo* out);
-
-// Snapshot the Music catalog discovered by the audio worker.
-bool audio_get_music_catalog_snapshot(MusicCatalogSnapshot* out);
-bool audio_get_music_catalog_status(MusicCatalogStatus* out);
 
 // Read small catalog properties without copying its fixed-size path array.
 bool audio_get_music_catalog_count(uint8_t* out_count);

@@ -907,18 +907,30 @@ void describe(JsonObject& out) {
 
 }
 
-static const WidgetType list_widget_type{
-    "list", nullptr, list_widget_impl::create, nullptr, list_widget_impl::destroy, list_widget_impl::tick, nullptr, true,
+static const WidgetType list_widget_type = [] {
+    WidgetType type{};
+    type.name = "list";
+    type.createUI = list_widget_impl::create;
+    type.destroyUI = list_widget_impl::destroy;
+    type.tick = list_widget_impl::tick;
+    type.resolveInTick = true;
 #if HAS_MCP
-    list_widget_impl::describe,
-#else
-    nullptr,
+    type.describeSchema = list_widget_impl::describe;
 #endif
-    list_widget_impl::show, list_widget_impl::hide, list_widget_impl::validate,
-    &list_widget_impl::preview, list_widget_impl::cancel_input,
-    list_parse_config, list_retain_config, list_release_config, list_visit_resources,
-    nullptr, list_validate_pad_context, true, nullptr, nullptr, nullptr, false
-};
+    type.onShow = list_widget_impl::show;
+    type.onHide = list_widget_impl::hide;
+    type.validateConfig = list_widget_impl::validate;
+    type.preview = &list_widget_impl::preview;
+    type.cancelInput = list_widget_impl::cancel_input;
+    type.parseOwnedConfig = list_parse_config;
+    type.retainConfig = list_retain_config;
+    type.releaseConfig = list_release_config;
+    type.visitResources = list_visit_resources;
+    type.validatePadContext = list_validate_pad_context;
+    type.collectionBinding = true;
+    type.collectionRequired = true;
+    return type;
+}();
 static struct ListWidgetRegistration {
     ListWidgetRegistration() { widget_register(&list_widget_type); }
 } list_widget_registration;

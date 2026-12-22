@@ -31,8 +31,6 @@ for key in \
     epaper_frame_wake_wifi_budget_ms \
     epaper_frame_wake_fetch_target_ms \
     epaper_frame_wake_fetch_budget_ms \
-    epaper_frame_wake_mqtt_target_ms \
-    epaper_frame_wake_mqtt_budget_ms \
     epaper_frame_wake_cutoff_retry_seconds \
     epaper_frame_rotation \
     epaper_frame_crc32_enabled \
@@ -87,8 +85,6 @@ const fields = {
     epaper_frame_wake_wifi_budget_ms: {value: '5500'},
     epaper_frame_wake_fetch_target_ms: {value: '2000'},
     epaper_frame_wake_fetch_budget_ms: {value: '3500'},
-    epaper_frame_wake_mqtt_target_ms: {value: '750'},
-    epaper_frame_wake_mqtt_budget_ms: {value: '1500'}
 };
 const wakeMaximum = {value: '15000'};
 const offlineRefreshes = {value: '3', disabled: false};
@@ -99,17 +95,17 @@ const context = {
     document: {getElementById: (id) => fields[id]}
 };
 vm.runInNewContext(calculation[0] + '\nrecalculateWakeMaximum();', context);
-assert.equal(wakeMaximum.value, '26900', 'four images are included');
+assert.equal(wakeMaximum.value, '25800', 'four images are included');
 fields.epaper_frame_wake_fetch_target_ms.value = '20000';
 fields.epaper_frame_wake_fetch_budget_ms.value = '30000';
 vm.runInNewContext('recalculateWakeMaximum();', context);
-assert.equal(wakeMaximum.value, '115900', 'user timings change the estimate');
+assert.equal(wakeMaximum.value, '114800', 'user timings change the estimate');
 offlineRefreshes.value = '0';
 vm.runInNewContext('recalculateWakeMaximum();', context);
-assert.equal(wakeMaximum.value, '40900', 'zero offline images counts the first image');
+assert.equal(wakeMaximum.value, '39800', 'zero offline images counts the first image');
 offlineRefreshes.value = '';
 vm.runInNewContext('recalculateWakeMaximum();', context);
-assert.equal(wakeMaximum.value, '40900', 'incomplete input preserves the previous value');
+assert.equal(wakeMaximum.value, '39800', 'incomplete input preserves the previous value');
 NODE
 
 node <<'NODE'

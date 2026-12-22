@@ -58,8 +58,18 @@ static ActionResult g_dispatch_result = ACTION_COMPLETE;
 static lv_obj_t* g_delete_on_dispatch = nullptr;
 
 static const WidgetType* g_registered_slider = nullptr;
+static bool g_slider_ready_at_registration = false;
 void widget_register(const WidgetType* type) {
-    if (!strcmp(type->name, "slider")) g_registered_slider = type;
+    if (!strcmp(type->name, "slider")) {
+        g_registered_slider = type;
+        g_slider_ready_at_registration = type->createUI && type->onShow &&
+            type->onHide && type->validateConfig && type->cancelInput && type->preview;
+    }
+}
+
+TEST(SliderRegistration, CallbacksAreReadyDuringRegistration) {
+    ASSERT_NE(g_registered_slider, nullptr);
+    EXPECT_TRUE(g_slider_ready_at_registration);
 }
 
 static OptionSelectorConfig g_selector_config{};
@@ -116,7 +126,7 @@ bool binding_template_resolve(const char* value, char* output, size_t size) {
     return true;
 }
 bool binding_template_has_bindings(const char* value) { return value && strchr(value, '['); }
-bool binding_template_register(const char*, binding_resolver_fn, binding_topic_collector_fn,
+bool binding_template_register(const char*, binding_resolver_fn,
                                const BindingSchemeSpec&) { return true; }
 bool device_dialog_active() { return false; }
 bool device_dialog_notify(const char*, uint32_t, uint32_t*) { return true; }
@@ -805,7 +815,11 @@ TEST(SliderSchema, RejectsInvalidRangesActionsAndUnsupportedFields) {
     JsonDocument document;
     JsonObject button = document.to<JsonObject>();
     EXPECT_EQ(slider_validate(button), nullptr);
-    button["actions"].to<JsonArray>().add<JsonObject>()["type"] = "mqtt";
+    JsonObject validAction = button["actions"].to<JsonArray>().add<JsonObject>();
+    validAction["op"] = "ha.service.call";
+    validAction["args"]["entity_id"] = "light.desk";
+    validAction["args"]["service"] = "toggle";
+    validAction["args"]["data_json"] = "{}";
     EXPECT_EQ(slider_validate(button), nullptr);
 
     button["widget_slider_min"] = 0;
@@ -815,7 +829,7 @@ TEST(SliderSchema, RejectsInvalidRangesActionsAndUnsupportedFields) {
     button["widget_slider_step"] = 0.01;
     EXPECT_EQ(slider_validate(button), nullptr);
 
-    button["lp_actions"].to<JsonArray>().add<JsonObject>()["type"] = "mqtt";
+    button["lp_actions"].to<JsonArray>().add<JsonObject>()["op"] = "screen.back";
     EXPECT_NE(slider_validate(button), nullptr);
     button.remove("lp_actions");
     button["widget_slider_knob_px"] = 4;

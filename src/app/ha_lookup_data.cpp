@@ -1,5 +1,5 @@
 #include "ha_lookup_data.h"
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include <stdio.h>
 #include <string.h>
 

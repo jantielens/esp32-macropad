@@ -36,7 +36,7 @@ int main() {
     rejects("#FF000080");
     rejects("#GGGGGG");
     rejects("#FF0000x");
-    rejects("#[mqtt:a]");
+    rejects("#[ha:sensor.a]");
 
     puts("parse_hex_color: PASS");
     return 0;

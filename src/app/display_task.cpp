@@ -11,6 +11,7 @@
 
 #include "data_stream.h"
 #include "ha_live.h"
+#include "ha_assist.h"
 #include "action_list.h"
 #include "device_dialog.h"
 #include "pad_config.h"
@@ -268,6 +269,9 @@ void DisplayManager::lvglTask(void* pvParameter) {
 #endif
 					mgr->processDisplayJob();
 					device_dialog_loop();
+#if HAS_HA_VOICE
+					ha_assist_display_refresh();
+#endif
 					action_list_dispatch_continuation(ACTION_CONTINUATION_OWNER_LVGL);
 
 				// Apply any deferred splash status update.
@@ -392,7 +396,7 @@ void DisplayManager::lvglTask(void* pvParameter) {
 				timer_engine_tick();
 
 				uint32_t data_stream_us = 0;
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 				ha_live_tick();
 #endif
 #if HAS_DISPLAY
@@ -414,7 +418,7 @@ void DisplayManager::lvglTask(void* pvParameter) {
 				}
 #endif
 
-#if HAS_MUSIC_ANALYSIS && !HAS_MQTT && !HAS_HA_LIVE
+#if HAS_MUSIC_ANALYSIS && !(HAS_HOME_ASSISTANT && HAS_DISPLAY)
 				{
 						static uint32_t s_music_generation = UINT32_MAX;
 						const uint32_t generation = pad_config_get_generation();

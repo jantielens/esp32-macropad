@@ -39,6 +39,7 @@
       "items": [
         { "id": "swipe-actions", "display_name": "Swipes" },
         { "id": "boot-actions", "display_name": "Boot Actions" },
+        { "id": "ha-remote-actions", "display_name": "Home Assistant Actions" },
         { "id": "timers", "display_name": "Timers" }
       ]
     },
@@ -47,9 +48,7 @@
       "display_name": "Connectivity",
       "icon": "🌐",
       "items": [
-        { "id": "mqtt", "display_name": "MQTT" },
-        { "id": "ble", "display_name": "BLE Keyboard" },
-        { "id": "ha-discovery", "display_name": "HA Discovery" }
+        { "id": "ble", "display_name": "BLE Keyboard" }
       ]
     },
     {

@@ -108,7 +108,7 @@
       <div class="mb-3" id="epaper-offline-refreshes-row" hidden>
         <label class="form-label" for="epaper_frame_offline_refreshes_between_syncs">Offline refreshes between syncs</label>
         <input type="number" class="form-control" id="epaper_frame_offline_refreshes_between_syncs" name="epaper_frame_offline_refreshes_between_syncs" min="0" max="16" step="1" value="0">
-        <div class="form-text" id="epaper-offline-refreshes-hint">Requires Service mode and SD image caching. Larger values delay newly selected server content and MQTT telemetry.</div>
+        <div class="form-text" id="epaper-offline-refreshes-hint">Requires Service mode and SD image caching. Offline refreshes skip Home Assistant reporting until the next online wake.</div>
       </div>
     </div>
     <div id="epaper-carousel-settings">
@@ -325,7 +325,7 @@
 <div class="card mb-3">
   <div class="card-header"><strong>Advanced: Timer Wake Protection</strong></div>
   <div class="card-body">
-    <p class="form-text">Limits energy spent on scheduled refreshes when WiFi, the image service, or MQTT is slow or unavailable. When a limit is reached, the device keeps the image already on screen and returns to deep sleep. Manual button refreshes and cold boots are not limited. An in-progress panel refresh is never interrupted.</p>
+    <p class="form-text">Limits energy spent on scheduled refreshes when WiFi or the image service is slow or unavailable. When a limit is reached, the device keeps the image already on screen and returns to deep sleep. Manual button refreshes and cold boots are not limited. An in-progress panel refresh is never interrupted.</p>
     <div class="row g-3 mb-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="epaper_frame_wake_budget_ms">Maximum scheduled wake time (ms)</label>
@@ -338,7 +338,7 @@
         <div class="form-text">Use 0 to wait until the normal next refresh. A positive value tries again sooner.</div>
       </div>
     </div>
-    <p class="form-text mb-2">For each network stage, <strong>Expected</strong> is recorded in wake telemetry and used to estimate the maximum above. <strong>Stop after</strong> is enforced per connection, image request, or MQTT stage, subject to the overall wake limit. A panel refresh already in progress is allowed to finish.</p>
+    <p class="form-text mb-2">For each network stage, <strong>Expected</strong> is recorded in wake telemetry and used to estimate the maximum above. <strong>Stop after</strong> is enforced per WiFi connection or image request, subject to the overall wake limit. Home Assistant reporting uses only the remaining wake budget. A panel refresh already in progress is allowed to finish.</p>
     <div class="row g-3">
       <div class="col-12 col-md-4">
         <label class="form-label" for="epaper_frame_wake_wifi_target_ms">WiFi connection (ms)</label>
@@ -359,16 +359,6 @@
           <input type="number" class="form-control" id="epaper_frame_wake_fetch_budget_ms" name="epaper_frame_wake_fetch_budget_ms" min="500" max="30000" step="100" placeholder="3500" aria-label="Image download limit">
         </div>
         <div class="form-text">Each image request, including offline batch prefetches. The first image also needs panel time.</div>
-      </div>
-      <div class="col-12 col-md-4">
-        <label class="form-label" for="epaper_frame_wake_mqtt_target_ms">MQTT telemetry (ms)</label>
-        <div class="input-group">
-          <span class="input-group-text">Expected</span>
-          <input type="number" class="form-control" id="epaper_frame_wake_mqtt_target_ms" name="epaper_frame_wake_mqtt_target_ms" min="100" max="30000" step="50" placeholder="750" aria-label="Expected MQTT telemetry time">
-          <span class="input-group-text">Stop after</span>
-          <input type="number" class="form-control" id="epaper_frame_wake_mqtt_budget_ms" name="epaper_frame_wake_mqtt_budget_ms" min="500" max="30000" step="100" placeholder="1500" aria-label="MQTT telemetry limit">
-        </div>
-        <div class="form-text">Connecting and sending the wake report.</div>
       </div>
     </div>
   </div>

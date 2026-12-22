@@ -1,6 +1,6 @@
 ---
 title: Browse device storage
-description: Check storage backend, mount status, and free space, then use feature-specific tools to manage files.
+description: Check storage capacity and browse, upload, download, or delete files with the shared file manager.
 ---
 
 Device storage keeps saved pads, other configuration files, and uploaded media
@@ -22,16 +22,45 @@ Changing backend does not migrate existing files.
 
 ## Browse and download
 
-Expand a folder to list its direct contents. Folders appear first, then files,
-with alphabetical ordering within each group. **Open** views supported media
-in your browser or downloads other file types. **Refresh** reloads storage
-status and the root listing.
+Select a folder, marked with a folder icon, to list its direct contents. Use
+the breadcrumb or **Up** icon to return to a parent folder. Folders always
+appear first. Choose **Name** or
+**Modified** and an ascending or descending order; missing dates appear last.
+The list shows the number loaded and the total file count in the current folder.
+Use **Load more** for the next page, or **Refresh** to restart the current list
+and update storage usage.
 
-This browser is read-only: it does not upload, delete, or format files.
+Use the **Open** icon to view supported media in your browser and the
+**Download** icon to save a file. Hover over an action icon for its label.
 Downloads can contain private configuration or captured images; keep backups
 and shared diagnostic attachments appropriately protected.
 
+## Upload or delete raw files
+
+> [!WARNING]
+> Storage is unmanaged. Changing configuration, media, or indexed record files
+> here can break features, and a reboot may be needed. Prefer the owning feature's
+> controls, which update its catalogs and indexes. Back up files first.
+
+Select **Upload**, then choose one file. Wait for the operation dialog to finish,
+including **Finalizing...** after the transfer reaches 100%. Existing names are
+rejected rather than replaced. Empty files are allowed in Storage.
+**Cancel** is best-effort: a file already published is not rolled back.
+Check the refreshed list before retrying a cancelled or interrupted upload.
+A busy response requires a later manual retry.
+
+Use **New folder** to create a folder in the current location. Use **Delete**
+on a file or folder and confirm the operation. Folder deletion removes all its
+contents recursively and can stop after partially deleting them if an error
+occurs. The storage root cannot be deleted. There is no rename, move, or format
+operation.
+
 ## Manage files through their feature
+
+Music, Images, Fonts, Sounds, Snapshots, and Storage share the same list and
+transfer controls. Feature libraries restrict file types and upload locations;
+only Storage creates folders. Font and sound uploads use an asset ID instead of
+the original filename. Use the feature's controls to preserve its runtime updates.
 
 * Use [Image Library](../media/images.md) for button background images.
 * Use [Alert Sounds and Music Library](../media/audio.md) for MP3 files.

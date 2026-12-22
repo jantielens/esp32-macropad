@@ -39,13 +39,14 @@ function padLoadLocalImageOptions(selected, refresh = false, selectId = 'pad-edi
     padPopulateLocalImageOptions(selected, selectId);
     if (cache.files) return Promise.resolve();
     if (!cache.request) {
-        cache.request = fetch('/api/images?directory=' + encodeURIComponent('/images'))
-            .then(function (response) {
-                if (!response.ok) throw new Error('Image library unavailable');
-                return response.json();
-            })
-            .then(function (catalog) {
-                cache.files = Array.isArray(catalog.files) ? catalog.files : [];
+        cache.request = portalFileManagerClient.listAll('images', '/images')
+            .then(async function (entries) {
+                var files = entries.filter(function (entry) { return entry.type === 'file'; });
+                for (var directory of entries.filter(function (entry) { return entry.type === 'directory'; })) {
+                    var children = await portalFileManagerClient.listAll('images', directory.path);
+                    files = files.concat(children.filter(function (entry) { return entry.type === 'file'; }));
+                }
+                cache.files = files.map(function (entry) { return entry.path; });
                 return cache.files;
             })
             .finally(function () { cache.request = null; });

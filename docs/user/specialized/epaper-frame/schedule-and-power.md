@@ -24,7 +24,7 @@ overlay timestamps.
 
 The timer-wake maximum budget is 5000-600000 ms, default 15000.
 It caps normal scheduled work, not cold-boot/manual configuration work.
-Wi-Fi, image fetch, and MQTT have Expected/Stop after controls.
+Wi-Fi and image fetch have Expected/Stop after controls.
 Per-stage stop limits are 500-30000 ms and still fit within the overall cap.
 Each request, including prefetch, consumes budget; a physical panel waveform
 already in progress cannot be interrupted like a network request.
@@ -32,7 +32,7 @@ already in progress cannot be interrupted like a network request.
 Changing network timing or offline-batch settings recalculates the portal's
 suggested maximum. Edit the maximum last if choosing an explicit override.
 Allow time for panel work and clock sync, not only the image download.
-Too small a cap can keep the previous image and defer telemetry.
+Too small a cap can keep the previous image and defer status updates.
 
 Cutoff retry 0 uses the normal source cadence; a positive value up to 3600
 seconds requests an earlier retry. Repeated Wi-Fi failure uses exponential

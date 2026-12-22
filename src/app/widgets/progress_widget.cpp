@@ -1575,20 +1575,29 @@ void describe(JsonObject& out) {
 const WidgetPreview preview{"Progress", "more_horiz"};
 } // namespace progress_widget
 
-static const WidgetType progress_widget_type{
-    "progress", nullptr, progress_widget::create, nullptr,
-    progress_widget::destroy, progress_widget::tick, nullptr, true,
+static const WidgetType progress_widget_type = [] {
+    WidgetType type{};
+    type.name = "progress";
+    type.createUI = progress_widget::create;
+    type.destroyUI = progress_widget::destroy;
+    type.tick = progress_widget::tick;
+    type.resolveInTick = true;
 #if HAS_MCP
-    progress_widget::describe,
-#else
-    nullptr,
+    type.describeSchema = progress_widget::describe;
 #endif
-    progress_widget::show, progress_widget::hide, progress_widget::validate,
-    &progress_widget::preview, nullptr, progress_widget::parse_owned,
-    progress_widget::retain, progress_widget::release,
-    progress_widget::visit, nullptr, nullptr, false, progress_widget::visit_metadata,
-    progress_widget::render_key, progress_widget::attach, false
-};
+    type.onShow = progress_widget::show;
+    type.onHide = progress_widget::hide;
+    type.validateConfig = progress_widget::validate;
+    type.preview = &progress_widget::preview;
+    type.parseOwnedConfig = progress_widget::parse_owned;
+    type.retainConfig = progress_widget::retain;
+    type.releaseConfig = progress_widget::release;
+    type.visitResources = progress_widget::visit;
+    type.visitIconMetadata = progress_widget::visit_metadata;
+    type.iconRenderKey = progress_widget::render_key;
+    type.attachIcons = progress_widget::attach;
+    return type;
+}();
 static struct ProgressRegistration {
     ProgressRegistration() { widget_register(&progress_widget_type); }
 } progress_registration;

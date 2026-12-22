@@ -394,8 +394,8 @@ static void binding_value_format_impl(const char* raw_value, const char* format,
                             number_end != raw_value && strpbrk(raw_value, "eE");
     if (!unsigned_integer && (end == raw_value || scientific)) {
         const double parsed = scientific ? number : strtod(raw_value, &end);
-        // Preserve MQTT's decimal prefix behavior ("1.9" becomes 1) above,
-        // while allowing floating values without an integer prefix (".5").
+        // Preserve decimal prefix behavior ("1.9" becomes 1) above, while
+        // allowing floating values without an integer prefix (".5").
         if (scientific && !is_signed && isfinite(parsed) && parsed >= 0 &&
             static_cast<long double>(parsed) < -2.0L * std::numeric_limits<long long>::lowest()) {
             unsigned_value = static_cast<unsigned long long>(parsed);

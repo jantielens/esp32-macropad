@@ -75,12 +75,6 @@ const context = {
     TextEncoder,
     deviceInfoCache: {
         catalog: [
-            { type: 'mqtt', group: 'Connectivity', operations: [
-                {id:'mqtt.publish', label:'Publish MQTT message', arguments:[
-                    {name:'topic', label:'Topic', type:'string', max_length:64},
-                    {name:'payload', label:'Payload', type:'string', max_length:64, allow_empty:true}
-                ]}
-            ] },
             { type: 'screen', group: 'Navigation', operations: [
                 {id:'screen.open', label:'Navigate to screen', arguments:[
                     {name:'target', label:'Target', type:'string', max_length:31}
@@ -115,7 +109,7 @@ assert.strictEqual(document.getElementById('b1-group')._summary.textContent, 'Ad
 
 // --- Loading a slot reveals the host label and opens the slot; an empty
 //     slot stays collapsed with its own "Add <slot>" placeholder ---
-context.actionEditorListLoad(['b0', 'b1', 'b2'], [{ op: 'mqtt.publish', args: {topic:'t', payload:'p'} }]);
+context.actionEditorListLoad(['b0', 'b1', 'b2'], [{ op: 'screen.back', args: {} }]);
 assert.strictEqual(document.getElementById('b0-group')._summary.textContent, 'Left action 1');
 assert.strictEqual(document.getElementById('b0-group').open, true);
 assert.strictEqual(document.getElementById('b1-group')._summary.textContent, 'Add left action');
@@ -132,14 +126,14 @@ assert.strictEqual(document.getElementById('b1-group')._summary.textContent, 'Ad
 // --- Empty-slot omission (not just trailing) + order preservation ---
 context.actionEditorListRender('container-c', ['c0', 'c1', 'c2']);
 context.actionEditorListLoad(['c0', 'c1', 'c2'], [
-    { op: 'mqtt.publish', args: {topic:'first', payload:''} },
+    { op: 'screen.open', args: {target:'pad_1'} },
     {}, // empty middle slot
     { op: 'screen.open', args: {target:'pad_2'} }
 ]);
 var built = context.actionEditorListBuild(['c0', 'c1', 'c2']);
 assert.strictEqual(built.length, 2);
-assert.strictEqual(built[0].op, 'mqtt.publish');
-assert.strictEqual(built[0].args.topic, 'first');
+assert.strictEqual(built[0].op, 'screen.open');
+assert.strictEqual(built[0].args.target, 'pad_1');
 assert.strictEqual(built[1].op, 'screen.open');
 assert.strictEqual(built[1].args.target, 'pad_2');
 
@@ -296,76 +290,6 @@ async function checkSwipeActions() {
     assert.deepStrictEqual(JSON.parse(requests.at(-1).request.body), {
         action_format_version: 1, swipe_left: {}, swipe_right: {}, swipe_up: {}, swipe_down: {},
     });
-}
-
-async function checkTriggerHosts() {
-    const nodes = new Map();
-    const getNode = id => {
-        if (!nodes.has(id)) nodes.set(id, new Element());
-        return nodes.get(id);
-    };
-    getNode('hw-button-editors').children = [new Element('DETAILS')];
-    getNode('hw-button-editors').querySelectorAll = () => Array(7).fill(new Element('DETAILS'));
-    getNode('mqtt-trigger-editors').children = [new Element('DETAILS')];
-    getNode('mqtt-trigger-editors').querySelectorAll = () => Array(4).fill(new Element('DETAILS'));
-    const drafts = new Map();
-    const rendered = [];
-    const requests = [];
-    const messages = [];
-    let configReset = false;
-    const tap = { op: 'screen.open', args: { target: { $template: '[var:target]' } } };
-    const hold = { op: 'screen.back', args: {} };
-    const mqtt = { op: 'screen.back', args: {} };
-    const ctx = {
-        console,
-        document: { getElementById: getNode },
-        actionEditorSlotPrefixes: context.actionEditorSlotPrefixes,
-        getDeviceInfo: async () => ({ has_display: true }),
-        actionEditorListRender: (container, prefixes, labels, options) => {
-            rendered.push({ container, options: options.actionOptions });
-            const html = context.actionEditorHTML(prefixes[0], '', options.actionOptions);
-            assert(html.includes('data-search-placeholder="Search actions..."'));
-        },
-        actionEditorListLoad: (prefixes, actions) => drafts.set(prefixes[0], actions),
-        actionEditorListBuild: prefixes => drafts.get(prefixes[0]) || [],
-        actionEditorWireFragment() {},
-        actionEditorHandleError: () => false,
-        showMessage: (text, kind) => messages.push({ text, kind }),
-        fetch: async (url, request) => {
-            requests.push({ url, request });
-            return { ok: true, json: async () => url.includes('hw-buttons')
-                ? { action_format_version: 1, config_reset: configReset,
-                    buttons: [{ label: 'Key', pin: 1, tap_actions: configReset ? [] : [tap], hold_actions: configReset ? [] : [hold] }] }
-                : { max: 1, config_reset: configReset,
-                    triggers: configReset ? [] : [{ topic: 'event', value: 'on', actions: [mqtt] }] } };
-        }
-    };
-    vm.createContext(ctx);
-    vm.runInContext(fs.readFileSync('src/app/web/portal_config_actions.js', 'utf8'), ctx);
-    await ctx.initHwButtons();
-    await ctx.initMqttTriggers();
-    assert.deepStrictEqual(rendered.map(entry => entry.container),
-        ['hwbtn-1-tap-editors', 'hwbtn-1-hold-editors', 'mqtttrig-1-editors']);
-    assert(rendered.every(entry => entry.options.operations));
-    assert(rendered.every(entry => !entry.options.mixed));
-    await ctx.saveHwButtons();
-    await ctx.saveMqttTriggers();
-    assert.deepStrictEqual(JSON.parse(requests[2].request.body),
-        { action_format_version: 1, buttons: [{ tap_actions: [tap], hold_actions: [hold] }] });
-    assert.deepStrictEqual(JSON.parse(requests[3].request.body),
-        { action_format_version: 1, triggers: [{ topic: 'event', value: 'on', actions: [mqtt] }] });
-    configReset = true;
-    getNode('mqtttrig-1-topic').value = '';
-    getNode('mqtttrig-1-value').value = '';
-    await ctx.initHwButtons();
-    await ctx.initMqttTriggers();
-    assert.strictEqual(messages.filter(message => message.kind === 'info' && /cleared.*Save/.test(message.text)).length, 2);
-    await ctx.saveHwButtons();
-    assert.deepStrictEqual(JSON.parse(requests.at(-1).request.body),
-        { action_format_version: 1, buttons: [{ tap_actions: [], hold_actions: [] }] });
-    await ctx.saveMqttTriggers();
-    assert.deepStrictEqual(JSON.parse(requests.at(-1).request.body),
-        { action_format_version: 1, triggers: [] });
 }
 
 async function checkTimerLoadFailure() {
@@ -613,7 +537,7 @@ async function checkCameraMotionResetRecovery() {
     }
 }
 
-Promise.all([checkIndependentBootSaves(), checkSwipeActions(), checkTriggerHosts(), checkTimerLoadFailure(),
+Promise.all([checkIndependentBootSaves(), checkSwipeActions(), checkTimerLoadFailure(),
     checkAlarmResetRecovery(), checkShutterSessionActions(), checkRelayResetRecovery(), checkCameraMotionResetRecovery()]).catch(error => {
     console.error(error);
     process.exitCode = 1;

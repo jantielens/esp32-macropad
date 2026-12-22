@@ -110,10 +110,7 @@ static BindingResolverStatus time_binding_resolve(const char* params, char* out,
 // No-op topic collector — time data is local, no subscriptions needed
 // ============================================================================
 
-static void time_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 // ============================================================================
 // Public API
@@ -169,7 +166,7 @@ static const BindingAuthoringKey kTimeAuthoringKeys[] = {
 static const BindingAuthoringSpec kTimeAuthoring = {BINDING_DOC_LIST(kTimeAuthoringKeys)};
 
 void time_binding_init() {
-    if (!binding_template_register("time", time_binding_resolve, time_binding_collect,
+    if (!binding_template_register("time", time_binding_resolve,
                                    {1, 2, 1, -1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
                                     &kTimeDoc, &kTimeAuthoring})) {
         LOGE(TAG, "Failed to register time binding scheme");

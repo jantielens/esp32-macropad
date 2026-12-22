@@ -49,7 +49,7 @@ protected:
                 if (!live_value) return BINDING_RESOLVER_UNAVAILABLE;
                 strlcpy(out, live_value, size);
                 return BINDING_RESOLVER_RESOLVED;
-            }, nullptr, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
+            }, {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true}));
             initialized = true;
         }
         display = lv_display_create(320, 240);

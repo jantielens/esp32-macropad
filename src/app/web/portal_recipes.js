@@ -119,8 +119,8 @@ function recipeValidateCatalog(catalog) {
             recipeError('Recipe device_classes must be a non-empty array of device-class slugs.');
         }
         if (recipe.requires !== undefined &&
-            (!Array.isArray(recipe.requires) || recipe.requires.some(function (item) { return !['display', 'mqtt', 'audio', 'alarm', 'sound_player', 'ttf_fonts'].includes(item); }))) {
-            recipeError('Recipe requirements must be display, mqtt, audio, alarm, sound_player, or ttf_fonts.');
+            (!Array.isArray(recipe.requires) || recipe.requires.some(function (item) { return !['display', 'audio', 'alarm', 'sound_player', 'ttf_fonts'].includes(item); }))) {
+            recipeError('Recipe requirements must be display, audio, alarm, sound_player, or ttf_fonts.');
         }
         if (recipe.fonts !== undefined) {
             if (!Array.isArray(recipe.fonts)) recipeError('Recipe fonts must be an array.');
@@ -1043,23 +1043,16 @@ function recipeOpenInstalledPadEditor() {
 async function recipeInstallFonts(fonts) {
     if (!fonts || !fonts.length) return false;
     let uploaded = false;
-    const response = await fetch('/api/fonts/list');
-    if (!response.ok) recipeError('Failed to list fonts: HTTP ' + response.status);
-    const installed = await response.json();
-    if (!Array.isArray(installed)) recipeError('Invalid font list.');
-    const names = new Set(installed.map(function (font) { return font.name; }));
+    const installed = await portalFileManagerClient.listAll('fonts', '/fonts');
+    const names = new Set(installed.map(function (font) { return font.asset_id; }));
     for (const font of fonts) {
         if (names.has(font.name)) continue;
         const download = await fetch(font.url, { credentials: 'omit' });
         if (!download.ok) recipeError('Failed to download font ' + font.name + ': HTTP ' + download.status);
         const data = await download.blob();
-        const upload = await fetch('/api/fonts/upload?name=' + encodeURIComponent(font.name), {
-            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data,
-        });
-        if (!upload.ok) {
-            const error = await upload.json().catch(function () { return {}; });
-            recipeError('Failed to upload font ' + font.name + ': ' + (error.message || error.error || 'HTTP ' + upload.status));
-        }
+        const result = await portalFileManagerUpload('fonts', '/fonts/' + font.name + '.ttf',
+            data, 'Installing font ' + font.name);
+        if (result.warning) showMessage(result.warning, 'info');
         names.add(font.name);
         uploaded = true;
     }

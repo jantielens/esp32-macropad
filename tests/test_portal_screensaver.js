@@ -65,7 +65,7 @@ for (const file of ['portal_config.js', 'portal_fragment_init.js']) {
             screen_saver_backlight_only: false, screen_saver_keeps_panel_awake: keepPanelAwake,
             screen_saver_enabled: true, screen_saver_timeout_seconds: 300,
             screen_saver_fade_out_ms: 800, screen_saver_fade_in_ms: 400,
-            screen_saver_wake_on_touch: true, screen_saver_wake_binding: '[mqtt:presence]',
+            screen_saver_wake_on_touch: true,
             idle_screen_enabled: true, idle_screen_timeout_seconds: 60, idle_screen_pad: 'pad_1',
             caps: { display: true, touch: true }
         };
@@ -97,7 +97,6 @@ for (const file of ['portal_config.js', 'portal_fragment_init.js']) {
         assert.strictEqual(submitted.screen_saver_timeout_seconds, '300');
         assert.strictEqual(submitted.idle_screen_pad, 'pad_1');
         assert.strictEqual(submitted.screen_saver_wake_on_touch, true);
-        assert.strictEqual(submitted.screen_saver_wake_binding, '[mqtt:presence]');
         assert.strictEqual(submitted.screen_saver_keeps_panel_awake, undefined);
         await context.loadConfig();
         assert.strictEqual(elements.screen_saver_enabled.checked, false);

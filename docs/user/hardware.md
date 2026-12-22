@@ -30,6 +30,8 @@ complete circuit schematic. Verify the board revision before wiring accessories.
 | JC3636W518 SD with BLE HID                | [`jc3636w518-sd-ble`](../../src/boards/jc3636w518-sd-ble/README.md)   |
 | Guition JC4827W543C, capacitive C model   | [`jc4827w543c`](../../src/boards/jc4827w543c/README.md)               |
 | Guition JC4880P433                        | [`jc4880p433`](../../src/boards/jc4880p433/README.md)                 |
+| Guition JC4880P443, P4 v3                | [`jc4880p443-v3`](../../src/boards/jc4880p443-v3/README.md)         |
+| JC4880P443 P4 v3 with primary SD storage | [`jc4880p443-v3-sd`](../../src/boards/jc4880p443-v3-sd/README.md)   |
 | JC4880P433 with primary SD storage        | [`jc4880p433-sd`](../../src/boards/jc4880p433-sd/README.md)           |
 | Guition JC1060P470C                       | [`jc1060p470c`](../../src/boards/jc1060p470c/README.md)               |
 | JC1060P470C with primary SD storage       | [`jc1060p470c-sd`](../../src/boards/jc1060p470c-sd/README.md)         |
@@ -70,7 +72,6 @@ references explain the required additions and transport/storage differences.
 | Coffee Scale with HX711 amplifier   | [`jc4880p433-hx711`](../../src/boards/jc4880p433-hx711/README.md)           |
 | Darkroom Timer and metering         | [`jc4880p433-darkroom`](../../src/boards/jc4880p433-darkroom/README.md)     |
 | Shutter Tester photodiode rig       | [`jc4880p433-shutter`](../../src/boards/jc4880p433-shutter/README.md)       |
-| LCD4B Azure Voice Assistant         | [`esp32-p4-lcd4b-voice`](../../src/boards/esp32-p4-lcd4b-voice/README.md)   |
 
 ## Headless sensor nodes
 

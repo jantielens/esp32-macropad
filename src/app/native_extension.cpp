@@ -16,10 +16,8 @@
 #include "config_manager.h"
 extern DeviceConfig device_config;
 #endif
-#if HAS_MQTT
 #include "binding_template.h"
 #include "pad_binding.h"
-#endif
 
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
@@ -197,6 +195,8 @@ bool delete_pending(uint8_t slot) {
 }
 
 bool set_delete_pending(uint8_t slot) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
     char path[32];
     delete_path(slot, path, sizeof(path));
     File marker = Storage.open(path, "w");
@@ -219,6 +219,8 @@ bool pending_enabled(uint8_t slot, bool* enabled) {
 }
 
 bool set_pending_enabled(uint8_t slot, bool enabled) {
+    const StorageMutationGuard guard;
+    if (!guard) return false;
     char path[32];
     enabled_path(slot, path, sizeof(path));
     File marker = Storage.open(path, "w");
@@ -275,7 +277,6 @@ bool host_binding_resolve(void* extension_context, uint32_t instance_id,
     LoadedSlot* slot = static_cast<LoadedSlot*>(extension_context);
     if (!slot || !template_text || !out || out_size == 0 ||
         !s_lvgl_task || xTaskGetCurrentTaskHandle() != s_lvgl_task) return false;
-#if HAS_MQTT
     const PadBinding* bindings = nullptr;
     uint8_t binding_count = 0;
     for (const auto& context : slot->instance_bindings) {
@@ -292,9 +293,6 @@ bool host_binding_resolve(void* extension_context, uint32_t instance_id,
     binding_template_resolve(template_text, out, out_size);
     pad_binding_set_bindings(previous_bindings, previous_count);
     return true;
-#else
-    return false;
-#endif
 }
 uint32_t host_color_rgb(lv_color_t color) {
     return (static_cast<uint32_t>(color.red) << 16) |
@@ -1202,6 +1200,8 @@ bool native_extension_get_slot(uint8_t slot, NativeExtensionSlotInfo* out) {
     return true;
 }
 NativeExtensionStageResult native_extension_stage_file(uint8_t slot, const char* source_path) {
+    const StorageMutationGuard guard;
+    if (!guard) return NATIVE_EXTENSION_STAGE_STORAGE_ERROR;
     if (!valid_slot(slot)) return NATIVE_EXTENSION_STAGE_INVALID_SLOT;
     if (!source_path) return NATIVE_EXTENSION_STAGE_STORAGE_ERROR;
     File source = Storage.open(source_path, "r");

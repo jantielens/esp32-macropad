@@ -675,8 +675,6 @@ function bindingInitStaticInputs() {
     var pageBg = document.getElementById('pad-edit-page-bg-color');
     if (pageBg) bindingAttachValidation(pageBg);
 
-    var wakeEl = document.getElementById('screen_saver_wake_binding');
-    if (wakeEl) bindingAttachValidation(wakeEl);
 }
 
 /**
@@ -710,17 +708,6 @@ function bindingValidatePadBindings() {
  */
 function bindingValidateDefaults() {
     var count = _bvCount(_BV_DEF, null, true);
-    return { valid: count === 0, count: count };
-}
-
-/**
- * Validate the home page wake binding field.
- * Returns { valid, count }.
- */
-function bindingValidateHomeConfig() {
-    var count = 0;
-    var el = document.getElementById('screen_saver_wake_binding');
-    if (el && el.value.trim() && !bindingValidateInput(el)) count++;
     return { valid: count === 0, count: count };
 }
 

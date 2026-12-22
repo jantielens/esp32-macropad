@@ -12,7 +12,6 @@
 #define HAS_DISPLAY 0
 #endif
 #define HAS_MCP 0
-#define HAS_MQTT 0
 #define HAS_TOUCH 0
 #define HAS_SD_CARD 1
 #ifndef USE_SD_STORAGE

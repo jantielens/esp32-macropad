@@ -164,6 +164,50 @@ TEST(cycle_pad_operation_defaults_and_validation) {
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>()) != nullptr);
 }
 
+TEST(ha_assist_volume_options) {
+#if HAS_HA_VOICE
+    for (const char* op : {"ha_assist.start", "ha_assist.toggle"}) {
+        JsonDocument input;
+        input["op"] = op;
+        JsonObject args = input["args"].to<JsonObject>();
+        ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) == nullptr);
+        ActionStorage storage = {};
+        ButtonAction action = {};
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(input.as<JsonObject>(), action);
+        }
+        ASSERT_TRUE(!storage.failed && action.payload.operation.arguments);
+        JsonDocument output;
+        action_to_json(action, output.to<JsonObject>());
+        for (const char* key : {"listen_volume", "thinking_volume", "reply_volume"})
+            ASSERT_EQ(output["args"][key].as<int>(), 100);
+        action_storage_clear(storage);
+
+        args["listen_volume"] = 0;
+        args["thinking_volume"] = 140;
+        args["reply_volume"] = 500;
+        ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) == nullptr);
+        {
+            ActionStorageScope scope(&storage);
+            action_parse(input.as<JsonObject>(), action);
+        }
+        ASSERT_TRUE(!storage.failed && action.payload.operation.arguments);
+        action_to_json(action, output.to<JsonObject>());
+        ASSERT_EQ(output["args"]["listen_volume"].as<int>(), 0);
+        ASSERT_EQ(output["args"]["thinking_volume"].as<int>(), 140);
+        ASSERT_EQ(output["args"]["reply_volume"].as<int>(), 500);
+        action_storage_clear(storage);
+        for (const char* invalid : {"-1", "501", "65536", "true", "0.5"}) {
+            JsonDocument value;
+            ASSERT_TRUE(!deserializeJson(value, invalid));
+            args["reply_volume"] = value.as<JsonVariantConst>();
+            ASSERT_TRUE(action_operation_validate_json(input.as<JsonObjectConst>()) != nullptr);
+        }
+    }
+#endif
+}
+
 TEST(registered_identifiers_survive_storage) {
     ASSERT_TRUE(action_type_count() > 0);
     for (uint8_t index = 0; index < action_type_count(); ++index) {
@@ -419,7 +463,6 @@ TEST(typed_operation_round_trips) {
         R"({"op":"pad.cycle","args":{"direction":"previous","wrap":false,"excluded_pads":"1,5"}})",
         R"({"op":"button.navigate","args":{"command":"tap"}})",
         R"({"op":"list.navigate","args":{"target":"items","command":"next_page"}})",
-        R"({"op":"mqtt.publish","args":{"topic":"test/topic","payload":"hello"}})",
         R"({"op":"bthome.send","args":{"button":1,"event":"press"}})",
         R"({"op":"ha.service.call","args":{"entity_id":"light.kitchen","service":"toggle","data_json":"{}"}})",
         R"({"op":"audio.alert.tone","args":{"pattern":"100","volume":50}})",
@@ -541,6 +584,51 @@ TEST(typed_home_assistant_validation) {
     args["data_json"] = std::string(sizeof(HaServicePayload::data_json), ' ');
     ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
 }
+
+#if HAS_HOME_ASSISTANT
+TEST(home_assistant_event_validation) {
+    JsonDocument document;
+    document["op"] = "ha.event.send";
+    JsonObject args = document["args"].to<JsonObject>();
+    args["event_name"] = "door_opened";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    for (const char* data : {"", "{}", "{\"room\":\"office\",\"count\":2,\"on\":true}"}) {
+        args["data_json"] = data;
+        ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    }
+    for (const char* data : {"{", "[]", "{\"x\":null}", "{\"x\":[]}", "{\"x\":{}}",
+                             "{\"event_name\":1}", "{\"source_id\":1}", "{\"device_id\":1}",
+                             "{\"x\":\"a\\u0000b\"}", "{\"x\":1e999}"}) {
+        args["data_json"] = data;
+        ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    }
+    args["data_json"] = std::string(128, ' ');
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["data_json"] = "{}";
+    args["event_name"] = std::string(63, 'x');
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event_name"] = std::string(64, 'x');
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event_name"].to<JsonObject>()["$template"] = "[var:name]";
+    args["data_json"].to<JsonObject>()["$template"] = "[var:data]";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+
+    document.clear();
+    document["op"] = "ha.event_entity.trigger";
+    args = document["args"].to<JsonObject>();
+    args["event"] = "event_20";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event"] = "event_21";
+    ASSERT_TRUE(action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    args["event"].to<JsonObject>()["$template"] = "[var:event]";
+    ASSERT_TRUE(!action_operation_validate_json(document.as<JsonObjectConst>(), false));
+    const ActionOperationDef* entity = action_operation_find("ha.event_entity.trigger");
+    ASSERT_TRUE(entity);
+    const char* normalized = nullptr;
+    ASSERT_TRUE(!action_argument_normalize_text(entity->arguments[0], "event_01", &normalized, nullptr));
+    ASSERT_TRUE(action_argument_normalize_text(entity->arguments[0], "event_21", &normalized, nullptr));
+}
+#endif
 
 TEST(home_assistant_catalog_examples_are_valid) {
     JsonDocument catalog;
@@ -725,6 +813,7 @@ int main(int argc, char** argv) {
     RUN(empty_to_json_produces_empty_object);
     RUN(typed_audio_actions_suppress_feedback);
     RUN(cycle_pad_operation_defaults_and_validation);
+    RUN(ha_assist_volume_options);
     RUN(registered_identifiers_survive_storage);
     RUN(catalog_feature_gates_and_metadata_parity);
     RUN(typed_operation_descriptors_and_arguments);
@@ -733,6 +822,9 @@ int main(int argc, char** argv) {
     RUN(typed_operation_round_trips);
     RUN(incompatible_action_documents_are_rejected);
     RUN(typed_home_assistant_validation);
+#if HAS_HOME_ASSISTANT
+    RUN(home_assistant_event_validation);
+#endif
     RUN(home_assistant_catalog_examples_are_valid);
     RUN(image_metadata_capabilities_and_fields);
     RUN(typed_operation_boundaries_and_capabilities);

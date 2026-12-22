@@ -48,16 +48,13 @@ int main() {
     assert(!handler.canHandle(nullptr));
     const std::vector<std::string> expected = {
         "/api/config", "/api/info", "/api/bindings",
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
         "/api/ha/live", "/api/ha/lookup",
-#endif
-#if HAS_MQTT && HAS_DISPLAY
-        "/api/mqtt/inspect",
 #endif
 #if HEALTH_HISTORY_ENABLED
         "/api/health/history",
 #endif
-        "/api/health", "/api/reboot", "/api/reboot/ota", "/api/sleep", "/api/firmware/update/status", "/api/firmware/update",
+        "/api/health", "/api/files", "/api/reboot", "/api/reboot/ota", "/api/sleep", "/api/firmware/update/status", "/api/firmware/update",
 #if HAS_DISPLAY
         "/api/recipes/catalog", "/api/pad/button_sizes", "/api/pad/icon_context", "/api/pad/blocks",
         "/api/pad/resolve",
@@ -75,11 +72,8 @@ int main() {
 #if HAS_BLE_HID
         "/api/ble/pairing/start",
 #endif
-#if HAS_TTF_FONTS
-        "/api/fonts/list", "/api/fonts/upload", "/api/fonts",
-#endif
 #if HAS_SOUND_PLAYER
-        "/api/sounds/upload", "/api/sounds/list", "/api/sounds", "/api/sounds/play",
+        "/api/sounds/play",
 #endif
     };
     assert((std::vector<std::string>(std::begin(core_preflight_paths),
@@ -104,10 +98,8 @@ int main() {
     assert(handler.canHandle(&history));
     AsyncWebServerRequest resolve(HTTP_OPTIONS, "/api/pad/resolve");
     assert(handler.canHandle(&resolve) == bool(HAS_DISPLAY));
-    AsyncWebServerRequest inspect(HTTP_OPTIONS, "/api/mqtt/inspect");
-    assert(handler.canHandle(&inspect) == bool(HAS_MQTT && HAS_DISPLAY));
     AsyncWebServerRequest lookup(HTTP_OPTIONS, "/api/ha/lookup");
-    assert(handler.canHandle(&lookup) == bool(HAS_HA_LIVE));
+    assert(handler.canHandle(&lookup) == bool((HAS_HOME_ASSISTANT && HAS_DISPLAY)));
     AsyncWebServerRequest request(HTTP_OPTIONS, "/api/config");
     handler.handleRequest(&request);
     assert(request.sent && request.response.status == 204);
@@ -161,7 +153,6 @@ def main():
     board = (ROOT / "src/boards/m5stack-stopwatch/board_overrides.h").read_text()
     assert "#define HAS_IMAGE_FETCH true" in board
     assert "#define HAS_IMAGE_LIBRARY false" in board
-    assert "#define HAS_HA_HISTORY true" in board
     display = (ROOT / "src/app/display_task.cpp").read_text()
     display_getter = display[display.index("static void sample_lvgl_stack("):
                              display.index("// Definition for the async-flush-busy")]
@@ -416,15 +407,13 @@ int main() {
     constants = cors[cors.index("static constexpr const char kCorsAllowHeaders"):
                      cors.index("void web_portal_add_default_cors_headers")]
     responses = cors[cors.index("void web_portal_add_cors_headers"):]
-    flags = ["HEALTH_HISTORY_ENABLED", "HAS_DISPLAY", "HAS_MQTT", "HAS_HA_LIVE", "HAS_TOUCH",
+    flags = ["HEALTH_HISTORY_ENABLED", "HAS_DISPLAY", "HAS_HOME_ASSISTANT", "HAS_TOUCH",
              "HAS_CAMERA", "HAS_BLE_HID", "HAS_TTF_FONTS", "HAS_SOUND_PLAYER"]
     profiles = [dict.fromkeys(flags, 0), dict.fromkeys(flags, 1)]
     profiles += [dict(dict.fromkeys(flags, 1), **{flag: 0}) for flag in flags]
     profiles += [
         dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1),
-        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_HA_LIVE=1),
-        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_MQTT=1),
-        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_MQTT=1, HAS_HA_LIVE=1),
+        dict(dict.fromkeys(flags, 0), HAS_DISPLAY=1, HAS_HOME_ASSISTANT=1),
     ]
     with tempfile.TemporaryDirectory(prefix="portal-preflight-") as directory:
         test = pathlib.Path(directory) / "test.cpp"

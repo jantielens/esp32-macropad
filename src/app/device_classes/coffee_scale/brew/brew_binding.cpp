@@ -431,7 +431,7 @@ static const BindingAuthoringSpec kBrewAuthoring = {BINDING_DOC_LIST(kBrewAuthor
 // ============================================================================
 
 void brew_binding_init() {
-    if (!binding_template_register("brew", brew_binding_resolve, nullptr,
+    if (!binding_template_register("brew", brew_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     brew_binding_key_count, brew_binding_key_at, &kBrewDoc,
                                     &kBrewAuthoring})) {

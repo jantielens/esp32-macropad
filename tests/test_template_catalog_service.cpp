@@ -146,7 +146,6 @@ void heap_caps_free(void* pointer) {
 }
 bool psramFound() { return true; }
 size_t heap_caps_get_total_size(uint32_t) { return 1024 * 1024; }
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
 extern "C" void fs_health_get(FSHealthStats* stats) { *stats = {}; }
 extern "C" void fs_health_set_storage_usage(uint64_t, uint64_t) {}
 

@@ -110,7 +110,7 @@ void battery_binding_init() {
         BINDING_DOC_LIST(params), candidate->keys, BATTERY_FIELD_COUNT, BINDING_DOC_LIST(examples),
         nullptr, false, BINDING_DOC_NONE, note, provider_status,
     };
-    if (!binding_template_register("battery", resolve, nullptr,
+    if (!binding_template_register("battery", resolve,
         {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false, key_count, key_at, &kBatteryDoc, &candidate->authoring})) {
         LOGE("BatteryBind", "Failed to register battery binding scheme");
         candidate->~BatteryBindingMetadata();

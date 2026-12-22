@@ -38,10 +38,12 @@ The maximum pad grid is 5 x 5. Keep important controls inside the visible circle
 Brightness and screen-saver controls operate the AMOLED itself; there is no
 backlight GPIO. Use low brightness and avoid long-lived static content.
 
-Wi-Fi/MQTT, remote images, remote diagnostics, and ES8311 speaker/MP3 playback
-are enabled. The image library, BLE keyboard output, USB HID, MCP, and native
-Extensions are disabled. Microphone capture, IMU, and RTC functions are not
-exposed by this target.
+Wi-Fi, remote images, remote diagnostics, ES8311 speaker/MP3 playback,
+and microphone capture are enabled. You can use the microphone with the
+[Home Assistant Voice Assistant](../../../docs/user/integrations/home-assistant.md#home-assistant-voice-assistant).
+Microphone capture and voice assistant operation require physical validation.
+The image library, BLE keyboard output, USB HID, MCP, and native Extensions
+are disabled. IMU and RTC functions are not exposed by this target.
 
 Configured peripherals are not a guarantee that every power, charging, motor,
 or display mode has been physically validated. Verify recovery and the functions
@@ -102,6 +104,7 @@ revision warning above, for expansion wiring.
 | ES8311 address              | `0x18`                                    |
 | Audio MCLK / BCLK / LRCK    | 18 / 17 / 15                              |
 | Speaker data                | 21                                        |
+| Microphone data             | 16                                        |
 | Audio rail / amp enable     | M5IOE1 expander                           |
 
 ## References

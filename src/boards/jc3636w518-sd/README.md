@@ -35,8 +35,8 @@ Alarms, MCP, audio, and remote image fetching remain disabled.
 Measurements taken on 2026-11-21 used the same ESP32-S3 hardware with 16 MiB
 flash, 8 MiB PSRAM, 4 MiB OTA app slots, and the 128-byte PSRAM allocation
 threshold. The firmware reported version 1.50.0 while testing the unreleased
-1.51.0 changes. Wi-Fi was active, MQTT was disabled, and the same pad was
-displayed. Samples came from separate boots at different uptimes; they are not
+1.51.0 changes. Wi-Fi was active, and the same pad was displayed. Samples came
+from separate boots at different uptimes; they are not
 an isolated allocation benchmark or a workload acceptance test.
 
 ### Compiled footprint

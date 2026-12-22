@@ -2,6 +2,9 @@
 #include "i2c_bus.h"
 #include "log_manager.h"
 #include <Wire.h>
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+#include "drivers/es7210_microphone.h"
+#endif
 
 namespace {
 constexpr int16_t kSilenceAmplitude = 1;
@@ -24,8 +27,18 @@ bool ES8388AudioDriver::begin(uint32_t sample_rate) {
     channel.auto_clear = true;
     channel.dma_desc_num = AUDIO_DMA_DESC_NUM;
     channel.dma_frame_num = AUDIO_DMA_FRAME_NUM;
-    esp_err_t error = i2s_new_channel(&channel, &tx, nullptr);
-    if (error != ESP_OK) { end(); return false; }
+    esp_err_t error = i2s_new_channel(&channel, &tx,
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+                                      input_.channelSlot()
+#else
+                                      nullptr
+#endif
+    );
+    if (error != ESP_OK) {
+        LOGE("Audio", "ES8388 I2S channel creation failed: %s", esp_err_to_name(error));
+        end();
+        return false;
+    }
     i2s_std_config_t config = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
@@ -34,7 +47,12 @@ bool ES8388AudioDriver::begin(uint32_t sample_rate) {
             .bclk = (gpio_num_t)AUDIO_I2S_BCLK,
             .ws = (gpio_num_t)AUDIO_I2S_LRCK,
             .dout = (gpio_num_t)AUDIO_I2S_DOUT,
-            .din = I2S_GPIO_UNUSED,
+            .din =
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+                (gpio_num_t)AUDIO_I2S_DIN,
+#else
+                I2S_GPIO_UNUSED,
+#endif
             .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
         },
     };
@@ -57,10 +75,20 @@ bool ES8388AudioDriver::begin(uint32_t sample_rate) {
     }
     error = i2s_channel_init_std_mode(tx, &config);
     if (error != ESP_OK) { LOGE("Audio", "ES8388 I2S init failed: %s", esp_err_to_name(error)); end(); return false; }
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+    const bool inputConfigured = input_.configure(config, sample_rate);
+    if (!inputConfigured && !input_.shutdown()) { end(); return false; }
+#endif
     error = i2s_channel_enable(tx);
     if (error != ESP_OK) { LOGE("Audio", "ES8388 I2S start failed: %s", esp_err_to_name(error)); end(); return false; }
     running = true;
     vTaskDelay(pdMS_TO_TICKS(50));
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+    if (inputConfigured) {
+        if (es7210_init(sample_rate)) input_.setReady();
+        else if (!input_.shutdown()) { end(); return false; }
+    }
+#endif
     initialized = true;
     silence_phase = 0;
     int16_t silence[64] = {};
@@ -114,6 +142,9 @@ bool ES8388AudioDriver::setMuted(bool muted) {
 
 bool ES8388AudioDriver::end() {
     bool ok = setMuted(true);
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+    if (!input_.shutdown()) return false;
+#endif
     if (codecStarted) {
         if (!writeCodec(25, 0x24)) ok = false;
         vTaskDelay(pdMS_TO_TICKS(1));
@@ -134,3 +165,9 @@ AudioOutputDriver* audio_output_driver_create() {
     static ES8388AudioDriver driver(audio_board_control_create());
     return &driver;
 }
+
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED
+AudioInputDriver* audio_input_driver_create() {
+    return static_cast<ES8388AudioDriver*>(audio_output_driver_create())->input();
+}
+#endif

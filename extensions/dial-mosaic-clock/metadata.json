@@ -1,0 +1,4 @@
+{
+  "summary": "Displays time using a grid of animated clock hands.",
+  "usage": "Optional Extension configuration:\n{\"time\":\"[time:%H:%M:%S]\",\"mode\":\"active\",\"shadows\":true,\"transition_ms\":4000,\"column_delay_ms\":150,\"behavior\":\"clock\",\"effect\":\"cycle\",\"effect_duration_ms\":8000,\"interval_ms\":20000,\"time_display_ms\":10000}\n\nbehavior accepts clock, between, before, after, or ambient; effect accepts blinds, focal, pendulum, fan, or cycle (all four). effect_duration_ms accepts 1000-30000 or \"until_minute\" (ambient only); effect_iterations (1-15, default 1) repeats that effect until the minute changes. before and until_minute require seconds in the time binding. interval_ms applies to between; time_display_ms applies to ambient. mode accepts active, medium, or quiet. Quiet mode and displays that disable animations always show stationary time."
+}

@@ -14,8 +14,10 @@
 #include "boot_actions.h"
 #include "camera_motion_actions.h"
 #include "camera.h"
+#include "ha_remote_actions.h"
 #include "json_key_validation.h"
 #include "main_loop_bridge.h"
+#include "storage.h"
 #include "swipe_config.h"
 #include "timer_config.h"
 #include <LittleFS.h>
@@ -29,6 +31,10 @@ FakeLittleFS LittleFS;
 
 void storage_publish_usage(bool) {}
 bool storage_mount() { return true; }
+static bool remote_ota_active = false;
+static uint32_t remote_ota_epoch = 0;
+bool ota_activity_is_active() { return remote_ota_active; }
+uint32_t ota_activity_epoch() { return remote_ota_epoch; }
 bool camera_capture_save(CameraCaptureSaveTo) { return false; }
 LoopBridgeResult loop_bridge_enqueue(LoopBridgeExec, const void*, size_t) {
     return LOOP_BRIDGE_UNAVAILABLE;
@@ -69,10 +75,23 @@ static const ActionTypeDef boot_type = {
 REGISTER_ACTION_TYPE(boot_type);
 
 static bool boot_write_fail = false;
+static bool remote_cleanup_pending = false;
 bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) {
     if (boot_write_fail || storage_test_fail_open || storage_test_write_limit < length) return false;
     storage_test_files[path] = std::string(reinterpret_cast<const char*>(data), length);
     return true;
+}
+
+StorageReplaceResult storage_write_atomic_detailed(const char* path, const uint8_t* data,
+                                                   size_t length, bool, bool*) {
+    const std::string backup = std::string(path) + ".bak";
+    if (!storage_test_files.count(path) && storage_test_files.count(backup)) {
+        storage_test_files[path] = storage_test_files[backup];
+        storage_test_files.erase(backup);
+    }
+    if (!storage_write_atomic(path, data, length)) return StorageReplaceResult::Failed;
+    return remote_cleanup_pending ? StorageReplaceResult::CommittedCleanupPending
+                                  : StorageReplaceResult::Committed;
 }
 
 static std::string swipe_json() {
@@ -150,6 +169,163 @@ static void test_swipe_action_ownership_and_atomic_save() {
     assert(reset["config_reset"] == false);
 }
 static std::string dispatched_boot;
+static unsigned remote_dispatch_count = 0;
+static ActionRunObserver remote_observers[HA_REMOTE_ACTION_COUNT] = {};
+static std::string remote_dispatched;
+ActionResult action_list_dispatch_observed(const ButtonAction* actions, uint8_t count, const char*,
+                                          ActionContinuationOwner owner, bool interactive,
+                                          const PadBinding* bindings, uint8_t binding_count,
+                                          const ActionRunObserver& observer) {
+    assert(owner == ACTION_CONTINUATION_OWNER_LOOP && !interactive && !bindings && !binding_count);
+    ActionRunObserver* available = nullptr;
+    for (auto& pending : remote_observers) {
+        if (!pending.data) {
+            available = &pending;
+            break;
+        }
+    }
+    assert(available);
+    JsonDocument doc;
+    JsonArray array = doc.to<JsonArray>();
+    for (uint8_t index = 0; index < count; ++index)
+        action_to_json(actions[index], array.createNestedObject());
+    remote_dispatched.clear();
+    serializeJson(doc, remote_dispatched);
+    ++remote_dispatch_count;
+    *available = observer;
+    return ACTION_PENDING;
+}
+
+static void finish_remote_dispatch(uint8_t index = 0) {
+    auto& observer = remote_observers[index];
+    assert(observer.data);
+    observer.release(observer.data);
+    observer = {};
+}
+
+static void test_remote_actions_config_and_admission() {
+    const char* path = "/config/ha_remote_actions.json";
+    storage_test_files.erase(path);
+    ha_remote_actions_init();
+    JsonDocument output;
+    assert(ha_remote_actions_to_json(output.to<JsonArray>()));
+    assert(output.size() == 3 && output[0]["actions"].size() == 0);
+    const char* first = R"({"action_format_version":1,"buttons":[{"actions":[{"op":"test.boot","args":{"value":"first"}}]},{"actions":[{"op":"test.boot","args":{"value":"independent"}}]},{"actions":[]}]})";
+    const char* second = R"({"action_format_version":1,"buttons":[{"actions":[{"op":"test.boot","args":{"value":"second"}}]},{"actions":[]},{"actions":[]}]})";
+    auto save_remote = [](const char* json) {
+        return ha_remote_actions_save_raw(reinterpret_cast<const uint8_t*>(json), strlen(json));
+    };
+    assert(save_remote(first));
+    ha_remote_actions_init();
+    assert(ha_remote_actions_request(0));
+    assert(!ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatch_count == 1 && remote_dispatched.find("first") != std::string::npos);
+    assert(!ha_remote_actions_request(0));
+    assert(save_remote(second));
+    assert(remote_dispatched.find("first") != std::string::npos);
+    finish_remote_dispatch();
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatch_count == 2 && remote_dispatched.find("second") != std::string::npos);
+    finish_remote_dispatch();
+
+    assert(save_remote(first));
+    assert(ha_remote_actions_request(0));
+    assert(ha_remote_actions_request(1));
+    ha_remote_actions_loop();
+    assert(remote_dispatch_count == 4 && remote_dispatched.find("independent") != std::string::npos);
+    assert(!ha_remote_actions_request(0) && !ha_remote_actions_request(1));
+    finish_remote_dispatch();
+    assert(!ha_remote_actions_request(1));
+    finish_remote_dispatch(1);
+    assert(ha_remote_actions_request(2));
+    ha_remote_actions_loop();
+    assert(ha_remote_actions_request(2));
+    ha_remote_actions_loop();
+    assert(remote_dispatch_count == 4 && !ha_remote_actions_request(3));
+
+    remote_ota_active = true;
+    assert(!ha_remote_actions_request(0));
+    remote_ota_active = false;
+    assert(ha_remote_actions_request(0));
+    ++remote_ota_epoch;
+    ha_remote_actions_loop();
+    assert(remote_dispatch_count == 4);
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    finish_remote_dispatch();
+
+    const char* invalid[] = {
+        R"({"action_format_version":2,"buttons":[{"actions":[]},{"actions":[]},{"actions":[]}]})",
+        R"({"action_format_version":1,"buttons":[{"actions":[]}]})",
+        R"({"action_format_version":1,"buttons":[{"actions":[{"op":"unknown","args":{}}]},{"actions":[]},{"actions":[]}]})",
+        R"({"action_format_version":1,"buttons":[{"actions":[{"op":"test.boot","args":{"value":true}}]},{"actions":[]},{"actions":[]}]})"
+    };
+    for (const char* json : invalid) {
+        assert(!save_remote(json));
+        assert(storage_test_files[path] == first);
+    }
+    boot_write_fail = true;
+    assert(!save_remote(second));
+    boot_write_fail = false;
+    assert(storage_test_files[path] == first);
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatched.find("first") != std::string::npos);
+    finish_remote_dispatch();
+
+    remote_cleanup_pending = true;
+    assert(save_remote(second));
+    remote_cleanup_pending = false;
+    assert(storage_test_files[path] == second);
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatched.find("second") != std::string::npos);
+    finish_remote_dispatch();
+
+    const std::string backup = std::string(path) + ".bak";
+    storage_test_files.erase(path);
+    storage_test_files[backup] = first;
+    ha_remote_actions_init();
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatched.find("first") != std::string::npos);
+    finish_remote_dispatch();
+    assert(storage_test_files.count(path) == 0 && storage_test_files[backup] == first);
+    boot_write_fail = true;
+    assert(!save_remote(second));
+    boot_write_fail = false;
+    assert(storage_test_files[path] == first);
+    assert(save_remote(second));
+    ha_remote_actions_init();
+    assert(ha_remote_actions_request(0));
+    ha_remote_actions_loop();
+    assert(remote_dispatched.find("second") != std::string::npos);
+    finish_remote_dispatch();
+    storage_test_files.erase(path);
+    storage_test_files[backup] = "{broken";
+    ha_remote_actions_init();
+    assert(!ha_remote_actions_to_json(output.to<JsonArray>()));
+    assert(storage_test_files.count(path) == 0 && storage_test_files[backup] == "{broken");
+    storage_test_files.erase(backup);
+
+    const char* unavailable = R"({"action_format_version":1,"buttons":[{"actions":[{"op":"test.boot","args":{"value":"partial"}},{"op":"removed","args":{}}]},{"actions":[{"op":"test.boot","args":{"value":"retained"}}]},{"actions":[]}]})";
+    storage_test_files[path] = unavailable;
+    ha_remote_actions_init();
+    bool reset = false;
+    assert(ha_remote_actions_to_json(output.to<JsonArray>(), &reset));
+    assert(reset && output[0]["actions"].size() == 0 && output[1]["actions"].size() == 1);
+    assert(storage_test_files[path] == unavailable);
+    for (const char* json : {invalid[0], invalid[3], "{broken"}) {
+        storage_test_files[path] = json;
+        ha_remote_actions_init();
+        assert(!ha_remote_actions_to_json(output.to<JsonArray>()));
+        assert(storage_test_files[path] == json);
+    }
+    assert(save_remote(first));
+}
+
 void action_list_dispatch(const ButtonAction* actions, uint8_t count, const char*,
                           ActionContinuationOwner, bool) {
     JsonDocument doc;
@@ -567,6 +743,7 @@ int main(int argc, char** argv) {
     test_boot_action_ownership_and_atomic_save();
     test_swipe_action_ownership_and_atomic_save();
     test_camera_motion_action_ownership_and_atomic_save();
+    test_remote_actions_config_and_admission();
     std::puts("timer_config: PASS");
     return 0;
 }

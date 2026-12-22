@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdio>
 
 #include "image_library.h"
 
@@ -35,6 +36,27 @@ TEST(ImageLibrary, KeepsBoundedLexicographicCatalog) {
     EXPECT_STREQ(snapshot.paths[0], "/images/alpha.png");
     EXPECT_STREQ(snapshot.paths[1], "/images/mid.jpeg");
     EXPECT_STREQ(snapshot.paths[2], "/images/zebra.jpg");
+}
+
+TEST(ImageLibrary, KeepsFirst128FilenamesWhenAlbumExceedsLimit) {
+    ImageLibrarySnapshot snapshot = {};
+    ImageLibraryCatalog catalog;
+    catalog.begin(&snapshot);
+    for (int i = 128; i >= 0; --i) {
+        char path[40];
+        std::snprintf(path, sizeof(path), "/images/photo-%03d.jpg", i);
+        ASSERT_EQ(catalog.add(path), IMAGE_LIBRARY_OK);
+    }
+    ASSERT_EQ(snapshot.count, 128);
+    EXPECT_EQ(snapshot.total_found, 129);
+    EXPECT_TRUE(snapshot.overflow);
+    EXPECT_STREQ(snapshot.paths[0], "/images/photo-000.jpg");
+    EXPECT_STREQ(snapshot.paths[127], "/images/photo-127.jpg");
+
+    ASSERT_EQ(catalog.add("/images/Z.jpg"), IMAGE_LIBRARY_OK);
+    ASSERT_EQ(catalog.publish(), IMAGE_LIBRARY_OK);
+    EXPECT_STREQ(snapshot.paths[0], "/images/Z.jpg");
+    EXPECT_STREQ(snapshot.paths[127], "/images/photo-126.jpg");
 }
 
 TEST(ImageLibrary, CursorWrapsAndRejectsEmptyAlbums) {

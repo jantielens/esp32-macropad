@@ -29,7 +29,7 @@ This variant adds scale calibration, live weight/flow, brew templates and logs,
 and a Coffee Scale portal landing area. Persistent files use internal flash.
 
 USB HID is disabled; native USB is configured for hardware CDC serial.
-BLE keyboard support, Wi-Fi/MQTT, audio, and inherited camera/Extension features
+BLE keyboard support, Wi-Fi, audio, and inherited camera/Extension features
 remain configured. OTA is supported after a full first flash of this target.
 Use the base board's download procedure for recovery and back up before
 changing variants.

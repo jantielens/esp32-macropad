@@ -47,7 +47,7 @@ within 15 seconds and retains the controller's full-refresh guard delays.
 Verify interaction latency, BUSY timing, all rotations and OTA recovery on your
 hardware; host tests do not establish panel speed or quality.
 
-Wi-Fi/MQTT and MCP are enabled. Audio, USB/BLE keyboard output, native
+Wi-Fi and MCP are enabled. Audio, USB/BLE keyboard output, native
 Extensions, remote image fetching, and the image library are disabled.
 Files use internal flash. The 8 MB layout supports OTA with two 3.5 MiB
 application slots and 896 KiB of LittleFS file storage.

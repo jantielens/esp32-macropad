@@ -2,6 +2,59 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+function testToastDismissal() {
+    const timers = [];
+    function element() {
+        return {
+            children: [],
+            style: {},
+            handlers: {},
+            setAttribute() {},
+            addEventListener(name, callback) { this.handlers[name] = callback; },
+            appendChild(child) { this.children.push(child); child.parentNode = this; },
+            removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = null; },
+            remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+            querySelector(selector) {
+                assert.strictEqual(selector, '.toast-body');
+                return this;
+            }
+        };
+    }
+    const container = element();
+    const context = {
+        window: { fetch: async () => ({}) },
+        document: { getElementById: id => id === 'toast-container' ? container : null, createElement: element },
+        setTimeout(callback, delay) { timers.push({ callback, delay }); },
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_core.js', 'utf8'), context);
+    context.showMessage('Saved', 'success');
+    const ordinary = container.children[0];
+    context.showMessage(['Review this pad', '<b>Plain text</b>'], 'info', { persistent: true });
+    const warning = container.children[1];
+    assert.deepStrictEqual(warning.children[0].children.map(item => item.textContent),
+        ['Review this pad', '<b>Plain text</b>']);
+    assert.strictEqual(timers.length, 1, 'Persistent warnings must not schedule automatic dismissal');
+    assert.strictEqual(timers[0].delay, 5000);
+    timers[0].callback();
+    assert.strictEqual(ordinary.parentNode, null);
+    assert.strictEqual(container.children[0], warning, 'Other toast timers must not dismiss the warning');
+    warning.handlers.click();
+    assert.strictEqual(container.children.length, 0, 'Click must dismiss the persistent warning');
+    context.showMessage('Saved again', 'success');
+    container.children[0].handlers.click();
+    timers[1].callback();
+    assert.strictEqual(container.children.length, 0, 'A timer must tolerate an already dismissed notification');
+    context.showMessage('Keyboard warning', 'info', { persistent: true });
+    const keyboardWarning = container.children[0];
+    let prevented = false;
+    keyboardWarning.handlers.keydown({
+        key: 'Enter', target: keyboardWarning, preventDefault() { prevented = true; }
+    });
+    assert(prevented, 'Keyboard dismissal must prevent the default action');
+    assert.strictEqual(container.children.length, 0, 'Enter must dismiss the focused notification');
+}
+
 async function testOtaModeReboot() {
     for (const outcome of ['success', 'rejected']) {
         const button = { disabled: false };
@@ -181,11 +234,217 @@ async function testFetchConcurrency() {
     assert(emptyResponses.every(response => response.status === 204 && response.body === null));
 }
 
+async function testConfigFragmentOwnership() {
+    for (const outcome of ['success', 'failure']) {
+        const fragment = { isConnected: true };
+        const content = { firstElementChild: fragment };
+        const name = { value: 'Unsaved name' };
+        const currentConfig = { device_name: 'Current device', caps: {} };
+        const messages = [];
+        let respond;
+        const context = {
+            console,
+            window: { deviceConfig: currentConfig },
+            document: {
+                getElementById(id) {
+                    if (id === 'content-pane') return content;
+                    return id === 'device_name' ? name : null;
+                },
+                querySelector() { return null; }
+            },
+            API_CONFIG: '/api/config',
+            showMessage(message) { messages.push(message); },
+            fetch: () => new Promise(resolve => { respond = resolve; })
+        };
+        vm.createContext(context);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_config.js', 'utf8'), context);
+        const pending = context.loadConfig();
+        let finishBody;
+        respond({ ok: true, json: () => new Promise((resolve, reject) => {
+            finishBody = outcome === 'success' ? () => resolve({ device_name: 'Old device' }) :
+                () => reject(new Error('Old request failed'));
+        }) });
+        await new Promise(resolve => setImmediate(resolve));
+        fragment.isConnected = false;
+        content.firstElementChild = { isConnected: true };
+        finishBody();
+        await pending;
+        assert.strictEqual(context.window.deviceConfig, currentConfig,
+            'A previous fragment must not replace the current configuration cache');
+        assert.strictEqual(name.value, 'Unsaved name', 'A previous fragment must not overwrite edits');
+        assert.deepStrictEqual(messages, [], 'A previous fragment must not report errors on the new fragment');
+
+        const active = context.loadConfig();
+        respond({ ok: true, json: async () => currentConfig });
+        assert.strictEqual(await active, currentConfig);
+        assert.strictEqual(name.value, 'Current device', 'The current fragment must still load normally');
+        assert.deepStrictEqual(messages, []);
+    }
+}
+
+async function testHaSetupPolling() {
+    for (const [id, initialConfig] of [
+        ['ha-connection-root'],
+        ['ha-overview-root'],
+        ['ha-connection-root', { ha_api_status: 'Connected to Home Assistant.' }]
+    ]) {
+        const timers = new Map();
+        const listeners = new Map();
+        const root = { id, isConnected: true };
+        const indicator = {};
+        const target = { parentElement: { querySelector: () => indicator } };
+        const requests = [];
+        let nextTimer = 0;
+        let holdRequest = false;
+        const context = {
+            AbortController, DOMException,
+            document: { hidden: true },
+            window: {
+                addEventListener(name, callback) { listeners.set(name, callback); },
+                removeEventListener(name) { listeners.delete(name); }
+            },
+            setTimeout(callback, delay) {
+                const timer = ++nextTimer;
+                timers.set(timer, { callback, delay });
+                return timer;
+            },
+            clearTimeout(timer) { timers.delete(timer); },
+            fetch: async (url, options) => {
+                requests.push({ url, options });
+                if (holdRequest) {
+                    return new Promise((resolve, reject) => {
+                        options.signal.addEventListener('abort', () =>
+                            reject(new DOMException('Aborted', 'AbortError')), { once: true });
+                    });
+                }
+                return { ok: true, json: async () => ({ ha_api_status: 'Connected to Home Assistant.' }) };
+            }
+        };
+        vm.createContext(context);
+        vm.runInContext(fs.readFileSync('src/app/web/portal_fragment_init.js', 'utf8'), context);
+        context.haPollStatus(root, target, null, initialConfig);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(requests.length, initialConfig ? 0 : 1,
+            'Both HA pages must reuse initial settings and poll in the background without duplicate requests');
+        assert.strictEqual(target.textContent, 'Connected');
+        assert(listeners.has('focus'), 'Returning from Home Assistant must refresh connection status');
+
+        context.document.hidden = false;
+        holdRequest = true;
+        const [timer, poll] = [...timers].find(([, task]) => task.delay === 5000);
+        timers.delete(timer);
+        poll.callback();
+        const request = requests[requests.length - 1];
+        assert.strictEqual(request.url, '/api/config');
+        listeners.get('portal-fragment-leave')();
+        assert.strictEqual(request.options.signal.aborted, true, 'Leaving must abort an in-flight status request');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(timers.size, 0, 'Leaving must not schedule another poll');
+        assert.strictEqual(listeners.size, 0, 'Leaving must release the fragment listener');
+    }
+}
+
+async function testPortalOperationCancellation() {
+    const nodes = new Map();
+    const listeners = new Map();
+    const content = {
+        getAttribute: () => null,
+        setAttribute() {},
+        removeAttribute() {}
+    };
+    const dialog = {
+        classList: { add() {} },
+        addEventListener(name, callback) { listeners.set(name, callback); },
+        appendChild() {},
+        prepend(element) { nodes.set('steps', element); },
+        close() {},
+        focus() {},
+        querySelector(selector) {
+            if (selector === '[role="status"]') return nodes.get('status');
+            if (selector === 'progress') return nodes.get('progress');
+            if (selector === '[data-cancel]') return nodes.get('cancel');
+            if (selector === '[data-close]') return nodes.get('close');
+            if (selector === '[data-elapsed]') return nodes.get('elapsed');
+            if (selector === 'h2') return nodes.get('title');
+            throw new Error('Unexpected dialog selector: ' + selector);
+        },
+        remove() {},
+        setAttribute() {},
+        showModal() {}
+    };
+    function node() {
+        return {
+            addEventListener(name, callback) { listeners.set(name, callback); },
+            focus() {},
+            hidden: true,
+            removeAttribute() {},
+            setAttribute(name, value) { this[name] = value; },
+            textContent: ''
+        };
+    }
+    nodes.set('status', node());
+    nodes.set('progress', node());
+    nodes.set('cancel', node());
+    nodes.set('close', node());
+    nodes.set('elapsed', node());
+    nodes.set('title', node());
+    const windowListeners = new Map();
+    const context = {
+        document: {
+            activeElement: { isConnected: true, focus() {} },
+            body: { appendChild() {} },
+            createElement: () => dialog,
+            readyState: 'loading',
+            addEventListener() {},
+            getElementById: id => id === 'content-pane' ? content : null
+        },
+        window: {
+            fetch: async () => ({ body: null }),
+            addEventListener(name, callback) { windowListeners.set(name, callback); },
+            removeEventListener(name) { windowListeners.delete(name); }
+        },
+        setInterval: () => 1,
+        clearInterval() {},
+        setTimeout: callback => { queueMicrotask(callback); return 1; },
+        clearTimeout() {}
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_core.js', 'utf8'), context);
+    vm.runInContext('window.__portalOperation = portalOperation', context);
+
+    let finishAction;
+    let cancelCalls = 0;
+    const progressCopy = {};
+    const steps = {cloneNode(deep) { assert.strictEqual(deep, true); return progressCopy; }};
+    const pending = context.window.__portalOperation.run({
+        title: 'Uploading', steps, cancel: () => { ++cancelCalls; }
+    },
+        async operation => {
+            operation.stage('Uploading', 4, 10);
+            operation.finalizing();
+            await new Promise(resolve => { finishAction = resolve; });
+        });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(nodes.get('cancel').hidden, false, 'opt-in operations expose Cancel');
+    assert.strictEqual(nodes.get('status').textContent, 'Finalizing...');
+    assert.strictEqual(nodes.get('progress').value, 100);
+    assert.strictEqual(nodes.get('steps'), progressCopy, 'Dialogs must clone progress without moving it out of the fragment');
+    await listeners.get('click')();
+    assert.strictEqual(cancelCalls, 1, 'Cancel invokes the supplied callback');
+    finishAction();
+    await pending;
+    assert.strictEqual(context.window.__portalOperation.active, false);
+}
+
 async function main() {
+    testToastDismissal();
+    await testConfigFragmentOwnership();
+    await testHaSetupPolling();
     await testOtaModeReboot();
     await testRebootRedirect();
     await testFirmwareUploadResponses();
     await testFetchConcurrency();
+    await testPortalOperationCancellation();
     const listeners = new Map();
     const activityRequests = [];
     const savedConfigs = [];
@@ -564,8 +823,7 @@ async function main() {
     const screenLookup = context.document.getElementById;
     vm.runInContext(fs.readFileSync('src/app/web/portal_config_actions.js', 'utf8'), context);
     context.document.getElementById = id => {
-        if (['hw-button-editors', 'mqtt-trigger-editors'].includes(id)) return { children: [{}] };
-        if (id === 'mqtttrig-1-topic') return { value: 'test/topic' };
+        if (id === 'hw-button-editors') return { children: [{}] };
         if (id === 'timer-config-save') return { disabled: false };
         if (id.endsWith('-type')) return { value: 'screen', getAttribute: () => null };
         if (id.endsWith('-target-binding')) return screenBinding;
@@ -581,7 +839,6 @@ async function main() {
     context.bootActionsLoaded = true;
     context.swipeActionsLoaded = true;
     context.hwButtonsLoaded = true;
-    context.mqttTriggersLoaded = true;
     const originalBuild = context.actionEditorBuild;
     let invalidAction = true;
     context.actionEditorBuild = () => {
@@ -589,7 +846,7 @@ async function main() {
         return {op: 'screen.open', args: {target: {$template: screenBinding.value}}};
     };
     screenBinding.value = '[pad:' + 'a'.repeat(26) + ']';
-    for (const save of ['saveBootActions', 'saveSwipeActions', 'saveHwButtons', 'saveMqttTriggers', 'saveTimerConfig']) {
+    for (const save of ['saveBootActions', 'saveSwipeActions', 'saveHwButtons', 'saveTimerConfig']) {
         actionFocused = false;
         actionGroup.open = false;
         actionMessages.length = 0;
@@ -672,14 +929,15 @@ async function main() {
         if (!nodes.has(id)) nodes.set(id, {style: {}, textContent: ''});
         return nodes.get(id);
     };
-    for (const recovery of [false, true]) {
+    for (const [recovery, callback] of [[false, null], [true, null], [false, {code: 'returned-code'}]]) {
         let selected;
         const data = { ap_mode: true, recovery_ap: recovery,
             primary: {fragment: recovery ? 'setup' : 'special-home'},
             categories: [] };
         const routing = {
             window: { addEventListener() {} }, NAV_API: '/api/portal/nav',
-            itemMap: recovery ? {setup: {}} : {mode: {}, 'special-home': {}},
+            haSignInCallback: callback,
+            itemMap: recovery ? {setup: {}} : {mode: {}, 'special-home': {}, 'ha-overview': {}},
             portalEnsureMaterialSymbols() {}, updateLayoutHeight() {}, buildNav() {},
             getItemFromHash() { return 'mode'; },
             navigateTo(id) { selected = id; },
@@ -688,8 +946,8 @@ async function main() {
         vm.createContext(routing);
         vm.runInContext(navInit + '\ninit();', routing);
         await new Promise(resolve => setImmediate(resolve));
-        assert.strictEqual(selected, recovery ? 'setup' : 'mode',
-            'Only recovery APs override the saved hash with the setup wizard');
+        assert.strictEqual(selected, recovery ? 'setup' : callback ? 'ha-overview' : 'mode',
+            'HA sign-in must return to Overview unless a recovery AP requires network setup');
         context.getDeviceInfo = async () => ({version: 'test', ap_active: true, recovery_ap: recovery});
         await context.loadVersion();
         assert.strictEqual(vm.runInContext('portalMode', context), recovery ? 'core' : 'full',

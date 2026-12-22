@@ -60,7 +60,7 @@ BindingResolverStatus audio_input_binding_resolve(const char* params, char* out,
     return BINDING_RESOLVER_RESOLVED;
 }
 
-void audio_input_binding_collect(const char*, void*) {}
+
 
 uint8_t audio_input_binding_key_count() {
     return sizeof(kAudioInputKeys) / sizeof(kAudioInputKeys[0]);
@@ -102,7 +102,6 @@ const BindingAuthoringSpec kAudioAuthoring = {BINDING_DOC_LIST(kAudioAuthoringKe
 
 void audio_input_binding_init() {
     if (!binding_template_register("audio", audio_input_binding_resolve,
-                                   audio_input_binding_collect,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     audio_input_binding_key_count, audio_input_binding_key_at,
                                     &kAudioDoc, &kAudioAuthoring})) {

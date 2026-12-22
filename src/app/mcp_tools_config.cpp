@@ -111,15 +111,11 @@
 #include "hw_button_config.h"   // hw_button_config_save_raw, NUM_HW_BUTTONS
 #endif
 
-#if HAS_MQTT
-#include "mqtt_triggers.h"      // mqtt_triggers_save_raw, MQTT_TRIGGERS_ENABLED, MAX_MQTT_TRIGGERS
-#endif
-
 #if HAS_AUDIO
 #include "audio.h"
 #endif
 
-#if HAS_DISPLAY || HAS_BUTTON || HAS_MQTT
+#if HAS_DISPLAY || HAS_BUTTON || HAS_STORAGE_BROWSER
 #include "storage.h"
 #endif
 
@@ -164,14 +160,12 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
     result["dns1"]               = c->dns1;
     result["dns2"]               = c->dns2;
 
-    // MQTT / Home Assistant (host/user/url visible; password/token redacted).
-    result["mqtt_host"]              = c->mqtt_host;
-    result["mqtt_port"]              = c->mqtt_port;
-    result["mqtt_username"]          = c->mqtt_username;
-    result["mqtt_password_set"]      = (bool)(c->mqtt_password[0] != '\0');
-    result["mqtt_publish_scope"]     = c->mqtt_publish_scope;
+    // Home Assistant (URL visible; token redacted).
     result["ha_url"]                 = c->ha_url;
     result["ha_token_set"]           = (bool)(c->ha_token[0] != '\0');
+#if HAS_HOME_ASSISTANT
+    result["ha_api_key_set"] = c->ha_api_key_set;
+#endif
 #if HAS_EXTERNAL_DATA
     auto* sources = static_cast<ExternalDataConfig*>(
         heap_caps_malloc(sizeof(ExternalDataConfig), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -187,7 +181,6 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
     // Power / transport.
     result["operating_mode"]                 = c->operating_mode;
     result["duty_cycle_wake_seconds"]        = c->duty_cycle_wake_seconds;
-    result["mqtt_publish_interval_seconds"]  = c->mqtt_publish_interval_seconds;
     result["portal_idle_timeout_seconds"]    = c->portal_idle_timeout_seconds;
 #if HAS_AUTO_SHUTDOWN
     result["auto_shutdown_timeout_seconds"] = c->auto_shutdown_timeout_seconds;
@@ -212,7 +205,6 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
     result["screen_saver_fade_out_ms"]      = c->screen_saver_fade_out_ms;
     result["screen_saver_fade_in_ms"]       = c->screen_saver_fade_in_ms;
     result["screen_saver_wake_on_touch"]    = c->screen_saver_wake_on_touch;
-    result["screen_saver_wake_binding"]     = c->screen_saver_wake_binding;
 #endif
 
     // Audio.
@@ -241,7 +233,7 @@ static bool tool_get_config(const JsonObject& args, JsonObject& result, String& 
 
     result["writable_note"] =
         "set_config writes only a safe subset: device_name, backlight_brightness, "
-        "the screen_saver_* group, mqtt_publish_interval_seconds, mqtt_publish_scope, "
+        "the screen_saver_* group, "
 #if HAS_AUTO_SHUTDOWN
         "auto_shutdown_timeout_seconds (0-65535 seconds; 0 disables), "
 #endif
@@ -377,7 +369,7 @@ static bool tool_read_storage_file(const JsonObject& args, JsonObject& result, S
 // JSON verbatim) and set_component_config (validate + persist). Each entry is
 // board-accurate: only components compiled into this firmware appear, so the
 // tools never advertise or accept a component the board cannot honor.
-#if HAS_DISPLAY || HAS_BUTTON || MQTT_TRIGGERS_ENABLED
+#if HAS_DISPLAY || HAS_BUTTON
 
 typedef bool (*CompSaveFn)(const uint8_t*, size_t);
 
@@ -401,9 +393,6 @@ static const CompDef s_comps[] = {
 #endif
 #if HAS_BUTTON
     { "hw-buttons",      "/config/hw_buttons.json",     hw_button_config_save_raw, 4096 },
-#endif
-#if MQTT_TRIGGERS_ENABLED
-    { "mqtt-triggers",   "/config/mqtt_triggers.json",  mqtt_triggers_save_raw,   MQTT_TRIGGERS_JSON_CAP },
 #endif
 };
 static constexpr size_t COMP_COUNT = sizeof(s_comps) / sizeof(s_comps[0]);
@@ -473,28 +462,18 @@ static bool tool_get_component_config(const JsonObject& args, JsonObject& result
         return true;
     }
 #endif
-#if HAS_BUTTON || MQTT_TRIGGERS_ENABLED
+#if HAS_BUTTON
     {
         JsonObject config;
         bool handled = false;
         bool ok = false;
         bool config_reset = false;
-#if HAS_BUTTON
         if (strcmp(entry->name, "hw-buttons") == 0) {
             config = result.createNestedObject("config");
             config["action_format_version"] = 1;
             ok = hw_button_config_to_json(config.createNestedArray("buttons"), &config_reset);
             handled = true;
         }
-#endif
-#if MQTT_TRIGGERS_ENABLED
-        if (strcmp(entry->name, "mqtt-triggers") == 0) {
-            config = result.createNestedObject("config");
-            config["action_format_version"] = 1;
-            ok = mqtt_triggers_to_json(config.createNestedArray("triggers"), &config_reset);
-            handled = true;
-        }
-#endif
         if (handled) {
             config["config_reset"] = config_reset;
             result["exists"] = Storage.exists(entry->path);
@@ -605,27 +584,6 @@ static const char* validate_component(const char* name, JsonObjectConst cfg) {
         return nullptr;
     }
 #endif
-#if MQTT_TRIGGERS_ENABLED
-    if (strcmp(name, "mqtt-triggers") == 0) {
-        if (!cfg["action_format_version"].is<int>() || cfg["action_format_version"].as<int>() != 1)
-            return "action_format_version must be 1";
-        JsonVariantConst tv = cfg["triggers"];
-        if (tv.isNull()) return nullptr;
-        if (!tv.is<JsonArrayConst>()) return "'triggers' must be an array";
-        JsonArrayConst arr = tv.as<JsonArrayConst>();
-        if (arr.size() > MAX_MQTT_TRIGGERS) return "too many triggers for this board";
-        for (JsonVariantConst e : arr) {
-            if (!e.is<JsonObjectConst>()) return "each trigger must be an object";
-            JsonObjectConst t = e.as<JsonObjectConst>();
-            const char* topic = t["topic"] | "";
-            if (!topic[0]) return "trigger missing 'topic'";
-            if (strchr(topic, '#') || strchr(topic, '+')) return "trigger topic must not contain wildcards (#, +)";
-            const char* ae = val_action_list(t["actions"]);
-            if (ae) return ae;
-        }
-        return nullptr;
-    }
-#endif
     (void)cfg;
     return "component not writable on this board";
 }
@@ -692,7 +650,7 @@ static bool tool_set_component_config(const JsonObject& args, JsonObject& result
     return mcp_finish_control(r, ok, msg, result, err);
 }
 
-#endif // HAS_DISPLAY || HAS_BUTTON || MQTT_TRIGGERS_ENABLED
+#endif // HAS_DISPLAY || HAS_BUTTON
 
 #if HAS_DISPLAY || (HAS_AUDIO && HAS_BUTTON)
 static bool resolve_control_text(const char* input, char* output, size_t capacity,
@@ -954,7 +912,7 @@ static bool tool_timer_control(const JsonObject& args, JsonObject& result, Strin
 // set_config — write a curated, safe subset of device settings
 // ============================================================================
 // Only fields that are safe to change live (no reboot, no dropped MCP session)
-// are exposed. WiFi/MQTT/HA credentials, operating mode, and security toggles
+// are exposed. WiFi/Home Assistant credentials, operating mode, and security toggles
 // are intentionally NOT writable here — those stay in the web portal because
 // they can disconnect the transport carrying this request or lock the assistant
 // out. device_name persists immediately but its mDNS/hostname only refreshes on
@@ -969,8 +927,6 @@ struct SetConfigReq {
     bool has_device_name;   char device_name[CONFIG_DEVICE_NAME_MAX_LEN];
     bool has_timezone;      char timezone[CONFIG_TIMEZONE_MAX_LEN];
     bool has_brightness;    uint8_t brightness;
-    bool has_pub_interval;  uint16_t pub_interval;
-    bool has_pub_scope;     char pub_scope[CONFIG_MQTT_SCOPE_MAX_LEN];
 #if HAS_AUTO_SHUTDOWN
     bool has_auto_shutdown; uint16_t auto_shutdown;
 #endif
@@ -983,7 +939,6 @@ struct SetConfigReq {
     bool has_ss_fade_out;   uint16_t ss_fade_out;
     bool has_ss_fade_in;    uint16_t ss_fade_in;
     bool has_ss_wake_touch; bool ss_wake_touch;
-    bool has_ss_wake_bind;  char ss_wake_bind[CONFIG_SS_WAKE_BINDING_MAX_LEN];
 #endif
 };
 
@@ -1002,8 +957,6 @@ static void exec_set_config(const void* ctx, bool* ok, char* msg, size_t msg_len
     if (q->has_timezone) strlcpy(cfg->timezone, q->timezone, sizeof(cfg->timezone));
 
     if (q->has_device_name) strlcpy(cfg->device_name, q->device_name, CONFIG_DEVICE_NAME_MAX_LEN);
-    if (q->has_pub_interval) cfg->mqtt_publish_interval_seconds = q->pub_interval;
-    if (q->has_pub_scope)    strlcpy(cfg->mqtt_publish_scope, q->pub_scope, CONFIG_MQTT_SCOPE_MAX_LEN);
 #if HAS_AUTO_SHUTDOWN
     const uint16_t previous_auto_shutdown = cfg->auto_shutdown_timeout_seconds;
     if (q->has_auto_shutdown) cfg->auto_shutdown_timeout_seconds = q->auto_shutdown;
@@ -1016,7 +969,6 @@ static void exec_set_config(const void* ctx, bool* ok, char* msg, size_t msg_len
     if (q->has_ss_fade_out)   cfg->screen_saver_fade_out_ms = q->ss_fade_out;
     if (q->has_ss_fade_in)    cfg->screen_saver_fade_in_ms = q->ss_fade_in;
     if (q->has_ss_wake_touch) cfg->screen_saver_wake_on_touch = q->ss_wake_touch;
-    if (q->has_ss_wake_bind)  strlcpy(cfg->screen_saver_wake_binding, q->ss_wake_bind, CONFIG_SS_WAKE_BINDING_MAX_LEN);
     if (q->has_brightness) {
         cfg->backlight_brightness = q->brightness;
         screen_saver_manager_set_brightness(q->brightness);
@@ -1095,24 +1047,6 @@ static bool tool_set_config(const JsonObject& args, JsonObject& result, String& 
         q->has_brightness = true; q->brightness = (uint8_t)b;
         applied.add("backlight_brightness");
     }
-    if (args.containsKey("mqtt_publish_interval_seconds")) {
-        int v = args["mqtt_publish_interval_seconds"] | -1;
-        if (v < 0 || v > 65535) {
-            heap_caps_free(q);
-            return cfg_fail(result, err, CFG_ERR_PARAMS, "mqtt_publish_interval_seconds out of range");
-        }
-        q->has_pub_interval = true; q->pub_interval = (uint16_t)v;
-        applied.add("mqtt_publish_interval_seconds");
-    }
-    if (args.containsKey("mqtt_publish_scope")) {
-        const char* s = args["mqtt_publish_scope"] | "";
-        if (strcmp(s, "sensors_only") != 0 && strcmp(s, "diagnostics_only") != 0 && strcmp(s, "all") != 0) {
-            heap_caps_free(q);
-            return cfg_fail(result, err, CFG_ERR_PARAMS, "mqtt_publish_scope must be sensors_only|diagnostics_only|all");
-        }
-        q->has_pub_scope = true; strlcpy(q->pub_scope, s, CONFIG_MQTT_SCOPE_MAX_LEN);
-        applied.add("mqtt_publish_scope");
-    }
 #if HAS_AUDIO
     if (args.containsKey("audio_volume")) {
         int v = args["audio_volume"] | -1;
@@ -1150,11 +1084,6 @@ static bool tool_set_config(const JsonObject& args, JsonObject& result, String& 
     if (args.containsKey("screen_saver_wake_on_touch")) {
         q->has_ss_wake_touch = true; q->ss_wake_touch = args["screen_saver_wake_on_touch"] | false;
         applied.add("screen_saver_wake_on_touch");
-    }
-    if (args.containsKey("screen_saver_wake_binding")) {
-        q->has_ss_wake_bind = true;
-        strlcpy(q->ss_wake_bind, args["screen_saver_wake_binding"] | "", CONFIG_SS_WAKE_BINDING_MAX_LEN);
-        applied.add("screen_saver_wake_binding");
     }
 #endif
 
@@ -1208,7 +1137,7 @@ REGISTER_MCP_TOOL(s_tool_read_storage_file);
 static const McpTool s_tool_get_config = {
     "get_config",
     "Read the device's current settings (the same knobs as the web portal Setup/Display/Audio pages): "
-    "device name, network, MQTT/Home Assistant, power/transport, display + screen saver, and audio. "
+    "device name, network, Home Assistant, power/transport, display + screen saver, and audio. "
     "Passwords/tokens are reported only as '<field>_set' booleans. External source names, intervals, and "
     "states are listed when supported; URLs are omitted. "
     "Use this to see how the device is configured before changing anything; write the safe subset with set_config.",
@@ -1249,17 +1178,17 @@ static const McpTool s_tool_inspect_external_data = {
 REGISTER_MCP_TOOL(s_tool_inspect_external_data);
 #endif
 
-#if HAS_DISPLAY || HAS_BUTTON || MQTT_TRIGGERS_ENABLED
+#if HAS_DISPLAY || HAS_BUTTON
 static const McpTool s_tool_get_component_config = {
     "get_component_config",
     "Read the saved JSON for one auxiliary feature so you can inspect what a user configured before "
     "suggesting or making changes: 'timers' (per-slot expiry actions), 'swipe' (edge-swipe "
     "gestures), 'boot' (actions run once at startup), 'button-defaults' (device-wide button appearance), "
     "'named-colors' (device-wide color definitions referenced as [color:name]), "
-    "'hw-buttons' (physical button bindings), 'mqtt-triggers' (inbound MQTT -> action rules). Returns "
+    "'hw-buttons' (physical button bindings). Returns "
     "'exists=false' with firmware defaults when the feature has never been saved. Only components compiled "
     "into this board are accepted. Pair with set_component_config to write changes back.",
-    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]}},\"required\":[\"component\"]}",
+    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]}},\"required\":[\"component\"]}",
     tool_get_component_config, true, false, false
 };
 REGISTER_MCP_TOOL(s_tool_get_component_config);
@@ -1271,17 +1200,17 @@ static const McpTool s_tool_set_component_config = {
     "and base_text_size (0=Automatic, 1-65535px) take effect after reboot. "
     "This REPLACES the whole config (it is not a merge), so read the current config first, "
     "edit the returned object, and send it back. The config is structurally validated before saving (correct "
-    "shape, action lists capped at 3 entries each with a 'type', counts within the board's limits, MQTT "
-    "trigger topics non-wildcard) and rejected with a reason if malformed. Expected shapes: timers = object "
+    "shape, action lists capped at 3 entries each with a 'type', counts within the board's limits) and "
+    "rejected with a reason if malformed. Expected shapes: timers = object "
     "keyed \"1\"..\"3\" of {expire_actions:[]}; swipe = {swipe_left|right|up|down: "
     "action}; boot = {actions:[]}; button-defaults = appearance fields; hw-buttons = {buttons:[{tap_actions:[], "
-    "hold_actions:[]}]}; mqtt-triggers = {triggers:[{topic, value, actions:[]}]}; "
+    "hold_actions:[]}]}; "
     "named-colors = up to 32 entries such as {\"media-bg\":\"#263238\"}, with names of 1-24 lowercase letters, "
     "digits, underscores or hyphens and literal #RRGGBB values. Store [color:media-bg] in supported pad, button "
     "or widget color fields to reference a definition. Replacement removes omitted names; missing references "
     "display bright magenta. Palette changes apply live without rewriting pads. Only components compiled into "
     "this board are accepted; changes persist to flash and reload live.",
-    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\",\"mqtt-triggers\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]},\"config\":{\"type\":\"object\",\"description\":\"full replacement config for the component (see get_component_config for the current shape)\"}},\"required\":[\"component\",\"config\"]}",
+    "{\"type\":\"object\",\"properties\":{\"component\":{\"type\":\"string\",\"enum\":[\"timers\",\"swipe\",\"boot\",\"button-defaults\",\"hw-buttons\"" MCP_ALARM_COMPONENT_ENUM MCP_NAMED_COLORS_COMPONENT_ENUM "]},\"config\":{\"type\":\"object\",\"description\":\"full replacement config for the component (see get_component_config for the current shape)\"}},\"required\":[\"component\",\"config\"]}",
     tool_set_component_config, false, false, true
 };
 REGISTER_MCP_TOOL(s_tool_set_component_config);
@@ -1384,15 +1313,14 @@ static const McpTool s_tool_set_config = {
     "Write a curated, SAFE subset of device settings that apply live without a reboot or dropping this MCP "
     "session: device_name, backlight_brightness (" MCP_CONFIG_STRINGIFY(MIN_USER_BRIGHTNESS) "-100), the screen_saver_* group "
     "(screen_saver_enabled, screen_saver_timeout_seconds, screen_saver_fade_out_ms, screen_saver_fade_in_ms, "
-    "screen_saver_wake_on_touch, screen_saver_wake_binding), mqtt_publish_interval_seconds, "
-    "mqtt_publish_scope (sensors_only|diagnostics_only|all), and audio_volume (0-100). Send only the fields "
+    "screen_saver_wake_on_touch), and audio_volume (0-100). Send only the fields "
     "you want to change; unknown/omitted fields are left untouched. Returns the 'applied' list. "
 #if HAS_AUTO_SHUTDOWN
     "auto_shutdown_timeout_seconds (0-65535; 0 disables) also applies live and can later power off "
     "an inactive battery-powered device; timers and alarms do not keep it awake. "
 #endif
     "device_name persists immediately but its mDNS/hostname only refreshes on the next reboot "
-    "(reboot_recommended=true). WiFi/MQTT/HA credentials, operating mode, and security toggles are NOT "
+    "(reboot_recommended=true). WiFi/Home Assistant credentials, operating mode, and security toggles are NOT "
     "writable here (they can disconnect this session) — change those in the web portal.",
     "{\"type\":\"object\",\"properties\":{"
     "\"device_name\":{\"type\":\"string\"},"
@@ -1401,15 +1329,12 @@ static const McpTool s_tool_set_config = {
     "\"auto_shutdown_timeout_seconds\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":65535},"
 #endif
     "\"backlight_brightness\":{\"type\":\"integer\",\"minimum\":" MCP_CONFIG_STRINGIFY(MIN_USER_BRIGHTNESS) ",\"maximum\":100},"
-    "\"mqtt_publish_interval_seconds\":{\"type\":\"integer\",\"minimum\":0},"
-    "\"mqtt_publish_scope\":{\"type\":\"string\",\"enum\":[\"sensors_only\",\"diagnostics_only\",\"all\"]},"
     "\"audio_volume\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100},"
     "\"screen_saver_enabled\":{\"type\":\"boolean\"},"
     "\"screen_saver_timeout_seconds\":{\"type\":\"integer\",\"minimum\":0},"
     "\"screen_saver_fade_out_ms\":{\"type\":\"integer\",\"minimum\":0},"
     "\"screen_saver_fade_in_ms\":{\"type\":\"integer\",\"minimum\":0},"
-    "\"screen_saver_wake_on_touch\":{\"type\":\"boolean\"},"
-    "\"screen_saver_wake_binding\":{\"type\":\"string\"}"
+    "\"screen_saver_wake_on_touch\":{\"type\":\"boolean\"}"
     "}}",
     tool_set_config, false, false, true
 };
@@ -1504,11 +1429,9 @@ void mcp_config_capabilities(JsonObject& out) {
     char brightness_description[64];
     snprintf(brightness_description, sizeof(brightness_description), "int %d-100 (persisted + applied live)", MIN_USER_BRIGHTNESS);
     sc["backlight_brightness"] = brightness_description;
-    sc["mqtt_publish_interval_seconds"] = "int seconds (0 = disabled)";
 #if HAS_AUTO_SHUTDOWN
     sc["auto_shutdown_timeout_seconds"] = "int 0-65535 seconds on battery (0 = disabled); persisted and applied live";
 #endif
-    sc["mqtt_publish_scope"] = "sensors_only | diagnostics_only | all";
 #if HAS_AUDIO
     sc["audio_volume"] = "int 0-100";
 #endif
@@ -1518,13 +1441,12 @@ void mcp_config_capabilities(JsonObject& out) {
     sc["screen_saver_fade_out_ms"] = "int ms";
     sc["screen_saver_fade_in_ms"] = "int ms";
     sc["screen_saver_wake_on_touch"] = "bool";
-    sc["screen_saver_wake_binding"] = "binding expression; wakes on \"ON\"";
 #endif
     out["config_note"] =
         "get_config reads settings (credential fields redacted to *_set booleans and external URLs omitted); set_config writes ONLY the "
-        "fields above, live without a reboot. WiFi/MQTT/HA credentials, operating mode, and security "
+        "fields above, live without a reboot. WiFi/Home Assistant credentials, operating mode, and security "
         "toggles are portal-only.";
-#if HAS_DISPLAY || HAS_BUTTON || MQTT_TRIGGERS_ENABLED
+#if HAS_DISPLAY || HAS_BUTTON
     JsonArray comps = out.createNestedArray("components");
     for (size_t i = 0; i < COMP_COUNT; ++i) comps.add(s_comps[i].name);
     out["components_note"] =

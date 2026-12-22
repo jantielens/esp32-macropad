@@ -38,9 +38,14 @@
 #define HAS_MCP false
 #define HAS_IMAGE_FETCH true
 #define HAS_IMAGE_LIBRARY false
-#define HAS_HA_HISTORY true
 #define HAS_MUSIC_ANALYSIS false
-#define HAS_AUDIO_INPUT false
+#ifndef HAS_AUDIO_INPUT
+#define HAS_AUDIO_INPUT HAS_AUDIO
+#endif
+#ifndef HAS_HA_VOICE
+#define HAS_HA_VOICE HAS_AUDIO_INPUT
+#endif
+#define HA_ASSIST_STEREO_CHANNEL 0
 #define HAS_ES7210_MIC false
 #define HAS_REMOTE_LOG true
 
@@ -63,7 +68,6 @@
 #define MAX_GRID_COLS 5
 #define MAX_GRID_ROWS 5
 #define SCREEN_HISTORY_MAX 3
-#define MAX_MQTT_TRIGGERS 3
 #define ACTION_CONTINUATION_SLOTS 1
 
 // AMOLED brightness is a panel command. There is no backlight PWM GPIO.
@@ -110,7 +114,7 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[NUM_HW_BUTTONS] = {
 #define AUDIO_I2S_BCLK 17
 #define AUDIO_I2S_LRCK 15
 #define AUDIO_I2S_DOUT 21
-#define AUDIO_I2S_DIN -1
+#define AUDIO_I2S_DIN 16
 #define AUDIO_PA_PIN -1
 #define AUDIO_SAMPLE_RATE 48000
 #define AUDIO_MP3_SCRATCH_PSRAM true

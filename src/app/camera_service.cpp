@@ -311,6 +311,8 @@ bool camera_release_capture_resources() {
 
 bool camera_capture_save(CameraCaptureSaveTo save_to) {
 #if HAS_CAMERA
+    const StorageMutationGuard guard(StorageMutationMode::Background);
+    if (!guard) return false;
     if (ota_activity_is_active()) {
         LOGW("Camera", "Camera capture skipped while OTA is active");
         return false;

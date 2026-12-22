@@ -26,7 +26,6 @@
 #define HAS_EPAPER_GRAYSCALE true
 #define HAS_BACKLIGHT false
 #define HAS_REMOTE_LOG true
-#define HAS_MQTT true
 #define HAS_RTC true
 #define RTC_DRIVER RTC_DRIVER_PCF8563
 #define RTC_I2C_ADDR 0x51
@@ -48,6 +47,7 @@
 #define HAS_AUDIO true
 #define HAS_SOUND_PLAYER false
 #define HAS_AUDIO_INPUT true
+#define HAS_HA_VOICE true
 #ifndef HAS_SD_CARD
 #define HAS_SD_CARD false
 #endif

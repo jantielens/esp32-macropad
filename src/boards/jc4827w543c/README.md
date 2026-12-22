@@ -9,7 +9,7 @@ touch. Do not use it for the similarly named resistive-touch model.
 
 ## Firmware limits
 
-The target supports touchscreen pads and Wi-Fi/MQTT. To fit the application,
+The target supports touchscreen pads and Wi-Fi. To fit the application,
 BLE keyboard output, MCP, remote image fetching, native Extensions, and audio
 are disabled. USB HID is not enabled; the native USB port is configured for
 hardware CDC serial.

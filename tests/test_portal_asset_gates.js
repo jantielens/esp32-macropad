@@ -53,6 +53,8 @@ try {
             'voice_notes_processing.cpp', 'voice_notes_transcription_request.cpp',
             'voice_notes_enrichment.cpp', 'voice_notes_enrichment_request.cpp']],
         ['HAS_AUTO_SHUTDOWN', ['auto_shutdown.cpp']],
+        ['HAS_HA_VOICE', ['ha_assist.cpp', 'ha_assist_pipeline.cpp', 'widgets/ha_assist_widget.cpp']],
+        ['HAS_HOME_ASSISTANT', ['ha_remote_actions.cpp']],
         ['HAS_AUDIO_INPUT', ['audio_input.cpp', 'web_portal_live_microphone.cpp']]
     ]) {
         for (const module of modules) {
@@ -76,11 +78,6 @@ try {
         assert(symbols.includes('microphone_levels'));
         assert(symbols.includes('microphone_settings_body'));
     }
-    const mqttObject = path.join(directory, 'mqtt.o');
-    execFileSync('c++', ['-std=c++17', '-c', 'src/app/mqtt_inspection.cpp', '-o', mqttObject,
-        '-DBOARD_CONFIG_H', '-DHAS_DISPLAY=0', '-DHAS_MQTT=1', '-Itests', '-Isrc/app'], {cwd: root});
-    assert.equal(execFileSync('nm', ['--defined-only', mqttObject], {encoding: 'utf8'}).trim(), '');
-
     const widgets = JSON.parse(fs.readFileSync(path.join(root, 'src/app/widgets/manifest.json'), 'utf8'));
     const expanded = execFileSync('python3', ['tools/widget_manifest.py', '--bundle', 'src/app/web/portal.js.bundle'],
         {cwd: root, encoding: 'utf8'});
@@ -88,26 +85,100 @@ try {
     assert.equal(modules.length, new Set(modules).size, 'Shared widget modules must execute once');
     assert.equal(modules.length, new Set(widgets.map(widget => widget.portal.js)).size);
 
+    const controls = new Map();
+    const assistLabels = ['idle', 'connecting', 'listening', 'thinking', 'answering', 'reply', 'error'];
+    for (const id of ['listen-volume', 'thinking-volume', 'reply-volume', 'reply-volume-help', 'font-size', 'icon-size', 'header-layout',
+                      ...assistLabels.map(name => 'label-' + name)])
+        controls.set('pad-edit-ha-assist-' + id, {id: 'pad-edit-ha-assist-' + id, checked: false, value: '', disabled: false});
+    const lcd4bInfo = {has_audio: true, has_sound_player: true, widget_catalog: [{type: 'ha_assist'}]};
+    const stickyInfo = {...lcd4bInfo, has_sound_player: false};
+    const editorContext = vm.createContext({
+        document: {getElementById: id => controls.get(id)},
+        deviceInfoCache: lcd4bInfo,
+        TextEncoder
+    });
+    for (const file of ['portal_widget_editor.js', 'portal_widget_ha_assist.js'])
+        vm.runInContext(fs.readFileSync(path.join(root, 'src/app/web', file), 'utf8'), editorContext);
+    const assistEditor = vm.runInContext('padWidgetEditor("ha_assist")', editorContext);
+    assert.equal(assistEditor.available(lcd4bInfo), true);
+    assert.equal(assistEditor.available({...lcd4bInfo, widget_catalog: []}), false);
+    assert.equal(assistEditor.actions.tap, false);
+    assert.equal(assistEditor.actions.longPress, false);
+    // Generic disclosure groups are not needed to exercise loading/saving the controls.
+    assistEditor.groups = [];
+    vm.runInContext('padWidgetEditorsLoad({widget_type: "ha_assist"})', editorContext);
+    for (const name of ['listen', 'thinking', 'reply'])
+        assert.equal(controls.get('pad-edit-ha-assist-' + name + '-volume').value, '100');
+    assert.equal(controls.get('pad-edit-ha-assist-header-layout').value, 'top');
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist",
+            widget_ha_assist_listen_volume: 0, widget_ha_assist_thinking_volume: 140, widget_ha_assist_reply_volume: 500,
+            widget_ha_assist_font_size: 24,
+            widget_ha_assist_header_layout: "left", widget_ha_assist_label_idle: "Ask me"});
+        var styledAssist = {};
+        padWidgetEditorBuild(styledAssist, padWidgetEditor("ha_assist"));`, editorContext);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_listen_volume, 0);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_thinking_volume, 140);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_reply_volume, 500);
+    for (const name of ['listen', 'thinking', 'reply']) {
+        const id = 'pad-edit-ha-assist-' + name + '-volume';
+        for (const value of ['-1', '501', '65536', '0.5', 'not a number']) {
+            controls.get(id).value = value;
+            assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+                error => error.fieldIds[0] === id);
+        }
+        controls.get(id).value = '100';
+    }
+    assert.equal(editorContext.styledAssist.widget_ha_assist_font_size, 24);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_icon_size_pct, 0);
+    assert.equal(editorContext.styledAssist.widget_ha_assist_header_layout, 'left');
+    assert.equal(editorContext.styledAssist.widget_ha_assist_label_idle, 'Ask me');
+    assert.equal(editorContext.styledAssist.widget_ha_assist_label_reply, undefined);
+    controls.get('pad-edit-ha-assist-icon-size').value = '5';
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-icon-size');
+    controls.get('pad-edit-ha-assist-icon-size').value = '0';
+    controls.get('pad-edit-ha-assist-header-layout').value = 'auto';
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-header-layout');
+    controls.get('pad-edit-ha-assist-header-layout').value = 'top';
+    controls.get('pad-edit-ha-assist-label-error').value = 'é'.repeat(33);
+    assert.throws(() => vm.runInContext('padWidgetEditorBuild({}, padWidgetEditor("ha_assist"))', editorContext),
+        error => error.fieldIds[0] === 'pad-edit-ha-assist-label-error');
+    controls.get('pad-edit-ha-assist-label-error').value = '';
+    editorContext.deviceInfoCache = stickyInfo;
+    assistEditor.init();
+    const speechControl = controls.get('pad-edit-ha-assist-reply-volume');
+    assert.equal(speechControl.disabled, true);
+    vm.runInContext(`padWidgetEditorsLoad({widget_type: "ha_assist", widget_ha_assist_reply_volume: 500});
+        var savedAssist = {};
+        padWidgetEditorBuild(savedAssist, padWidgetEditor("ha_assist"));`, editorContext);
+    assert.equal(editorContext.savedAssist.widget_ha_assist_reply_volume, 500);
+    assert.equal(editorContext.savedAssist.widget_ha_assist_header_layout, 'top');
+    editorContext.deviceInfoCache = lcd4bInfo;
+    assistEditor.init();
+    assert.equal(speechControl.disabled, false);
+
     const profiles = [
         ['esp32c3-withsensors', 'ESP32C3', false],
-        ['esp32c3-withsensors', 'ESP32C3', false, ['HAS_BUTTON=1', 'HAS_MQTT=1']],
         ['esp32-p4-lcd4b', 'ESP32P4', true],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_VOICE=0']],
+        ['esp32-p4-lcd4b-sd', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_PROGRESS_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_STATE_ICON_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_FACE_WIDGET=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_EXTERNAL_DATA=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_BLE=0', 'HAS_BLE_HID=0']],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MICROPHONE_STREAMING=0']],
-        ['esp32-p4-lcd4b', 'ESP32P4', false],
-        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_MQTT=0', 'HAS_HA_LIVE=0']],
-        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_MQTT=0', 'HAS_HA_LIVE=1']],
-        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', false, ['HAS_HA_VOICE=0', 'HAS_HOME_ASSISTANT=0']],
+        ['esp32-p4-lcd4b', 'ESP32P4', true, ['HAS_HA_VOICE=0', 'HAS_CAMERA=0', 'HAS_NATIVE_EXTENSIONS=0', 'HAS_TOUCH=0', 'HAS_SOUND_PLAYER=0', 'HAS_IMAGE_LIBRARY=0', 'HAS_BUTTON=0']],
         ['reterminal-e1003-frame', 'ESP32S3', true],
         ['reterminal-sticky-interactive', 'ESP32S3', true],
         ['reterminal-sticky-interactive-sd', 'ESP32S3', true],
         ['m5stack-stopwatch', 'ESP32S3', true],
+        ['m5stack-stopwatch', 'ESP32S3', true, ['HAS_HA_VOICE=0']],
         ['jc3248w535', 'ESP32S3', true],
         ['jc4880p433-shutter', 'ESP32P4', true],
+        ['jc4880p433', 'ESP32P4', true],
         ['esp32-p4-lcd4b', 'ESP32P4', true, ['ALARM_ENABLED=0', 'HAS_USB_HID=0', 'HAS_BLE_HID=0']]
     ];
     for (const [index, [board, target, psram, overrides = []]] of profiles.entries()) {
@@ -158,12 +229,15 @@ try {
             ['HAS_DISPLAY', 'function actionEditorPopulateScreens('],
             ['HAS_AUDIO', 'init_volume_fragment'],
             ['HAS_AUDIO', 'updateAmplifierSettings'],
-            ['HAS_MQTT', 'init_mqtt_fragment'],
             ['HAS_BUTTON', 'HW_BUTTON_PREFIXES'],
-            ['HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)', 'MQTT_TRIGGER_PREFIXES'],
             ['HAS_MCP', 'init_mcp_fragment'],
-            ['HAS_SOUND_PLAYER', 'function loadSoundList('],
-            ['HAS_HA_LIVE', 'function haBindingBuilderHTML('],
+            ['HAS_SOUND_PLAYER', 'init_sounds_fragment'],
+            ['HAS_HOME_ASSISTANT && HAS_DISPLAY', 'function haBindingBuilderHTML('],
+            ['HAS_HOME_ASSISTANT', 'typeof updateHaApiSettings'],
+            ['HAS_HOME_ASSISTANT', 'init_ha_overview_fragment'],
+            ['HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)', 'init_ha_remote_actions_fragment'],
+            ['HAS_HOME_ASSISTANT && HAS_HA_VOICE', 'init_ha_voice_fragment'],
+            ['HAS_HOME_ASSISTANT && HAS_CAMERA', 'init_ha_camera_fragment'],
             ['HAS_NATIVE_EXTENSIONS', 'init_extensions_fragment'],
             ['HAS_IMAGE_LIBRARY', 'init_image_library_fragment'],
             ['IS_COFFEE_SCALE', 'function actionEditorLoadBrewTemplates(']
@@ -183,6 +257,14 @@ try {
         const stateEnabled = conditions['HAS_DISPLAY && HAS_STATE_ICON_WIDGET'];
         assert.equal(pad.includes('id="pad-edit-state-icon-section"'), stateEnabled, board + '/state icon editor');
         assert.equal(js.includes('PAD_STATE_ICON_MAX_MAPPINGS'), stateEnabled, board + '/state icon script');
+        const assistEnabled = overrides.includes('HAS_HA_VOICE=1') ||
+            (['esp32-p4-lcd4b', 'esp32-p4-lcd4b-sd', 'reterminal-sticky-interactive',
+                'reterminal-sticky-interactive-sd', 'm5stack-stopwatch',
+                'm5stack-tab5', 'm5stack-tab5-sd'].includes(board) &&
+                !overrides.includes('HAS_HA_VOICE=0'));
+        assert.equal(conditions.HAS_HA_VOICE, assistEnabled, board + '/HA Assist flag');
+        assert.equal(pad.includes('id="pad-edit-ha-assist-volume-section"'), assistEnabled, board + '/HA Assist editor');
+        assert.equal(js.includes('widget_ha_assist_font_size'), assistEnabled, board + '/HA Assist script');
         for (const [gate, symbol] of [
             ['ALARM_ENABLED', 'portal_alarms_js_gz'],
             ['HAS_EXTERNAL_DATA', 'portal_external_data_js_gz'],
@@ -203,6 +285,11 @@ try {
             ['HAS_AUDIO_INPUT', 'microphone_fragment_html_gz'],
             ['HAS_DISPLAY', 'fonts_fragment_html_gz'],
             ['HAS_DISPLAY', 'pad_defaults_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT', 'ha_overview_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT', 'ha_connection_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)', 'ha_remote_actions_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT && HAS_HA_VOICE', 'ha_voice_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT && HAS_CAMERA', 'ha_camera_fragment_html_gz'],
             ['HAS_BLE || HAS_BLE_HID', 'bluetooth_fragment_html_gz']
         ]) {
             assert.equal(assets.has(symbol), conditions[gate], board + '/' + symbol);
@@ -212,16 +299,13 @@ try {
         }
         for (const [marker, enabled] of [
             ['function showBindingHelp(', conditions.HAS_DISPLAY],
-            ['function bindingValidateHomeConfig(', conditions.HAS_DISPLAY],
             ['function padButtonBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderToken(', conditions.HAS_DISPLAY],
             ['function expressionBuilderOpen(', conditions.HAS_DISPLAY],
             ['function bindingBuilderFormatControlsHTML(', conditions.HAS_DISPLAY],
             ['const catalogBindingProvider=', conditions.HAS_DISPLAY],
-            ['const mqttBindingProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
-            ['mqttButtonBuilderProvider=', conditions['HAS_MQTT && HAS_DISPLAY']],
             ['catalogButtonBuilderProvider=', conditions.HAS_DISPLAY],
-            ['const haButtonBuilderProvider=', conditions.HAS_HA_LIVE]
+            ['const haButtonBuilderProvider=', conditions['HAS_HOME_ASSISTANT && HAS_DISPLAY']]
         ]) assert.equal(js.includes(marker), enabled, board + '/' + marker);
         if (conditions.HAS_DISPLAY) {
             assert(assets.get('fonts_fragment_html_gz').includes('id="pad-def-base-text-size"'));
@@ -230,7 +314,7 @@ try {
             const templates = js.indexOf('const padButtonBuilders=');
             const dialog = js.indexOf('function padButtonBuilderOpen(');
             assert(shared >= 0 && shared < templates && templates < dialog);
-            for (const provider of ['catalogButtonBuilderProvider=', 'mqttButtonBuilderProvider=', 'const haButtonBuilderProvider=']) {
+            for (const provider of ['catalogButtonBuilderProvider=', 'const haButtonBuilderProvider=']) {
                 if (js.includes(provider)) assert(shared < js.indexOf(provider) && js.indexOf(provider) < templates);
             }
         }
@@ -238,14 +322,9 @@ try {
         if (conditions.HAS_EXTERNAL_DATA) assert(assets.get('portal_external_data_js_gz').includes('externalDataBuilderProvider'));
         if (conditions.HAS_TTF_FONTS) {
             const fonts = assets.get('fonts_fragment_html_gz');
-            const idPattern = fonts.match(/pattern="([^"]+)"/)[1];
-            const validId = new RegExp('^(?:' + idPattern + ')$', 'v');
-            assert(validId.test('my-font_1'));
-            assert(!validId.test('Bad.ttf'));
-            assert(!validId.test('../font'));
-            assert(fonts.includes('portal-icon-fallback'));
-            assert(assets.get('portal_fonts_js_gz').includes('portal-icon-fallback'));
-            assert(!fonts.includes('data-icon='));
+            assert(fonts.includes('id="font-file-manager"'));
+            assert(assets.get('portal_fonts_js_gz').includes('portalFileManagerMount'));
+            assert(js.includes('portalFileManagerMount'));
         }
         assert.equal(shell.includes('src="/portal_power_savings.js'), conditions.HAS_AUTO_SHUTDOWN);
         assert.equal(shell.includes('id="binding-help-overlay"'), conditions.HAS_DISPLAY);
@@ -260,9 +339,8 @@ try {
             for (const marker of ['widget_camera_scale', 'widget_waveform_sensor',
                 'function actionEditorGamepadHTML(']) assert(!js.includes(marker), board + '/' + marker);
         }
-        if (!conditions.HAS_MQTT) assert(!js.includes('function initMqttTriggers('));
         if (!conditions.HAS_SOUND_PLAYER) assert(!js.includes('function actionEditorLoadOperationSounds('));
-        if (!conditions.HAS_IMAGE_LIBRARY) assert(!js.includes('/api/images?directory='));
+        if (!conditions.HAS_IMAGE_LIBRARY) assert(!js.includes("listAll('images', '/images')"));
         if (!conditions.HAS_EPAPER_PANEL) assert(!js.includes('epaper_bw_conversion'));
         if (index === 0) {
             assert.throws(() => execFileSync(compiler[0], [...compiler.slice(1), '-DALARM_ENABLED=1', '-I' + output,

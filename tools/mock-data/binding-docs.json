@@ -384,7 +384,7 @@
         },
         {
           "code": "[health:wifi_state]",
-          "desc": "Overall Wi-Fi state, including AP operation; not internet or MQTT readiness."
+          "desc": "Overall Wi-Fi state, including AP operation; not internet or Home Assistant API readiness."
         },
         {
           "code": "[health:wifi_ip|off]",
@@ -1436,8 +1436,8 @@
         "presence"
       ],
       "category": "Device",
-      "summary": "Latest local sensor readings, without an MQTT broker.",
-      "note": "Values retain the last successful sample until reboot. Booleans are 0 or 1. Later registered sensors win on duplicate keys.",
+      "summary": "Latest local sensor readings.",
+      "note": "Failed samples are unavailable; skipped samples do not change the cached value. Booleans are 0 or 1. Named providers use instance_id_measurement keys.",
       "params": [
         {
           "name": "key",
@@ -2191,54 +2191,6 @@
       }
     },
     {
-      "name": "mqtt",
-      "min_params": 1,
-      "max_params": 3,
-      "widget_max_params": 2,
-      "format_param": 2,
-      "validation_mode": 0,
-      "free_form": true,
-      "category": "Data",
-      "summary": "Live values from MQTT topics, optionally from a JSON field.",
-      "note": "Topics are subscribed when the pad is saved. Values show --- until the first message.",
-      "status": "No MQTT broker configured",
-      "params": [
-        {
-          "name": "topic",
-          "desc": "MQTT topic to subscribe to.",
-          "required": true
-        },
-        {
-          "name": "path",
-          "desc": "JSON field such as temperature or a.b; empty or . for the raw payload.",
-          "required": false
-        },
-        {
-          "name": "format",
-          "desc": "printf format: %d, %.1f, %s, with units inside, e.g. %.1f °C.",
-          "required": false
-        }
-      ],
-      "examples": [
-        {
-          "code": "[mqtt:sensors/temp]",
-          "desc": "Raw payload of a topic."
-        },
-        {
-          "code": "[mqtt:sensors/state;temperature;%.1f °C]",
-          "desc": "JSON field formatted with a unit."
-        },
-        {
-          "code": "[mqtt:solar/power;watts|0]",
-          "desc": "Show 0 until the first message arrives."
-        },
-        {
-          "code": "Power: [mqtt:grid;power;%d] W",
-          "desc": "Text around a token is kept."
-        }
-      ]
-    },
-    {
       "name": "ha",
       "min_params": 1,
       "max_params": 3,
@@ -2247,8 +2199,8 @@
       "validation_mode": 0,
       "free_form": true,
       "category": "Data",
-      "summary": "Live Home Assistant states and attributes using the configured HA URL and token.",
-      "note": "Local HTTP only. Unknown/unavailable entities use the fallback. Saved pads and temporary previews subscribe automatically.",
+      "summary": "Live Home Assistant states and attributes through the ESPHome connection.",
+      "note": "Values arrive as text; boolean attributes read on/off and lists are not addressable. Unknown, unavailable, or missing values use the fallback.",
       "params": [
         {
           "name": "entity",
@@ -2257,7 +2209,7 @@
         },
         {
           "name": "path",
-          "desc": "Empty or . for state; state or a dotted path such as attributes.brightness.",
+          "desc": "Empty, . or state for the state; attributes.<name> for one top-level attribute.",
           "required": false
         },
         {
@@ -2269,7 +2221,7 @@
       "examples": [
         {
           "code": "[ha:sensor.solar_power]",
-          "desc": "Live entity state without MQTT."
+          "desc": "Live entity state from Home Assistant."
         },
         {
           "code": "[ha:sensor.solar_power;;%.2f kW]",
@@ -3933,6 +3885,179 @@
       }
     },
     {
+      "name": "assist",
+      "min_params": 1,
+      "max_params": 1,
+      "widget_max_params": 1,
+      "format_param": -1,
+      "validation_mode": 0,
+      "free_form": false,
+      "keys": [
+        "phase",
+        "source",
+        "active",
+        "speaking",
+        "transcript",
+        "reply",
+        "message"
+      ],
+      "category": "Device",
+      "summary": "Live state and text of the current Home Assistant Assist conversation.",
+      "params": [
+        {
+          "name": "key",
+          "desc": "Assist state key, see below.",
+          "required": true
+        }
+      ],
+      "key_docs": [
+        {
+          "key": "phase",
+          "desc": "idle, connecting, listening, thinking, answering, reply, or error",
+          "group": "State"
+        },
+        {
+          "key": "source",
+          "desc": "conversation or announcement; unavailable when idle",
+          "group": "State"
+        },
+        {
+          "key": "active",
+          "desc": "true while a conversation runs, from connecting through answering",
+          "group": "State"
+        },
+        {
+          "key": "speaking",
+          "desc": "true while the spoken reply plays",
+          "group": "State"
+        },
+        {
+          "key": "transcript",
+          "desc": "What Assist heard; empty when idle",
+          "group": "Text"
+        },
+        {
+          "key": "reply",
+          "desc": "Assist's full reply; empty until it answers",
+          "group": "Text"
+        },
+        {
+          "key": "message",
+          "desc": "Error or busy message; empty when there is none",
+          "group": "Text"
+        }
+      ],
+      "examples": [
+        {
+          "code": "[assist:phase]",
+          "desc": "Current conversation phase."
+        },
+        {
+          "code": "[assist:reply]",
+          "desc": "Reply text; use a Text reader to show long replies in full."
+        },
+        {
+          "code": "[expr:[assist:active]==\"true\"?\"#176ddd\":\"#64748b\"]",
+          "desc": "Blue while a conversation runs."
+        }
+      ],
+      "authoring": {
+        "keys": [
+          {
+            "key": "phase",
+            "kind": "text",
+            "unit": "",
+            "example_value": "listening",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "source",
+            "kind": "text",
+            "unit": "",
+            "example_value": "conversation",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "active",
+            "kind": "text",
+            "unit": "",
+            "example_value": "true",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "speaking",
+            "kind": "text",
+            "unit": "",
+            "example_value": "false",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "transcript",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Turn on the kitchen lights",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "reply",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Turned on the kitchen lights.",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          },
+          {
+            "key": "message",
+            "kind": "text",
+            "unit": "",
+            "example_value": "Assist is busy.",
+            "formats": [
+              "raw"
+            ],
+            "capabilities": [
+              "display"
+            ],
+            "read_only": true
+          }
+        ]
+      }
+    },
+    {
       "name": "audio",
       "min_params": 1,
       "max_params": 1,
@@ -4642,9 +4767,6 @@
       "keys": [
         "portal",
         "mcp",
-        "mqtt_rx",
-        "mqtt_tx",
-        "mqtt",
         "http",
         "ble",
         "ota",
@@ -4675,18 +4797,6 @@
           "desc": "Inbound MCP calls"
         },
         {
-          "key": "mqtt_rx",
-          "desc": "Inbound MQTT messages"
-        },
-        {
-          "key": "mqtt_tx",
-          "desc": "Outbound MQTT publishes"
-        },
-        {
-          "key": "mqtt",
-          "desc": "Either MQTT direction"
-        },
-        {
           "key": "http",
           "desc": "Outbound HTTP, e.g. image fetch or Home Assistant"
         },
@@ -4707,10 +4817,6 @@
         {
           "code": "[expr:[net:any]?\"#22c55e\":\"#334155\"]",
           "desc": "Icon color that pulses on any traffic."
-        },
-        {
-          "code": "[expr:[net:mqtt_rx]?\"#f59e0b\":\"#1e293b\"]",
-          "desc": "Flash when an MQTT message arrives."
         },
         {
           "code": "[expr:[net:portal;age] < 1000 ? \"ACTIVE\" : \"idle\"]",
@@ -4734,30 +4840,6 @@
             "sample": "125",
             "desc": "Time since an MCP call",
             "example": "[net:mcp;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt_rx;age",
-            "sample": "125",
-            "desc": "Time since an MQTT message",
-            "example": "[net:mqtt_rx;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt_tx;age",
-            "sample": "125",
-            "desc": "Time since an MQTT publish",
-            "example": "[net:mqtt_tx;age]",
-            "unit": "ms",
-            "kind": "integer"
-          },
-          {
-            "syntax": "mqtt;age",
-            "sample": "125",
-            "desc": "Time since either MQTT direction",
-            "example": "[net:mqtt;age]",
             "unit": "ms",
             "kind": "integer"
           },
@@ -4816,57 +4898,6 @@
           },
           {
             "key": "mcp",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt_rx",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt_tx",
-            "kind": "integer",
-            "unit": "",
-            "example_value": "1",
-            "formats": [
-              "raw",
-              "integer"
-            ],
-            "integer_format": "",
-            "capabilities": [
-              "display",
-              "numeric_widget",
-              "live_sampling"
-            ],
-            "read_only": true
-          },
-          {
-            "key": "mqtt",
             "kind": "integer",
             "unit": "",
             "example_value": "1",

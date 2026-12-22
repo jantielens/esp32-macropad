@@ -40,33 +40,7 @@
 #define ES8311_GP_REG45            0x45
 
 #if HAS_ES7210_MIC
-#define ES7210_RESET_REG00          0x00
-#define ES7210_MAINCLK_REG02        0x02
-#define ES7210_LRCK_DIVH_REG04      0x04
-#define ES7210_LRCK_DIVL_REG05      0x05
-#define ES7210_POWER_DOWN_REG06     0x06
-#define ES7210_OSR_REG07            0x07
-#define ES7210_TIME_CONTROL0_REG09  0x09
-#define ES7210_TIME_CONTROL1_REG0A  0x0A
-#define ES7210_SDP_INTERFACE1_REG11 0x11
-#define ES7210_SDP_INTERFACE2_REG12 0x12
-#define ES7210_ADC34_HPF2_REG20     0x20
-#define ES7210_ADC34_HPF1_REG21     0x21
-#define ES7210_ADC12_HPF2_REG22     0x22
-#define ES7210_ADC12_HPF1_REG23     0x23
-#define ES7210_ANALOG_REG40         0x40
-#define ES7210_MIC12_BIAS_REG41     0x41
-#define ES7210_MIC34_BIAS_REG42     0x42
-#define ES7210_MIC1_GAIN_REG43      0x43
-#define ES7210_MIC2_GAIN_REG44      0x44
-#define ES7210_MIC3_GAIN_REG45      0x45
-#define ES7210_MIC4_GAIN_REG46      0x46
-#define ES7210_MIC1_POWER_REG47     0x47
-#define ES7210_MIC2_POWER_REG48     0x48
-#define ES7210_MIC3_POWER_REG49     0x49
-#define ES7210_MIC4_POWER_REG4A     0x4A
-#define ES7210_MIC12_POWER_REG4B    0x4B
-#define ES7210_MIC34_POWER_REG4C    0x4C
+#include "drivers/es7210_microphone.h"
 #endif
 
 struct ES8311Coeff {
@@ -132,51 +106,6 @@ static uint8_t es8311_read(uint8_t reg) {
     if (!ok) codec_io_failed = true;
     return val;
 }
-
-#if HAS_ES7210_MIC
-static bool es7210_write(uint8_t reg, uint8_t val) {
-    if (!i2c_bus_lock()) return false;
-    Wire.beginTransmission(AUDIO_MIC_ADC_ADDR);
-    const bool written = Wire.write(reg) == 1 && Wire.write(val) == 1;
-    bool ok = Wire.endTransmission() == 0 && written;
-    i2c_bus_unlock();
-    return ok;
-}
-
-static bool es7210_init(uint32_t sample_rate) {
-    if (sample_rate != 48000) {
-        LOGE(TAG, "ES7210 only configured for 48 kHz, got %lu Hz", sample_rate);
-        return false;
-    }
-
-    struct RegisterWrite { uint8_t reg; uint8_t value; };
-    static const RegisterWrite config[] = {
-        {ES7210_RESET_REG00, 0xFF}, {ES7210_RESET_REG00, 0x32},
-        {ES7210_TIME_CONTROL0_REG09, 0x30}, {ES7210_TIME_CONTROL1_REG0A, 0x30},
-        {ES7210_ADC12_HPF1_REG23, 0x2A}, {ES7210_ADC12_HPF2_REG22, 0x0A},
-        {ES7210_ADC34_HPF1_REG21, 0x2A}, {ES7210_ADC34_HPF2_REG20, 0x0A},
-        {ES7210_SDP_INTERFACE1_REG11, 0x60}, {ES7210_SDP_INTERFACE2_REG12, 0x00},
-        {ES7210_ANALOG_REG40, 0xC3}, {ES7210_MIC12_BIAS_REG41, 0x70},
-        {ES7210_MIC34_BIAS_REG42, 0x70}, {ES7210_MIC1_GAIN_REG43, 0x1A},
-        {ES7210_MIC2_GAIN_REG44, 0x1A}, {ES7210_MIC3_GAIN_REG45, 0x1A},
-        {ES7210_MIC4_GAIN_REG46, 0x1A}, {ES7210_MIC1_POWER_REG47, 0x08},
-        {ES7210_MIC2_POWER_REG48, 0x08}, {ES7210_MIC3_POWER_REG49, 0x08},
-        {ES7210_MIC4_POWER_REG4A, 0x08}, {ES7210_OSR_REG07, 0x20},
-        {ES7210_MAINCLK_REG02, 0xC1}, {ES7210_LRCK_DIVH_REG04, 0x01},
-        {ES7210_LRCK_DIVL_REG05, 0x00}, {ES7210_POWER_DOWN_REG06, 0x04},
-        {ES7210_MIC12_POWER_REG4B, 0x0F}, {ES7210_MIC34_POWER_REG4C, 0x0F},
-        {ES7210_RESET_REG00, 0x71}, {ES7210_RESET_REG00, 0x41},
-    };
-    for (const RegisterWrite& entry : config) {
-        if (!es7210_write(entry.reg, entry.value)) {
-            LOGE(TAG, "ES7210 write failed reg=0x%02X", entry.reg);
-            return false;
-        }
-    }
-    LOGI(TAG, "ES7210 microphone ADC initialized (Fs=%lu Hz)", sample_rate);
-    return true;
-}
-#endif
 
 bool ES8311AudioDriver::initCodec(uint32_t sample_rate) {
     const uint32_t mclk_hz = sample_rate * static_cast<uint32_t>(kEs8311MclkMultiple);
@@ -250,7 +179,9 @@ bool ES8311AudioDriver::initCodec(uint32_t sample_rate) {
     es8311_write(ES8311_SDPIN_REG09, dac_iface);
 
     uint8_t adc_iface = es8311_read(ES8311_SDPOUT_REG0A) & 0xBF;
+#if !HAS_AUDIO_INPUT || AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_ES8311 || HAS_ES7210_MIC
     adc_iface |= (1 << 6);
+#endif
     es8311_write(ES8311_SDPOUT_REG0A, adc_iface);
 
     es8311_write(ES8311_ADC_REG17, 0xBF);
@@ -341,7 +272,6 @@ bool ES8311AudioDriver::begin(uint32_t sample_rate) {
         cleanup();
         return false;
     }
-#if HAS_VOICE_NOTES
     i2s_event_callbacks_t callbacks = {};
     callbacks.on_recv_q_ovf = onRxOverrun;
     err = i2s_channel_register_event_callback(rx_handle, &callbacks, this);
@@ -350,7 +280,6 @@ bool ES8311AudioDriver::begin(uint32_t sample_rate) {
         cleanup();
         return false;
     }
-#endif
 #endif
     err = i2s_channel_enable(tx_handle);
     if (err != ESP_OK) {
@@ -435,11 +364,9 @@ bool ES8311AudioDriver::captureStart() {
     if (!inputAvailable()) return false;
     if (capture_active) return true;
     capture_failed = false;
-#if HAS_VOICE_NOTES
     portENTER_CRITICAL(&rx_mux);
     rx_overrun = false;
     portEXIT_CRITICAL(&rx_mux);
-#endif
     const esp_err_t err = i2s_channel_enable(rx_handle);
     if (err != ESP_OK) {
         LOGE(TAG, "I2S RX enable failed: %s", esp_err_to_name(err));
@@ -458,7 +385,8 @@ AudioInputReadResult ES8311AudioDriver::readFrames(int16_t* frames, size_t frame
     const esp_err_t err = i2s_channel_read(rx_handle, frames, requested_bytes, &bytes_read,
                                            timeout_ms);
     if ((err != ESP_OK && err != ESP_ERR_TIMEOUT) || bytes_read % (2 * sizeof(int16_t))) {
-        LOGE(TAG, "I2S read error: %s", esp_err_to_name(err));
+        LOGE(TAG, "I2S read error: %s, bytes=%u requested=%u", esp_err_to_name(err),
+             (unsigned)bytes_read, (unsigned)requested_bytes);
         capture_failed = true;
         return {0, AudioInputReadStatus::Error};
     }
@@ -469,16 +397,13 @@ AudioInputReadResult ES8311AudioDriver::readFrames(int16_t* frames, size_t frame
 }
 
 AudioInputReadStatus ES8311AudioDriver::captureStatus() {
-#if HAS_VOICE_NOTES
     portENTER_CRITICAL(&rx_mux);
     const bool overrun = rx_overrun;
     portEXIT_CRITICAL(&rx_mux);
     if (overrun) return AudioInputReadStatus::Overrun;
-#endif
     return capture_failed ? AudioInputReadStatus::Error : AudioInputReadStatus::Ok;
 }
 
-#if HAS_VOICE_NOTES
 bool IRAM_ATTR ES8311AudioDriver::onRxOverrun(i2s_chan_handle_t, i2s_event_data_t*, void* context) {
     auto* self = static_cast<ES8311AudioDriver*>(context);
     portENTER_CRITICAL_ISR(&self->rx_mux);
@@ -486,7 +411,6 @@ bool IRAM_ATTR ES8311AudioDriver::onRxOverrun(i2s_chan_handle_t, i2s_event_data_
     portEXIT_CRITICAL_ISR(&self->rx_mux);
     return false;
 }
-#endif
 
 bool ES8311AudioDriver::captureStop() {
     if (!rx_handle || !capture_active) return true;

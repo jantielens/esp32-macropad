@@ -286,9 +286,6 @@ enum wl_status_t { WL_IDLE_STATUS, WL_NO_SSID_AVAIL, WL_SCAN_COMPLETED, WL_CONNE
         camera_start = camera_source.index("void camera_feed_loop()")
         camera_end = camera_source.index("    if (!live_feed_due) return;", camera_start)
         camera_loop = camera_source[camera_start:camera_end] + "}\n"
-        mqtt_source = (ROOT / "src/app/mqtt_manager.cpp").read_text()
-        mqtt_start = mqtt_source.index("void MqttManager::publishHealthIfDue()")
-        mqtt_end = mqtt_source.index("bool MqttManager::attemptConnectWithLWT", mqtt_start)
         extension_source = (ROOT / "src/app/native_extension.cpp").read_text()
         context_start = extension_source.index("struct ExtensionLogContext")
         context_end = extension_source.index("CanvasBuffer* find_canvas_buffer", context_start)
@@ -326,32 +323,6 @@ static int8_t camera_feed_claim_writable_slot() { return 0; }
 static bool camera_prepare_raw_capture() { ++capture_attempts; return prepare_ok; }
 static bool camera_capture_raw_reuse(int*) { return true; }
 static void camera_motion_on_raw_frame(int, bool) {}
-#define MQTT_MAX_PACKET_SIZE 128
-static bool json_overflow = true, publish_ok = false;
-static unsigned json_size = 8, serialization_attempts = 0, publish_attempts = 0;
-struct DeviceConfig { unsigned mqtt_publish_interval_seconds = 30; };
-struct MqttPublishScope {};
-template<unsigned Capacity> struct StaticJsonDocument {
-    bool overflowed() const { return json_overflow; }
-};
-static MqttPublishScope power_config_parse_mqtt_publish_scope(DeviceConfig*) { return {}; }
-static void device_telemetry_fill_mqtt_scoped(StaticJsonDocument<768>&, MqttPublishScope) { ++serialization_attempts; }
-static size_t serializeJson(StaticJsonDocument<768>&, char*, size_t) { return json_size; }
-struct Client {
-    bool connected() { return true; }
-    bool publish(const char*, const uint8_t*, unsigned, bool) { ++publish_attempts; return publish_ok; }
-};
-struct MqttManager {
-    Client _client;
-    DeviceConfig config;
-    DeviceConfig* _config = &config;
-    const char* _health_state_topic = "health";
-    unsigned long _last_health_publish_ms = 0, _last_health_attempt_ms = 0;
-    bool _health_attempted = false;
-    uint32_t _health_publish_failures = 0;
-    bool publishEnabled() { return true; }
-    void publishHealthIfDue();
-};
 #define NATIVE_EXTENSION_SLOT_COUNT 2
 using TaskHandle_t = void*;
 struct LoadedSlot { struct { char id[32]; } info; };
@@ -367,7 +338,7 @@ static size_t test_strlcpy(char* target, const char* source, size_t capacity) {
 '''
         context_code = extension_source[context_start:context_end].replace(
             "sizeof(s_slots[0].info.id)", "sizeof(s_slots_for_context[0].info.id)")
-        harness += camera_loop + mqtt_source[mqtt_start:mqtt_end] + context_code
+        harness += camera_loop + context_code
         harness += r'''
 int main() {
     clock_ms = 200;
@@ -381,32 +352,6 @@ int main() {
     clock_ms = 600;
     camera_feed_loop();
     assert(capture_attempts == 3);
-    MqttManager mqtt;
-    clock_ms = 100;
-    mqtt.publishHealthIfDue();
-    for (clock_ms = 101; clock_ms < 5100; ++clock_ms) mqtt.publishHealthIfDue();
-    assert(serialization_attempts == 1);
-    mqtt.publishHealthIfDue();
-    assert(serialization_attempts == 2);
-    clock_ms = 10100;
-    json_overflow = false;
-    json_size = MQTT_MAX_PACKET_SIZE;
-    mqtt.publishHealthIfDue();
-    assert(publish_attempts == 0);
-    clock_ms = 15100;
-    json_size = 8;
-    mqtt.publishHealthIfDue();
-    assert(publish_attempts == 1 && mqtt._health_publish_failures == 4);
-    clock_ms = 20100;
-    publish_ok = true;
-    mqtt.publishHealthIfDue();
-    assert(publish_attempts == 2 && mqtt._health_publish_failures == 0);
-    clock_ms = 50099;
-    mqtt.publishHealthIfDue();
-    assert(publish_attempts == 2);
-    clock_ms = 50100;
-    mqtt.publishHealthIfDue();
-    assert(publish_attempts == 3);
     int task_one = 0, task_two = 0;
     current_task = &task_one;
     {

@@ -36,9 +36,9 @@ Common paths include:
 * **Display** for brightness, rotation, system screens, screen saver, preview,
   and image library
 * **Pads** for pad editing, defaults, recipes, fonts, and dialog appearance
-* **Actions** for boot/swipe/physical-button/MQTT triggers and timers
+* **Actions** for boot, swipe, and physical-button actions, and timers
 * **Alarm** for Schedule and Behavior
-* **Connectivity** for MQTT, keyboard/mouse/gamepad, Home Assistant, external data, and MCP
+* **Connectivity** for keyboard/mouse/gamepad, Home Assistant, external data, and MCP
 * **Audio**, **Camera**, and **Sensors** for their configured capabilities
 * **Firmware** for online update, manual upload, and version information
 

@@ -1,7 +1,6 @@
 #include "../sticky_hardware.h"
 #include "sensors/sensor_manager.h"
 #include "i2c_bus.h"
-#include "ha_discovery.h"
 #include "log_manager.h"
 #include <SensirionI2cSht4x.h>
 #include <Wire.h>
@@ -120,30 +119,22 @@ void gauge_sample(BatterySample &sample) {
 }
 #endif
 
-#if HAS_MQTT
-void sht_discovery(MqttManager &mqtt) {
-    ha_discovery_publish_sensor_config(mqtt, "temperature", "Temperature", "{{ value_json.temperature }}", "°C", "temperature", "measurement", nullptr);
-    ha_discovery_publish_sensor_config(mqtt, "humidity", "Humidity", "{{ value_json.humidity }}", "%", "humidity", "measurement", nullptr);
-}
-
-#endif
 }
 
 void board_register_sensors(SensorRegistry &registry) {
     static const SensorField environmental[] = {
-        {"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37"},
-        {"humidity", "Relative humidity in percent.", "%", "54.2"},
+        {"temperature", "Temperature in degrees Celsius.", "\xC2\xB0" "C", "21.37", 0.1f},
+        {"humidity", "Relative humidity in percent.", "%", "54.2", 1.0f},
     };
     SensorCallbacks env = {};
     env.name = "SHT40";
+    env.report_min_interval_ms = 60000;
+    env.report_max_interval_ms = 900000;
     env.init = sht_init;
     env.sample = sht_sample;
     env.sample_interval_ms = 5000;
     env.fields = environmental;
     env.field_count = sizeof(environmental) / sizeof(environmental[0]);
-#if HAS_MQTT
-    env.publish_ha = sht_discovery;
-#endif
     registry.add(env);
 
 #if HAS_BATTERY_INFO
@@ -157,6 +148,8 @@ void board_register_sensors(SensorRegistry &registry) {
     };
     SensorCallbacks gauge = {};
     gauge.name = "BQ27220 and external power";
+    gauge.report_min_interval_ms = 60000;
+    gauge.report_max_interval_ms = 900000;
     gauge.sample_interval_ms = 2000;
     gauge.battery = &battery;
     registry.add(gauge);

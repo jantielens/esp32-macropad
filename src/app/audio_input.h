@@ -27,6 +27,7 @@ struct AudioInputDiagnostics {
 
 #include "audio_input_driver.h"
 #include "audio_input_processing.h"
+#include <atomic>
 
 bool audio_input_available();
 bool audio_input_capture_owned();
@@ -57,6 +58,15 @@ AudioInputFormat audio_input_format();
 // resolution refreshes a brief sampling lease; the task sleeps otherwise.
 void audio_input_meter_init();
 void audio_input_meter_request();
+
+// Runs one capture job on the existing meter task. The job must release any
+// capture it owns before returning and remain alive until done is published.
+struct AudioInputWorkerJob {
+    void (*run)(void*);
+    void* context;
+    std::atomic<bool> done{false};
+};
+bool audio_input_submit_worker_job(AudioInputWorkerJob* job);
 // Copy a recently sampled level snapshot. Returns false until a fresh sample
 // is available, so callers can use their normal binding fallback.
 bool audio_input_meter_get_snapshot(AudioInputMeterSnapshot* out);

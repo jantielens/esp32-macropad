@@ -1,8 +1,8 @@
 #ifndef BLE_TELEMETRY_H
 #define BLE_TELEMETRY_H
 
-// BTHome v2 BLE telemetry advertising (alternative transport to MQTT for
-// headless / battery-powered boards). Gated by HAS_BLE.
+// BTHome v2 BLE telemetry advertising for headless / battery-powered boards.
+// Gated by HAS_BLE.
 //
 // Data flow:
 //   1. Sensor adapters call ble_telemetry_set_<type>(object_id, value) during
@@ -60,7 +60,7 @@ size_t ble_telemetry_pending_count();
 // Blocks the calling task for approximately `burst_count * interval_ms + 50` ms
 // (via `delay()`), then stops advertising. Intended for the duty-cycle BLE
 // boot path where the next step is `power_manager_sleep_for(...)`; do NOT
-// call from the LVGL, MQTT, or any other latency-sensitive task. Returns
+// call from the LVGL or any other latency-sensitive task. Returns
 // false if the BLE stack failed to start or there is nothing to advertise.
 bool ble_telemetry_advertise_burst(uint8_t burst_count, uint16_t interval_ms);
 

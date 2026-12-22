@@ -112,10 +112,7 @@ BindingResolverStatus camera_binding_resolve(const char* params, char* out, size
     return BINDING_RESOLVER_RESOLVED;
 }
 
-void camera_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 } // namespace
 
@@ -175,7 +172,7 @@ static const BindingAuthoringKey kCameraAuthoringKeys[] = {
 static const BindingAuthoringSpec kCameraAuthoring = {BINDING_DOC_LIST(kCameraAuthoringKeys)};
 
 void camera_binding_init() {
-    if (!binding_template_register("camera", camera_binding_resolve, camera_binding_collect,
+    if (!binding_template_register("camera", camera_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, false,
                                     camera_binding_key_count, camera_binding_key_at, &kCameraDoc,
                                     &kCameraAuthoring})) {

@@ -1,4 +1,5 @@
 #include "font_store.h"
+#include <esp_heap_caps.h>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -17,17 +18,28 @@ FakeFontStorage LittleFS;
 FakeFontStorage SD_MMC;
 static bool psram_ready = true;
 static bool ota_active = false;
+bool psramFound() { return psram_ready; }
 #if USE_SD_STORAGE && HAS_AUTO_SHUTDOWN
 static unsigned storage_writers = 0;
+static bool storage_publication = false;
 bool ota_activity_try_begin_config_write() {
-    if (ota_active) return false;
+    if (ota_active || storage_publication) return false;
     ++storage_writers;
     return true;
+}
+bool ota_activity_begin_background_config_write() {
+    return ota_activity_try_begin_config_write();
 }
 void ota_activity_finish_config_write() {
     if (!storage_writers) std::abort();
     --storage_writers;
 }
+bool ota_activity_try_begin_config_publication() {
+    if (storage_publication || storage_writers != 1) return false;
+    storage_publication = true;
+    return true;
+}
+void ota_activity_finish_config_publication() { storage_publication = false; }
 bool ota_activity_try_begin() {
     if (ota_active || storage_writers) return false;
     ota_active = true;
@@ -36,6 +48,9 @@ bool ota_activity_try_begin() {
 void ota_activity_finish() { ota_active = false; }
 #endif
 static bool allocation_failure = false;
+static size_t allocation_attempts = 0;
+static uint32_t last_allocation_caps = 0;
+static size_t largest_heap_caps_allocation = 0;
 static void (*allocation_hook)() = nullptr;
 static size_t validation_reads = 0;
 static std::vector<std::string> log_lines;
@@ -54,8 +69,11 @@ bool storage_mount() { return Storage.mounted; }
 void storage_publish_usage(bool) {}
 bool ota_activity_is_active() { return ota_active; }
 size_t heap_caps_get_total_size(uint32_t) { return psram_ready ? 8 * 1024 * 1024 : 0; }
-void* heap_caps_malloc(size_t size, uint32_t) {
+void* heap_caps_malloc(size_t size, uint32_t caps) {
     if (allocation_hook) allocation_hook();
+    ++allocation_attempts;
+    last_allocation_caps = caps;
+    if (size > largest_heap_caps_allocation) largest_heap_caps_allocation = size;
     return allocation_failure ? nullptr : malloc(size);
 }
 void heap_caps_free(void* pointer) { free(pointer); }
@@ -228,18 +246,31 @@ int main(int argument_count, char** arguments) {
         log_lines.size() != upload_log_count) return 1;
     if (Storage.exists("/fonts/test-font.ttf")) return 1;
     Storage.read_hook = []() { ++validation_reads; };
+    largest_heap_caps_allocation = 0;
     if (font_store_finish(first, sizeof(fixture)) != FontStoreResult::Ok || font_store_generation() != 1) return 1;
+    if (largest_heap_caps_allocation > 512) return 1;
 #if USE_SD_STORAGE && HAS_AUTO_SHUTDOWN
     if (storage_writers != 0) return 1;
 #endif
     Storage.read_hook = nullptr;
-    if (validation_reads != (sizeof(fixture) + 4095) / 4096) return 1;
+    if (validation_reads <= (sizeof(fixture) + 4095) / 4096 ||
+        validation_reads >= sizeof(fixture)) return 1;
     if (log_lines.back().find("Uploaded 'test-font': 61400 bytes, generation=1") == std::string::npos) return 1;
 #if USE_SD_STORAGE && HAS_AUTO_SHUTDOWN
     if (!ota_activity_try_begin() || font_store_begin(second, "blocked") != FontStoreResult::Busy) return 1;
     ota_activity_finish();
 #endif
     if (font_store_begin(second, "test-font") != FontStoreResult::Duplicate) return 1;
+    FontUpload no_cache;
+    if (font_store_begin(no_cache, "no-cache") != FontStoreResult::Ok ||
+        font_store_write(no_cache, fixture, sizeof(fixture)) != FontStoreResult::Ok) return 1;
+    allocation_failure = true;
+    allocation_attempts = 0;
+    if (font_store_finish(no_cache, sizeof(fixture)) != FontStoreResult::IoError ||
+        Storage.exists("/fonts/no-cache.ttf") || Storage.exists("/fonts/.upload.tmp") ||
+        allocation_attempts != 1 || !(last_allocation_caps & MALLOC_CAP_SPIRAM) ||
+        (last_allocation_caps & MALLOC_CAP_INTERNAL)) return 1;
+    allocation_failure = false;
     size_t length = 0;
     uint8_t* data = font_store_load("test-font", length);
     if (!data || length != sizeof(fixture) || memcmp(data, fixture, length) != 0) return 1;
@@ -248,7 +279,6 @@ int main(int argument_count, char** arguments) {
     allocation_hook = []() {
         allocation_hook = nullptr;
         if (font_store_delete("test-font") != FontStoreResult::Busy) std::abort();
-        if (font_store_list([](const char*, size_t, void*) { return true; }, nullptr) != FontStoreResult::Ok) std::abort();
         FontUpload upload;
         if (font_store_begin(upload, "unrelated") != FontStoreResult::Ok ||
             font_store_write(upload, fixture, sizeof(fixture)) != FontStoreResult::Ok ||
@@ -261,8 +291,7 @@ int main(int argument_count, char** arguments) {
     if (!concurrent_ok) return 1;
     Storage.read_hook = []() {
         Storage.read_hook = nullptr;
-        if (font_store_delete("test-font") != FontStoreResult::Busy ||
-            font_store_list([](const char*, size_t, void*) { return true; }, nullptr) != FontStoreResult::Ok) std::abort();
+        if (font_store_delete("test-font") != FontStoreResult::Busy) std::abort();
     };
     data = font_store_load("test-font", length);
     if (!data || Storage.read_hook) return 1;
@@ -277,11 +306,6 @@ int main(int argument_count, char** arguments) {
     allocation_hook = []() { allocation_hook = nullptr; ota_active = true; };
     if (font_store_load("test-font", length) || length) return 1;
     ota_active = false;
-    unsigned count = 0;
-    if (font_store_list([](const char*, size_t size, void* context) {
-        if (size != sizeof(fixture)) return false;
-        ++*static_cast<unsigned*>(context); return true;
-    }, &count) != FontStoreResult::Ok || count != 1) return 1;
     Storage.short_write = true;
     if (font_store_begin(second, "short") != FontStoreResult::Ok ||
         font_store_write(second, fixture, sizeof(fixture)) != FontStoreResult::IoError ||
@@ -293,13 +317,13 @@ int main(int argument_count, char** arguments) {
     if (storage_writers != 0) return 1;
 #endif
     if (Storage.exists("/fonts/.upload.tmp")) return 1;
-    for (unsigned failure = 0; failure < 3; ++failure) {
+    for (unsigned failure = 1; failure < 3; ++failure) {
         if (font_store_begin(second, "failed-validation") != FontStoreResult::Ok ||
             font_store_write(second, fixture, sizeof(fixture)) != FontStoreResult::Ok) return 1;
-        allocation_failure = failure == 0;
+        allocation_failure = false;
         Storage.short_read = failure == 1;
         if (failure == 2)
-            allocation_hook = []() { allocation_hook = nullptr; ota_active = true; };
+            Storage.read_hook = []() { Storage.read_hook = nullptr; ota_active = true; };
         if (font_store_finish(second, sizeof(fixture)) != FontStoreResult::IoError ||
             Storage.exists("/fonts/failed-validation.ttf") || Storage.exists("/fonts/.upload.tmp") ||
             font_store_generation() != 3) return 1;

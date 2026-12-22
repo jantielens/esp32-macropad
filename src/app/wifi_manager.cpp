@@ -12,6 +12,9 @@
 #if HAS_DISPLAY
 #include "time_binding.h"
 #endif
+#if HAS_HOME_ASSISTANT
+#include "ha_native.h"
+#endif
 
 #include <atomic>
 #include <WiFi.h>
@@ -978,6 +981,9 @@ void wifi_manager_start_mdns(const DeviceConfig *config) {
 				MDNS.addServiceTxt("http", "tcp", "url", config_url.c_str());
 
 				LOGI("mDNS", "TXT records: version, model, mac, ty, features");
+#if HAS_HOME_ASSISTANT
+				ha_native_add_mdns();
+#endif
 		} else {
 				LOGE("mDNS", "Failed to start");
 		}

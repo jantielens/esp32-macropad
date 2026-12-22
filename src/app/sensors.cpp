@@ -47,6 +47,8 @@ void sensor_manager_register_all(SensorRegistry &registry) {
 	frame.battery = &frame_battery;
 	frame.event_driven = true;
 	frame.sample_interval_ms = 60000;
+	frame.report_min_interval_ms = 60000;
+	frame.report_max_interval_ms = 900000;
 	registry.add(frame);
 	#endif
 	#ifdef BOARD_SENSOR_SOURCE

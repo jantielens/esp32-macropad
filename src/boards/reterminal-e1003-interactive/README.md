@@ -37,7 +37,7 @@ The interactive driver consumes the saved
 after restart; leave it at the board default unless the panel specifies otherwise.
 
 There is no frontlight. Audio, remote image fetching, and the image library
-are disabled. Wi-Fi/MQTT, MCP, and native Extensions are configured.
+are disabled. Wi-Fi, MCP, and native Extensions are configured.
 The CH340 connection is for flashing/serial logs, not USB HID.
 
 ## Storage, Extensions, and firmware updates

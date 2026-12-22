@@ -21,6 +21,18 @@ action type and expose them through the shared catalog and editor. Shared
 hosts validate, own, and snapshot operation arguments before dispatch.
 Respect each host's execution and interactivity restrictions.
 Do not translate legacy pad actions or silently rewrite incompatible files.
+For current-format saved pads, unavailable operations must not prevent the pad
+from loading. Clear each affected action list in memory as a whole, including
+its supported operations, to prevent partial execution. Treat a standalone
+widget action as a one-item list. Preserve independent lists and non-action
+configuration. Use `pad_reset_unavailable_content()` for saved documents and
+`padPrepareLoaded()` for portal open/import, including the immediate template.
+Disable whole lists targeting a removed List, but preserve dynamic targets and
+navigation to retained Lists. Leave saved files untouched until explicit save.
+Keep newly authored input strict; only recover saved template/dependency copies.
+Malformed envelopes, invalid supported-operation arguments, newer
+formats, storage failures, and allocation failures are not compatibility resets.
+Add focused firmware and portal coverage when extending action-bearing fields.
 Keep operation descriptors with their registered action type, validate before
 effects, and retain captured event, item, and originating pad data through
 continuations. Variable and device bindings are resolved at execution time.

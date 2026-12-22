@@ -318,7 +318,7 @@ TEST_F(ProgressWidget, BoundMaximumSwitchesInterpretationAndRecoversWithoutStale
         if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, bound_value, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
     json["widget_progress_min"] = -60;
     json["widget_progress_max"] = "[progress_range:value]";
     json["widget_progress_units"] = 20;
@@ -358,7 +358,7 @@ TEST_F(ProgressWidget, BoundMinimumEnforcesSignedStackOrderAndInversionRulesAtRu
         if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, bound_value, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
     json["widget_progress_min"] = "[progress_min:value]";
     json["widget_progress_max"] = 60;
     json["widget_data_binding"] = "12";
@@ -703,7 +703,7 @@ TEST_F(ProgressWidget, ReferenceBindingsAreVisitedAndFailuresRecoverRatherThanBe
         else if (bound_value) strlcpy(out, bound_value, size);
         else return BINDING_RESOLVER_UNAVAILABLE;
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
     bound_value = "40";
     json["widget_progress_ref_1_value"] = "[progress_ref:value]";
     json["widget_progress_ref_1_color"] = "[progress_ref:color]";
@@ -1305,7 +1305,7 @@ TEST_F(ProgressWidget, BoundCountsAndRangesRefitAndRejectConflictingExplicitColu
         if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, bound_value, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
     json["widget_progress_units"] = "[progress_fit:value]";
     json["widget_progress_auto_fit"] = true;
     json["widget_progress_columns"] = 6;
@@ -1547,7 +1547,7 @@ TEST_F(ProgressWidget, CheckedBindingsColorsAndResourceVisits) {
         if (!bound_value) return BINDING_RESOLVER_UNAVAILABLE;
         strlcpy(out, bound_value, size);
         return BINDING_RESOLVER_RESOLVED;
-    }, nullptr, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
+    }, {1, 1, 1, 1, BINDING_VALIDATION_STANDARD, true}));
     bound_value = "40";
     json["widget_data_binding"] = "[progress_test:value]";
     json["widget_progress_max"] = "[progress_test:value]";

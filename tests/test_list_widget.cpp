@@ -17,7 +17,6 @@ bool icon_store_lookup(const char*, IconRef*) { return false; }
 void icon_store_build_option_key(uint8_t, const char*, uint8_t, uint8_t, uint8_t, char*, size_t) {}
 uint32_t pad_option_icon_render_key(JsonObjectConst, JsonObjectConst, uint8_t) { return 0; }
 extern "C" unsigned long millis() { return 0; }
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
 
 static std::string activated_id;
 static unsigned activations = 0;
@@ -1069,7 +1068,7 @@ protected:
             pad_binding_init();
             BindingSchemeSpec spec{1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true};
             spec.acquire_text = reader_acquire;
-            ASSERT_TRUE(binding_template_register("reader_test", reader_scalar, nullptr, spec));
+            ASSERT_TRUE(binding_template_register("reader_test", reader_scalar, spec));
             registered = true;
         }
         reader_available = true;

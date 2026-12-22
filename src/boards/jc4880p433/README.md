@@ -10,6 +10,10 @@ Use target `jc4880p433` for the standard Macropad on the 4.3-inch,
 This is the shared hardware reference for this family. Variant-specific
 connections and firmware differences are documented in each variant below.
 
+This target uses the pre-v3 ESP32-P4 SDK. For production P4 v3.x hardware,
+see the separate [JC4880P443 target](../jc4880p443-v3/README.md).
+The `JC-ESP32P4-M3` module marking alone does not identify the silicon revision.
+
 ## Power, USB, and recovery
 
 Use the native USB device connector for USB keyboard, mouse, and gamepad output.
@@ -32,11 +36,16 @@ firmware variants; changing storage backend does not migrate existing files.
 
 ## Standard firmware
 
-The standard target uses internal flash for files and supports Wi-Fi/MQTT,
+The standard target uses internal flash for files and supports Wi-Fi and ESPHome,
 USB or BLE keyboard output, MCP, remote images, native Extensions, ES8311
 speaker/MP3 playback, and an OV02C10 camera when fitted.
 Keyboard output starts Off; select the supported transport in the portal and
 reboot. Hardware camera availability depends on the attached module.
+
+Pair with Home Assistant through its built-in ESPHome integration to control
+the screen, play media on the speaker, run HA actions from pad buttons,
+restart the device, read diagnostics, and, with a camera fitted, use camera
+presence and save snapshots. Follow the [ESPHome pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome).
 
 BOOT can also host runtime tap/hold actions. It is a boot-strapping input:
 holding it during reset enters download mode, not an ordinary button action.

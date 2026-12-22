@@ -25,7 +25,7 @@ const document = {
 };
 const context = {console, document, TextEncoder, deviceInfoCache:{catalog},
     escAttr(value) { return value || ''; },
-    validateBinding(value) { return {valid:value === '[mqtt:duration]', errors:[{message:'Invalid binding'}]}; }
+    validateBinding(value) { return {valid:value === '[ha:sensor.duration]', errors:[{message:'Invalid binding'}]}; }
 };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor.js', 'utf8'), context);
@@ -45,9 +45,9 @@ duration.value = '4294967';
 assert.strictEqual(context.actionEditorBuild(prefix).args.seconds, 4294967);
 document.getElementById(prefix + '-op-timer.start_down-seconds-dynamic').checked = true;
 const template = document.getElementById(prefix + '-op-timer.start_down-seconds-template');
-template.value = '[mqtt:duration';
+template.value = '[ha:sensor.duration';
 assert.throws(() => context.actionEditorBuild(prefix), /Invalid binding/);
-template.value = '[mqtt:duration]';
+template.value = '[ha:sensor.duration]';
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild(prefix).args.seconds)),
-    {$template:'[mqtt:duration]'});
+    {$template:'[ha:sensor.duration]'});
 console.log('timer_action_editor: PASS');

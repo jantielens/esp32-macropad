@@ -21,7 +21,7 @@ This document is a template. Sections marked with `COMPILE_FLAG_REPORT` markers 
 ## Flags (generated)
 
 <!-- BEGIN COMPILE_FLAG_REPORT:FLAGS -->
-Total flags: 408
+Total flags: 410
 
 ### Features (HAS_*)
 
@@ -49,14 +49,15 @@ Total flags: 408
 - **HAS_FACE_WIDGET** default: `(HAS_DISPLAY && (HAS_LVGL_EPAPER || (!HAS_EPAPER_PANEL && !DISPLAY_DISABLE_ANIMATIONS)))` — Companion faces support animated LCD/OLED displays and slow interactive e-paper updates.
 - **HAS_FILESYSTEM** default: `true` — Enable a persistent filesystem partition or SD card backend.
 - **HAS_FREETYPE_FONTS** default: `(HAS_TTF_FONTS && HAS_LVGL_EPAPER)` — Auto-hinted monochrome uploaded fonts; grayscale retains the STB backend.
-- **HAS_HA_HISTORY** default: `(HAS_DISPLAY && (HAS_MQTT || HAS_HA_LIVE) && HAS_PSRAM)` — Backfill sparkline history from Home Assistant Recorder statistics after a reboot.
-- **HAS_HA_LIVE** default: `(HAS_DISPLAY && HAS_PSRAM)` — Direct Home Assistant live bindings; independent of MQTT and requires PSRAM.
+- **HAS_HA_HISTORY** default: `(HAS_HOME_ASSISTANT && HAS_DISPLAY && HAS_PSRAM)` — Uses the optional Home Assistant URL and token, not the ESPHome connection.
+- **HAS_HA_MEDIA_PLAYER** default: `(HAS_HOME_ASSISTANT && HAS_SOUND_PLAYER)` — Speaker media player entity on the ESPHome connection; needs no microphone or voice assistant.
+- **HAS_HA_VOICE** default: `false` — Home Assistant voice through the ESPHome Assist satellite and tap-to-talk widget.
+- **HAS_HOME_ASSISTANT** default: `true` — controls. Turn off only for boards without a usable Wi-Fi Home Assistant path.
 - **HAS_IMAGE_FETCH** default: `HAS_DISPLAY` — Requires HAS_DISPLAY. Uses LVGL's built-in tjpgd (JPEG) and lodepng (PNG).
 - **HAS_IMAGE_LIBRARY** default: `HAS_DISPLAY` — Enable local Storage-backed image loading for pad buttons and slideshows.
 - **HAS_LVGL_EPAPER** default: `false` — Enable the interactive LVGL e-paper refresh pipeline and portal controls.
 - **HAS_MCP** default: `true` — the feature out entirely (saves flash on constrained or locked-down builds).
 - **HAS_MICROPHONE_STREAMING** default: `HAS_AUDIO_INPUT` — Enable live microphone listening in the web portal.
-- **HAS_MQTT** default: `true` — Enable MQTT and Home Assistant integration.
 - **HAS_MUSIC_ANALYSIS** default: `false` — Demand-driven Music MP3 RMS, peak, and spectrum bindings.
 - **HAS_NATIVE_EXTENSIONS** default: `false` — ELF modules loaded from persistent storage at startup.
 - **HAS_PROGRESS_WIDGET** default: `HAS_DISPLAY` — Enable the Progress widget and its portal editor on display-equipped boards.
@@ -80,11 +81,12 @@ Total flags: 408
 - **HAS_USB_HID** default: `false` — Enable native USB HID keyboard, consumer-control, mouse, and gamepad output.
 - **HAS_USB_SERIAL_JTAG_LOG** default: `false` — Enable board-connected USB Serial/JTAG logs; reuse an existing primary CDC.
 - **HAS_VOICE_NOTES** default: `false` — Enable local Voice Notes recording and management with SD-primary storage.
+- **HAS_WAKE_WORD** default: `false` — Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
 
 ### Selectors (*_DRIVER)
 
 - **APPEARANCE_PROFILE** default: `APPEARANCE_PROFILE_LCD` (values: APPEARANCE_PROFILE_LCD, APPEARANCE_PROFILE_MONOCHROME) — Select the LCD appearance unless the board chooses another profile.
-- **AUDIO_INPUT_DRIVER** default: `AUDIO_INPUT_DRIVER_ES8311` (values: AUDIO_INPUT_DRIVER_ES8311, AUDIO_INPUT_DRIVER_STICKY_PDM) — Select the audio input HAL backend.
+- **AUDIO_INPUT_DRIVER** default: `AUDIO_INPUT_DRIVER_ES8311` (values: AUDIO_INPUT_DRIVER_ES8311, AUDIO_INPUT_DRIVER_I2S_SHARED, AUDIO_INPUT_DRIVER_STICKY_PDM) — Select the audio input HAL backend.
 - **AUDIO_OUTPUT_DRIVER** default: `AUDIO_OUTPUT_DRIVER_ES8311` (values: AUDIO_OUTPUT_DRIVER_ES8311, AUDIO_OUTPUT_DRIVER_ES8388, AUDIO_OUTPUT_DRIVER_PCM510XA, AUDIO_OUTPUT_DRIVER_STICKY_PWM) — Select the audio output HAL backend (one of the AUDIO_OUTPUT_DRIVER_* constants).
 - **BLE_BACKEND** default: `BLE_BACKEND_ARDUINO_CORE` (values: BLE_BACKEND_ARDUINO_CORE, BLE_BACKEND_NIMBLE_ARDUINO) — BLE implementation; existing boards retain the bundled Arduino core backend.
 - **CAMERA_DRIVER** default: `CAMERA_DRIVER_NONE` (values: CAMERA_DRIVER_OV02C10_P4) — Select the board-specific camera driver.
@@ -192,7 +194,7 @@ Total flags: 408
 - **HTTP_STREAM_CHUNK_SIZE** default: `(no default)` — failures (size ~2.3 KB requested vs ~1.6 KB largest free).
 - **ICON_MAX_DIMENSION** default: `(no default)` — Keep decoded ARGB icon buffers modest on the classic ESP32's 8 MB PSRAM.
 - **JD9165_DSI_DPI_CLK_HZ** default: `51200000L` — DPI pixel clock in Hz.
-- **LOOP_TASK_STACK_SIZE** default: `(no default)` — Measured under portal, MQTT, and pad load: 4704 bytes remained from 8192.
+- **LOOP_TASK_STACK_SIZE** default: `(no default)` — Reduce loop-task stack use on this memory-constrained board.
 - **LVGL_BUFFER_PREFER_INTERNAL** default: `false` — Prefer internal RAM over PSRAM for LVGL draw buffer allocation.
 - **LVGL_BUFFER_PSRAM_ONLY** default: `false` — Do not fall back to internal RAM for enlarged LVGL draw buffers.
 - **LVGL_BUFFER_SIZE** default: `(DISPLAY_WIDTH * 10)` — LVGL draw buffer size in pixels (larger = faster, more RAM).
@@ -202,7 +204,6 @@ Total flags: 408
 - **MAX_GRID_COLS** default: `(no default)` — Maximum grid columns.
 - **MAX_GRID_ROWS** default: `(no default)` — Maximum grid rows.
 - **MAX_HW_BUTTONS** default: `5` — Compile-time cap on the number of declarable hardware buttons.
-- **MAX_MQTT_TRIGGERS** default: `8` — Example override: #define MAX_MQTT_TRIGGERS 3
 - **MAX_NON_PAD_SCREENS** default: `10` — Number of non-pad screens (info, test, fps, touch_test, + headroom).
 - **MAX_PADS** default: `16` — Override per-board in board_overrides.h for memory-constrained targets.
 - **MAX_PAD_BUTTONS** default: `(no default)` — Maximum buttons per pad (5×5 grid).
@@ -330,6 +331,7 @@ Total flags: 408
 - **EPAPER_FRAME_BATTERY_DIVIDER** default: `(no default)` — Voltage divider ratio applied to the raw ADC millivolt reading.
 - **EPAPER_FRAME_FAST_REFRESH** default: `false` — button wakes skip straight to the image fetch to avoid the second waveform.
 - **EPAPER_REFRESH_SETTLE_MS** default: `(no default)` — Resettable quiet period that coalesces final layout and binding updates before display().
+- **HA_ASSIST_STEREO_CHANNEL** default: `1` — Stereo input channel sent to Home Assistant Assist (0 = left, 1 = right).
 - **HEALTH_HISTORY_ENABLED** default: `1` — Enable device-side health history ring buffer for charting in the web portal
 - **HEALTH_HISTORY_SAMPLES** default: `((HEALTH_HISTORY_SECONDS * 1000) / HEALTH_HISTORY_PERIOD_MS)` — Derived number of samples.
 - **HEALTH_HISTORY_SECONDS** default: `300` — How much client-side history (sparklines) to keep.
@@ -340,7 +342,6 @@ Total flags: 408
 - **IS_DARKROOM_TIMER** default: `false` — enabled per-board via src/boards/<name>/board_overrides.h.
 - **IS_EPAPER_FRAME** default: `false` — Select the sleep-first E-Paper Frame product class.
 - **IS_SHUTTER_TESTER** default: `false` — enabled per-board via src/boards/<name>/board_overrides.h.
-- **IS_VOICE_ASSISTANT** default: `false` — transcription, voice actions, transcript bindings, and portal controls.
 - **IT8951_E1003_PROTOCOL** default: `false` — Use reTerminal E1003's controller firmware and reversed image-packing protocol.
 - **JD9165_DSI_HSYNC_BACK_PORCH** default: `136` — HSYNC back porch in pixel clocks.
 - **JD9165_DSI_HSYNC_FRONT_PORCH** default: `160` — HSYNC front porch in pixel clocks.
@@ -443,6 +444,7 @@ Total flags: 408
 - **TSL2591_I2C_BUS** default: `0` — reads off the touch controller's bus so metering never blocks touch polling.
 - **UI_SCALE_TIER** default: `UI_SCALE_MEDIUM` — Default UI scale tier (boards override in board_overrides.h)
 - **USE_SD_STORAGE** default: `false` — flash cache-disable starving the framebuffer DMA.
+- **WAKE_WORD_ARENA_IN_PSRAM** default: `(no default)` — Select whether to prefer PSRAM for the wake-word tensor arena.
 - **WIFI_CACHED_RSSI_FLOOR_DBM** default: `-78` — installation that always sits at the edge of one AP.
 - **WIFI_REBOOT_AFTER_MS** default: `300000` — Total outage before controlled device reboot.
 - **WIFI_TIER1_DURATION_MS** default: `5000` — Tier 1: SDK auto-reconnect window — device takes no active reconnect action.
@@ -455,42 +457,43 @@ Total flags: 408
 Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 
 <!-- BEGIN COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
-| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_HISTORY | HAS_HA_LIVE | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MQTT | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_PROGRESS_WIDGET | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STATE_ICON_WIDGET | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_USB_SERIAL_JTAG_LOG | HAS_VOICE_NOTES |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| m5stack-stopwatch | ✅ |  | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ✅ | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  |  | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ |
-| esp32-p4-lcd4b-voice | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |
-| m5stack-tab5 | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| m5stack-tab5-sd | ✅ |  |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |
-| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ? | ✅ | ? |  | ✅ |  |
-| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |
-| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? | ? | ? | ? | ? |  |  | ? |  |  |  | ? |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? | ? |  |  | ? |  |  |  |
-| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |  |
-| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  |  | ✅ |  | ? |  |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ? |  | ✅ | ? | ✅ |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |
-| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
-| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  |  | ✅ | ✅ | ? | ✅ |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |
+| board-name | HAS_AUDIO | HAS_AUDIO_INPUT | HAS_AUTO_SHUTDOWN | HAS_BACKLIGHT | HAS_BATTERY_INFO | HAS_BLE | HAS_BLE_HID | HAS_BOOT_LOGO | HAS_BUILTIN_LED | HAS_BUTTON | HAS_CAMERA | HAS_CONFIG_MODE_BUTTON | HAS_DISPLAY | HAS_DISPLAY_DIAGNOSTICS | HAS_EPAPER_FRAME_WAKE_BUTTON | HAS_EPAPER_FRONTLIGHT | HAS_EPAPER_GRAYSCALE | HAS_EPAPER_PANEL | HAS_EPAPER_VCOM | HAS_ES7210_MIC | HAS_EXTERNAL_DATA | HAS_FACE_WIDGET | HAS_FILESYSTEM | HAS_FREETYPE_FONTS | HAS_HA_HISTORY | HAS_HA_MEDIA_PLAYER | HAS_HA_VOICE | HAS_HOME_ASSISTANT | HAS_IMAGE_FETCH | HAS_IMAGE_LIBRARY | HAS_LVGL_EPAPER | HAS_MCP | HAS_MICROPHONE_STREAMING | HAS_MUSIC_ANALYSIS | HAS_NATIVE_EXTENSIONS | HAS_PROGRESS_WIDGET | HAS_REMOTE_LOG | HAS_RTC | HAS_SCALE | HAS_SD_CARD | HAS_SENSOR_AHT10 | HAS_SENSOR_BATTERY_ADC | HAS_SENSOR_BME280 | HAS_SENSOR_DUMMY | HAS_SENSOR_HX711 | HAS_SENSOR_LD2410_OUT | HAS_SENSOR_NAU7802 | HAS_SENSOR_TSL2591 | HAS_SOUND_PLAYER | HAS_STATE_ICON_WIDGET | HAS_STORAGE_BROWSER | HAS_TOUCH | HAS_TTF_FONTS | HAS_USB_HID | HAS_USB_SERIAL_JTAG_LOG | HAS_VOICE_NOTES | HAS_WAKE_WORD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| waveshare-7.8-interactive |  |  |  |  |  |  |  | ? | ✅ | ✅ |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  |  | ✅ | ✅ | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| crowpanel-4.2-interactive |  |  |  |  |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  |  | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  |  | ✅ | ✅ | ? |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| esp32-4848S040 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  |  | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc3248w535 |  |  |  | ✅ |  |  |  | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518 |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518-sd |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc3636w518-sd-usb |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| jc3636w518-sd-ble |  |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| m5stack-stopwatch | ✅ | ? | ✅ | ✅ | ✅ |  |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? | ? | ✅ | ✅ |  |  |  | ? |  |  | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| jc4827w543c |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  |  | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  |  |
+| esp32-p4-lcd4b | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| esp32-p4-lcd4b-sd | ✅ | ✅ |  | ✅ |  |  | ✅ | ? |  | ✅ |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  | ✅ | ✅ |
+| crowpanel-9-advanced | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| crowpanel-9-advanced-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ |  |  |  |
+| m5stack-tab5 | ✅ | ✅ |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? |  | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  | ✅ |
+| m5stack-tab5-sd | ✅ | ✅ |  | ✅ | ✅ |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? |  |  | ✅ | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ | ? | ? |  | ✅ | ? |  | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  |  |  | ✅ |
+| jc4880p433 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p443-v3 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p443-v3-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p433-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc4880p433-shutter | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-hx711 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  | ✅ |  |  |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-nau7802 | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  | ✅ |  | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc4880p433-darkroom | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  | ✅ | ? | ? | ? | ✅ | ? |  | ✅ |  |  |
+| jc1060p470c | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? |  |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| jc1060p470c-sd | ✅ |  |  | ✅ |  |  | ✅ | ? |  | ✅ | ✅ | ? | ✅ |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  | ? | ✅ |  |  |  |  |  |  |  |  | ? | ? | ? | ✅ | ? | ✅ | ✅ |  |  |
+| esp32c3-withsensors |  |  |  |  |  | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? |  | ? | ? | ? |  |  | ? | ? |  |  | ? |  |  | ? |  |  | ? |  |  |  |  | ✅ |  |  |  |  | ? | ? |  |  | ? |  |  |  |  |
+| firebeetle2-esp32c6-aht10 |  |  |  |  | ✅ | ✅ |  | ? |  |  |  | ✅ |  |  |  |  | ? |  |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ | ? | ? |  | ✅ | ? |  |  | ? |  |  | ? |  | ✅ | ✅ |  |  |  |  |  |  | ? | ? |  |  | ? |  |  |  |  |
+| inkplate5v2-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  |  |  | ? |  | ✅ | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| inkplate6flick-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ | ✅ |  | ? | ? | ✅ | ? | ? | ? |  |  |  | ? |  | ✅ | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| inkplate6flick-interactive |  |  |  | ✅ |  |  |  | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? |  | ? |  | ✅ |  |  | ✅ |  | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-e1003-frame |  |  |  |  | ✅ |  |  | ? |  |  |  | ? |  |  | ✅ |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  | ? |  | ✅ | ? |  |  | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? |  | ? |  |  |  |  |
+| reterminal-e1003-interactive |  |  |  |  |  |  | ✅ | ? |  |  |  | ? | ✅ |  |  |  | ? | ✅ |  |  | ? | ? | ✅ | ? | ? | ? |  | ✅ |  |  | ✅ | ✅ | ? |  | ✅ | ? |  |  | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-sticky-interactive | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ |  |  | ✅ | ✅ | ? |  | ✅ | ? | ✅ | ✅ | ? |  |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
+| reterminal-sticky-interactive-sd | ✅ | ✅ | ✅ |  | ✅ | ✅ |  | ? |  | ✅ |  | ✅ | ✅ |  |  |  | ✅ | ✅ |  |  | ? | ? | ✅ | ? | ? | ? | ✅ | ✅ |  |  | ✅ | ✅ | ? |  | ✅ | ? | ✅ | ✅ | ? | ✅ |  |  |  |  |  |  |  |  |  | ? | ? | ✅ | ? |  |  |  |  |
 <!-- END COMPILE_FLAG_REPORT:MATRIX_FEATURES -->
 
 ## Board Matrix: Selectors (generated)
@@ -510,12 +513,13 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 | jc4827w543c | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ARDUINO_GFX_NV3041A | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | esp32-p4-lcd4b | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | esp32-p4-lcd4b-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| esp32-p4-lcd4b-voice | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_ST7703_DSI | DISPLAY_SHAPE_SQUARE | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | crowpanel-9-advanced | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | crowpanel-9-advanced-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_PCM510XA | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_EK79007_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
-| m5stack-tab5 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
-| m5stack-tab5-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
+| m5stack-tab5 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_I2S_SHARED | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
+| m5stack-tab5-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_I2S_SHARED | AUDIO_OUTPUT_DRIVER_ES8388 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_NONE | DISPLAY_DRIVER_TAB5_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_ST7123 |
 | jc4880p433 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p443-v3 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
+| jc4880p443-v3-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | jc4880p433-sd | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | jc4880p433-shutter | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
 | jc4880p433-hx711 | APPEARANCE_PROFILE_LCD | AUDIO_INPUT_DRIVER_ES8311 | AUDIO_OUTPUT_DRIVER_ES8311 | BLE_BACKEND_ARDUINO_CORE | CAMERA_DRIVER_OV02C10_P4 | DISPLAY_DRIVER_ST7701_DSI | DISPLAY_SHAPE_RECT | RTC_DRIVER_NONE | TOUCH_DRIVER_GT911 |
@@ -553,13 +557,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/coffee_scale/brew/brew_manager.cpp
   - src/app/device_classes/darkroom_timer/expose_timer.cpp
   - src/app/device_classes/darkroom_timer/test_strip.cpp
-  - src/app/ha_discovery.cpp
   - src/app/health_binding.cpp
   - src/app/hw_buttons.cpp
   - src/app/list_source_health.cpp
   - src/app/mcp_tools_config.cpp
-  - src/app/mqtt_audio.cpp
-  - src/app/mqtt_audio.h
   - src/app/music_analysis.cpp
   - src/app/music_analysis.h
   - src/app/music_binding.cpp
@@ -586,12 +587,15 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/config_manager.h
   - src/app/drivers/es8311_audio_driver.cpp
   - src/app/drivers/es8311_audio_driver.h
+  - src/app/drivers/es8388_audio_driver.cpp
+  - src/app/drivers/es8388_audio_driver.h
   - src/app/drivers/pcm510xa_audio_driver.cpp
   - src/app/portal_components.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
+  - src/boards/m5stack-stopwatch/board_overrides.h
 - **HAS_AUTO_SHUTDOWN**
   - src/app/action_continuation.cpp
   - src/app/action_continuation.h
@@ -637,7 +641,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/binding_builtin_schemes.cpp
   - src/app/board_config.h
   - src/app/device_classes/epaper_frame/drivers/inkplate_driver.cpp
-  - src/app/device_classes/epaper_frame/epaper_frame_mqtt.cpp
+  - src/app/ha_native_entities.cpp
   - src/app/sensors.cpp
   - src/app/sensors/sensor_manager.cpp
   - src/app/sensors/sensor_manager.h
@@ -762,10 +766,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/delay_action.cpp
   - src/app/actions/display_refresh_action.cpp
   - src/app/actions/gamepad_action.cpp
+  - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/mouse_button_action.cpp
-  - src/app/actions/mqtt_action.cpp
   - src/app/actions/music_action.cpp
   - src/app/actions/save_brightness_action.cpp
   - src/app/actions/save_volume_action.cpp
@@ -785,6 +789,12 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/event_binding.h
   - src/app/expr_binding.cpp
   - src/app/gamepad_hid.cpp
+  - src/app/ha_events.h
+  - src/app/ha_native.cpp
+  - src/app/ha_native.h
+  - src/app/ha_native_entities.cpp
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/hw_button_config.cpp
@@ -817,15 +827,14 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/camera_motion.h
   - src/app/camera_service.cpp
   - src/app/components/camera_component.cpp
+  - src/app/components/ha_discovery_component.cpp
   - src/app/config_manager.cpp
   - src/app/config_manager.h
   - src/app/drivers/ov02c10_p4_driver.cpp
-  - src/app/ha_discovery.cpp
+  - src/app/file_manager.cpp
+  - src/app/ha_native_entities.cpp
   - src/app/mcp_tools_camera.cpp
   - src/app/mcp_tools_pads.cpp
-  - src/app/mqtt_camera.cpp
-  - src/app/mqtt_camera.h
-  - src/app/mqtt_sub_store.cpp
   - src/app/portal_components.cpp
   - src/app/sensors.cpp
   - src/app/sensors/camera_presence_sensor.cpp
@@ -869,11 +878,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/actions/delay_action.cpp
   - src/app/actions/display_refresh_action.cpp
   - src/app/actions/gamepad_action.cpp
+  - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/actions/key_action.cpp
   - src/app/actions/list_navigation_action.cpp
   - src/app/actions/mouse_button_action.cpp
-  - src/app/actions/mqtt_action.cpp
   - src/app/actions/music_action.cpp
   - src/app/actions/notify_action.cpp
   - src/app/actions/save_brightness_action.cpp
@@ -951,8 +960,20 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/freetype_mono_font.h
   - src/app/fs_indexed_store.cpp
   - src/app/gamepad_hid.cpp
-  - src/app/ha_discovery.cpp
-  - src/app/ha_live.cpp
+  - src/app/ha_binding.cpp
+  - src/app/ha_events.h
+  - src/app/ha_live.h
+  - src/app/ha_live_native.cpp
+  - src/app/ha_live_native.h
+  - src/app/ha_lookup.cpp
+  - src/app/ha_lookup.h
+  - src/app/ha_lookup_data.cpp
+  - src/app/ha_lookup_data.h
+  - src/app/ha_native.cpp
+  - src/app/ha_native.h
+  - src/app/ha_native_entities.cpp
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/health_binding.cpp
@@ -983,17 +1004,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mcp_tools_config.cpp
   - src/app/mcp_tools_core.cpp
   - src/app/mcp_tools_pads.cpp
-  - src/app/mqtt_binding.cpp
-  - src/app/mqtt_inspection.cpp
-  - src/app/mqtt_inspection.h
-  - src/app/mqtt_manager.cpp
-  - src/app/mqtt_notify.cpp
-  - src/app/mqtt_notify.h
-  - src/app/mqtt_screen.cpp
-  - src/app/mqtt_screen.h
-  - src/app/mqtt_sub_store.cpp
-  - src/app/mqtt_wake.cpp
-  - src/app/mqtt_wake.h
   - src/app/music_binding.cpp
   - src/app/named_colors.cpp
   - src/app/net_binding.cpp
@@ -1057,6 +1067,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
   - src/app/web_portal_fs_store.cpp
+  - src/app/web_portal_ha_lookup.cpp
   - src/app/web_portal_icons.cpp
   - src/app/web_portal_icons.h
   - src/app/web_portal_pad.cpp
@@ -1185,7 +1196,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/components/templates_component.cpp
   - src/app/config_manager.cpp
-  - src/app/ha_live.cpp
+  - src/app/file_manager.cpp
+  - src/app/file_manager_worker.cpp
   - src/app/portal_components.cpp
   - src/app/screens/pad_screen_events.cpp
   - src/app/screens/pad_tile_builder.cpp
@@ -1196,6 +1208,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/template_catalog_service.cpp
   - src/app/template_catalog_service.h
   - src/app/web_portal_device_api.cpp
+  - src/app/web_portal_file_manager.cpp
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
@@ -1225,29 +1238,87 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
   - src/app/widgets/sparkline_widget.cpp
-- **HAS_HA_LIVE**
-  - src/app/action_dispatch.cpp
-  - src/app/action_dispatch.h
+- **HAS_HA_MEDIA_PLAYER**
+  - src/app/audio.cpp
+  - src/app/board_config.h
+  - src/app/ha_assist.cpp
+  - src/app/ha_media_player.cpp
+  - src/app/ha_media_player.h
+  - src/app/ha_native.cpp
+  - src/app/ha_native_entities.cpp
+  - src/app/wake_word.cpp
+- **HAS_HA_VOICE**
+  - src/app/actions/ha_assist_action.cpp
+  - src/app/app.ino
+  - src/app/auto_shutdown.cpp
+  - src/app/binding_builtin_schemes.cpp
+  - src/app/board_config.h
+  - src/app/components/ha_discovery_component.cpp
+  - src/app/config_manager.cpp
+  - src/app/config_manager.h
+  - src/app/display_task.cpp
+  - src/app/ha_assist.cpp
+  - src/app/ha_assist.h
+  - src/app/ha_assist_binding.cpp
+  - src/app/ha_assist_pipeline.cpp
+  - src/app/ha_assist_pipeline.h
+  - src/app/ha_media_player.cpp
+  - src/app/ha_native.cpp
+  - src/app/ha_satellite.cpp
+  - src/app/ha_satellite.h
+  - src/app/pad_config.h
+  - src/app/web_portal_config.cpp
+  - src/app/widgets/ha_assist_widget.cpp
+  - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
+  - src/boards/esp32-p4-lcd4b/board_overrides.h
+  - src/boards/m5stack-stopwatch/board_overrides.h
+- **HAS_HOME_ASSISTANT**
+  - src/app/action_list.cpp
+  - src/app/action_list.h
+  - src/app/action_run_context.cpp
+  - src/app/action_run_context.h
+  - src/app/actions/ha_event_action.cpp
+  - src/app/actions/ha_service_action.cpp
   - src/app/app.ino
   - src/app/binding_builtin_schemes.cpp
   - src/app/binding_sources.cpp
   - src/app/binding_sources.h
   - src/app/board_config.h
+  - src/app/components/ha_discovery_component.cpp
+  - src/app/config_manager.cpp
+  - src/app/config_manager.h
+  - src/app/device_classes/epaper_frame_device_class.cpp
   - src/app/display_task.cpp
+  - src/app/duty_cycle.cpp
   - src/app/ha_binding.cpp
-  - src/app/ha_live.cpp
+  - src/app/ha_events.h
   - src/app/ha_live.h
-  - src/app/ha_live_state.cpp
+  - src/app/ha_live_native.cpp
+  - src/app/ha_live_native.h
   - src/app/ha_lookup.cpp
   - src/app/ha_lookup.h
   - src/app/ha_lookup_data.cpp
   - src/app/ha_lookup_data.h
+  - src/app/ha_native.cpp
+  - src/app/ha_native.h
+  - src/app/ha_native_api.cpp
+  - src/app/ha_native_api.h
+  - src/app/ha_native_entities.cpp
+  - src/app/ha_native_entities.h
+  - src/app/ha_native_proto.cpp
+  - src/app/ha_native_proto.h
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
+  - src/app/ha_service.cpp
+  - src/app/mcp_tools_config.cpp
   - src/app/mcp_tools_pads.cpp
   - src/app/portal_components.cpp
+  - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
   - src/app/web_portal_ha_lookup.cpp
   - src/app/web_portal_routes.cpp
+  - src/app/wifi_manager.cpp
 - **HAS_IMAGE_FETCH**
   - src/app/app.ino
   - src/app/board_config.h
@@ -1275,6 +1346,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/display_manager.cpp
   - src/app/display_screen_nav.cpp
   - src/app/display_task.cpp
+  - src/app/file_manager.cpp
   - src/app/image_binding.cpp
   - src/app/image_binding.h
   - src/app/image_decoder.cpp
@@ -1362,6 +1434,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/widgets/gamepad_button_widget.cpp
   - src/app/widgets/gamepad_joystick_widget.cpp
   - src/app/widgets/gauge_widget.cpp
+  - src/app/widgets/ha_assist_widget.cpp
   - src/app/widgets/list_widget.cpp
   - src/app/widgets/mousepad_widget.cpp
   - src/app/widgets/numericrocker_widget.cpp
@@ -1389,63 +1462,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
-- **HAS_MQTT**
-  - src/app/action_dispatch.cpp
-  - src/app/action_dispatch.h
-  - src/app/actions/mqtt_action.cpp
-  - src/app/app.ino
-  - src/app/binding_builtin_schemes.cpp
-  - src/app/binding_sources.cpp
-  - src/app/binding_sources.h
-  - src/app/board_config.h
-  - src/app/camera_motion_actions.cpp
-  - src/app/camera_motion_actions.h
-  - src/app/config_manager.cpp
-  - src/app/device_classes/epaper_frame/epaper_frame_mqtt.cpp
-  - src/app/device_classes/epaper_frame/epaper_frame_mqtt.h
-  - src/app/device_classes/epaper_frame_device_class.cpp
-  - src/app/device_telemetry.cpp
-  - src/app/display_task.cpp
-  - src/app/duty_cycle.cpp
-  - src/app/ha_discovery.cpp
-  - src/app/ha_discovery.h
-  - src/app/mcp_tools_config.cpp
-  - src/app/mcp_tools_pads.cpp
-  - src/app/mqtt_audio.cpp
-  - src/app/mqtt_audio.h
-  - src/app/mqtt_binding.cpp
-  - src/app/mqtt_camera.cpp
-  - src/app/mqtt_camera.h
-  - src/app/mqtt_inspection.cpp
-  - src/app/mqtt_inspection.h
-  - src/app/mqtt_manager.cpp
-  - src/app/mqtt_manager.h
-  - src/app/mqtt_notify.cpp
-  - src/app/mqtt_notify.h
-  - src/app/mqtt_screen.cpp
-  - src/app/mqtt_screen.h
-  - src/app/mqtt_sub_store.cpp
-  - src/app/mqtt_sub_store.h
-  - src/app/mqtt_wake.cpp
-  - src/app/mqtt_wake.h
-  - src/app/native_extension.cpp
-  - src/app/pad_binding.cpp
-  - src/app/portal_components.cpp
-  - src/app/screens/pad_screen.cpp
-  - src/app/screens/pad_screen_events.cpp
-  - src/app/sensors/aht10_sensor.cpp
-  - src/app/sensors/aht10_sensor.h
-  - src/app/sensors/bme280_sensor.cpp
-  - src/app/sensors/bme280_sensor.h
-  - src/app/sensors/camera_presence_sensor.cpp
-  - src/app/sensors/dummy_sensor.cpp
-  - src/app/sensors/dummy_sensor.h
-  - src/app/sensors/ld2410_out_sensor.cpp
-  - src/app/sensors/sensor_manager.cpp
-  - src/app/sensors/sensor_manager.h
-  - src/app/web_portal_pad.cpp
-  - src/app/web_portal_routes.cpp
-  - src/boards/reterminal-sticky-interactive/drivers/sticky_sensors.cpp
 - **HAS_MUSIC_ANALYSIS**
   - src/app/audio.cpp
   - src/app/board_config.h
@@ -1567,25 +1583,27 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/darkroom_timer/darkroom_timer_defaults.h
 - **HAS_SOUND_PLAYER**
   - src/app/actions/alarm_mp3_action.cpp
+  - src/app/actions/ha_assist_action.cpp
   - src/app/actions/music_action.cpp
   - src/app/actions/sound_alert_action.cpp
   - src/app/app.ino
   - src/app/audio.cpp
   - src/app/audio.h
+  - src/app/audio_byte_stream.cpp
   - src/app/board_config.h
-  - src/app/components/web_portal_music.cpp
-  - src/app/ha_discovery.cpp
-  - src/app/mqtt_audio.cpp
+  - src/app/file_manager.cpp
+  - src/app/ha_assist.cpp
+  - src/app/ha_satellite.cpp
+  - src/app/ha_satellite.h
   - src/app/music_analysis.cpp
   - src/app/music_analysis.h
   - src/app/music_binding.cpp
   - src/app/portal_components.cpp
-  - src/app/route_components.cpp
   - src/app/sound_player.cpp
   - src/app/sound_player.h
   - src/app/sound_store.cpp
   - src/app/sound_store.h
-  - src/app/web_portal_music.h
+  - src/app/web_portal_config.cpp
   - src/app/web_portal_routes.cpp
   - src/app/web_portal_sounds.cpp
   - src/app/web_portal_sounds.h
@@ -1599,9 +1617,11 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/components/camera_component.cpp
   - src/app/components/storage_component.cpp
+  - src/app/file_manager.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/portal_components.cpp
   - src/app/storage_browser.cpp
+  - src/app/web_portal_file_manager.cpp
 - **HAS_TOUCH**
   - src/app/actions/confirm_action.cpp
   - src/app/app.ino
@@ -1641,6 +1661,7 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/components/fonts_component.cpp
   - src/app/display_manager.cpp
   - src/app/display_task.cpp
+  - src/app/file_manager.cpp
   - src/app/font_store.cpp
   - src/app/font_store.h
   - src/app/freetype_mono_font.cpp
@@ -1651,8 +1672,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/web_portal_component_api.cpp
   - src/app/web_portal_config.cpp
   - src/app/web_portal_device_api.cpp
-  - src/app/web_portal_fonts.cpp
-  - src/app/web_portal_fonts.h
   - src/app/web_portal_pages.cpp
   - src/app/web_portal_pages.h
   - src/app/web_portal_routes.cpp
@@ -1702,8 +1721,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/config_manager.cpp
   - src/app/config_manager.h
-  - src/app/drivers/es8311_audio_driver.cpp
-  - src/app/drivers/es8311_audio_driver.h
   - src/app/fs_indexed_store.cpp
   - src/app/list_source_voice_notes.cpp
   - src/app/list_source_voice_notes.h
@@ -1742,6 +1759,20 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive-sd/board_overrides.h
   - src/boards/reterminal-sticky-interactive/sticky_hardware.cpp
+- **HAS_WAKE_WORD**
+  - src/app/actions/wake_word_action.cpp
+  - src/app/app.ino
+  - src/app/binding_builtin_schemes.cpp
+  - src/app/board_config.h
+  - src/app/ha_assist.cpp
+  - src/app/pad_config.h
+  - src/app/portal_components.cpp
+  - src/app/wake_word.cpp
+  - src/app/wake_word.h
+  - src/app/wake_word_binding.cpp
+  - src/app/wake_word_config.cpp
+  - src/app/wake_word_config.h
+  - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
 - **APPEARANCE_PROFILE**
   - src/app/appearance_profile.h
   - src/app/board_config.h
@@ -1750,6 +1781,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
   - src/app/drivers/es8311_audio_driver.cpp
   - src/app/drivers/es8311_audio_driver.h
+  - src/app/drivers/es8388_audio_driver.cpp
+  - src/app/drivers/es8388_audio_driver.h
 - **AUDIO_OUTPUT_DRIVER**
   - src/app/audio_output_drivers.cpp
   - src/app/board_config.h
@@ -2049,6 +2082,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/board_config.h
 - **EPAPER_REFRESH_INTERVAL_MIN_MS**
   - src/app/board_config.h
+- **HA_ASSIST_STEREO_CHANNEL**
+  - src/app/board_config.h
 - **HEALTH_HISTORY_ENABLED**
   - src/app/app.ino
   - src/app/board_config.h
@@ -2149,8 +2184,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/epaper_frame/epaper_frame_drivers.cpp
   - src/app/device_classes/epaper_frame/epaper_frame_http.cpp
   - src/app/device_classes/epaper_frame/epaper_frame_http.h
-  - src/app/device_classes/epaper_frame/epaper_frame_mqtt.cpp
-  - src/app/device_classes/epaper_frame/epaper_frame_mqtt.h
   - src/app/device_classes/epaper_frame/epaper_frame_next_client.cpp
   - src/app/device_classes/epaper_frame/epaper_frame_next_client.h
   - src/app/device_classes/epaper_frame/epaper_frame_offline_queue.cpp
@@ -2172,7 +2205,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/device_classes/epaper_frame/epaper_frame_wake_log.cpp
   - src/app/device_classes/epaper_frame/epaper_frame_wake_log.h
   - src/app/device_classes/epaper_frame_device_class.cpp
-  - src/app/mqtt_manager.cpp
+  - src/app/ha_native.cpp
+  - src/app/ha_native.h
+  - src/app/ha_native_entities.cpp
+  - src/app/ha_native_entities.h
   - src/app/portal_components.cpp
   - src/app/power_manager.cpp
   - src/app/sensors.cpp
@@ -2215,22 +2251,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/mcp_components.cpp
   - src/app/portal_components.cpp
   - src/app/route_components.cpp
-- **IS_VOICE_ASSISTANT**
-  - src/app/board_config.h
-  - src/app/device_class_registry.cpp
-  - src/app/device_classes.cpp
-  - src/app/device_classes/voice_assistant/components/voice_component.cpp
-  - src/app/device_classes/voice_assistant/voice.cpp
-  - src/app/device_classes/voice_assistant/voice.h
-  - src/app/device_classes/voice_assistant/voice_actions.cpp
-  - src/app/device_classes/voice_assistant/voice_binding.cpp
-  - src/app/device_classes/voice_assistant/voice_binding.h
-  - src/app/device_classes/voice_assistant/voice_config.cpp
-  - src/app/device_classes/voice_assistant/voice_config.h
-  - src/app/device_classes/voice_assistant/voice_payload.h
-  - src/app/device_classes/voice_assistant_device_class.cpp
-  - src/app/portal_components.cpp
-  - src/app/voice_wav.cpp
 - **IT8951_CONTROLLER_POWER_PIN**
   - src/app/board_config.h
 - **IT8951_E1003_PROTOCOL**
@@ -2334,8 +2354,6 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
 - **MAX_GRID_ROWS**
   - src/app/pad_config.h
 - **MAX_HW_BUTTONS**
-  - src/app/board_config.h
-- **MAX_MQTT_TRIGGERS**
   - src/app/board_config.h
 - **MAX_NON_PAD_SCREENS**
   - src/app/board_config.h
@@ -2605,6 +2623,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/reterminal-sticky-interactive/drivers/display/sticky_epaper/panel.h
   - src/boards/reterminal-sticky-interactive/sticky_hardware.cpp
   - src/boards/reterminal-sticky-interactive/sticky_hardware.h
+- **WAKE_WORD_ARENA_IN_PSRAM**
+  - src/app/board_config.h
+  - src/app/wake_word.cpp
+  - src/boards/esp32-p4-lcd4b-sd/board_overrides.h
 - **WEB_PORTAL_CONFIG_BODY_TIMEOUT_MS**
   - src/app/board_config.h
 - **WEB_PORTAL_CONFIG_MAX_JSON_BYTES**

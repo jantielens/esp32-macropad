@@ -10,12 +10,15 @@
 
 #ifdef __cplusplus
 class AudioOutputDriver;
+class AudioByteStream;
 #endif
 
 enum SoundPlayerStepResult : uint8_t {
     SOUND_PLAYER_STEP_PLAYING,
     SOUND_PLAYER_STEP_COMPLETE,
     SOUND_PLAYER_STEP_ERROR,
+    // A streamed source has no complete frame yet; step again after a short wait.
+    SOUND_PLAYER_STEP_WAITING,
 };
 
 struct SoundPlayer;
@@ -34,6 +37,12 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver* output_driver,
 // after closing the returned session.
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* output_driver,
                                                                              const uint8_t* data, size_t size);
+
+#if AUDIO_MP3_STREAMING
+// Open an MP3 fed by a network producer. The caller keeps a stream reference
+// until after closing the returned session; restart is not supported.
+SoundPlayer* sound_player_begin_stream(AudioOutputDriver* output_driver, AudioByteStream* stream);
+#endif
 
 // Decode and emit at most one MP3 frame through the supplied session.
 SoundPlayerStepResult sound_player_step(SoundPlayer* player);

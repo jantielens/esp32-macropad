@@ -392,7 +392,7 @@ static void mcp_method_initialize(AsyncWebServerRequest* request, JsonVariantCon
         "tools, then act, then re-read to VERIFY. To operate the UI, list_screens shows navigable "
         "screens and set_screen switches to one; list_pads then get_pad reveal a pad's buttons (their "
         "array position, label, and action) so you can press_button by position or label. press_button "
-        "runs the button's REAL action \u2014 it may publish MQTT, call Home Assistant, send BLE "
+        "runs the button's REAL action \u2014 it may call Home Assistant, send BLE "
         "keystrokes, navigate, or reboot \u2014 exactly as a physical tap, so inspect an unfamiliar "
         "button with get_pad before pressing it. Control tools (press_button, set_screen, set_backlight, "
         "wake, system_command) appear only when the control toggle is enabled; system_command 'reboot' "
@@ -427,7 +427,7 @@ static void mcp_method_initialize(AsyncWebServerRequest* request, JsonVariantCon
         "with widget, for example 'sparkline'.";
 #if HAS_EXTERNAL_DATA
     instructions +=
-        " For external information such as weather, prefer existing Home Assistant or MQTT data when appropriate; "
+        " For external information such as weather, prefer existing Home Assistant data when appropriate; "
         "otherwise suggest a configured external JSON source or, with the user's approval, configure one using "
         "set_external_data_source. Prefer keyless APIs and avoid sensitive URLs. Check get_config for source "
         "status, use get_capabilities with binding_scheme 'ext' for binding documentation, wait for the "

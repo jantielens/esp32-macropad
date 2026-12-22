@@ -268,7 +268,7 @@ function padUpdateGridBackground() {
     // @portal-if HAS_IMAGE_LIBRARY
     grid.style.backgroundImage = 'none';
     if (deviceInfoCache && deviceInfoCache.has_image_library === true && padState.backgroundImagePath) {
-        grid.style.backgroundImage = 'url("/api/images?file=' + encodeURIComponent(padState.backgroundImagePath) + '")';
+        grid.style.backgroundImage = 'url("' + portalFileManagerClient.readUrl('images', padState.backgroundImagePath) + '")';
         grid.style.backgroundSize = 'cover';
         grid.style.backgroundPosition = 'center';
         grid.style.backgroundRepeat = 'no-repeat';

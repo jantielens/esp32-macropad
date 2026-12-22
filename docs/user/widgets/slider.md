@@ -29,7 +29,7 @@ after changing the selection.
    using the [shared content layout](../pads/appearance.md#arrange-button-content).
    Use a label binding to display a reported value.
 5. Leave **Data binding** empty for a local control, or enter a binding such
-   as `[mqtt:home/level]` or `[ha:media_player.living_room;attributes.volume_level]`.
+   such as `[ha:number.home_level]`.
    Until a valid numeric value arrives, a bound slider shows its configured
    minimum and remains interactive with a dimmed track.
 6. Optionally configure up to three **Value set actions** under **Actions**.
@@ -89,8 +89,6 @@ template. The operation itself stays fixed.
 * To set brightness, choose **Set brightness** and enter `[event:value]` in
    **Brightness (%)**. Keep the minimum at or above the device's minimum
    user brightness, normally 5.
-* To publish a numeric MQTT command, select **Publish MQTT message**, enter a
-   topic such as `home/level/set`, and enter `[event:value]` as the payload.
 * To report the selection, use a notification message
    `Brightness set to [event:value]%`. A selection of 20 displays
    `Brightness set to 20%`.

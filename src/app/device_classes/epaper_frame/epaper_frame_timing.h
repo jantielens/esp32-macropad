@@ -23,7 +23,7 @@ enum class EpaperBatchManifestStatus : uint8_t {
 
 // Per-wake timing + diagnostic snapshot. Populated by the e-paper duty cycle,
 // retained across deep sleep in RTC memory so the portal can show "last cycle"
-// numbers and MQTT can publish them on the next wake.
+// numbers.
 //
 // Cleared on cold boot (power loss / USB unplug) — portal shows zero values
 // until the first full cycle completes.
@@ -35,7 +35,6 @@ struct EpaperTimingBudget {
 		uint8_t  crc_retry_count;   // attempts made by sidecar fetcher (1 = no retries)
 		uint32_t ntp_sync_ms;       // time spent waiting for the per-wake NTP resync
 		uint32_t crc_to_draw_ms;    // WiFi connected -> drawImage + display done (includes sidecar fetch)
-		uint32_t draw_to_mqtt_ms;   // display done -> MQTT publish done
 		uint32_t total_active_ms;   // power-on -> just before deep sleep
 
 		// Image-fetch/render breakdown (a subset of crc_to_draw_ms), staged by the
@@ -66,10 +65,8 @@ struct EpaperTimingBudget {
 		uint32_t budget_remaining_ms;
 		uint32_t wifi_limit_ms;
 		uint32_t fetch_limit_ms;
-		uint32_t mqtt_limit_ms;
 		uint32_t wifi_target_ms;
 		uint32_t fetch_target_ms;
-		uint32_t mqtt_target_ms;
 		uint8_t budget_cut;         // EpaperWakeBudgetCut encoded as uint8_t
 };
 
@@ -93,8 +90,6 @@ enum class EpaperWakeStage : uint8_t {
 		Wifi,
 		Refresh,
 		Ntp,
-		MqttConnect,
-		MqttPublish,
 };
 
 enum class EpaperWakeResult : uint8_t {
@@ -104,8 +99,6 @@ enum class EpaperWakeResult : uint8_t {
 		FailedFetch,
 		FailedDraw,
 		WifiFailed,
-		MqttConnectFailed,
-		MqttPublishUnconfirmed,
 		LowBattery,
 		ScheduleSuppressed,
 		SourceUnconfigured,
@@ -113,40 +106,19 @@ enum class EpaperWakeResult : uint8_t {
 		Interrupted,
 };
 
-struct EpaperPreviousDelivery {
-		uint64_t session_id;
-		uint32_t wake_id;
-		uint32_t mqtt_connect_ms;
-		uint32_t mqtt_publish_ms;
-		uint32_t total_active_ms;
-		bool valid;
-};
-
 struct EpaperWakeRecord {
 		EpaperTimingBudget timing;
-		EpaperPreviousDelivery previous_delivery;
 		uint16_t battery_mv;
 		int16_t sidecar_http_status;
 		EpaperWakeReason wake_reason;
 		EpaperWakeStage last_stage;
 		EpaperWakeResult result;
-		EpaperWakeResult refresh_result;
 };
 
-constexpr uint8_t EPAPER_FRAME_WAKE_JOURNAL_CAPACITY = 16;
-
 uint32_t epaper_frame_timing_begin_wake(EpaperWakeReason wake_reason);
-uint64_t epaper_frame_wake_journal_session_id();
 void epaper_frame_wake_journal_checkpoint(EpaperWakeStage stage);
 void epaper_frame_wake_journal_finalize(EpaperWakeResult result, uint16_t battery_mv,
 															 int16_t sidecar_http_status);
-void epaper_frame_wake_journal_mark_delivery_failed(EpaperWakeResult result);
-void epaper_frame_wake_journal_complete_delivery(uint32_t mqtt_connect_ms,
-																	 uint32_t mqtt_publish_ms, uint32_t total_active_ms);
-bool epaper_frame_wake_journal_peek(EpaperWakeRecord* record);
-void epaper_frame_wake_journal_remove_oldest();
-uint32_t epaper_frame_wake_journal_dropped_count();
-void epaper_frame_wake_journal_clear_dropped_count();
 
 // Sub-step timing setters called by the active e-paper driver as each phase
 // completes. They write directly into epaper_frame_timing_last. The duty cycle calls

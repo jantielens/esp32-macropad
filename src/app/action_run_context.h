@@ -11,7 +11,7 @@ struct PadBinding;
 class ListSourceSnapshot;
 struct ActionRunContext;
 
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 #include "action_result.h"
 struct HaServicePayload;
 struct ActionRunObserver {
@@ -39,10 +39,12 @@ ActionRunContext* action_run_capture(const PadBinding* origin_bindings = nullptr
 void action_run_retain(ActionRunContext* context);
 void action_run_release(ActionRunContext* context);
 const ActionEventData* action_run_event(const ActionRunContext* context);
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 void action_run_set_observer(ActionRunContext* context, const ActionRunObserver& observer);
 void action_run_next_action(ActionRunContext* context);
 void action_run_action_failed(ActionRunContext* context);
+#endif
+#if HAS_MCP
 bool action_run_dispatch_ha(const HaServicePayload& payload, ActionResult* result);
 #endif
 #if HAS_DISPLAY

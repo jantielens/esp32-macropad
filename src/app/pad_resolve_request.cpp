@@ -2,7 +2,7 @@
 // pad_resolve_request.cpp — see pad_resolve_request.h.
 //
 // Compiled directly (sketch root). Gated by HAS_DISPLAY because local binding
-// schemes are useful without an HA or MQTT integration. Independent of HAS_MCP so the web
+// schemes are useful without a Home Assistant connection. Independent of HAS_MCP so the web
 // portal endpoint works even when MCP is compiled out.
 // ============================================================================
 

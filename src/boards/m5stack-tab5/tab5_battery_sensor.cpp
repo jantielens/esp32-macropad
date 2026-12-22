@@ -26,6 +26,8 @@ void board_register_sensors(SensorRegistry& registry) {
     };
     SensorCallbacks callbacks = {};
     callbacks.name = "Tab5 INA226";
+    callbacks.report_min_interval_ms = 60000;
+    callbacks.report_max_interval_ms = 900000;
     callbacks.sample_interval_ms = 5000;
     callbacks.battery = &provider;
     registry.add(callbacks);

@@ -20,8 +20,6 @@ DeviceClass device_class_detect() {
     return DeviceClass::COFFEE_SCALE;
 #elif IS_DARKROOM_TIMER
     return DeviceClass::DARKROOM_TIMER;
-#elif IS_VOICE_ASSISTANT
-    return DeviceClass::VOICE_ASSISTANT;
 #elif IS_EPAPER_FRAME
     return DeviceClass::EPAPER_FRAME;
 #elif !HAS_DISPLAY
@@ -42,7 +40,6 @@ static const DeviceClassDescriptor DESCRIPTORS[] = {
     { DeviceClass::SHUTTER_TESTER, "Shutter Tester", "SHUTTER",  "ESP32-MP Shutter Tester" },
     { DeviceClass::COFFEE_SCALE,   "Coffee Scale",   "SCALE",    "ESP32-MP Coffee Scale"   },
     { DeviceClass::DARKROOM_TIMER, "Darkroom Timer", "DARKROOM", "ESP32-MP Darkroom Timer" },
-    { DeviceClass::VOICE_ASSISTANT,"Voice Assistant", "VOICE",    "ESP32-MP Voice Assistant" },
 };
 
 static const size_t DESCRIPTOR_COUNT = sizeof(DESCRIPTORS) / sizeof(DESCRIPTORS[0]);

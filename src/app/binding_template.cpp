@@ -20,7 +20,6 @@
 struct SchemeEntry {
     char name[16];
     binding_resolver_fn resolver;
-    binding_topic_collector_fn collector;
     BindingSchemeSpec spec;
 };
 
@@ -28,14 +27,12 @@ static SchemeEntry g_schemes[BINDING_MAX_SCHEMES];
 static int g_scheme_count = 0;
 
 bool binding_template_register(const char* scheme, binding_resolver_fn resolver,
-                               binding_topic_collector_fn collector,
                                const BindingSchemeSpec& spec) {
     if (!scheme || !scheme[0] || !resolver || g_scheme_count >= BINDING_MAX_SCHEMES ||
         (!spec.free_form && (!spec.key_count || !spec.key_at))) return false;
     SchemeEntry& e = g_schemes[g_scheme_count];
     strlcpy(e.name, scheme, sizeof(e.name));
     e.resolver = resolver;
-    e.collector = collector;
     e.spec = spec;
     g_scheme_count++;
     return true;
@@ -525,34 +522,6 @@ BindingResolverStatus binding_template_acquire_text(const char* templ, BindingTe
     params[token.params_len] = '\0';
     split_pipe_fallback(params);
     return entry->spec.acquire_text(params, out);
-}
-
-void binding_template_collect_topics(const char* templ, void* user_data) {
-    if (!templ) return;
-
-    const char* p = templ;
-    char params_buf[BINDING_TEMPLATE_MAX_LEN];
-
-    while (*p) {
-        const char *token_start, *scheme, *params, *token_end;
-        size_t scheme_len, params_len;
-
-        if (!find_next_token(p, &token_start, &scheme, &scheme_len,
-                             &params, &params_len, &token_end)) {
-            break;
-        }
-
-        const SchemeEntry* entry = find_scheme(scheme, scheme_len);
-        if (entry && entry->collector) {
-            size_t plen = params_len < sizeof(params_buf) - 1 ? params_len : sizeof(params_buf) - 1;
-            memcpy(params_buf, params, plen);
-            params_buf[plen] = '\0';
-            split_pipe_fallback(params_buf);  // strip fallback before collecting
-            entry->collector(params_buf, user_data);
-        }
-
-        p = token_end;
-    }
 }
 
 static bool visit_tokens(const char* templ, binding_token_visitor_fn visitor,

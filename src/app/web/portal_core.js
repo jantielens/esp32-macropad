@@ -31,7 +31,7 @@ let portalMaterialSymbolsPromise = null;
 function portalCategoryIcon(category, alias) {
     const icons = {
         device: 'settings', display: 'display_settings', camera: 'photo_camera',
-        pads: 'grid_view', actions: 'bolt', alarm: 'alarm', connectivity: 'hub',
+        pads: 'grid_view', actions: 'bolt', alarm: 'alarm', connectivity: 'hub', 'home-assistant': 'home',
         audio: 'volume_up', sensors: 'sensors', firmware: 'system_update',
         coffee: 'coffee', darkroom: 'dark_mode', voice: 'record_voice_over',
         epaper_frame: 'image', 'epaper-frame': 'image'
@@ -191,12 +191,13 @@ function getDeviceInfo(forceRefresh) {
 
 /**
  * Show a Bootstrap-styled toast notification.
- * Appends a toast div to #toast-container and auto-removes it after 5s.
- * No Bootstrap JS required — uses CSS classes + setTimeout for animation.
- * @param {string} message - Message text
+ * Click to dismiss; auto-removes after 5s unless persistent.
+ * @param {string|string[]} message - Message text or a plain-text bullet list
  * @param {string} type - 'info', 'success', or 'error'
+ * @param {Object} [options]
+ * @param {boolean} [options.persistent=false] - Keep visible until dismissed
  */
-function showMessage(message, type) {
+function showMessage(message, type, options) {
     type = type || 'info';
     var container = document.getElementById('toast-container');
     if (!container) { console.warn('showMessage:', message); return; }
@@ -209,20 +210,38 @@ function showMessage(message, type) {
     toast.className = 'toast align-items-center text-white border-0 show ' + bgClass;
     toast.setAttribute('role', 'alert');
     toast.setAttribute('aria-live', 'assertive');
+    toast.tabIndex = 0;
+    toast.style.cursor = 'pointer';
     toast.innerHTML =
-        '<div class="d-flex">' +
-        '<div class="toast-body">' + message + '</div>' +
-        '<button type="button" class="btn-close btn-close-white me-2 m-auto" aria-label="Close"></button>' +
-        '</div>';
+        '<div class="toast-body">' + (Array.isArray(message) ? '' : message) + '</div>';
 
-    toast.querySelector('button').addEventListener('click', function () {
-        container.removeChild(toast);
+    if (Array.isArray(message)) {
+        var list = document.createElement('ul');
+        list.className = 'mb-0 ps-3';
+        message.forEach(function (text) {
+            var item = document.createElement('li');
+            item.textContent = text;
+            list.appendChild(item);
+        });
+        toast.querySelector('.toast-body').appendChild(list);
+    }
+
+    toast.addEventListener('click', function () {
+        toast.remove();
+    });
+    toast.addEventListener('keydown', function (event) {
+        if (event.target === toast && ['Enter', ' ', 'Escape'].includes(event.key)) {
+            event.preventDefault();
+            toast.remove();
+        }
     });
 
     container.appendChild(toast);
-    setTimeout(function () {
-        if (toast.parentNode) container.removeChild(toast);
-    }, 5000);
+    if (!options || !options.persistent) {
+        setTimeout(function () {
+            if (toast.parentNode) container.removeChild(toast);
+        }, 5000);
+    }
 }
 
 const portalOperation = {
@@ -238,11 +257,15 @@ const portalOperation = {
         dialog.innerHTML = '<h2 id="portal-operation-title"></h2>' +
             '<p role="status" aria-live="polite"></p><progress class="w-100"></progress>' +
             '<p class="small text-muted" data-elapsed></p>' +
-            '<button type="button" class="btn btn-secondary" hidden>Close</button>';
+            '<button type="button" class="btn btn-secondary" data-cancel hidden>Cancel</button>' +
+            '<button type="button" class="btn btn-secondary" data-close hidden>Close</button>';
         dialog.querySelector('h2').textContent = options.title;
+        if (options.steps) dialog.prepend(options.steps.cloneNode(true));
         const status = dialog.querySelector('[role="status"]');
         const progress = dialog.querySelector('progress');
-        const close = dialog.querySelector('button');
+        const cancelButton = dialog.querySelector('[data-cancel]');
+        const close = dialog.querySelector('[data-close]');
+        cancelButton.hidden = typeof options.cancel !== 'function';
         const content = document.getElementById('content-pane');
         const previousBusy = content && content.getAttribute('aria-busy');
         const beforeUnload = event => { event.preventDefault(); event.returnValue = ''; };
@@ -256,15 +279,31 @@ const portalOperation = {
                     progress.value = completed;
                 } else progress.removeAttribute('value');
             },
+            finalizing() {
+                status.textContent = 'Finalizing...';
+                progress.max = 100;
+                progress.value = 100;
+                progress.setAttribute('aria-label', 'Finalizing...');
+            },
             async yield() {
                 await new Promise(resolve => setTimeout(resolve, 0));
             },
         };
+        cancelButton.addEventListener('click', async () => {
+            if (cancelButton.disabled || typeof options.cancel !== 'function') return;
+            cancelButton.disabled = true;
+            try {
+                await options.cancel(operation);
+            } catch (error) {
+                status.textContent = error.message;
+                cancelButton.disabled = false;
+            }
+        });
         dialog.addEventListener('cancel', event => event.preventDefault());
         dialog.addEventListener('keydown', event => {
             if (event.key === 'Tab') {
                 event.preventDefault();
-                (close.hidden ? dialog : close).focus();
+                (cancelButton.hidden ? (close.hidden ? dialog : close) : cancelButton).focus();
             }
         });
         document.body.appendChild(dialog);
@@ -288,6 +327,7 @@ const portalOperation = {
             status.textContent = error.message;
             progress.hidden = true;
             dialog.querySelector('[data-elapsed]').textContent = '';
+            cancelButton.hidden = true;
             close.hidden = false;
             close.focus();
             await new Promise(resolve => close.addEventListener('click', resolve, { once: true }));
@@ -554,7 +594,7 @@ function escAttr(s) {
 // Pending-reboot banner
 // ---------------------------------------------------------------------------
 // Fragments that change reboot-required settings (wifi, network including
-// the security/auth card, device name, mode, mqtt, ble) save with
+// the security/auth card, device name, mode, BLE) save with
 // no_reboot=1 and call setPendingReboot().
 // The banner survives fragment navigation (the shell is a SPA, fragments load
 // via XHR so JS state persists) but is intentionally NOT persisted to

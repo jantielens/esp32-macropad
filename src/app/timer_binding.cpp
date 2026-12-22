@@ -79,14 +79,9 @@ static BindingResolverStatus timer_binding_resolve(const char* params, char* out
 }
 
 // ============================================================================
-// Collector (no MQTT topics to collect)
 // ============================================================================
 
-static void timer_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-    // Timer bindings are local — no external subscriptions needed.
-}
+
 
 static uint8_t timer_binding_key_count() {
     return sizeof(kTimerBindingKeys) / sizeof(kTimerBindingKeys[0]);
@@ -135,7 +130,7 @@ static const BindingAuthoringSpec kTimerAuthoring = {BINDING_DOC_LIST(kTimerAuth
 
 void timer_binding_init() {
     timer_engine_init();
-    if (!binding_template_register("timer", timer_binding_resolve, timer_binding_collect,
+    if (!binding_template_register("timer", timer_binding_resolve,
                                    {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false,
                                     timer_binding_key_count, timer_binding_key_at, &kTimerDoc,
                                     &kTimerAuthoring})) {

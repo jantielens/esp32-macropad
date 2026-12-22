@@ -55,6 +55,8 @@ bool image_library_config_save_raw(const uint8_t* json, size_t len) {
     if (deserializeJson(doc, json, len)) return false;
     ImageLibraryConfig candidate;
     if (!parse_config(doc.as<JsonObjectConst>(), &candidate)) return false;
+    const StorageMutationGuard guard;
+    if (!guard) return false;
     File file = Storage.open(kConfigPath, "w");
     if (!file) return false;
     const bool saved = serializeJson(doc, file) > 0;

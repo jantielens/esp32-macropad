@@ -3,7 +3,7 @@
 
 // Documentation marker for the pad_screen compilation-unit split.
 // pad_screen_poll.cpp implements the PadScreen polling methods:
-//   pollMqttBindings, pollColorBindings, pollNumberBindings,
+//   pollBindings, pollColorBindings, pollNumberBindings,
 //   pollBtnStateBindings, pollImageFrames.
 // These remain methods of PadScreen — no separate class is introduced.
 // This header exists so other files can #include it for documentation/navigation

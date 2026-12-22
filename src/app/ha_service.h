@@ -7,15 +7,14 @@
 #include "ha_service_delivery.h"
 
 // ============================================================================
-// Home Assistant Service Action — deferred HTTP dispatch
+// Home Assistant Service Action — deferred ESPHome dispatch
 // ============================================================================
-// The ha_service button action calls the HA REST API
-// (POST /api/services/<domain>/<service>). HTTP I/O must never run on the
-// LVGL/UI task, so dispatch is split:
+// The ha_service button action asks Home Assistant to run <domain>.<service>
+// over the ESPHome connection. Dispatch never runs on the LVGL/UI task:
 //
 //   ha_service_enqueue()  — producer context; appends under a portMUX.
 //   ha_service_execute()  — main loop() context (via action_dispatch_loop);
-//                           removes and performs at most one HTTP POST.
+//                           removes and sends at most one request.
 
 // Enqueue a HA service call (UI task context, non-blocking).
 HaServiceEnqueueResult ha_service_enqueue(const HaServicePayload& payload,

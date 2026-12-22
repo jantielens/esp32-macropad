@@ -29,6 +29,9 @@ bool ota_activity_try_begin_config_write() {
     ++writers;
     return true;
 }
+bool ota_activity_begin_background_config_write() {
+    return ota_activity_try_begin_config_write();
+}
 void ota_activity_finish_config_write() {
     assert(writers > 0);
     --writers;

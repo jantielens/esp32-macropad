@@ -63,7 +63,8 @@ static bool format_datetime(double value, const char* format, const char* timezo
 // Find format suffix — last ';' not inside quotes or brackets
 // Returns pointer into buf at the format string (after ';'), or NULL.
 // Null-terminates buf at the ';' position to split expression from format.
-// Bracket depth tracking ensures ';' inside [mqtt:topic;path;fmt] is ignored.
+// Bracket depth tracking ensures ';' inside nested [ha:entity;attribute;format]
+// tokens is ignored.
 // ============================================================================
 
 static char* split_format(char* buf) {
@@ -269,9 +270,7 @@ void expr_binding_visit_dependencies(const char* params,
     visitor(buf, context);
 }
 
-static void expr_binding_collect(const char* params, void* user_data) {
-    expr_binding_visit_dependencies(params, binding_template_collect_topics, user_data);
-}
+
 
 // ============================================================================
 // Init — register the "expr" scheme
@@ -340,7 +339,7 @@ static const BindingSchemeDoc kExprDoc = {
 };
 
 void expr_binding_init(void) {
-    if (!binding_template_register("expr", expr_binding_resolve, expr_binding_collect,
+    if (!binding_template_register("expr", expr_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_EXPRESSION, true, nullptr, nullptr,
                                     &kExprDoc})) {
         LOGE(TAG, "Failed to register expr binding scheme");

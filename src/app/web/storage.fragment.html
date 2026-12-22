@@ -3,10 +3,7 @@
     <h2><span class="portal-icon" aria-hidden="true">storage</span>Storage</h2>
     <p class="mb-0">Persistent files on this device.</p>
   </div>
-  <button id="storage-refresh-btn" class="btn btn-outline-secondary" type="button">Refresh</button>
 </div>
-
-<div id="storage-error" class="alert alert-warning d-none" role="alert"></div>
 
 <div class="card mb-3">
   <div class="card-header"><h5 class="mb-0">Storage Usage</h5></div>
@@ -25,12 +22,5 @@
 
 <div class="card storage-browser-card">
   <div class="card-header"><h5 class="mb-0">Files</h5></div>
-  <div class="card-body p-0">
-    <div class="table-responsive">
-      <table class="table table-hover mb-0">
-        <thead><tr><th>Name</th><th class="text-end">Size</th><th class="text-end">Modified</th><th></th></tr></thead>
-        <tbody id="storage-entries"><tr><td colspan="4" class="text-muted p-3">Loading...</td></tr></tbody>
-      </table>
-    </div>
-  </div>
+  <div class="card-body p-0" id="file-manager-storage" data-file-manager-provider="storage"></div>
 </div>

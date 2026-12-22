@@ -11,10 +11,10 @@ Arduino's build system only compiles `.cpp` files in the sketch root (`src/app/`
 
 **When you add a new `src/app/components/<name>_component.cpp`:**
 
-1. Add `#include "components/<name>_component.cpp"` to `src/app/portal_components.cpp` under the correct feature-flag block (always-available, `HAS_DISPLAY`, `HAS_MQTT`, etc.).
+1. Add `#include "components/<name>_component.cpp"` to `src/app/portal_components.cpp` under the correct feature-flag block (always-available, `HAS_DISPLAY`, `HAS_HOME_ASSISTANT`, etc.).
 2. Without this include, the component's `REGISTER_COMPONENT()` static initializer never runs. The component will be **silently absent** from the registry and the nav API — no compile error, no runtime warning.
 3. Symptom of a missing include: `/api/portal/nav` returns `"categories":[]` (or the category that should contain the component is missing) even though the source file looks correct.
-4. Set `ComponentDef.category` to an emitted navigation category: `device`, `display`, `camera`, `pads`, `actions`, `connectivity`, `audio`, `sensors`, or `firmware`. The navigation API silently omits registered components in any other category. A custom category is valid only when its board config defines it as `PORTAL_PRIMARY_CATEGORY`; use that category consistently for its components.
+4. Set `ComponentDef.category` to an emitted navigation category: `device`, `display`, `camera`, `pads`, `actions`, `connectivity`, `home-assistant`, `audio`, `sensors`, or `firmware`. The `home-assistant` category requires `HAS_HOME_ASSISTANT`. The navigation API silently omits registered components in any other category. A custom category is valid only when its board config defines it as `PORTAL_PRIMARY_CATEGORY`; use that category consistently for its components.
 
 Same aggregation pattern applies to `widgets.cpp`, `screens.cpp`, `display_drivers.cpp`, `touch_drivers.cpp`, and `custom_fonts.cpp`.
 
@@ -31,6 +31,17 @@ Same aggregation pattern applies to `widgets.cpp`, `screens.cpp`, `display_drive
 * `shell.html` loads `/portal-all.css` and `/portal.js` once. `portal-all.css.bundle` assembles the shared styles. Components may advertise `portal_script` and `portal_style` assets through the nav API; `portal_nav.js` loads those separately. Do not assume every script or stylesheet belongs in the shared bundle.
 * For a shared JS module, add it to `portal.js.bundle` in the appropriate chunk. For a device-class module, place it in that class's `web/` directory and reference it from the manifest. The minifier checks missing manifest entries and JavaScript syntax. Run focused asset checks after edits; a firmware build follows the build verification policy.
 * Standalone assets require an explicit native feature owner in `tools/portal_assets.py`'s `OWNERS` map. Mixed shared modules use balanced `// @portal-if EXPRESSION` and `// @portal-endif` lines; gate both feature helpers and their calls. Keep filtered JavaScript valid, and preserve unsupported configuration instead of silently dropping it. Generic catalog-driven action controls and configuration-preserving helpers may remain shared intentionally.
+* Use `padPrepareLoaded()` on pad open/import to mirror
+  `pad_reset_unavailable_content()`, including the immediate template.
+  Remove whole action lists containing unavailable operations or targeting a
+  removed List; preserve independent lists and dynamic targets.
+  Use the complete native `widget_catalog` and `collection_required` metadata,
+  not packaged editors, to detect unavailable widgets and required collections.
+  Reset widget fields and whole button action lists, preserving geometry and
+  common appearance. Warn, keep the draft dirty, and persist only on Save Pad;
+  saving a child must not rewrite its template. Missing/empty catalogs, malformed
+  configuration, newer formats, and empty/offline collection data are not
+  evidence of removed features. Keep write validation strict.
 * Widget packaging is the exception to manual bundle entries: add one entry to
 	`src/app/widgets/manifest.json` with explicit firmware/portal paths, compile
 	gates, and selector label. The bundles expand `@widgets` in `HAS_DISPLAY`;
@@ -52,6 +63,17 @@ Same aggregation pattern applies to `widgets.cpp`, `screens.cpp`, `display_drive
 
 * Keep the shared header, navigation, and content pane in `shell.html`; section-specific layout belongs in its fragment and styles.
 * Check desktop and mobile layouts when changing fragments or navigation. The shell uses a collapsible navigation control on smaller screens.
+
+## Shared File Management
+
+* Reuse `portalFileManagerMount` for the Music, Images, Fonts, Sounds, Snapshots,
+  and Storage browsers. Use `portalFileManagerClient` for their other file
+  consumers; small selectors can use `listAll()` to follow every page.
+* Preserve provider capabilities and domain behavior. Raw Storage is unmanaged;
+  indexed records and other specialized workflows keep their own APIs.
+* Follow the [shared file manager API and implementation map](../../docs/dev/web-portal.md#shared-file-manager-api)
+  and the [OTA activity contract](ota-activity.instructions.md) when changing
+  file operations, workers, or persistent mutations.
 
 ## REST API Design
 

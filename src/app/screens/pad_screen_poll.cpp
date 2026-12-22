@@ -35,10 +35,10 @@ static void poll_remote_image_source(ButtonTile& tile) {
 // defined in pad_screen.cpp which is #included before this file in screens.cpp.
 
 // ============================================================================
-// MQTT Label Binding Polling
+// Binding Polling
 // ============================================================================
 
-void PadScreen::pollMqttBindings(bool refreshPassive, bool force) {
+void PadScreen::pollBindings(bool refreshPassive, bool force) {
 #if HAS_DISPLAY
     char resolved[BINDING_TEMPLATE_MAX_LEN];
     for (uint16_t i = 0; refreshPassive && i < bindingCount; i++) {

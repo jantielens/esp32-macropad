@@ -22,6 +22,10 @@ portal_core.js
 # Custom dropdown (replaces native <select> popup; auto-enhances on load)
 portal_dropdown.js
 
+# [chunk:file_manager HAS_FILESYSTEM]
+portal_file_manager_client.js
+portal_file_manager_ui.js
+
 # [chunk:bindings HAS_DISPLAY]
 portal_binding_validator.js
 portal_binding_help.js
@@ -31,10 +35,7 @@ portal_expression_builder.js
 # [chunk:catalog_bindings HAS_DISPLAY]
 portal_binding_builder_catalog.js
 
-# [chunk:mqtt_bindings HAS_MQTT && HAS_DISPLAY]
-portal_binding_builder_mqtt.js
-
-# [chunk:ha_bindings HAS_HA_LIVE]
+# [chunk:ha_bindings HAS_HOME_ASSISTANT && HAS_DISPLAY]
 portal_binding_builder_ha.js
 
 # [chunk:button_builder HAS_DISPLAY]
@@ -48,8 +49,12 @@ portal_action_editor.js
 portal_action_editor_screen.js
 # [chunk:gamepad HAS_DISPLAY && HAS_TOUCH && (HAS_USB_HID || HAS_BLE_HID)]
 portal_action_editor_gamepad.js
-# [chunk:config_actions HAS_DISPLAY || HAS_BUTTON || HAS_SOUND_PLAYER]
+# [chunk:config_actions HAS_DISPLAY || HAS_BUTTON]
 portal_config_actions.js
+# [chunk:ha_remote_actions HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)]
+portal_ha_remote_actions.js
+# [chunk:wake_word HAS_WAKE_WORD]
+portal_wake_word.js
 
 # [chunk:shutter_pages IS_SHUTTER_TESTER]
 # Shutter Tester portal pages: Sensor Configuration, Session Save Actions,
@@ -137,6 +142,3 @@ portal_brews_templates.js
 # init_<id>_fragment() handlers that portal_fragment_init.js invokes on load.
 portal_darkroom_init.js
 portal_prints.js
-
-# [chunk:voice_pages IS_VOICE_ASSISTANT]
-portal_voice.js

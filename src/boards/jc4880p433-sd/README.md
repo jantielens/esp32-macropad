@@ -14,6 +14,11 @@ slot instead of internal flash. Device settings stored in NVS remain in
 internal flash. Other standard Macropad capabilities, including USB HID, remain
 available.
 
+The built-in ESPHome integration reports Wi-Fi diagnostics on this variant.
+It does not expose the standard target's Home Assistant screen or speaker
+controls. See the
+[pairing guide](../../../docs/user/integrations/home-assistant.md#pair-through-esphome).
+
 > [!IMPORTANT]
 > Insert a readable FAT32 card before boot. Startup stops if the card cannot
 > mount; there is no fallback to internal file storage or automatic formatting.

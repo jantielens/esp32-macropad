@@ -92,7 +92,7 @@ static void test_validation_contract() {
     prepare_fails(payload(1, "start", "up", "1"));
 
     const char* invalid_down[] = {
-        "", "0", "-1", "+1", "1.5", "1x", "NaN", "inf", "[mqtt:x]",
+        "", "0", "-1", "+1", "1.5", "1x", "NaN", "inf", "[ha:sensor.x]",
         "4294968"
     };
     for (const char* value : invalid_down) {

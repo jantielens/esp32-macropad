@@ -4,7 +4,6 @@
 // Board Overrides: esp32c3-withsensors
 // ==========================================================================
 
-#define HAS_MQTT false
 
 // Headless board: no display, touch, audio, or BLE HID keyboard.
 #define HAS_DISPLAY false
@@ -36,6 +35,8 @@
 
 // Enable BTHome v2 BLE telemetry (duty_cycle_ble mode).
 #define HAS_BLE true
+// Telemetry uses BTHome; this node has no Home Assistant Wi-Fi connection.
+#define HAS_HOME_ASSISTANT false
 
 // GPIO9 remains available as the boot-hold configuration-mode input, but this
 // headless target does not compile runtime hardware-button actions.

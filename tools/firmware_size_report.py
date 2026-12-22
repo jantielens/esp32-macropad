@@ -20,10 +20,6 @@ FEATURES = {
         ("alarm*.cpp.o", "web_portal_alarm*.cpp.o"),
         ("alarm_schedule_fragment_html_gz", "alarm_behavior_fragment_html_gz", "portal_alarms_js_gz"),
     ),
-    "MQTT (HAS_MQTT)": (
-        ("mqtt*.cpp.o", "ha_discovery*.cpp.o", "web_portal_mqtt*.cpp.o"),
-        ("mqtt_fragment_html_gz", "ha_discovery_fragment_html_gz"),
-    ),
     "Audio (HAS_AUDIO)": (
         ("audio.cpp.o", "audio_output_drivers.cpp.o", "web_portal_audio*.cpp.o"),
         ("volume_fragment_html_gz",),
@@ -55,7 +51,10 @@ FEATURES = {
         ("remote_log*.cpp.o", "web_portal_log*.cpp.o"),
         ("logs_fragment_html_gz", "portal_logs_js_gz"),
     ),
-    "Home Assistant": (("ha_*.cpp.o",), ()),
+    "HA voice (HAS_HA_VOICE)": (("ha_satellite*.cpp.o", "ha_assist*.cpp.o", "audio_byte_stream.cpp.o"), ()),
+    "HA media player (HAS_HA_MEDIA_PLAYER)": (("ha_media_player*.cpp.o", "ha_media_http*.cpp.o"), ()),
+    "Wake word (HAS_WAKE_WORD)": (("wake_word*.cpp.o",), ("wake_word_fragment_html_gz",)),
+    "Home Assistant (HAS_HOME_ASSISTANT)": (("ha_*.cpp.o",), ()),
     "External JSON data (HAS_EXTERNAL_DATA)": (
         ("external_data*.cpp.o", "ext_binding.cpp.o"),
         ("external_data_fragment_html_gz", "portal_external_data_js_gz"),
@@ -107,7 +106,8 @@ FEATURES = {
     ),
     "TLS / cryptography (shared)": ((), ()),
     "Storage": (
-        ("storage*.cpp.o", "sd_*.cpp.o", "fs_*.cpp.o", "icon_store.cpp.o", "web_portal_fs_store.cpp.o"),
+        ("storage*.cpp.o", "sd_*.cpp.o", "fs_*.cpp.o", "icon_store.cpp.o", "web_portal_fs_store.cpp.o",
+         "file_manager*.cpp.o", "web_portal_file_manager.cpp.o"),
         ("storage_fragment_html_gz",),
     ),
     "OTA / firmware updates": (
@@ -130,7 +130,7 @@ FEATURES = {
     "Linker-merged strings / constants (shared)": ((), ()),
 }
 LIBRARIES = {
-    "Home Assistant": ("WebSockets",),
+    "Home Assistant (HAS_HOME_ASSISTANT)": ("MacropadNoise",),
     "Monochrome fonts (HAS_FREETYPE_FONTS)": ("MacropadFreeType",),
     "LVGL": ("lvgl", "liblvgl.a"),
     "Display / touch (HAS_DISPLAY / HAS_TOUCH)": (
@@ -146,7 +146,6 @@ LIBRARIES = {
     "TLS / cryptography (shared)": (
         "NetworkClientSecure", "Hash", "libmbed*.a", "libesp-tls.a", "libespressif__libsodium.a",
     ),
-    "MQTT (HAS_MQTT)": ("PubSubClient", "libmqtt.a"),
     "Bluetooth stack / telemetry (HAS_BLE_HID / HAS_BLE)": ("BLE", "NimBLE-Arduino", "libbt.a"),
     "USB HID (HAS_USB_HID)": ("USB", "libarduino_tinyusb.a", "libusb.a"),
     "Shared HID": ("libesp_hid.a",),
@@ -156,6 +155,7 @@ LIBRARIES = {
         "libesp_driver_sdspi.a", "libesp_partition.a", "libspi_flash.a",
     ),
     "OTA / firmware updates": ("Update", "libapp_update.a", "libesp_https_ota.a"),
+    "Wake word (HAS_WAKE_WORD)": ("Chirale_TensorFLowLite",),
     "Sound player (HAS_SOUND_PLAYER)": ("libchmorgan__esp-libhelix-mp3.a",),
     "Audio (HAS_AUDIO)": ("libesp_driver_i2s.a",),
     "Camera (HAS_CAMERA)": (
@@ -190,8 +190,7 @@ FLAG_SUBSYSTEMS = {
     "HAS_EPAPER_PANEL": "Display / touch (HAS_DISPLAY / HAS_TOUCH)",
     "HAS_EPAPER_VCOM": "Display / touch (HAS_DISPLAY / HAS_TOUCH)",
     "HAS_ES7210_MIC": "Audio input (HAS_AUDIO_INPUT)",
-    "HAS_HA_HISTORY": "Home Assistant",
-    "HAS_HA_LIVE": "Home Assistant",
+    "HAS_HA_HISTORY": "Home Assistant (HAS_HOME_ASSISTANT)",
     "HAS_LVGL_EPAPER": "LVGL",
     "HAS_MUSIC_ANALYSIS": "Music playback / analysis",
     "HAS_SD_CARD": "Storage",
@@ -209,7 +208,6 @@ FLAG_SUBSYSTEMS = {
     "IS_DARKROOM_TIMER": "Device classes",
     "IS_EPAPER_FRAME": "Device classes",
     "IS_SHUTTER_TESTER": "Device classes",
-    "IS_VOICE_ASSISTANT": "Device classes",
 }
 EXCLUDED_FLAGS = {
     "LVGL_BUFFER_PSRAM_ONLY": "Draw-buffer allocation policy changes memory placement, not an independently attributable flash feature.",

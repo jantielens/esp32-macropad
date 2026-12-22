@@ -86,12 +86,15 @@ struct WidgetType {
     // used by runtime loading. The callback must not perform storage I/O.
     const char* (*validatePadContext)(JsonObjectConst pad, const PadComposedContext& context);
     bool collectionBinding;
+    bool collectionRequired;
     void (*visitIconMetadata)(JsonObjectConst button, WidgetIconMetadataVisitor visitor,
                               void* context);
     uint32_t (*iconRenderKey)(JsonObjectConst pad, JsonObjectConst button, uint8_t slot);
     void (*attachIcons)(WidgetState* state, uint8_t page, bool overlay,
                         uint8_t col, uint8_t row);
     bool preservesParentInput;
+    // Replaces the button's tap actions; the widget must not own input.
+    void (*tap)(const WidgetConfig* cfg);
 };
 
 inline bool widget_owns_input(const WidgetType* type) {

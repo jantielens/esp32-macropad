@@ -32,7 +32,6 @@ PRELUDE = (
 using std::min;
 struct DisplayFrame;
 #define HAS_SENSOR_BATTERY_ADC false
-#define HAS_MQTT false
 #define HAS_BLE false
 #define HAS_ES7210_MIC false
 #define HAS_AUDIO_INPUT false
@@ -97,7 +96,7 @@ using i2s_mclk_multiple_t = int;
 using esp_err_t = int;
 using gpio_num_t = int;
 using i2s_chan_handle_t = int*;
-#if HAS_VOICE_NOTES
+#if HAS_AUDIO_INPUT
 using portMUX_TYPE = int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(mux) ((void)(mux))
@@ -424,6 +423,8 @@ struct SensorCallbacks {
     const SensorField* fields = nullptr;
     size_t field_count = 0;
     const BatteryProvider* battery = nullptr;
+    uint32_t report_min_interval_ms = 0;
+    uint32_t report_max_interval_ms = 0;
 };
 class SensorRegistry {
 public:
@@ -458,8 +459,9 @@ audio = production("src/app/drivers/es8311_audio_driver.cpp")
 BODY += "\nAudioBoardControl audio_board_control_create() { return stopwatch_audio_control(); }\n"
 BODY += production("src/app/drivers/es8311_audio_driver.h").replace("private:", "public:")
 BODY += audio[audio.index("#define TAG"):audio.index("#if HAS_ES7210_MIC")]
+BODY += production("src/app/drivers/es7210_microphone.h")
 BODY += audio[audio.index("struct ES8311Coeff"):
-              audio.index("#if HAS_ES7210_MIC", audio.index("static bool es8311_write"))]
+              audio.index("bool ES8311AudioDriver::initCodec")]
 BODY += audio[audio.index("bool ES8311AudioDriver::initCodec"):
               audio.index("// The microphone shares")]
 BODY += audio[audio.index("bool ES8311AudioDriver::cleanup"):]
@@ -551,6 +553,10 @@ int main() {
             audio_init(30);
         }
         assert(audio_initialized && output_driver->isAvailable());
+#if AUDIO_OUTPUT_DRIVER == AUDIO_OUTPUT_DRIVER_ES8311
+        assert(bool(Wire.regs[AUDIO_CODEC_ADDR][ES8311_SDPOUT_REG0A] & 0x40) ==
+               (!HAS_AUDIO_INPUT || HAS_ES7210_MIC));
+#endif
         assert(output_driver->needsContinuousIdleOutput() == testingEs8388);
         assert(liveChannels == (HAS_AUDIO_INPUT ? 2 : 1) && liveQueues == 2);
         const auto enabled = std::find(audioEvents.begin(), audioEvents.end(), "enableTX");
@@ -1368,7 +1374,6 @@ int main() {
 #include <vector>
 #define HAS_DISPLAY 1
 #define HAS_BUTTON 1
-#define HAS_MQTT 0
 #define LOGE(...) ((void)0)
 #define CONFIG_ACTION_TYPE_MAX_LEN 16
 #define STOPWATCH_CHARGING_MODE 2
@@ -1607,11 +1612,12 @@ int main() {
         result = subprocess.run([str(executable)])
         assert result.returncode == (1 if unlocked else 0)
     print("PASS: screensaver brightness holds display lock; unlocked regression rejected", flush=True)
-    for profile in ("es8311-gpio", "es8311-microphone", "es8311-voice-notes",
+    for profile in ("es8311-gpio", "es8311-stopwatch-microphone", "es8311-microphone", "es8311-voice-notes",
                     "pcm510xa-gpio", "es8388-gpio"):
         prelude = PRELUDE
-        if profile in ("es8311-microphone", "es8311-voice-notes"):
+        if profile in ("es8311-stopwatch-microphone", "es8311-microphone", "es8311-voice-notes"):
             prelude = prelude.replace("#define HAS_AUDIO_INPUT false", "#define HAS_AUDIO_INPUT true")
+        if profile in ("es8311-microphone", "es8311-voice-notes"):
             prelude = prelude.replace("#define HAS_ES7210_MIC false", "#define HAS_ES7210_MIC true")
         if profile == "es8311-voice-notes":
             prelude = prelude.replace("#define HAS_VOICE_NOTES false", "#define HAS_VOICE_NOTES true")
@@ -1632,7 +1638,10 @@ int main() {
         elif es8388:
             paths += ["src/app/drivers/es8388_audio_driver.h", "src/app/drivers/es8388_audio_driver.cpp"]
         else:
-            paths += ["src/app/drivers/es8311_audio_driver.h", "src/app/drivers/es8311_audio_driver.cpp"]
+            paths += ["src/app/drivers/es8311_audio_driver.h"]
+            if profile in ("es8311-microphone", "es8311-voice-notes"):
+                paths += ["src/app/drivers/es7210_microphone.h"]
+            paths += ["src/app/drivers/es8311_audio_driver.cpp"]
         body = "\n".join(production(path) for path in paths)
         source.write_text(prelude + body.replace("#pragma once", "") + LIFECYCLE_DOUBLES +
                           LIFECYCLE_CODE + GENERIC_TESTS)

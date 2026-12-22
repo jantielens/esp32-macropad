@@ -19,6 +19,7 @@
 static HX711 s_scale;
 static bool  s_initialized = false;
 static std::atomic<bool> s_available{false};
+static std::atomic<bool> s_has_sample{false};
 static ScaleSmoothingState s_smooth_state = {};
 static std::atomic<float> s_weight{0}, s_weight_ema{0}, s_flow_rate{0};
 static std::atomic<float> s_factor{1};
@@ -47,6 +48,7 @@ static bool poll_once() {
     s_weight.store(s_smooth_state.weight_display);
     s_weight_ema.store(s_smooth_state.weight_ema);
     s_flow_rate.store(s_smooth_state.flow_rate);
+    s_has_sample.store(true);
     return true;
 }
 
@@ -157,7 +159,7 @@ static bool hx711_loop_cb() {
 }
 
 static void hx711_sample(JsonObject &doc) {
-    if (!s_available) return;
+    if (!s_available || !s_has_sample) return;
     sensor_manager_set_number(doc, "weight_g", hx711_get_weight(), true);
     sensor_manager_set_number(doc, "flow_rate", hx711_get_flow_rate(), true);
 }
@@ -169,6 +171,7 @@ void register_hx711_sensor(SensorRegistry &registry) {
     };
     SensorCallbacks callbacks = {};
     callbacks.name        = "HX711";
+    callbacks.report_min_interval_ms = 1000;
     callbacks.init        = hx711_init_cb;
     callbacks.loop        = hx711_loop_cb;
     callbacks.sample      = hx711_sample;

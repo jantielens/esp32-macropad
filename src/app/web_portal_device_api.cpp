@@ -50,7 +50,7 @@
 extern DeviceConfig device_config;
 extern TaskHandle_t loopTaskHandle;
 
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 void handleGetHaLive(AsyncWebServerRequest* request) {
     if (!portal_auth_gate(request)) return;
     HaLiveStatus status{};
@@ -236,8 +236,6 @@ void handleGetVersion(AsyncWebServerRequest *request) {
 		response->print("\"");
 		timing.mark("metadata");
 
-		response->print(",\"has_mqtt\":");
-		response->print(HAS_MQTT ? "true" : "false");
 		response->print(",\"has_backlight\":");
 		response->print(HAS_BACKLIGHT ? "true" : "false");
 		response->print(",\"display_blank_on_save\":");
@@ -313,7 +311,7 @@ void handleGetVersion(AsyncWebServerRequest *request) {
 				if (request->hasParam("catalog")) {
 #if HAS_PSRAM
 						auto list_doc = make_psram_json_doc(4096);
-						if (!list_doc || !list_doc->capacity()) {
+						if (!list_doc || !list_doc->capacity() || !list_source_count()) {
 								delete response;
 								web_portal_send_json_error(request, 503, "List source catalog unavailable", &timing);
 								return;
@@ -328,20 +326,20 @@ void handleGetVersion(AsyncWebServerRequest *request) {
 						}
 #endif
 						auto widget_doc = make_psram_json_doc(4096);
+						if (!widget_doc || !widget_doc->capacity()) {
+								delete response;
+								web_portal_send_json_error(request, 503, "Widget catalog unavailable", &timing);
+								return;
+						}
 						response->print(",\"widget_catalog\":");
-						if (widget_doc && widget_doc->capacity() > 0) {
-								JsonArray widgets = widget_doc->to<JsonArray>();
-								widget_preview_catalog_emit(widgets);
-								timing.mark("widgets_build");
-								if (!write_json_buffered(widgets, *response)) {
-										delete response;
-										web_portal_send_json_error(request, 503, "Widget catalog unavailable", &timing);
-										return;
-								}
-							} else {
-									timing.mark("widgets_build");
-								response->print("[]");
-							}
+						JsonArray widgets = widget_doc->to<JsonArray>();
+						widget_preview_catalog_emit(widgets);
+						timing.mark("widgets_build");
+						if (widget_doc->overflowed() || !write_json_buffered(widgets, *response)) {
+								delete response;
+								web_portal_send_json_error(request, 503, "Widget catalog unavailable", &timing);
+								return;
+						}
 						timing.mark("widgets_json");
 				}
 				// Display screen information

@@ -116,9 +116,11 @@ struct HwButtonDef {
 #define DEBUG_CRASH_API_ENABLED 0
 #endif
 
-// Direct Home Assistant live bindings; independent of MQTT and requires PSRAM.
-#ifndef HAS_HA_LIVE
-#define HAS_HA_LIVE (HAS_DISPLAY && HAS_PSRAM)
+// Home Assistant connection through its built-in ESPHome integration. On display
+// boards it also provides live [ha:...] bindings, pad service actions, and screen
+// controls. Turn off only for boards without a usable Wi-Fi Home Assistant path.
+#ifndef HAS_HOME_ASSISTANT
+#define HAS_HOME_ASSISTANT true
 #endif
 
 // External HTTP JSON sources and bindings require a display and PSRAM.
@@ -150,11 +152,6 @@ struct HwButtonDef {
 // Enable built-in status LED support.
 #ifndef HAS_BUILTIN_LED
 #define HAS_BUILTIN_LED false
-#endif
-
-// Enable MQTT and Home Assistant integration.
-#ifndef HAS_MQTT
-#define HAS_MQTT true
 #endif
 
 // Restore and retain UTC using a board-selected hardware real-time clock.
@@ -294,23 +291,13 @@ struct HwButtonDef {
 #define IS_DARKROOM_TIMER false
 #endif
 
-// Voice-assistant product variant. When true the firmware compiles cloud
-// transcription, voice actions, transcript bindings, and portal controls.
-#ifndef IS_VOICE_ASSISTANT
-#define IS_VOICE_ASSISTANT false
-#endif
-
-// Feature-rich device classes (shutter tester, coffee scale, darkroom timer,
-// Voice Assistant) allocate large scratch/history buffers directly in PSRAM
+// Feature-rich device classes (shutter tester, coffee scale, and darkroom
+// timer) allocate large scratch/history buffers directly in PSRAM
 // with no internal-RAM fallback — a deliberate policy, since these classes are always shipped on
 // PSRAM-equipped boards. Enforce it at compile time so a mis-configured board
 // fails fast here instead of OOM'ing at runtime.
-#if (IS_SHUTTER_TESTER || IS_COFFEE_SCALE || IS_DARKROOM_TIMER || IS_VOICE_ASSISTANT) && !HAS_PSRAM
+#if (IS_SHUTTER_TESTER || IS_COFFEE_SCALE || IS_DARKROOM_TIMER) && !HAS_PSRAM
 #  error "Feature-rich device classes require PSRAM."
-#endif
-
-#if IS_VOICE_ASSISTANT && (!HAS_AUDIO_INPUT || !HAS_MQTT || !HAS_DISPLAY)
-#  error "Voice Assistant requires display, MQTT, and audio input."
 #endif
 
 // Enable e-paper wake-button handling (ext1 wake plus short/long press).
@@ -567,6 +554,15 @@ struct HwButtonDef {
 #define AUDIO_I2S_DIN -1
 #endif
 
+// Stereo input channel sent to Home Assistant Assist (0 = left, 1 = right).
+#ifndef HA_ASSIST_STEREO_CHANNEL
+#define HA_ASSIST_STEREO_CHANNEL 1
+#endif
+
+#if HA_ASSIST_STEREO_CHANNEL != 0 && HA_ASSIST_STEREO_CHANNEL != 1
+#error "HA_ASSIST_STEREO_CHANNEL must be 0 or 1."
+#endif
+
 // Sound file player (MP3 playback from LittleFS).
 // Defaults to HAS_AUDIO — enable audio to get sound player support.
 #ifndef HAS_SOUND_PLAYER
@@ -627,6 +623,7 @@ struct HwButtonDef {
 // Audio input selection is independent of the output driver.
 #define AUDIO_INPUT_DRIVER_ES8311 0
 #define AUDIO_INPUT_DRIVER_STICKY_PDM 1
+#define AUDIO_INPUT_DRIVER_I2S_SHARED 2
 
 // Select the audio input HAL backend.
 #ifndef AUDIO_INPUT_DRIVER
@@ -639,8 +636,14 @@ struct HwButtonDef {
 #endif
 
 #if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_ES8311 && \
-    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_STICKY_PDM
+    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_STICKY_PDM && \
+    AUDIO_INPUT_DRIVER != AUDIO_INPUT_DRIVER_I2S_SHARED
 #error "Unknown audio input driver."
+#endif
+
+#if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED && \
+    (!HAS_AUDIO || AUDIO_OUTPUT_DRIVER != AUDIO_OUTPUT_DRIVER_ES8388 || !HAS_ES7210_MIC)
+#error "Shared I2S input requires the ES8388 output and ES7210 microphone."
 #endif
 
 #if HAS_AUDIO_INPUT && AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_STICKY_PDM && \
@@ -765,10 +768,6 @@ struct HwButtonDef {
 #define HAS_BUTTON false
 #endif
 
-#if HAS_VOICE_NOTES && IS_VOICE_ASSISTANT
-#error "HAS_VOICE_NOTES and IS_VOICE_ASSISTANT cannot be enabled together."
-#endif
-
 #if HAS_VOICE_NOTES && !USE_SD_STORAGE
 #error "HAS_VOICE_NOTES requires SD-primary storage."
 #endif
@@ -840,19 +839,6 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 // Enable the two-power-on recovery gesture to force setup AP.
 #ifndef POWERON_CONFIG_BURST_ENABLED
 #define POWERON_CONFIG_BURST_ENABLED true
-#endif
-
-// ----------------------------------------------------------------------------
-// MQTT-Triggered Actions (optional)
-// ----------------------------------------------------------------------------
-// Compile-time cap on the number of configurable MQTT triggers. Each trigger
-// consumes ~1.4 KB. Default 8 = 11.2 KB (allocated to PSRAM on supported boards
-// via config_psram_alloc(), with automatic SRAM fallback on boards without
-// PSRAM). Non-PSRAM boards (ESP32-C3 headless) MUST override this lower
-// (recommended: 2-4) in their board_overrides.h to limit SRAM fallback cost.
-// Example override: #define MAX_MQTT_TRIGGERS 3
-#ifndef MAX_MQTT_TRIGGERS
-#define MAX_MQTT_TRIGGERS 8
 #endif
 
 // Maximum independent pending action lists; each consumes about 884 bytes of internal RAM; constrained boards should override this to 1.
@@ -1720,6 +1706,48 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 #define HAS_TOUCH false
 #endif
 
+// Home Assistant voice through the ESPHome Assist satellite and tap-to-talk widget.
+#ifndef HAS_HA_VOICE
+#define HAS_HA_VOICE false
+#endif
+
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY && !HAS_PSRAM
+#error "HAS_HOME_ASSISTANT on a display board requires PSRAM for live bindings."
+#endif
+
+// Speaker media player entity on the ESPHome connection; needs no microphone or voice assistant.
+#ifndef HAS_HA_MEDIA_PLAYER
+#define HAS_HA_MEDIA_PLAYER (HAS_HOME_ASSISTANT && HAS_SOUND_PLAYER)
+#endif
+
+#if HAS_HA_MEDIA_PLAYER && (!HAS_HOME_ASSISTANT || !HAS_SOUND_PLAYER)
+#error "HAS_HA_MEDIA_PLAYER requires HAS_HOME_ASSISTANT and HAS_SOUND_PLAYER."
+#endif
+
+#if HAS_HA_VOICE && (!HAS_HOME_ASSISTANT || !HAS_DISPLAY || !HAS_TOUCH || !HAS_AUDIO_INPUT || !HAS_PSRAM)
+#error "HAS_HA_VOICE requires HAS_HOME_ASSISTANT, HAS_DISPLAY, HAS_TOUCH, HAS_AUDIO_INPUT, and HAS_PSRAM."
+#endif
+
+// Network MP3 streaming is needed for voice replies only when the board has a speaker.
+#define AUDIO_MP3_STREAMING ((HAS_HA_VOICE && HAS_SOUND_PLAYER) || HAS_HA_MEDIA_PLAYER)
+
+// Enable on-device wake-word detection (microWakeWord) that runs configurable actions.
+#ifndef HAS_WAKE_WORD
+#define HAS_WAKE_WORD false
+#endif
+
+// Boards enabling HAS_WAKE_WORD must set WAKE_WORD_ARENA_IN_PSRAM in
+// board_overrides.h. true places the ~21 KB tensor arena in PSRAM, saving
+// internal RAM; false keeps it internal, which runs faster with fewer
+// microphone overruns.
+#if HAS_WAKE_WORD && !defined(WAKE_WORD_ARENA_IN_PSRAM)
+#error "Set WAKE_WORD_ARENA_IN_PSRAM (true saves ~21 KB internal RAM; false is faster) in board_overrides.h."
+#endif
+
+#if HAS_WAKE_WORD && !HAS_HA_VOICE
+#error "HAS_WAKE_WORD requires HAS_HA_VOICE."
+#endif
+
 // Touch driver selection
 // Available drivers:
 //   TOUCH_DRIVER_XPT2046 (1) - XPT2046 resistive touch (via TFT_eSPI)
@@ -1940,8 +1968,13 @@ static constexpr HwButtonDef HW_BUTTON_DEFS[1] = { { 0, true, "" } };
 
 // Requires PSRAM for the background fetch task and response buffers.
 // Backfill sparkline history from Home Assistant Recorder statistics after a reboot.
+// Uses the optional Home Assistant URL and token, not the ESPHome connection.
 #ifndef HAS_HA_HISTORY
-#define HAS_HA_HISTORY (HAS_DISPLAY && (HAS_MQTT || HAS_HA_LIVE) && HAS_PSRAM)
+#define HAS_HA_HISTORY (HAS_HOME_ASSISTANT && HAS_DISPLAY && HAS_PSRAM)
+#endif
+
+#if HAS_HA_HISTORY && (!HAS_HOME_ASSISTANT || !HAS_DISPLAY || !HAS_PSRAM)
+#error "HAS_HA_HISTORY requires HAS_HOME_ASSISTANT, HAS_DISPLAY, and HAS_PSRAM."
 #endif
 
 #endif // BOARD_CONFIG_H

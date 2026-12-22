@@ -21,6 +21,9 @@
 #endif
 #define HAS_DISPLAY true
 #define HAS_TOUCH true
+#ifndef HAS_HA_VOICE
+#define HAS_HA_VOICE true
+#endif
 #define HAS_BACKLIGHT true
 #define HAS_NATIVE_EXTENSIONS true
 // Preserve internal DMA headroom for the Wi-Fi SDIO transport.

@@ -16,7 +16,7 @@ This page owns their shared physical-hardware notes.
 ## Frame behavior and image requirements
 
 The frame wakes, connects to Wi-Fi, refreshes, then deep-sleeps.
-MQTT and MCP are available while awake and connected. Runtime touch and
+ESPHome and MCP are available while awake and connected. Runtime touch and
 ordinary pad navigation are not enabled in Frame firmware. Audio and BLE
 keyboard output are disabled. The panel has no frontlight.
 

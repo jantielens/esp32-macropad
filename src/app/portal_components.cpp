@@ -66,6 +66,9 @@
 #include "components/fonts_component.cpp"
 #include "components/dialog_appearance_component.cpp"
 #include "components/timers_component.cpp"
+#if HAS_WAKE_WORD
+#include "components/wake_word_component.cpp"
+#endif
 #if HAS_LVGL_EPAPER
 #include "components/epaper_refresh_component.cpp"
 #endif
@@ -78,17 +81,11 @@
 #include "components/templates_component.cpp"
 #endif
 
-// --- MQTT-gated components ---
-#if HAS_MQTT
-#include "components/mqtt_component.cpp"
-// MQTT-Triggered Actions. Self-gated on MQTT_TRIGGERS_ENABLED (HAS_MQTT &&
-// (HAS_DISPLAY || HAS_BUTTON)); compiles to nothing on action-less boards
-// (e.g. e-paper) where the action system is unavailable.
-#include "components/mqtt_triggers_component.cpp"
-#endif // HAS_MQTT
-
-#if HAS_MQTT || HAS_HA_LIVE || HAS_DISPLAY || HAS_BUTTON
+#if HAS_HOME_ASSISTANT
 #include "components/ha_discovery_component.cpp"
+#if HAS_DISPLAY || HAS_BUTTON
+#include "components/ha_remote_actions_component.cpp"
+#endif
 #endif
 #if HAS_EXTERNAL_DATA
 #include "components/external_data_component.cpp"
@@ -153,11 +150,6 @@
 #include "device_classes/darkroom_timer/components/darkroom_component.cpp"
 #include "device_classes/darkroom_timer/components/prints_component.cpp"
 #endif // IS_DARKROOM_TIMER
-
-// --- Voice Assistant components ---
-#if IS_VOICE_ASSISTANT
-#include "device_classes/voice_assistant/components/voice_component.cpp"
-#endif // IS_VOICE_ASSISTANT
 
 // --- E-Paper Frame components ---
 // Split into one component per nav entry (Status / Image & Schedule /

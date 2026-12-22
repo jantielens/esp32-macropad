@@ -1,5 +1,6 @@
 #include "audio_input.h"
 #include "rtos_task_utils.h"
+#include "wake_word_audio_queue.h"
 #include <esp_heap_caps.h>
 #include <freertos/task.h>
 #include <atomic>
@@ -70,6 +71,70 @@ bool another_task_can_start() {
     });
     other.join();
     return started;
+}
+
+struct WorkerJobContext {
+    std::atomic<bool> started{false};
+    std::atomic<bool> stop{false};
+};
+
+void worker_job(void* argument) {
+    auto& context = *static_cast<WorkerJobContext*>(argument);
+    assert(audio_input_start_capture());
+    context.started = true;
+    while (!context.stop) vTaskDelay(pdMS_TO_TICKS(2));
+    assert(audio_input_stop_capture());
+}
+
+void test_wake_word_queue() {
+    WakeWordAudioQueue queue;
+    constexpr int capacity = WakeWordAudioQueue::capacity;
+    assert(WakeWordAudioQueue::capacity * 1000 / 48000 == 300);
+    int16_t stereo[12] = {1, 101, 2, 102, 3, 103, 4, 104, 5, 105, 6, 106};
+    int16_t output[WakeWordAudioQueue::capacity];
+    assert(queue.push(stereo, 2, 2, 1));
+    assert(queue.pop(output, 6, 3) == 0);
+    assert(queue.push(stereo + 4, 4, 2, 1));
+    assert(queue.pop(output, 6, 3) == 6);
+    for (int i = 0; i < 6; ++i) assert(output[i] == 101 + i);
+    assert(queue.high_water() == 6);
+
+    int16_t input[WakeWordAudioQueue::capacity];
+    for (size_t i = 0; i < WakeWordAudioQueue::capacity; ++i) input[i] = i;
+    assert(queue.push(input, WakeWordAudioQueue::capacity, 1, 0));
+    assert(!queue.push(input, 1, 1, 0));
+    assert(queue.pop(output, WakeWordAudioQueue::capacity - 3, 3) == WakeWordAudioQueue::capacity - 3);
+    assert(queue.push(input, WakeWordAudioQueue::capacity - 3, 1, 0));
+    assert(queue.pop(output, WakeWordAudioQueue::capacity, 3) == WakeWordAudioQueue::capacity);
+    for (int i = 0; i < 3; ++i) assert(output[i] == capacity - 3 + i);
+    for (int i = 0; i < capacity - 3; ++i) assert(output[i + 3] == i);
+    queue.reset();
+    assert(queue.high_water() == 0 && queue.pop(output, 3, 3) == 0);
+
+    constexpr int half = WakeWordAudioQueue::capacity / 2;
+    assert(queue.push(input, WakeWordAudioQueue::capacity, 1, 0));
+    for (int turn = 0; turn < 8; ++turn) {
+        assert(queue.pop(output, half, 3) == half);
+        for (int i = 0; i < half; ++i) assert(output[i] == (turn * half + i) % capacity);
+        assert(queue.push(input + (turn % 2) * half, half, 1, 0));
+    }
+    assert(queue.pop(output, WakeWordAudioQueue::capacity, 3) == WakeWordAudioQueue::capacity);
+    for (int i = 0; i < capacity; ++i) assert(output[i] == i);
+    queue.reset();
+
+    constexpr int count = 30000;
+    std::thread producer([&] {
+        for (int i = 0; i < count; ++i) {
+            int16_t sample = i;
+            while (!queue.push(&sample, 1, 1, 0)) std::this_thread::yield();
+        }
+    });
+    for (int i = 0; i < count; ++i) {
+        int16_t sample;
+        while (!queue.pop(&sample, 1, 1)) std::this_thread::yield();
+        assert(sample == i);
+    }
+    producer.join();
 }
 
 void test_processing() {
@@ -172,6 +237,7 @@ AudioInputDriver* audio_input_driver_create() {
 }
 
 int main(int argc, char**) {
+    test_wake_word_queue();
     test_processing();
     no_psram = argc > 1;
     int main_task;
@@ -265,6 +331,26 @@ int main(int argc, char**) {
     stop_fails = false;
     assert(wait_until([] { return !running.load(); }));
     assert(another_task_can_start());
+
+    WorkerJobContext context;
+    AudioInputWorkerJob job{worker_job, &context};
+    assert(audio_input_start_capture());
+    assert(!audio_input_submit_worker_job(&job));
+    assert(audio_input_stop_capture());
+    assert(audio_input_submit_worker_job(&job));
+    assert(wait_until([&] { return context.started.load(); }));
+    assert(!another_task_can_start());
+    AudioInputWorkerJob duplicate{worker_job, &context};
+    assert(!audio_input_submit_worker_job(&duplicate));
+    assert(audio_input_diagnostics().in_use);
+    AudioInputMeterSnapshot job_snapshot;
+    assert(!audio_input_meter_get_snapshot(&job_snapshot));
+    context.stop = true;
+    assert(wait_until([&] { return job.done.load(); }));
+    assert(another_task_can_start());
+    ota_active = true;
+    assert(!audio_input_submit_worker_job(&job));
+    ota_active = false;
 
     audio_test_stopping = true;
     audio_test_cv.notify_one();

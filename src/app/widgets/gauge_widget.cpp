@@ -18,7 +18,7 @@ static constexpr size_t GAUGE_MARKER_VISIBILITY_LEN = 40;
 // Gauge Widget
 // ============================================================================
 // Renders a semi-circular (or configurable arc) gauge inside the button tile.
-// The arc fill angle, color, and needle position are driven by an MQTT/binding
+// The arc fill angle, color, and needle position are driven by a binding
 // value (via the existing widget binding system).
 //
 // The assigned widget region contains arcs, ticks, needle and binding captions.
@@ -1409,16 +1409,21 @@ static void gauge_describe(JsonObject& out) {
 }
 #endif
 static const WidgetPreview gauge_preview = {"Gauge", "speed"};
-static const WidgetType gauge_widget_type{
-    "gauge", gauge_parse, gauge_create, gauge_update, gauge_destroy, gauge_tick, nullptr, false,
+static const WidgetType gauge_widget_type = [] {
+    WidgetType type{};
+    type.name = "gauge";
+    type.parseConfig = gauge_parse;
+    type.createUI = gauge_create;
+    type.update = gauge_update;
+    type.destroyUI = gauge_destroy;
+    type.tick = gauge_tick;
 #if HAS_MCP
-    gauge_describe,
-#else
-    nullptr,
+    type.describeSchema = gauge_describe;
 #endif
-    nullptr, nullptr, gauge_validate, &gauge_preview, nullptr,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, nullptr, nullptr, nullptr, false
-};
+    type.validateConfig = gauge_validate;
+    type.preview = &gauge_preview;
+    return type;
+}();
 static struct GaugeRegistration {
     GaugeRegistration() { widget_register(&gauge_widget_type); }
 } gauge_registration;

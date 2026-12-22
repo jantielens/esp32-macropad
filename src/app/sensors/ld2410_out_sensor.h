@@ -19,9 +19,6 @@ private:
 		volatile bool _changed = false;
 		volatile unsigned long _last_isr_ms = 0;
 
-		bool _pending_publish = false;
-		bool _pending_presence = false;
-
 		void consumeChangeLog(bool presence);
 };
 

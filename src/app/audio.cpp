@@ -1,4 +1,10 @@
 #include "audio.h"
+#if AUDIO_MP3_STREAMING
+#include "audio_byte_stream.h"
+#endif
+#if HAS_HA_MEDIA_PLAYER
+#include "ha_media_player.h"
+#endif
 #include "ota_activity.h"
 #include "tone_alert_overlay.h"
 #include <atomic>
@@ -50,7 +56,8 @@ enum AudioCommandKind : uint8_t { AUDIO_COMMAND_PLAY, AUDIO_COMMAND_SESSION, AUD
 struct AudioCommand {
     AudioCommandKind kind;
     char pattern[AUDIO_PATTERN_MAX_LEN];
-    uint8_t volume_override; // 0 = use current
+    uint16_t volume_override; // Absolute mode: 0 = use current
+    AudioVolumeMode volume_mode;
     bool loop;               // true = repeat until stop
     AudioPlaybackGuard guard;
     uint32_t generation;
@@ -63,11 +70,23 @@ struct AudioCommand {
     bool is_memory_sound;
     uint8_t* mp3;
     size_t mp3_size;
+#if AUDIO_MP3_STREAMING
+    AudioMp3Observer mp3_observer;
+    bool mp3_started;
+    bool is_media;
+    bool is_announcement;
+    AudioByteStream* mp3_stream; // One retained reference while queued or playing.
+#endif
 #endif
 };
 
 #if HAS_SOUND_PLAYER
-enum MusicWorkKind : uint8_t { MUSIC_WORK_TRANSPORT, MUSIC_WORK_REFRESH };
+enum MusicWorkKind : uint8_t {
+    MUSIC_WORK_TRANSPORT, MUSIC_WORK_REFRESH,
+#if AUDIO_MP3_STREAMING
+    MUSIC_WORK_PAUSE,
+#endif
+};
 struct MusicWorkCommand {
     MusicWorkKind kind;
     MusicCommand transport;
@@ -75,6 +94,9 @@ struct MusicWorkCommand {
     uint32_t generation = 0;
     uint32_t ota_epoch = 0;
     uint32_t stop_epoch = 0;
+#if HAS_HA_MEDIA_PLAYER
+    uint32_t media_sequence = 0;
+#endif
 };
 #endif
 
@@ -101,6 +123,13 @@ static void audio_command_dispose(AudioCommand* command) {
     if (command->finished) command->finished(command->generation);
 #if HAS_SOUND_PLAYER
     if (command->is_memory_sound && command->mp3) heap_caps_free(command->mp3);
+#if AUDIO_MP3_STREAMING
+    if (command->mp3_stream) {
+        command->mp3_stream->close_consumer();
+        command->mp3_stream->release();
+    }
+    if (command->mp3_observer) command->mp3_observer(command->generation, AudioMp3Event::Failed);
+#endif
 #else
     (void)command;
 #endif
@@ -454,7 +483,7 @@ static void audio_task(void* param) {
         if (g_playing.load() && active.guard && !active.guard(active.generation)) close_alert();
         if (g_alert_stop_epoch.load() != alert_stop_epoch) {
             alert_stop_epoch = g_alert_stop_epoch.load();
-            close_alert();
+            if (g_playing.load() && active.stop_epoch != alert_stop_epoch) close_alert();
             if (native_tone) {
                 tone_alert_overlay_stop(&g_feedback);
                 silence_native();
@@ -466,7 +495,7 @@ static void audio_task(void* param) {
         const bool stop_all = g_all_stop_epoch.load() != all_stop_epoch;
         if (stop_all) {
             all_stop_epoch = g_all_stop_epoch.load();
-            close_alert();
+            if (g_playing.load() && active.stop_epoch != g_alert_stop_epoch.load()) close_alert();
             tone_alert_overlay_stop(&g_feedback);
             if (native_tone) silence_native();
         }
@@ -531,12 +560,24 @@ static void audio_task(void* param) {
                 && music_work.stop_epoch == g_all_stop_epoch.load()
                 && (!music_work.guard || music_work.guard(music_work.generation));
             if (music_work.kind == MUSIC_WORK_TRANSPORT) {
-                if (valid) {
+                if (valid
+#if HAS_HA_MEDIA_PLAYER
+                    && (music_work.transport == MUSIC_COMMAND_STOP ||
+                        music_work.media_sequence == ha_media_player_sequence())
+#endif
+                ) {
                     music_guard = music_work.guard;
                     music_generation = music_work.generation;
                     apply_music(music_work.transport);
                 }
-            } else {
+            }
+#if AUDIO_MP3_STREAMING
+            else if (music_work.kind == MUSIC_WORK_PAUSE) {
+                if (valid && music_transport.state() == MUSIC_TRANSPORT_PLAYING)
+                    apply_music(MUSIC_COMMAND_PLAY_PAUSE);
+            }
+#endif
+            else {
                 if (valid) refresh_music_catalog(true);
                 portENTER_CRITICAL(&g_music_storage_mux);
                 g_music_catalog_refresh_pending = false;
@@ -567,6 +608,12 @@ static void audio_task(void* param) {
                 audio_command_dispose(&cmd);
                 continue;
             }
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
+            if (cmd.is_media && !cmd.is_announcement && g_playing.load() && !active.is_media) {
+                audio_command_dispose(&cmd);
+                continue;
+            }
+#endif
             ToneAlertOverlay next_tone = {};
 #if HAS_SOUND_PLAYER
             const bool tone = !cmd.is_sound && !cmd.is_memory_sound;
@@ -595,6 +642,14 @@ static void audio_task(void* param) {
             }
 #if HAS_SOUND_PLAYER
             close_music();
+#if AUDIO_MP3_STREAMING
+            if (cmd.is_media && !cmd.is_announcement) {
+                music_transport.apply(MUSIC_TRANSPORT_STOP, 0);
+                music_guard = nullptr;
+            } else if (cmd.is_announcement && music_transport.state() == MUSIC_TRANSPORT_PLAYING) {
+                music_transport.apply(MUSIC_TRANSPORT_PLAY_PAUSE, 0);
+            }
+#endif
             music_info_set(music_transport.state() == MUSIC_TRANSPORT_PLAYING ? AUDIO_MUSIC_INTERRUPTED :
                 music_transport.state() == MUSIC_TRANSPORT_PAUSED ? AUDIO_MUSIC_PAUSED : AUDIO_MUSIC_STOPPED,
                 music_catalog_store_active_for_audio(), music_transport);
@@ -606,7 +661,20 @@ static void audio_task(void* param) {
             g_playback_generation = cmd.generation;
 #if HAS_SOUND_PLAYER
             if (cmd.is_memory_sound) {
+#if AUDIO_MP3_STREAMING
+                alert_player = cmd.mp3_stream ? sound_player_begin_stream(output_driver, cmd.mp3_stream) :
+                    sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+                // Diagnostic for observed (HA Assist) replies: player buffers are allocated here.
+                if (cmd.mp3_observer) {
+                    LOGI(TAG, "Stream playback open (%s): internal free=%u min=%u largest=%u",
+                         alert_player ? "ok" : "failed",
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+                }
+#else
                 alert_player = sound_player_begin_memory(output_driver, cmd.mp3, cmd.mp3_size);
+#endif
             } else if (cmd.is_sound) {
                 if (music_storage_playback_claim()) {
                     char path[48];
@@ -628,8 +696,13 @@ static void audio_task(void* param) {
         if (native_tone && (native_output_failed || ota_activity_is_active() || ota_activity_epoch() != native_ota_epoch))
             continue;
         const uint8_t device_volume = current_volume.load();
-        const bool volume_overridden = g_playing.load() && active.volume_override != 0;
-        const uint8_t requested_volume = volume_overridden ? active.volume_override : device_volume;
+        const bool volume_overridden = g_playing.load() &&
+            (active.volume_override != 0 || active.volume_mode == AudioVolumeMode::RelativeToMaster);
+        uint16_t requested_volume = volume_overridden ? active.volume_override : device_volume;
+        if (volume_overridden && active.volume_mode == AudioVolumeMode::RelativeToMaster) {
+            const uint32_t scaled_volume = uint32_t(device_volume) * active.volume_override / 100;
+            requested_volume = scaled_volume > 100 ? 100 : scaled_volume;
+        }
         if (output_volume != requested_volume) {
             if (!native_tone && (output_volume_overridden || volume_overridden) && output_last_write_us != 0 &&
                 esp_timer_get_time() - output_last_write_us < kOutputBufferedUs) {
@@ -698,6 +771,34 @@ static void audio_task(void* param) {
 #if HAS_SOUND_PLAYER
             if (alert_player) {
                 const SoundPlayerStepResult step = sound_player_step(alert_player);
+                if (step == SOUND_PLAYER_STEP_WAITING) {
+                    // Keep servicing commands while a streamed reply buffers.
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                    continue;
+                }
+#if AUDIO_MP3_STREAMING
+                if (active.mp3_observer && !active.mp3_started && step != SOUND_PLAYER_STEP_ERROR) {
+                    uint64_t total = 0, elapsed = 0;
+                    // A very short reply can reach the end before elapsed time advances.
+                    if (step == SOUND_PLAYER_STEP_COMPLETE ||
+                        (sound_player_get_timing(alert_player, &total, &elapsed) && elapsed)) {
+                        active.mp3_started = true;
+                        active.mp3_observer(active.generation, AudioMp3Event::Started);
+                    }
+                }
+                if (active.mp3_observer && active.mp3_started && step == SOUND_PLAYER_STEP_COMPLETE) {
+                    if (output_last_write_us && esp_timer_get_time() - output_last_write_us < kOutputBufferedUs) {
+                        vTaskDelay(pdMS_TO_TICKS(10));
+                        continue;
+                    }
+                    const auto observer = active.mp3_observer;
+                    const uint32_t generation = active.generation;
+                    active.mp3_observer = nullptr;
+                    close_alert();
+                    observer(generation, AudioMp3Event::Complete);
+                    continue;
+                }
+#endif
                 if (step == SOUND_PLAYER_STEP_COMPLETE && active.loop && sound_player_restart(alert_player)) continue;
                 if (step != SOUND_PLAYER_STEP_PLAYING) {
                     if ((step == SOUND_PLAYER_STEP_ERROR || (step == SOUND_PLAYER_STEP_COMPLETE && active.loop)) && active.alarm && (!active.guard || active.guard(active.generation)) && !ota_activity_is_active()) {
@@ -924,8 +1025,9 @@ uint8_t audio_get_volume() {
     return current_volume;
 }
 
-bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
-                       AudioPlaybackGuard guard, uint32_t generation, bool alarm, AudioPlaybackFinished finished) {
+bool audio_submit_tone(const char* pattern, uint16_t volume_override, bool loop,
+                       AudioPlaybackGuard guard, uint32_t generation, bool alarm, AudioPlaybackFinished finished,
+                       AudioVolumeMode volume_mode) {
     if (ota_activity_is_active()) return false;
     ToneAlertOverlay parsed = {};
     if (!tone_alert_overlay_start(&parsed, pattern, loop, AUDIO_SAMPLE_RATE)) return false;
@@ -939,7 +1041,9 @@ bool audio_submit_tone(const char* pattern, uint8_t volume_override, bool loop,
     if (pattern && pattern[0]) {
         strlcpy(cmd.pattern, pattern, AUDIO_PATTERN_MAX_LEN);
     }
-    cmd.volume_override = volume_override <= 100 ? volume_override : 0;
+    cmd.volume_override = volume_mode == AudioVolumeMode::RelativeToMaster || volume_override <= 100
+        ? volume_override : 0;
+    cmd.volume_mode = volume_mode;
     cmd.loop = loop;
     cmd.alarm = alarm || loop;
     cmd.finished = finished;
@@ -993,8 +1097,14 @@ void audio_stop() {
 }
 
 void audio_stop_all() {
+#if HAS_HA_MEDIA_PLAYER
+    const uint32_t media_generation = ha_media_player_generation();
+#endif
     audio_stop();
     g_all_stop_epoch.fetch_add(1);
+#if HAS_HA_MEDIA_PLAYER
+    ha_media_player_stop_generation(media_generation);
+#endif
     portENTER_CRITICAL(&g_feedback_mux);
     g_feedback_pending = false;
     portEXIT_CRITICAL(&g_feedback_mux);
@@ -1035,28 +1145,51 @@ AudioMusicSubmitResult audio_music_command(MusicCommand command, AudioPlaybackGu
     const bool mutating = g_music_storage_mutating;
     portEXIT_CRITICAL(&g_music_storage_mux);
     if (mutating) return AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_MEDIA_PLAYER
+    uint32_t media_sequence = 0;
+    bool media_announcement = false;
+    ha_media_player_music_snapshot(media_sequence, media_announcement);
+    if (command != MUSIC_COMMAND_STOP && media_announcement) return AUDIO_MUSIC_SUBMIT_BUSY;
+#endif
     MusicWorkCommand work = {MUSIC_WORK_TRANSPORT, command};
     work.guard = guard;
     work.generation = generation;
     work.ota_epoch = ota_activity_epoch();
     work.stop_epoch = g_all_stop_epoch.load();
-    return xQueueSend(music_work_queue, &work, 0) == pdTRUE
-        ? AUDIO_MUSIC_SUBMIT_QUEUED : AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_MEDIA_PLAYER
+    work.media_sequence = media_sequence;
+#endif
+    if (xQueueSend(music_work_queue, &work, 0) != pdTRUE) return AUDIO_MUSIC_SUBMIT_BUSY;
+#if HAS_HA_MEDIA_PLAYER
+    if (command == MUSIC_COMMAND_PLAY_PAUSE) ha_media_player_stop_generation(media_sequence);
+#endif
+    return AUDIO_MUSIC_SUBMIT_QUEUED;
 }
+
+#if AUDIO_MP3_STREAMING
+bool audio_pause_music(AudioPlaybackGuard guard, uint32_t generation) {
+    if (!audio_initialized || !music_work_queue || ota_activity_is_active()) return false;
+    MusicWorkCommand work{MUSIC_WORK_PAUSE, MUSIC_COMMAND_PLAY_PAUSE};
+    work.guard = guard;
+    work.generation = generation;
+    work.ota_epoch = ota_activity_epoch();
+    work.stop_epoch = g_all_stop_epoch.load();
+    return xQueueSend(music_work_queue, &work, 0) == pdTRUE;
+}
+
+bool audio_music_playing_or_interrupted() {
+    portENTER_CRITICAL(&g_music_info_mux);
+    const auto status = g_music_info.status;
+    portEXIT_CRITICAL(&g_music_info_mux);
+    return status == AUDIO_MUSIC_PLAYING || status == AUDIO_MUSIC_INTERRUPTED;
+}
+#endif
 
 void audio_get_music_info(AudioMusicInfo* out) {
     if (!out) return;
     portENTER_CRITICAL(&g_music_info_mux);
     *out = g_music_info;
     portEXIT_CRITICAL(&g_music_info_mux);
-}
-
-bool audio_get_music_catalog_snapshot(MusicCatalogSnapshot* out) {
-    return music_catalog_store_copy(out, nullptr);
-}
-
-bool audio_get_music_catalog_status(MusicCatalogStatus* out) {
-    return music_catalog_store_status(out);
 }
 
 bool audio_get_music_catalog_count(uint8_t* out_count) {
@@ -1162,6 +1295,7 @@ void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overrid
     }
     AudioCommand cmd = {};
     cmd.volume_override = volume_override <= 100 ? volume_override : 0;
+    cmd.volume_mode = AudioVolumeMode::Absolute;
     cmd.is_memory_sound = true;
     cmd.mp3 = mp3;
     cmd.mp3_size = mp3_size;
@@ -1169,8 +1303,30 @@ void audio_play_mp3_buffer(uint8_t* mp3, size_t mp3_size, uint8_t volume_overrid
     cmd.generation = generation;
     cmd.ota_epoch = ota_activity_epoch();
     cmd.stop_epoch = g_alert_stop_epoch.load();
-    if (xQueueSend(audio_queue, &cmd, 0) != pdTRUE) audio_command_dispose(&cmd);
+    if (xQueueSend(audio_queue, &cmd, 0) != pdTRUE) heap_caps_free(mp3);
 }
+#if AUDIO_MP3_STREAMING
+bool audio_submit_mp3_stream(AudioByteStream* stream, uint16_t volume_percent, AudioPlaybackGuard guard,
+                             uint32_t generation, AudioMp3Observer observer, bool media, bool announcement) {
+    if (!stream || !audio_initialized || ota_activity_is_active()) return false;
+    AudioCommand cmd = {};
+    cmd.volume_override = volume_percent;
+    cmd.volume_mode = AudioVolumeMode::RelativeToMaster;
+    cmd.is_memory_sound = true;
+    cmd.mp3_stream = stream;
+    cmd.guard = guard;
+    cmd.generation = generation;
+    cmd.ota_epoch = ota_activity_epoch();
+    cmd.stop_epoch = g_alert_stop_epoch.load();
+    cmd.mp3_observer = observer;
+    cmd.is_media = media;
+    cmd.is_announcement = announcement;
+    stream->retain();
+    if (xQueueSend(audio_queue, &cmd, 0) == pdTRUE) return true;
+    stream->release();
+    return false;
+}
+#endif
 #endif // HAS_SOUND_PLAYER
 
 #endif // HAS_AUDIO

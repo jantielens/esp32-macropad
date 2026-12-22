@@ -47,6 +47,17 @@ results before calling the handler. Legacy action documents are rejected, not
 silently translated. See [action authoring instructions](../../.github/instructions/action-types.instructions.md)
 and the [user action guide](../user/pads/actions.md) for examples.
 
+For current-format saved pads, an operation missing from the installed
+firmware disables its entire containing list in memory, not the whole pad.
+Supported operations in that list do not run either; independent lists and
+other pad settings remain intact. A standalone widget action is a one-item
+list. `pad_reset_unavailable_content()` checks envelopes and supported arguments,
+and disables whole lists whose literal navigation target is a removed List.
+It recovers saved pads and templates without rewriting storage. Portal
+open/import warns and marks the draft dirty; Save Pad applies its cleanup.
+Malformed actions, newer formats, and storage/allocation failures remain errors;
+authoring and write validation stay strict.
+
 String descriptors may allow up to 2,048 UTF-8 bytes, but existing operations
 keep their individual limits. Dynamic template syntax remains limited to
 191 bytes; resolved text is checked against the descriptor's limit.

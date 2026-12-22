@@ -61,6 +61,7 @@ set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
@@ -68,7 +69,8 @@ set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
 add_host_gtest(test_template_catalog test_template_catalog.cpp ${TEMPLATE_CATALOG_TEST_SOURCES})
 target_include_directories(test_template_catalog BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
     "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
-target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 HAS_EXTERNAL_DATA=1 TEST_HEAP_CAPS_ALLOCATOR=1
+target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 HAS_EXTERNAL_DATA=1
+    HAS_HOME_ASSISTANT=1 TEST_HEAP_CAPS_ALLOCATOR=1
     TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
     TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json")
 target_compile_options(test_template_catalog PRIVATE
@@ -222,15 +224,6 @@ add_host_legacy_test(test_image_fetch
 set(HOST_ARDUINOJSON_DIR "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
 set(HOST_LVGL_DIR "$ENV{HOME}/Arduino/libraries/lvgl/src")
 
-add_host_legacy_test(test_mqtt_triggers
-    SOURCES test_mqtt_triggers.cpp
-    INCLUDES ${PROJECT_SOURCE_DIR}/tests/font_store_overrides ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS MAX_MQTT_TRIGGERS=8 HAS_FILESYSTEM=1 USE_SD_STORAGE=0
-        TEST_FREERTOS_MUTEX_LIFECYCLE=1
-    LIBRARIES GTest::gtest_main
-    OPTIONS -Wno-deprecated-declarations
-)
-
 foreach(diagnostics 0 1)
   set(sticky_target test_sticky_epaper_driver)
   if(diagnostics)
@@ -272,6 +265,7 @@ foreach(voice_notes 0 1)
     SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp
         ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/sticky_driver_test_overrides ${HOST_ARDUINOJSON_DIR}
         ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/boards/${sticky_hardware_board}
@@ -282,6 +276,7 @@ endforeach()
 add_host_legacy_test(test_sticky_hardware_sd
     SOURCES test_sticky_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/app/auto_shutdown.cpp ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/drivers/gt911_touch_driver.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/sticky_driver_test_overrides ${HOST_ARDUINOJSON_DIR}
         ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/boards/reterminal-sticky-interactive-sd
@@ -351,18 +346,24 @@ add_host_legacy_test(test_sensor_manager_no_battery
     DEFINITIONS HAS_BATTERY_INFO=0
     OPTIONS -Wno-deprecated-declarations
 )
-add_host_legacy_test(test_sensor_manager_no_battery_mqtt
-    SOURCES test_sensor_manager.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
-        ${PROJECT_SOURCE_DIR}/src/app/battery_info.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
-    INCLUDES ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS HAS_BATTERY_INFO=0 HAS_MQTT=1
-    OPTIONS -Wno-deprecated-declarations
-)
 add_host_command_test(test_sensor_manager_duty_cycle $<TARGET_FILE:test_sensor_manager> --duty-cycle)
 add_host_command_test(test_sensor_manager_battery $<TARGET_FILE:test_sensor_manager> --battery)
 add_host_command_test(test_sensor_manager_battery_adc $<TARGET_FILE:test_sensor_manager> --battery-adc)
 add_host_command_test(test_sensor_manager_battery_frame $<TARGET_FILE:test_sensor_manager> --battery-frame)
 add_host_command_test(test_sensor_manager_concurrent_init $<TARGET_FILE:test_sensor_manager> --concurrent-init)
+add_host_command_test(test_sensor_manager_duplicate_unnamed $<TARGET_FILE:test_sensor_manager> --duplicate-unnamed)
+
+add_host_legacy_test(test_ha_sensor_entities
+    SOURCES test_ha_sensor_entities.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    INCLUDES ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_HOME_ASSISTANT=1 HAS_BATTERY_INFO=1 HAS_DISPLAY=0 HAS_BUTTON=1
+        HAS_CAMERA=0 HAS_HA_MEDIA_PLAYER=0 IS_EPAPER_FRAME=0 HAS_PSRAM=0
+    OPTIONS -Wno-deprecated-declarations -ffunction-sections -fdata-sections
+    LIBRARIES -Wl,--gc-sections
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/ha_sensor_entities_config.h
+        ${PROJECT_SOURCE_DIR}/tests/Arduino.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
+)
 
 file(READ "${PROJECT_SOURCE_DIR}/src/app/web_portal_component_api.cpp" PORTAL_ROUTE_SOURCE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -574,7 +575,7 @@ endforeach()
 add_host_gtest(test_gamepad_widgets test_gamepad_widgets.cpp)
 target_sources(test_gamepad_widgets PRIVATE ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
 add_host_legacy_test(test_font_routes
-    SOURCES test_font_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp ${PROJECT_SOURCE_DIR}/src/app/web_portal_fonts.cpp
+    SOURCES test_font_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
         ${PROJECT_SOURCE_DIR}/src/app/named_colors.cpp
         ${PROJECT_SOURCE_DIR}/src/app/button_defaults.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp
     DEFINITIONS HAS_TTF_FONTS=1 HAS_FREETYPE_FONTS=0 HAS_FILESYSTEM=1 TEST_HEAP_CAPS_ALLOCATOR
@@ -594,7 +595,8 @@ add_host_gtest(test_sparkline_widget test_sparkline_widget.cpp)
 target_sources(test_sparkline_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
 target_sources(test_sparkline_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp)
 # Gauge's pointer-rich state needs more storage on the 64-bit host, not on firmware.
-target_compile_definitions(test_sparkline_widget PRIVATE WIDGET_STATE_MAX_BYTES=512 DISPLAY_DISABLE_ANIMATIONS=0)
+target_compile_definitions(test_sparkline_widget PRIVATE
+    WIDGET_STATE_MAX_BYTES=512 DISPLAY_DISABLE_ANIMATIONS=0 HAS_HOME_ASSISTANT=1)
 target_include_directories(test_sparkline_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
 target_compile_options(test_sparkline_widget PRIVATE
     -Wno-deprecated-declarations -Wno-unused-parameter -Wno-unused-variable -Wno-format-truncation
@@ -625,37 +627,6 @@ target_compile_options(test_slider_widget PRIVATE -Wno-deprecated-declarations
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
 target_link_libraries(test_slider_widget PRIVATE host_lvgl m)
 
-add_host_gtest(test_mqtt_subscription_registry test_mqtt_subscription_registry.cpp)
-
-add_host_gtest(test_mqtt_sub_store
-    test_mqtt_sub_store.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/mqtt_sub_store.cpp)
-target_compile_definitions(test_mqtt_sub_store PRIVATE TEST_HEAP_CAPS_ALLOCATOR)
-target_compile_options(test_mqtt_sub_store PRIVATE
-    -Werror=frame-larger-than=1536
-    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/mqtt_sub_store_test_support.h")
-
-add_host_gtest(test_mqtt_sub_store_headless
-    test_mqtt_sub_store.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/mqtt_sub_store.cpp)
-target_compile_definitions(test_mqtt_sub_store_headless PRIVATE
-    TEST_HEAP_CAPS_ALLOCATOR TEST_HAS_DISPLAY=0)
-target_compile_options(test_mqtt_sub_store_headless PRIVATE
-    -Werror=frame-larger-than=1536
-    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/mqtt_sub_store_test_support.h")
-
-foreach(profile IN ITEMS psram internal)
-    add_host_legacy_test(test_mqtt_inspection_${profile}
-        SOURCES test_mqtt_inspection.cpp
-        INCLUDES ${HOST_ARDUINOJSON_DIR}
-        DEFINITIONS TEST_HEAP_CAPS_ALLOCATOR TEST_FREERTOS_MUTEX_LIFECYCLE
-        OPTIONS -Wno-deprecated-declarations -Wno-class-memaccess
-        LIBRARIES GTest::gtest_main)
-    if(profile STREQUAL internal)
-        target_compile_definitions(test_mqtt_inspection_${profile} PRIVATE HAS_PSRAM=0)
-    endif()
-endforeach()
-
 foreach(profile display_only history)
     set(history_enabled 0)
     if(profile STREQUAL history)
@@ -670,7 +641,8 @@ foreach(profile display_only history)
         ${HOST_ARDUINOJSON_DIR}
         ${HOST_LVGL_DIR})
     target_compile_definitions(test_data_stream_${profile} PRIVATE
-        HAS_DISPLAY=1 HAS_MQTT=0 HAS_HA_LIVE=0 HAS_HA_HISTORY=${history_enabled} HAS_PSRAM=0)
+        HAS_DISPLAY=1 HAS_HOME_ASSISTANT=${history_enabled} HAS_HA_HISTORY=${history_enabled}
+        HAS_PSRAM=${history_enabled})
     target_compile_options(test_data_stream_${profile} PRIVATE
         -Wno-deprecated-declarations -Wno-unused-parameter -Wno-unused-variable
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
@@ -718,6 +690,19 @@ foreach(animations 0 1 2)
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
         "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
     target_link_libraries(test_face_widget_${animations} PRIVATE host_lvgl m)
+endforeach()
+
+foreach(epaper 0 1)
+    add_host_gtest(test_ha_assist_view_${epaper} test_ha_assist_widget.cpp
+        ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
+    target_include_directories(test_ha_assist_view_${epaper} PRIVATE ${HOST_ARDUINOJSON_DIR})
+    target_compile_definitions(test_ha_assist_view_${epaper} PRIVATE
+        HAS_HA_VOICE=1 HAS_MCP=1 DISPLAY_DISABLE_ANIMATIONS=${epaper} HAS_LVGL_EPAPER=${epaper})
+    target_compile_options(test_ha_assist_view_${epaper} PRIVATE -Wno-deprecated-declarations
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+        "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h")
+    target_link_libraries(test_ha_assist_view_${epaper} PRIVATE host_lvgl)
 endforeach()
 
 foreach(profile 0 1 2)
@@ -858,7 +843,7 @@ target_include_directories(test_ha_history_decoder PRIVATE ${HOST_ARDUINOJSON_DI
 target_compile_options(test_ha_history_decoder PRIVATE -Wno-deprecated-declarations)
 
 add_host_gtest(test_ha_live
-    test_ha_live.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_live_state.cpp
+    test_ha_live.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_lookup_data.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
@@ -867,11 +852,41 @@ add_host_gtest(test_ha_live
     ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp stubs.cpp)
 target_include_directories(test_ha_live PRIVATE ${HOST_ARDUINOJSON_DIR})
-target_compile_definitions(test_ha_live PRIVATE HAS_HA_LIVE=1)
+target_compile_definitions(test_ha_live PRIVATE HAS_HOME_ASSISTANT=1)
 target_compile_options(test_ha_live PRIVATE
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
     "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
     -Wno-deprecated-declarations)
+
+add_host_gtest(test_ha_assist_pipeline
+    test_ha_assist_pipeline.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
+target_include_directories(test_ha_assist_pipeline PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_assist_pipeline PRIVATE HAS_HA_VOICE=1 HAS_HOME_ASSISTANT=1)
+target_compile_options(test_ha_assist_pipeline PRIVATE
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+
+add_host_gtest(test_ha_satellite
+    test_ha_satellite.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_pipeline.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp)
+target_include_directories(test_ha_satellite PRIVATE ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_satellite PRIVATE HAS_HA_VOICE=1 HAS_HOME_ASSISTANT=1 HAS_SOUND_PLAYER=0
+    HAS_HA_MEDIA_PLAYER=0)
+target_compile_options(test_ha_satellite PRIVATE
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+
+add_host_gtest(test_ha_media_player test_ha_media_player.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_media_http.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp)
+target_include_directories(test_ha_media_player BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/ha_media_player_overrides ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_media_player PRIVATE HAS_AUDIO=1 HAS_HA_VOICE=1 HAS_SOUND_PLAYER=1
+    HAS_HA_MEDIA_PLAYER=1 HAS_HOME_ASSISTANT=1 TEST_HEAP_CAPS_ALLOCATOR=1)
+target_compile_options(test_ha_media_player PRIVATE
+    -Wno-narrowing # Host unsigned long is wider than Arduino millis().
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h")
 
 add_host_legacy_test(test_binding_value
     SOURCES test_binding_value.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
@@ -942,10 +957,6 @@ add_host_legacy_test(test_binding_schema
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
 )
 
-add_host_legacy_test(test_voice_auto_stop
-    SOURCES test_voice_auto_stop.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_auto_stop.cpp
-)
-
 add_host_legacy_test(test_music_catalog
     SOURCES test_music_catalog.cpp
         ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
@@ -955,6 +966,35 @@ add_host_legacy_test(test_music_catalog
 add_host_gtest(test_image_library
     test_image_library.cpp
     ${PROJECT_SOURCE_DIR}/src/app/image_library.cpp
+)
+
+add_host_gtest(test_file_manager
+    test_file_manager.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/file_manager.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/file_manager_worker.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/image_library.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/font_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/sound_store.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/mp3_metadata.cpp
+)
+target_include_directories(test_file_manager BEFORE PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/file_manager_overrides
+    ${PROJECT_SOURCE_DIR}/tests/fs_indexed_store_overrides)
+target_compile_definitions(test_file_manager PRIVATE HAS_FILESYSTEM=1 USE_SD_STORAGE=0
+    HAS_STORAGE_BROWSER=1 HAS_IMAGE_LIBRARY=1 HAS_SOUND_PLAYER=1 HAS_AUDIO=1 HAS_TTF_FONTS=1 HAS_CAMERA=1
+    TEST_HEAP_CAPS_ALLOCATOR=1 OTA_ACTIVITY_HOST_TEST=1)
+target_compile_options(test_file_manager PRIVATE
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/file_manager_overrides/host.h")
+
+add_host_legacy_test(test_file_manager_routes
+    SOURCES test_file_manager_routes.cpp ${PROJECT_SOURCE_DIR}/src/app/web_portal_file_manager.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/tests/file_manager_route_overrides ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS HAS_FILESYSTEM=1 HAS_STORAGE_BROWSER=0
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h
+        ${PROJECT_SOURCE_DIR}/tests/font_portal_overrides.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
 )
 
 add_host_legacy_test(test_music_binding
@@ -1074,7 +1114,14 @@ set(ACTION_TEST_SOURCES
 add_host_legacy_test(test_action_parse
     SOURCES test_action_parse.cpp ${ACTION_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/action_catalog.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1
+    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1 HAS_HA_VOICE=1
+    OPTIONS -Wno-deprecated-declarations
+    PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
+)
+add_host_legacy_test(test_action_parse_ha
+    SOURCES test_action_parse.cpp ${ACTION_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/action_catalog.cpp
+    INCLUDES ${HOST_ARDUINOJSON_DIR}
+    DEFINITIONS ALARM_ENABLED=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_TOUCH=1 HAS_HOME_ASSISTANT=1
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
 )
@@ -1113,7 +1160,7 @@ add_host_legacy_test(test_action_bindings
         ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
         ${PROJECT_SOURCE_DIR}/src/app/music_analysis.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR} ${PROJECT_SOURCE_DIR}/tests/audio_input_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_MUSIC_ANALYSIS=1 HAS_HOME_ASSISTANT=1 AUDIO_SAMPLE_RATE=48000
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/freertos/portmacro.h
@@ -1150,6 +1197,9 @@ add_host_legacy_test(test_runtime_variable_actions_${runtime_profile}
 )
 if(runtime_profile STREQUAL "headless_no_psram")
     target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE HAS_PSRAM=0)
+endif()
+if(runtime_profile STREQUAL "headless")
+    target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE HAS_HOME_ASSISTANT=1)
 endif()
 if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "shutter" OR runtime_profile STREQUAL "relay" OR runtime_profile STREQUAL "stopwatch" OR runtime_profile STREQUAL "sticky")
     target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE ALARM_ENABLED=1 HAS_VOICE_NOTES=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_CAMERA=1 HAS_MCP=1)
@@ -1188,11 +1238,7 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
         target_compile_options(test_runtime_variable_actions_${runtime_profile} PRIVATE
             "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles/LittleFS.h")
     endif()
-    if(runtime_profile STREQUAL "display")
-        target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_VOICE_ASSISTANT=1)
-        target_sources(test_runtime_variable_actions_${runtime_profile} PRIVATE
-            ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_actions.cpp)
-    elseif(runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "relay")
+    if(runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "relay")
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_DARKROOM_TIMER=1)
         if(runtime_profile STREQUAL "relay")
             target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE TEST_RELAY_HOST=1)
@@ -1220,7 +1266,7 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE TEST_STICKY_OPERATIONS=1)
         target_sources(test_runtime_variable_actions_${runtime_profile} PRIVATE
             ${PROJECT_SOURCE_DIR}/src/boards/reterminal-sticky-interactive/sticky_actions.cpp)
-    else()
+    elseif(runtime_profile STREQUAL "coffee")
         target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE IS_COFFEE_SCALE=1 HAS_SCALE=1)
         target_include_directories(test_runtime_variable_actions_${runtime_profile} PRIVATE
             ${PROJECT_SOURCE_DIR}/tests/binding_schema_profiles)
@@ -1230,6 +1276,20 @@ if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR ru
     endif()
 endif()
 endforeach()
+
+add_library(test_ha_event_action_hardware OBJECT ${PROJECT_SOURCE_DIR}/src/app/actions/ha_event_action.cpp)
+target_include_directories(test_ha_event_action_hardware PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src/app ${HOST_ARDUINOJSON_DIR})
+target_compile_definitions(test_ha_event_action_hardware PRIVATE ARDUINO=10819 HAS_HOME_ASSISTANT=1 HAS_PSRAM=1
+    ARDUINOJSON_ENABLE_ARDUINO_STRING=0 ARDUINOJSON_ENABLE_ARDUINO_STREAM=0
+    ARDUINOJSON_ENABLE_ARDUINO_PRINT=0 ARDUINOJSON_ENABLE_PROGMEM=0)
+target_compile_options(test_ha_event_action_hardware PRIVATE -Wno-deprecated-declarations
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/Arduino.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/log_manager.h"
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/tests/board_config.h")
+target_sources(test_runtime_variable_actions_display PRIVATE $<TARGET_OBJECTS:test_ha_event_action_hardware>)
+target_compile_definitions(test_runtime_variable_actions_display PRIVATE TEST_HA_EVENTS=1)
+
 add_library(test_mcp_direct_control_actions OBJECT
     ${PROJECT_SOURCE_DIR}/src/app/actions/volume_action.cpp
     ${PROJECT_SOURCE_DIR}/src/app/actions/visual_alert_action.cpp)
@@ -1441,14 +1501,14 @@ add_test(NAME test_timer_commands_pre_init_controls COMMAND test_timer_commands 
 add_test(NAME test_timer_commands_mutex_failure COMMAND test_timer_commands mutex-failure)
 add_test(NAME test_timer_commands_allocation_failure COMMAND test_timer_commands allocation-failure)
 add_host_legacy_test(test_timer_config
-    SOURCES test_timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/boot_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/swipe_config.cpp ${PROJECT_SOURCE_DIR}/src/app/camera_motion_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    SOURCES test_timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/boot_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/swipe_config.cpp ${PROJECT_SOURCE_DIR}/src/app/camera_motion_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_remote_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/actions.cpp ${PROJECT_SOURCE_DIR}/src/app/music_command.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp ${PROJECT_SOURCE_DIR}/src/app/action_continuation.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_validate.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
         ${PROJECT_SOURCE_DIR}/src/app/runtime_variables.cpp
         ${PROJECT_SOURCE_DIR}/src/app/pad_cycle.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp stubs.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS HAS_FILESYSTEM=1 HAS_CAMERA=1
+    DEFINITIONS HAS_FILESYSTEM=1 HAS_CAMERA=1 HAS_HOME_ASSISTANT=1
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/Arduino.h
     LIBRARIES m pthread
@@ -1472,24 +1532,39 @@ add_test(NAME test_alarm_manager_allocation_failure COMMAND test_alarm_manager a
 add_host_command_test(test_static_state python3 ${PROJECT_SOURCE_DIR}/tests/test_static_state.py)
 add_host_legacy_test(test_timer_format SOURCES test_timer_format.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp ${PROJECT_SOURCE_DIR}/src/app/action_storage.cpp stubs.cpp INCLUDES ${HOST_ARDUINOJSON_DIR} PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h)
 add_host_legacy_test(test_sound_player_loop
-    SOURCES test_sound_player_loop.cpp
+    SOURCES test_sound_player_loop.cpp ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides
-    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 AUDIO_SAMPLE_RATE=48000
+    DEFINITIONS HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_FILESYSTEM=1 HAS_HA_VOICE=1 AUDIO_SAMPLE_RATE=48000
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h
     LIBRARIES m)
 
-foreach(audio_profile IN ITEMS disabled beep mp3)
+foreach(audio_profile IN ITEMS disabled beep mp3 mp3_no_voice mp3_media_player voice_text_only)
     set(profile_audio 1)
     set(profile_mp3 0)
+    set(profile_voice 0)
+    set(profile_media 0)
     if(audio_profile STREQUAL "disabled")
         set(profile_audio 0)
     elseif(audio_profile STREQUAL "mp3")
         set(profile_mp3 1)
+        set(profile_voice 1)
+        set(profile_media 1)
+    elseif(audio_profile STREQUAL "mp3_no_voice")
+        set(profile_mp3 1)
+    elseif(audio_profile STREQUAL "mp3_media_player")
+        # Speaker-only playback: streaming without voice or a microphone.
+        set(profile_mp3 1)
+        set(profile_media 1)
+    elseif(audio_profile STREQUAL "voice_text_only")
+        # Assist microphone streaming does not require MP3 playback hardware.
+        set(profile_voice 1)
     endif()
     add_host_legacy_test(test_audio_worker_${audio_profile}
         SOURCES test_audio_worker.cpp ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp ${PROJECT_SOURCE_DIR}/src/app/music_catalog.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/audio_byte_stream.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/audio_worker_overrides ${HOST_ARDUINOJSON_DIR}
-        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
+        DEFINITIONS HAS_AUDIO=${profile_audio} HAS_SOUND_PLAYER=${profile_mp3} HAS_HA_VOICE=${profile_voice} HAS_HA_MEDIA_PLAYER=${profile_media} HAS_MUSIC_ANALYSIS=0 AUDIO_SAMPLE_RATE=48000 AUDIO_DMA_DESC_NUM=6 AUDIO_DMA_FRAME_NUM=512 AUDIO_TASK_STACK_SIZE=16384
+            $<$<BOOL:${profile_media}>:TEST_HEAP_CAPS_ALLOCATOR>
         PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/Arduino.h
         LIBRARIES m)
 endforeach()
@@ -1510,13 +1585,14 @@ set(LIST_SOURCE_TEST_SOURCES test_list_source.cpp stubs.cpp ${PROJECT_SOURCE_DIR
         ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp)
 add_host_legacy_test(test_list_source
-    SOURCES ${LIST_SOURCE_TEST_SOURCES}
+    SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/pad_validate.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR}
-    DEFINITIONS HAS_VOICE_NOTES=1 LV_CONF_SKIP=1 LIST_TEST_BUTTON_DEFAULTS=1
+    DEFINITIONS HAS_VOICE_NOTES=1 LV_CONF_SKIP=1 LIST_TEST_BUTTON_DEFAULTS=1 TEST_PAD_RECOVERY=1
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/board_config.h
         ${PROJECT_SOURCE_DIR}/tests/Arduino.h
-    OPTIONS -Wno-deprecated-declarations
+    OPTIONS -Wno-deprecated-declarations -ffunction-sections -fdata-sections
     LIBRARIES GTest::gtest_main m pthread)
+target_link_options(test_list_source PRIVATE -Wl,--gc-sections)
 add_host_legacy_test(test_list_source_health
     SOURCES ${LIST_SOURCE_TEST_SOURCES} ${PROJECT_SOURCE_DIR}/src/app/list_source_health.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/list_source_overrides ${HOST_ARDUINOJSON_DIR} ${HOST_LVGL_DIR}
@@ -1689,7 +1765,7 @@ add_host_legacy_test(test_factory_reset_storage SOURCES test_factory_reset_stora
 add_host_legacy_test(test_config_level_save SOURCES test_factory_reset_storage.cpp INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides DEFINITIONS HAS_AUDIO=1 OPTIONS -ffunction-sections -fdata-sections LIBRARIES -Wl,--gc-sections)
 add_host_legacy_test(test_config_microphone_save SOURCES test_factory_reset_storage.cpp INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR} DEFINITIONS HAS_AUDIO=1 HAS_AUDIO_INPUT=1 OPTIONS -ffunction-sections -fdata-sections LIBRARIES -Wl,--gc-sections)
 foreach(profile lcd epaper epaper_backlight)
-    set(config_defaults_definitions HAS_DISPLAY=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1)
+    set(config_defaults_definitions HAS_DISPLAY=1 HAS_PSRAM=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1)
     if(profile STREQUAL "lcd")
         list(APPEND config_defaults_definitions HAS_AUDIO=1 AUDIO_DEFAULT_VOLUME=40)
     else()
@@ -1700,6 +1776,7 @@ foreach(profile lcd epaper epaper_backlight)
     endif()
     add_host_legacy_test(test_config_defaults_${profile}
         SOURCES test_factory_reset_storage.cpp ${PROJECT_SOURCE_DIR}/src/app/dialog_appearance.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/external_data_config.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
         DEFINITIONS ${config_defaults_definitions}
         PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides/board_config.h
@@ -1737,7 +1814,7 @@ function(add_binding_schema_profile name definition)
             ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/camera_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
             ${PROJECT_SOURCE_DIR}/src/app/time_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/time_service.cpp
-            ${PROJECT_SOURCE_DIR}/src/app/mqtt_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/var_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/color_binding.cpp
             ${PROJECT_SOURCE_DIR}/src/app/ext_binding.cpp
@@ -1752,18 +1829,17 @@ function(add_binding_schema_profile name definition)
 endfunction()
 
 add_binding_schema_profile(baseline "")
-add_binding_schema_profile(display_only "HAS_MQTT=0;HAS_HA_LIVE=0")
+add_binding_schema_profile(display_only "HAS_HOME_ASSISTANT=0")
 add_binding_schema_profile(alarm_disabled "ALARM_ENABLED=0")
 add_binding_schema_profile(camera BINDING_SCHEMA_PROFILE_CAMERA)
-add_binding_schema_profile(full "BINDING_SCHEMA_PROFILE_FULL;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp)
+add_binding_schema_profile(full "BINDING_SCHEMA_PROFILE_FULL;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
 # Portal dev-server fixture for GET /api/bindings?docs=1; regenerate with
 # build/host-tests/tests/test_binding_schema_full --emit-json > tools/mock-data/binding-docs.json
 add_test(NAME test_binding_docs_fixture
     COMMAND sh -c "$<TARGET_FILE:test_binding_schema_full> --emit-json | diff -u tools/mock-data/binding-docs.json -")
 set_tests_properties(test_binding_docs_fixture PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=0;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp)
-add_binding_schema_profile(ha_only "HAS_HA_LIVE=1;HAS_MQTT=0")
-add_binding_schema_profile(voice BINDING_SCHEMA_PROFILE_VOICE ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_binding.cpp)
+add_binding_schema_profile(full_no_psram "BINDING_SCHEMA_PROFILE_FULL;HAS_PSRAM=0;HAS_VOICE_NOTES=1" ${PROJECT_SOURCE_DIR}/src/app/audio_input_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/image_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/voice_notes_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_assist_binding.cpp)
+add_binding_schema_profile(ha_only "HAS_HOME_ASSISTANT=1")
 add_binding_schema_profile(coffee BINDING_SCHEMA_PROFILE_COFFEE ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/scale_binding.cpp ${PROJECT_SOURCE_DIR}/src/app/device_classes/coffee_scale/brew/brew_binding.cpp)
 function(add_coffee_scale_config_test target backend)
     add_host_legacy_test(${target}
@@ -1858,7 +1934,7 @@ add_host_compile_check(check_mcp_device_identity_no_mcp ${PROJECT_SOURCE_DIR}/sr
 
 foreach(script
     test_brew_storage_and_tare_guards.sh test_branding_mirror.sh test_portal_asset_config.sh test_word_clock_logic.sh
-    test_extension_config_contracts.sh
+    test_extension_config_contracts.sh test_dial_mosaic_clock.sh
     test_camera_preview_widget.sh test_camera_motion.sh test_mcp_scheme_parity.sh
     test_action_catalog_completeness.sh test_mcp_storage_parity.sh test_display_safe_telemetry.sh
     test_rtos_task_stack_helpers.sh
@@ -1890,15 +1966,19 @@ foreach(script
     test_timer_action_editor.js test_portal_action_editor_cycle.js test_portal_action_picker.js
     test_portal_action_list.js test_portal_timer_binding.js test_portal_pad_dialog_transaction.js
     test_portal_pad_import.js test_portal_pad_dirty.js test_portal_recipes.js
-    test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_pad_preview.js test_portal_startup.js
+    test_portal_ble_config.js test_portal_audio_config.js test_portal_epaper_config.js test_portal_ha_signin.js test_portal_pad_preview.js test_portal_startup.js
     test_portal_logs.js test_portal_screensaver.js test_portal_pad_colors.js test_portal_voice_notes.js test_portal_live_microphone.js
     test_portal_binding_help.js test_portal_asset_gates.js test_portal_widget_progress.js test_portal_templates.js
-    test_portal_extension_upload.js
+    test_portal_extension_upload.js test_portal_file_manager.js
 )
     get_filename_component(name ${script} NAME_WE)
     add_host_command_test(${name} node ${PROJECT_SOURCE_DIR}/tests/${script})
     if(script STREQUAL "test_portal_action_picker.js" OR script STREQUAL "test_portal_recipes.js")
         set_tests_properties(${name} PROPERTIES ENVIRONMENT "ACTION_CATALOG_BINARY=$<TARGET_FILE:test_action_parse>")
+    endif()
+    if(script STREQUAL "test_portal_action_picker.js")
+        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
+            "ACTION_CATALOG_FULL_BINARY=$<TARGET_FILE:test_action_parse_ha>")
     endif()
 endforeach()
 set_tests_properties(test_portal_asset_gates PROPERTIES COST 66)
@@ -1943,11 +2023,6 @@ add_host_gtest(test_music_command
 add_host_gtest(test_music_transport
     test_music_transport.cpp
     ${PROJECT_SOURCE_DIR}/src/app/music_transport.cpp
-)
-
-add_host_gtest(test_voice_transcription_request
-    test_voice_transcription_request.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_transcription_request.cpp
 )
 
 add_host_legacy_test(test_voice_notes_enrichment
@@ -2052,11 +2127,6 @@ add_host_legacy_test(test_fs_indexed_store_headless
     LIBRARIES GTest::gtest_main
 )
 
-add_host_gtest(test_voice_tts_request
-    test_voice_tts_request.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/device_classes/voice_assistant/voice_tts_request.cpp
-)
-
 add_host_gtest(test_epaper_frame_next_client_logic
     test_epaper_frame_next_client_logic.cpp
     ${PROJECT_SOURCE_DIR}/src/app/device_classes/epaper_frame/epaper_frame_next_client_logic.cpp
@@ -2091,7 +2161,7 @@ target_compile_options(test_power_manager PRIVATE -Wno-unused-variable -Wno-depr
 
 add_host_legacy_test(test_power_manager_display
     SOURCES ${POWER_MANAGER_TEST_SOURCES}
-    DEFINITIONS OTA_ACTIVITY_HOST_TEST HAS_DISPLAY=1 HAS_BUTTON=1 HAS_BUILTIN_LED=0
+    DEFINITIONS OTA_ACTIVITY_HOST_TEST HAS_DISPLAY=1 HAS_PSRAM=1 HAS_BUTTON=1 HAS_BUILTIN_LED=0
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/power_manager_overrides ${HOST_ARDUINOJSON_DIR}
     LIBRARIES GTest::gtest_main
     OPTIONS -Wno-unused-variable -Wno-deprecated-declarations

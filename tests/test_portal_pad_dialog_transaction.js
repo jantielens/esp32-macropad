@@ -343,10 +343,10 @@ assert.strictEqual(document.getElementById('pad-edit-list-allow-selection').chec
 }
 document.getElementById('pad-edit-widget-type').value = 'table';
 document.getElementById('pad-edit-table-scrollable').value = 'false';
-document.getElementById('pad-edit-table-data-binding').value = ' [mqtt:devices/table;.] ';
+document.getElementById('pad-edit-table-data-binding').value = ' [ha:sensor.table;attributes.value] ';
 document.getElementById('pad-edit-table-style').value = ' font_size:14 ';
 context.padWorkspaceEdit();
-assert.strictEqual(context.padState.buttons[0].widget_data_binding, '[mqtt:devices/table;.]');
+assert.strictEqual(context.padState.buttons[0].widget_data_binding, '[ha:sensor.table;attributes.value]');
 assert.strictEqual(context.padState.buttons[0].widget_table_style, 'font_size:14');
 assert.strictEqual(context.padState.buttons[0].widget_table_scrollable, false);
 document.getElementById('pad-edit-table-data-binding').value = '';
@@ -431,9 +431,9 @@ context.padWorkspaceEdit();
 assert.strictEqual(context.padState.buttons[0].bg_image_password_set, true);
 assert.strictEqual(context.padState.buttons[0].bg_image_password, undefined);
 
-document.getElementById('pad-edit-bg-image-url').value = 'https://images.example/[mqtt:cover].jpg';
+document.getElementById('pad-edit-bg-image-url').value = 'https://images.example/[ha:sensor.cover].jpg';
 context.padWorkspaceEdit();
-assert.strictEqual(context.padState.buttons[0].bg_image_url, 'https://images.example/[mqtt:cover].jpg');
+assert.strictEqual(context.padState.buttons[0].bg_image_url, 'https://images.example/[ha:sensor.cover].jpg');
 assert.strictEqual(context.padState.buttons[0].bg_image_password_set, undefined);
 assert.strictEqual(context.padState.buttons[0].bg_image_interval_ms, 0);
 document.getElementById('pad-edit-bg-image-user').value = 'user';
@@ -569,7 +569,7 @@ const warningLabel = {
 };
 const warningWidget = { parentElement: warningOverlay, dataset: { buttonTab: 'Content' }, style: {}, hidden: false };
 const warningInput = {
-    id: 'caption', value: '[mqtt:123]', maxLength: 10, disabled: false, hidden: false, style: {},
+    id: 'caption', value: '[ha:abcdefghij]', maxLength: 10, disabled: false, hidden: false, style: {},
     parentElement: warningWidget, labels: [warningLabel],
     getAttribute() { return null; }, closest() { return null; }
 };
@@ -588,7 +588,7 @@ assert.doesNotMatch(warningMessage.textContent, /restart_alt/);
 assert.strictEqual(document.getElementById('pad-action-controls').inert, false);
 warningInput.closest = () => ({
     dataset: { slotLabel: 'Tap action 1' },
-    querySelector() { return { textContent: 'Tap action 1: Publish MQTT message · [mqtt:123]' }; }
+    querySelector() { return { textContent: 'Tap action 1: Call Home Assistant action · [ha:sensor.123]' }; }
 });
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warningMessage.textContent, 'Tap action 1 — Caption reached its length limit.');
@@ -598,7 +598,7 @@ assert.strictEqual(warning.style.display, '', 'Normal revalidation preserves the
 context.padDialogDismissValidationError();
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warning.style.display, 'none', 'Dismissal persists while the value is unchanged');
-warningInput.value = '[mqtt:456]';
+warningInput.value = '[ha:abcdefghijk]';
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warning.style.display, '', 'A changed value can show the warning again');
 context.padDialogShowValidationError('Invalid button');
@@ -614,10 +614,10 @@ warningWidget.hidden = true;
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warning.style.display, '', 'A warning remains available on other inspector tabs');
 warningWidget.hidden = false;
-warningInput.value = '[mqtt:1]';
+warningInput.value = 'short';
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warning.style.display, 'none', 'Shortening the value clears the warning');
-warningInput.value = '[mqtt:123]';
+warningInput.value = '[ha:sensor.item_123]';
 vm.runInContext("padWorkspace.scope = 'pad';", context);
 context.padRefreshMaxlenWarning();
 assert.strictEqual(warning.style.display, 'none', 'The warning is limited to the selected button');
@@ -730,7 +730,7 @@ assert.strictEqual(faceEditor.available({ widget_catalog: [{ type: 'gauge' }] })
 assert.strictEqual(faceEditor.available(null), false);
 document.getElementById('pad-edit-widget-type').value = 'face';
 for (const emotion of ['content', 'relaxed', 'happy', 'worried', 'angry', 'sad', 'surprised', 'sleepy',
-    '[pad:mood]', '[expr:[mqtt:home/power]>2000?"worried":"relaxed"]']) {
+    '[pad:mood]', '[expr:[ha:sensor.home_power]>2000?"worried":"relaxed"]']) {
     context.padWidgetEditorsLoad({ widget_type: 'face', widget_face_style: 'doodle',
         widget_data_binding: emotion, widget_face_liveliness: 'lively' });
     const face = context.padDialogBuildButton();
@@ -806,11 +806,11 @@ assert.throws(() => context.padDialogBuildButton(), /not supported/);
 context.padWidgetEditorsLoad({ widget_type: 'numericrocker', widget_numericrocker_small_step: 0.25 });
 document.getElementById('pad-edit-widget-type').value = 'numericrocker';
 context.actionEditorBuild = prefix => prefix === 'pad-edit-nr-adjust'
-    ? { op: 'mqtt.publish', args: { topic: 'device/adjust', payload: { $template: '[event:step]' } } }
+    ? { op: 'variable.set', args: { name: 'step', value: { $template: '[event:step]' } } }
     : { op: 'screen.open', args: { target: 'info' } };
 let numericRocker = context.padDialogBuildButton();
 assert.strictEqual(numericRocker.widget_numericrocker_small_step, 0.25);
-assert.strictEqual(numericRocker.widget_numericrocker_action.args.payload.$template, '[event:step]');
+assert.strictEqual(numericRocker.widget_numericrocker_action.args.value.$template, '[event:step]');
 assert.strictEqual(numericRocker.actions.length, 3);
 assert.strictEqual(numericRocker.lp_actions, undefined);
 context.actionEditorBuild = () => ({});
@@ -995,14 +995,14 @@ document.getElementById('pad-edit-sparkline-interval').value = '0.1';
 context.window.__device_caps = { ha_history: true };
 document.getElementById('pad-edit-sparkline-ha-entity').value = 'sensor.energy';
 assert.throws(() => context.padDialogBuildButton(), /requires a live data binding/);
-document.getElementById('pad-edit-sparkline-data-binding').value = '[mqtt:energy]';
+document.getElementById('pad-edit-sparkline-data-binding').value = '[ha:sensor.energy]';
 assert.strictEqual(context.padDialogBuildButton().widget_sparkline_ha_entity, 'sensor.energy');
 assert.strictEqual(context.padDialogBuildButton().widget_sparkline_ha_stat, undefined);
 assert.strictEqual(context.padDialogBuildButton().widget_sparkline_raw_hours, undefined, 'Default zero remains compact and backward compatible');
 document.getElementById('pad-edit-sparkline-raw-hours').value = '24';
 assert.strictEqual(context.padDialogBuildButton().widget_sparkline_raw_hours, 24);
 context.padWidgetEditorsLoad({ widget_type: 'sparkline',
-    widget_data_binding: '[mqtt:energy]', widget_sparkline_ha_entity: 'sensor.energy',
+    widget_data_binding: '[ha:sensor.energy]', widget_sparkline_ha_entity: 'sensor.energy',
     widget_sparkline_raw_hours: 24, widget_data_binding_2: '[ha:sensor.second]',
     widget_sparkline_ha_entity_2: 'sensor.second', widget_sparkline_raw_hours_2: 72,
     widget_data_binding_3: '[ha:sensor.third]', widget_sparkline_ha_entity_3: 'sensor.third',
@@ -1093,12 +1093,12 @@ context.actionEditorLoad = () => {};
 const buildActions = actions => prefix => actions[Number(prefix.slice(-1))] || {};
 context.padGetBindableColor = id => document.getElementById(id).value;
 const sliderActions = [
-    { op: 'mqtt.publish', args: { topic: 'device/set', payload: { $template: '[event:value]' } } },
+    { op: 'ha.service.call', args: { entity_id: 'light.desk', service: 'toggle', data_json: '{}' } },
     { op: 'screen.open', args: { target: 'info' } },
     { op: 'audio.volume.adjust', args: { percent: 1 } }
 ];
 context.actionEditorBuild = buildActions(sliderActions);
-const sliderButton = { widget_type: 'slider', widget_data_binding: '[mqtt:device/level]',
+const sliderButton = { widget_type: 'slider', widget_data_binding: '[ha:sensor.device_level]',
     widget_slider_min: -1, widget_slider_max: 1, widget_slider_step: 0.01,
     widget_slider_axis: 'vertical', widget_slider_length_pct: 75, widget_slider_track_px: 4,
     widget_slider_knob_px: 16, widget_slider_track_color: '#111111',
@@ -1269,6 +1269,7 @@ async function checkInspectorRequests() {
     const listeners = {};
     getElementById('pad-edit-overlay').addEventListener = (name, handler) => { listeners[name] = handler; };
     const requestContext = {
+        URLSearchParams, AbortController,
         deviceInfoCache: { has_image_library: true },
         padState: { page: 0, selectedLayer: 'main', editCol: 0, editRow: 0 },
         document: { getElementById, createElement: () => new Element(), querySelector: () => null },
@@ -1280,14 +1281,19 @@ async function checkInspectorRequests() {
             return new Promise((resolve, reject) => { requests.push({ url, options, resolve, reject }); });
         }
     };
+    requestContext.window = requestContext;
     vm.createContext(requestContext);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_file_manager_client.js', 'utf8'), requestContext);
     vm.runInContext(fs.readFileSync('src/app/web/portal_pad_dialog.js', 'utf8'), requestContext);
     const first = requestContext.padLoadLocalImageOptions('/images/first.png');
     requestContext.padState.editCol = 1;
     vm.runInContext('padDialogSelectionGeneration++;', requestContext);
     const second = requestContext.padLoadLocalImageOptions('/images/second.png');
     assert.strictEqual(requests.length, 1, 'Selections share an in-flight image-list request');
-    requests[0].resolve({ ok: true, json: () => ({ files: ['/images/first.png', '/images/second.png'] }) });
+    requests[0].resolve({ ok: true, json: () => ({
+        entries: ['/images/first.png', '/images/second.png'].map(path => ({ type: 'file', path })),
+        next_cursor: null
+    }) });
     await Promise.all([first, second]);
     assert.strictEqual(select.value, '/images/second.png', 'An old selection cannot replace the new image choice');
     await requestContext.padLoadLocalImageOptions('/images/custom.png');
@@ -1298,7 +1304,9 @@ async function checkInspectorRequests() {
     const concurrentRefresh = requestContext.padLoadLocalImageOptions(select.value, true);
     assert.strictEqual(requests.length, 2, 'Explicit refresh reloads once and coalesces concurrent requests');
     select.value = '/images/user-choice.png';
-    requests[1].resolve({ ok: true, json: () => ({ files: ['/images/new.png'] }) });
+    requests[1].resolve({ ok: true, json: () => ({
+        entries: [{ type: 'file', path: '/images/new.png' }], next_cursor: null
+    }) });
     await Promise.all([refresh, concurrentRefresh]);
     assert.strictEqual(select.value, '/images/user-choice.png', 'Pending refresh preserves subsequent user edits');
     const failed = requestContext.padLoadLocalImageOptions(select.value, true);
@@ -1306,12 +1314,12 @@ async function checkInspectorRequests() {
     await failed;
     const retry = requestContext.padLoadLocalImageOptions('/images/retry.png');
     assert.strictEqual(requests.length, 4, 'A failed fetch is not cached');
-    requests[3].resolve({ ok: true, json: () => ({ files: [] }) });
+    requests[3].resolve({ ok: true, json: () => ({ entries: [], next_cursor: null }) });
     await retry;
     nodes.set('pad-config-section', new Element('replacement-section'));
     const remount = requestContext.padLoadLocalImageOptions('');
     assert.strictEqual(requests.length, 5, 'Remounting the editor invalidates the list cache');
-    requests[4].resolve({ ok: true, json: () => ({ files: [] }) });
+    requests[4].resolve({ ok: true, json: () => ({ entries: [], next_cursor: null }) });
     await remount;
 
     const label = getElementById('pad-edit-label-center');
@@ -1343,7 +1351,9 @@ async function checkInspectorRequests() {
     const backgroundLoad = requestContext.padLoadLocalImageOptions('/images/background.png', true, 'pad-background-image');
     requestContext.padState.editCol++;
     vm.runInContext('padDialogSelectionGeneration++;', requestContext);
-    requests[5].resolve({ ok: true, json: () => ({ files: ['/images/background.png'] }) });
+    requests[5].resolve({ ok: true, json: () => ({
+        entries: [{ type: 'file', path: '/images/background.png' }], next_cursor: null
+    }) });
     await backgroundLoad;
     assert.strictEqual(background.value, '/images/background.png',
         'Button selection changes must not cancel pad background catalog updates');
@@ -1459,11 +1469,11 @@ function checkPasteChanges() {
     const source = {
         widget_type: 'sparkline', label_top: 'Room\nTemperature',
         label_center: '[ha:sensor.room_temperature;;%.1f C|---]',
-        label_bottom: 'Outside [mqtt:house;outside.temperature;%.1f]',
+        label_bottom: 'Outside [ha:sensor.outside;attributes.temperature;%.1f]',
         label_center_style: 'align:left;color: #2196f3 ;font_size:24',
         widget_data_binding: '[ha:sensor.room_temperature]',
-        widget_data_binding_2: '[mqtt:house;inside.temperature]',
-        widget_data_binding_3: '[mqtt:house;outside.temperature]',
+        widget_data_binding_2: '[ha:sensor.inside;attributes.temperature]',
+        widget_data_binding_3: '[ha:sensor.outside;attributes.temperature]',
         widget_sparkline_ha_entity: 'sensor.room_temperature',
         widget_sparkline_line_color: '#2196F3', icon_color: '2196f3',
         bg_color: '[expr:[ha:sensor.room_temperature]>20?"#2196F3":"#000000"]',
@@ -1482,8 +1492,8 @@ function checkPasteChanges() {
     assert.strictEqual(entity.uses.length, 4, 'Entity grouping includes formatted, raw, nested, and history uses');
     const color = rows.find(row => row.kind === 'color');
     assert.strictEqual(color.uses.length, 3, 'Equivalent field and label-style colors share one replacement');
-    assert.strictEqual(rows.filter(row => row.kind === 'binding' && row.original.startsWith('[mqtt:')).length, 3,
-        'Different paths and formatting remain independent MQTT bindings');
+    assert.strictEqual(rows.filter(row => row.kind === 'entity').length, 3,
+        'Each Home Assistant entity has one grouped replacement');
     assert.strictEqual(rows.filter(row => row.kind === 'label').length, 1, 'Mixed labels have no overlapping text editor');
     const health = rows.find(row => row.original === '[health:cpu]');
     assert.strictEqual(health.uses.length, 2, 'Opaque config and credentials are not inspected');
@@ -1491,14 +1501,14 @@ function checkPasteChanges() {
     color.value = '#ff9800';
     health.value = '[health:wifi_rssi]';
     rows.find(row => row.kind === 'label').value = 'Living room\nTemperature';
-    rows.find(row => row.original === '[mqtt:house;inside.temperature]').value = '[mqtt:other;inside.temperature]';
+    rows.find(row => row.kind === 'entity' && row.original === 'sensor.inside').value = 'sensor.other';
     const changed = paste.padPasteApplyChanges(source, rows);
     assert.strictEqual(changed.label_center, '[ha:sensor.living_room_temperature;;%.1f C|---]');
     assert.strictEqual(changed.widget_sparkline_ha_entity, 'sensor.living_room_temperature');
     assert.strictEqual(changed.bg_color, '[expr:[ha:sensor.living_room_temperature]>20?"#2196F3":"#000000"]');
     assert.strictEqual(changed.label_center_style, 'align:left;color: #FF9800 ;font_size:24');
     assert.strictEqual(changed.icon_color, '#FF9800');
-    assert.strictEqual(changed.widget_data_binding_2, '[mqtt:other;inside.temperature]');
+    assert.strictEqual(changed.widget_data_binding_2, '[ha:sensor.other;attributes.temperature]');
     assert.strictEqual(changed.widget_data_binding_3, source.widget_data_binding_3);
     assert.strictEqual(changed.label_bottom, source.label_bottom);
     assert.strictEqual(changed.widget_sparkline_min, '[health:wifi_rssi]');

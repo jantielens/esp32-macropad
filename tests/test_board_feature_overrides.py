@@ -129,7 +129,8 @@ for rtc, frame in ((1, 0), (0, 1), (1, 1)):
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root),
          f"-DHAS_RTC={rtc}", "-DRTC_DRIVER=" + ("RTC_DRIVER_PCF8563" if rtc else "RTC_DRIVER_NONE"),
-         f"-DIS_EPAPER_FRAME={frame}", "-DHAS_EPAPER_PANEL=1", f"-DHAS_DISPLAY={1 - frame}"],
+         f"-DIS_EPAPER_FRAME={frame}", "-DHAS_EPAPER_PANEL=1", f"-DHAS_DISPLAY={1 - frame}",
+         "-DHAS_HOME_ASSISTANT=0"],
         input='#include "src/app/board_config.h"\n', text=True, capture_output=True,
     )
     if rtc and frame:
@@ -142,22 +143,21 @@ print("PASS: RTC supports interactive firmware and rejects the unintegrated slee
 for overrides, expected_error in (
     ({}, None),
     ({"HAS_VOICE_NOTES": 1}, None),
-    ({"HAS_VOICE_NOTES": 1, "IS_VOICE_ASSISTANT": 1}, "cannot be enabled together"),
     ({"HAS_VOICE_NOTES": 1, "USE_SD_STORAGE": 0}, "requires SD-primary storage"),
     ({"HAS_VOICE_NOTES": 1, "HAS_AUDIO_INPUT": 0}, "requires audio input"),
     ({"HAS_VOICE_NOTES": 1, "HAS_FILESYSTEM": 0}, "requires audio input"),
     ({"HAS_VOICE_NOTES": 1, "HAS_DISPLAY": 0, "HAS_BUTTON": 0}, "requires audio input"),
 ):
     flags = {
-        "IS_VOICE_ASSISTANT": 0, "HAS_AUDIO": 1,
+        "HAS_AUDIO": 1,
         "HAS_AUDIO_INPUT": 1, "HAS_FILESYSTEM": 1, "HAS_DISPLAY": 1,
-        "HAS_BUTTON": 0, "HAS_PSRAM": 1, "HAS_MQTT": 1,
+        "HAS_BUTTON": 0, "HAS_PSRAM": 1,
         "HAS_SD_CARD": 1, "USE_SD_STORAGE": 1,
     }
     flags.update(overrides)
     source = '#include "src/app/board_config.h"\n'
     if "HAS_VOICE_NOTES" not in overrides:
-        source += 'static_assert(!HAS_VOICE_NOTES, "Voice clips must be disabled by default");\n'
+        source += 'static_assert(!HAS_VOICE_NOTES, "Voice Notes must be disabled by default");\n'
     result = subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root)]
@@ -168,16 +168,31 @@ for overrides, expected_error in (
         assert result.returncode != 0 and expected_error in result.stderr, result.stderr
     else:
         assert result.returncode == 0, result.stderr
-print("PASS: Voice clips feature prerequisites and Voice Assistant exclusion")
+print("PASS: Voice Notes feature prerequisites")
 
-for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1),
-                            ("esp32-p4-lcd4b-voice", 0, 0)):
+for audio in (0, 1):
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards/m5stack-stopwatch"),
+         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32S3=1",
+         f"-DHAS_AUDIO={audio}"],
+        input=f'''#include "src/app/board_config.h"
+static_assert(HAS_AUDIO_INPUT == {audio} && HAS_HA_VOICE == {audio}, "StopWatch audio profile");
+static_assert(AUDIO_I2S_DIN == 16 && !HAS_ES7210_MIC &&
+              HA_ASSIST_STEREO_CHANNEL == 0, "StopWatch microphone wiring");
+''',
+        text=True, check=True,
+    )
+print("PASS: StopWatch microphone and HA Assist follow the audio profile")
+
+for board, expected, sd in (("esp32-p4-lcd4b", 0, 0), ("esp32-p4-lcd4b-sd", 1, 1)):
     subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards" / board),
          "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32P4=1"],
         input=f'''#include "src/app/board_config.h"
 static_assert(HAS_VOICE_NOTES == {expected}, "Voice Notes profile");
+static_assert(HA_ASSIST_STEREO_CHANNEL == 1, "LCD4B Assist microphone channel");
 static_assert(HAS_SD_CARD == {sd} && USE_SD_STORAGE == {sd}, "LCD4B storage selection");
 static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "LCD4B variants preserve internal DMA headroom");
 ''' + ('''static_assert(SDMMC_BUS_WIDTH == 4 && SDMMC_POWER_PIN == 45 &&
@@ -185,7 +200,7 @@ static_assert(MALLOC_PSRAM_THRESHOLD_BYTES == 512, "LCD4B variants preserve inte
 ''' if sd else ""),
         text=True, check=True,
     )
-print("PASS: LCD4B Voice Notes and Voice Assistant profiles")
+print("PASS: LCD4B Voice Notes profiles")
 
 for defines, expected_error in (
     (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1"], None),
@@ -198,6 +213,12 @@ for defines, expected_error in (
     (["-DHAS_AUDIO_INPUT=1", "-DAUDIO_INPUT_DRIVER=99"], "Unknown audio input driver"),
     (["-DHAS_AUDIO_INPUT=1", "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_STICKY_PDM"],
      "Sticky PDM audio input requires ESP32-S3"),
+    (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1",
+      "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_I2S_SHARED",
+      "-DAUDIO_OUTPUT_DRIVER=AUDIO_OUTPUT_DRIVER_ES8388", "-DHAS_ES7210_MIC=1"], None),
+    (["-DHAS_AUDIO_INPUT=1", "-DHAS_AUDIO=1",
+      "-DAUDIO_INPUT_DRIVER=AUDIO_INPUT_DRIVER_I2S_SHARED",
+      "-DAUDIO_OUTPUT_DRIVER=AUDIO_OUTPUT_DRIVER_ES8388"], "Shared I2S input requires"),
 ):
     result = subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
@@ -224,19 +245,19 @@ with tempfile.TemporaryDirectory() as directory:
 print("PASS: Sticky input driver excluded from disabled and ES8311 profiles")
 
 with tempfile.TemporaryDirectory() as directory:
-    for assistant, clips in ((0, 0), (1, 0), (0, 1)):
+    for clips in (0, 1):
         obj = pathlib.Path(directory) / "voice_wav.o"
         subprocess.run(
             ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
              "-include", str(root / "tests/board_config.h"),
-             f"-DIS_VOICE_ASSISTANT={assistant}", f"-DHAS_VOICE_NOTES={clips}",
+             f"-DHAS_VOICE_NOTES={clips}",
              "-c", str(root / "src/app/voice_wav.cpp"), "-o", str(obj)],
             check=True,
         )
         symbols = subprocess.check_output(["nm", "-C", "--defined-only", str(obj)], text=True)
-        assert ("voice_wav_build_header" in symbols) == bool(assistant or clips), symbols
+        assert ("voice_wav_build_header" in symbols) == bool(clips), symbols
         assert ("voice_wav_read_header" in symbols) == bool(clips), symbols
-        if not (assistant or clips):
+        if not clips:
             assert not symbols.strip(), symbols
 print("PASS: WAV code is excluded from unsupported profiles")
 
@@ -341,7 +362,7 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(
         ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/app"),
-         "-I", str(arduinojson), "-DHAS_DISPLAY=1"],
+         "-I", str(arduinojson), "-DHAS_DISPLAY=1", "-DHAS_HOME_ASSISTANT=0"],
         input=f'''#include "src/app/action_registry.h"
 #include "src/app/action_storage.h"
 #include "{directory}/action_registry.h"
@@ -356,7 +377,7 @@ for grayscale in (0, 1):
          "-x", "c++", "-", "-I", str(root), "-I", str(root / "tests"),
          "-I", str(arduinojson),
          "-DHAS_DISPLAY=1", "-DHAS_EPAPER_PANEL=1", "-DHAS_LVGL_EPAPER=1",
-         f"-DHAS_EPAPER_GRAYSCALE={grayscale}"],
+         f"-DHAS_EPAPER_GRAYSCALE={grayscale}", "-DHAS_HOME_ASSISTANT=0"],
         input='''#include "src/app/config_manager.h"
 static_assert(config_manager_epaper_mode_supported(EPAPER_RENDER_MODE_BW), "B/W required");
 static_assert(config_manager_epaper_mode_supported(EPAPER_RENDER_MODE_GRAYSCALE) == HAS_EPAPER_GRAYSCALE, "Grayscale capability required");
@@ -444,12 +465,18 @@ for board in ("m5stack-tab5", "m5stack-tab5-sd"):
         input='''#include "src/app/board_config.h"
 static_assert(!HAS_USB_HID && HAS_NATIVE_EXTENSIONS, "USB HID disabled; extensions required");
 static_assert(HAS_BLE_HID && !HAS_BLE, "BLE HID enabled; BLE telemetry disabled");
+static_assert(HAS_AUDIO_INPUT && HAS_ES7210_MIC && HAS_HA_VOICE && HAS_WAKE_WORD,
+              "Tab5 microphone and voice support");
+static_assert(AUDIO_INPUT_DRIVER == AUDIO_INPUT_DRIVER_I2S_SHARED && AUDIO_I2S_DIN == 28 &&
+              AUDIO_MIC_ADC_ADDR == 0x40 && WAKE_WORD_ARENA_IN_PSRAM,
+              "Tab5 microphone wiring and memory profile");
 ''', text=True, check=True,
     )
     metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
     assert "usb_hid" not in metadata["capabilities"]
     assert "extensions" in metadata["capabilities"]
     assert "ble_hid" in metadata["capabilities"]
+    assert "microphone" in metadata["capabilities"]
     assert metadata["wireless"]["ble"] is True
     fqbn_line = next(line for line in (root / "config.sh").read_text().splitlines()
                      if f'["{board}"]=' in line)
@@ -465,7 +492,9 @@ subprocess.run(
     input='''#include "src/app/board_config.h"
 static_assert(!HAS_MCP, "MCP must be disabled to preserve OTA flash space");
 static_assert(HAS_BLE, "BLE telemetry must remain enabled");
-static_assert(!HAS_MQTT, "MQTT must be disabled to preserve OTA flash space");
+#ifdef HAS_MQTT
+#error "MQTT capability flag must not be defined"
+#endif
 static_assert(!HAS_FILESYSTEM, "OTA-only C3 has no filesystem partition");
 static_assert(HAS_SENSOR_DUMMY, "Sample sensor must remain enabled");
 static_assert(!HAS_FACE_WIDGET, "Headless profiles exclude Face");
@@ -636,7 +665,7 @@ for board in configured_boards:
     if metadata["psram_mb"]:
         flags.append("-DBOARD_HAS_PSRAM")
     expected_buffer = ""
-    if board.startswith("esp32-p4-lcd4b") or board.startswith("jc4880p433"):
+    if board.startswith(("esp32-p4-lcd4b", "jc4880p433", "jc4880p443-v3")):
         expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 80 && LVGL_DRAW_BUF_COUNT == 2, "P4 strip profile");'
     elif board.startswith("m5stack-tab5"):
         expected_buffer = 'static_assert(LVGL_BUFFER_SIZE == DISPLAY_WIDTH * 160 && LVGL_DRAW_BUF_COUNT == 2 && LVGL_BUFFER_PSRAM_ONLY, "Tab5 strip profile");'
@@ -678,16 +707,41 @@ for board, target in (("esp32-p4-lcd4b-sd", "ESP32P4"), ("m5stack-tab5", "ESP32P
 
 resolved = subprocess.check_output(
     ["bash", "-c", '''source "$1"
-printf 'revision %s\\n' "$P4_LVGL_REVISION"
 for board in "${!FQBN_TARGETS[@]}"; do
     printf '%s %s\\n' "$board" "$(get_chip_type_from_fqbn "${FQBN_TARGETS[$board]}")"
 done''', "board-profiles", str(root / "config.sh")], text=True,
 )
-lines = resolved.splitlines()
-assert lines[0] == "revision cf22a42f1dc552160a2e48fde738cc8f31821827"
-chips = dict(line.split() for line in lines[1:])
+chips = dict(line.split() for line in resolved.splitlines())
 assert set(chips) == set(configured_boards)
 for board, chip in chips.items():
     metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
     assert (chip == "esp32p4") == (metadata["chip_family"] == "ESP32-P4"), board
-print("PASS: independent rollback and resolved P4 dependency selection")
+print("PASS: independent rollback and resolved board chip families")
+
+revision_targets = subprocess.check_output(
+    ["bash", "-c", '''source "$1"
+get_fqbn_for_board jc4880p433
+get_fqbn_for_board jc4880p443-v3
+get_fqbn_for_board jc4880p443-v3-sd''', "p4-revisions", str(root / "config.sh")],
+    text=True,
+).splitlines()
+assert "ChipVariant=postv3" not in revision_targets[0], "Keep the original board on pre-v3 silicon"
+assert "ChipVariant=postv3" in revision_targets[1], "Production P4 needs its own SDK build"
+assert revision_targets[2] == revision_targets[1], "P4 v3 SD must use the same SDK as the base target"
+print("PASS: original and production P4 targets select separate SDK builds")
+
+for board, sd in (("jc4880p443-v3", 0), ("jc4880p443-v3-sd", 1)):
+    subprocess.run(
+        ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+         "-x", "c++", "-", "-I", str(root), "-I", str(root / "src/boards" / board),
+         "-DBOARD_HAS_OVERRIDE", "-DBOARD_HAS_PSRAM", "-DCONFIG_IDF_TARGET_ESP32P4=1"],
+        input=f'''#include "src/app/board_config.h"
+static_assert(HAS_SD_CARD == {sd} && USE_SD_STORAGE == {sd}, "P4 v3 storage selection");
+''' + ('''static_assert(SDMMC_BUS_WIDTH == 4 && SDMMC_MAX_FREQUENCY_KHZ == 20000 &&
+              SDMMC_POWER_PIN == 45 && SDMMC_POWER_ACTIVE_LOW &&
+              SDMMC_LDO_CHANNEL == 4, "P4 v3 SD wiring");
+''' if sd else ""), text=True, check=True,
+    )
+    metadata = json.loads((root / "src/boards" / board / "metadata.json").read_text())
+    assert ("sd_card" in metadata["capabilities"]) == bool(sd)
+print("PASS: production P4 storage profiles")

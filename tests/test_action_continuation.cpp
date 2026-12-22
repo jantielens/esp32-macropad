@@ -8,32 +8,8 @@
 #include "action_dispatch.h"
 #include "action_list.h"
 #include "action_registry.h"
-#include <string>
 
-#define MQTT_MANAGER_H
-class MqttManager {
-public:
-    bool accepted = true;
-    bool retained = true;
-    unsigned calls = 0;
-    std::string topic;
-    std::string payload;
-    bool publish(const char* new_topic, const char* new_payload, bool new_retained) {
-        ++calls;
-        topic = new_topic;
-        payload = new_payload;
-        retained = new_retained;
-        return accepted;
-    }
-};
-static MqttManager mqtt_manager;
 void action_type_register(const ActionTypeDef*) {}
-#define ARDUINO 1
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#include "../src/app/actions/mqtt_action.cpp"
-#pragma GCC diagnostic pop
-#undef ARDUINO
 
 #if HAS_PSRAM
 #include <esp_heap_caps.h>
@@ -61,8 +37,6 @@ static uint32_t g_pending_token = 0;
 static char g_dispatched[4][CONFIG_ACTION_TYPE_MAX_LEN] = {};
 static uint8_t g_dispatched_count = 0;
 static bool g_interactive[4] = {};
-static ActionResolvedArgument g_mqtt_arguments[] = {{"home/room", 0, 0}, {"on", 0, 0}};
-
 #define TEST(name) static void test_##name()
 #define RUN(name) do { test_##name(); g_pass++; } while (0)
 #define ASSERT_TRUE(value) do { \
@@ -90,8 +64,6 @@ ActionResult action_dispatch(const ButtonAction& action, const char*,
     g_interactive[g_dispatched_count] = interactive;
     strlcpy(g_dispatched[g_dispatched_count++], action.type,
             sizeof(g_dispatched[0]));
-    if (!strcmp(action.type, "mqtt_op_test"))
-        return kMqttOperations[0].dispatch(g_mqtt_arguments, "Test", continuation_token);
     if (!strcmp(action.type, "failed")) return ACTION_FAILED;
     if (strcmp(action.type, "pending") == 0) {
         g_pending_token = continuation_token;
@@ -114,38 +86,8 @@ static uint32_t begin_with_suffix(const char* suffix_type) {
     return token;
 }
 
-TEST(mqtt_publish_rejection_stops_suffix) {
-    ButtonAction actions[2] = {};
-    strlcpy(actions[0].type, "mqtt_op_test", sizeof(actions[0].type));
-    strlcpy(actions[1].type, ACTION_TYPE_SCREEN, sizeof(actions[1].type));
-    mqtt_manager.accepted = true;
-    mqtt_manager.calls = 0;
-    reset_dispatch();
-    ASSERT_EQ(action_list_dispatch_result(actions, 2, "Test"), ACTION_COMPLETE);
-    ASSERT_EQ(g_dispatched_count, 2);
-    ASSERT_EQ(mqtt_manager.calls, 1);
-    ASSERT_TRUE(mqtt_manager.topic == "home/room" && mqtt_manager.payload == "on");
-    ASSERT_TRUE(!mqtt_manager.retained);
-
-    g_mqtt_arguments[1].text = "";
-    ASSERT_EQ(kMqttOperations[0].dispatch(g_mqtt_arguments, "Test", 0), ACTION_COMPLETE);
-    ASSERT_TRUE(mqtt_manager.payload.empty());
-    g_mqtt_arguments[1].text = "on";
-    g_mqtt_arguments[0].text = "";
-    ASSERT_EQ(kMqttOperations[0].dispatch(g_mqtt_arguments, "Test", 0), ACTION_FAILED);
-    ASSERT_EQ(mqtt_manager.calls, 2);
-    g_mqtt_arguments[0].text = "home/room";
-
-    mqtt_manager.accepted = false;
-    reset_dispatch();
-    ASSERT_EQ(action_list_dispatch_result(actions, 2, "Test"), ACTION_FAILED);
-    ASSERT_EQ(g_dispatched_count, 1);
-    ASSERT_EQ(mqtt_manager.calls, 3);
-
-}
-
 TEST(success_copies_saved_suffix) {
-    const uint32_t token = begin_with_suffix(ACTION_TYPE_MQTT);
+    const uint32_t token = begin_with_suffix(ACTION_TYPE_SCREEN);
     ASSERT_TRUE(token != 0);
     ASSERT_TRUE(action_continuation_complete(token, true));
     action_continuation_mark_pending(token);
@@ -156,7 +98,7 @@ TEST(success_copies_saved_suffix) {
     ASSERT_EQ(action_continuation_take(out, &count, label, sizeof(label)),
               ACTION_CONTINUATION_SUCCESS);
     ASSERT_EQ(count, 1);
-    ASSERT_TRUE(strcmp(out[0].type, ACTION_TYPE_MQTT) == 0);
+    ASSERT_TRUE(strcmp(out[0].type, ACTION_TYPE_SCREEN) == 0);
     ASSERT_TRUE(strcmp(label, "Test") == 0);
 }
 
@@ -222,7 +164,7 @@ TEST(captured_context_released_on_terminal_outcomes) {
 
 TEST(scheduled_success_waits_for_due_time) {
     s_millis = 100;
-    const uint32_t token = begin_with_suffix(ACTION_TYPE_MQTT);
+    const uint32_t token = begin_with_suffix(ACTION_TYPE_SCREEN);
     ASSERT_TRUE(token != 0);
     action_continuation_mark_pending(token);
     ASSERT_TRUE(action_continuation_schedule_success(token, 500));
@@ -235,7 +177,7 @@ TEST(scheduled_success_waits_for_due_time) {
 }
 
 TEST(completed_suffix_stays_with_originating_owner) {
-    const uint32_t token = begin_with_suffix(ACTION_TYPE_MQTT);
+    const uint32_t token = begin_with_suffix(ACTION_TYPE_SCREEN);
     ASSERT_TRUE(token != 0);
     action_continuation_mark_pending(token);
     ASSERT_TRUE(action_continuation_complete(token, true));
@@ -266,7 +208,7 @@ TEST(ready_slot_bypasses_earlier_unfinished_slot) {
     ButtonAction first_suffix[1] = {};
     ButtonAction second_suffix[1] = {};
     strlcpy(first_suffix[0].type, ACTION_TYPE_KEY, sizeof(first_suffix[0].type));
-    strlcpy(second_suffix[0].type, ACTION_TYPE_MQTT, sizeof(second_suffix[0].type));
+    strlcpy(second_suffix[0].type, ACTION_TYPE_SCREEN, sizeof(second_suffix[0].type));
     uint32_t first_token = 0;
     uint32_t second_token = 0;
     ASSERT_TRUE(action_continuation_begin(first_suffix, 1, "First", &first_token));
@@ -282,7 +224,7 @@ TEST(ready_slot_bypasses_earlier_unfinished_slot) {
               ACTION_CONTINUATION_SUCCESS);
     ASSERT_EQ(count, 1);
     ASSERT_TRUE(strcmp(label, "Second") == 0);
-    ASSERT_TRUE(strcmp(out[0].type, ACTION_TYPE_MQTT) == 0);
+    ASSERT_TRUE(strcmp(out[0].type, ACTION_TYPE_SCREEN) == 0);
     action_continuation_release(first_token);
     ASSERT_TRUE(!action_continuation_complete(first_token, true));
 }
@@ -291,7 +233,7 @@ TEST(pending_action_pauses_and_resumes_copied_suffix) {
     reset_dispatch();
     ButtonAction actions[3] = {};
     strlcpy(actions[0].type, "pending", sizeof(actions[0].type));
-    strlcpy(actions[1].type, ACTION_TYPE_MQTT, sizeof(actions[1].type));
+    strlcpy(actions[1].type, ACTION_TYPE_SCREEN, sizeof(actions[1].type));
     strlcpy(actions[2].type, "notify20", sizeof(actions[2].type));
 
     action_list_dispatch(actions, 3, "Test");
@@ -305,7 +247,7 @@ TEST(pending_action_pauses_and_resumes_copied_suffix) {
     action_list_dispatch_continuation();
 
     ASSERT_EQ(g_dispatched_count, 3);
-    ASSERT_TRUE(strcmp(g_dispatched[1], ACTION_TYPE_MQTT) == 0);
+    ASSERT_TRUE(strcmp(g_dispatched[1], ACTION_TYPE_SCREEN) == 0);
     ASSERT_TRUE(strcmp(g_dispatched[2], "notify20") == 0);
 }
 
@@ -313,7 +255,7 @@ TEST(failed_pending_action_does_not_resume_suffix) {
     reset_dispatch();
     ButtonAction actions[2] = {};
     strlcpy(actions[0].type, "pending", sizeof(actions[0].type));
-    strlcpy(actions[1].type, ACTION_TYPE_MQTT, sizeof(actions[1].type));
+    strlcpy(actions[1].type, ACTION_TYPE_SCREEN, sizeof(actions[1].type));
 
     action_list_dispatch(actions, 2, "Test");
     ASSERT_TRUE(action_continuation_complete(g_pending_token, false));
@@ -326,7 +268,7 @@ TEST(failure_before_confirmation_stops_entire_suffix) {
     ButtonAction actions[3]{};
     strcpy(actions[0].type, "failed");
     strcpy(actions[1].type, ACTION_TYPE_CONFIRM);
-    strcpy(actions[2].type, ACTION_TYPE_MQTT);
+    strcpy(actions[2].type, ACTION_TYPE_SCREEN);
     action_list_dispatch(actions, 3, "Failed binding");
     action_list_dispatch_continuation();
     ASSERT_EQ(g_dispatched_count, 1);
@@ -335,7 +277,7 @@ TEST(failure_before_confirmation_stops_entire_suffix) {
 
 TEST(explicit_input_wait_and_completion_are_single_use) {
     s_millis = 0;
-    uint32_t token = begin_with_suffix(ACTION_TYPE_MQTT);
+    uint32_t token = begin_with_suffix(ACTION_TYPE_SCREEN);
     ASSERT_TRUE(action_continuation_set_timeout(token, 0));
     action_continuation_mark_pending(token);
     s_millis = 301000;
@@ -344,7 +286,7 @@ TEST(explicit_input_wait_and_completion_are_single_use) {
     ASSERT_TRUE(!action_continuation_complete(token, false));
     ASSERT_EQ(action_continuation_take(nullptr, nullptr, nullptr, 0), ACTION_CONTINUATION_SUCCESS);
     ASSERT_TRUE(!action_continuation_complete(token, true));
-    token = begin_with_suffix(ACTION_TYPE_MQTT);
+    token = begin_with_suffix(ACTION_TYPE_SCREEN);
     action_continuation_mark_pending(token);
     ASSERT_TRUE(!action_continuation_set_timeout(token, 0));
     s_millis += ACTION_CONTINUATION_TIMEOUT_MS;
@@ -426,7 +368,6 @@ TEST(allocation_failure_does_not_reserve_or_spill) {
 #endif
 
 int main() {
-    RUN(mqtt_publish_rejection_stops_suffix);
     RUN(reservations_block_shutdown_until_consumed);
     RUN(success_copies_saved_suffix);
     RUN(failure_discards_suffix);

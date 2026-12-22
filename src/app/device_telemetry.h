@@ -4,7 +4,6 @@
 #include <ArduinoJson.h>
 #include <esp_attr.h>
 #include "fs_health.h"
-#include "power_config.h"
 
 struct DeviceMemorySnapshot {
 	size_t heap_free_bytes;
@@ -96,7 +95,7 @@ inline void device_telemetry_append_fs_health(JsonDocument &doc, const FSHealthS
 void device_telemetry_init();
 
 // Cache the current WiFi RSSI value.  Call once after WiFi connects (and
-// optionally after a reconnect).  All subsequent health publishes use the
+// optionally after a reconnect). All subsequent health API reads use the
 // cached value instead of issuing a live WiFi.RSSI() RPC.
 void device_telemetry_cache_rssi();
 
@@ -109,13 +108,6 @@ size_t device_telemetry_free_sketch_space();
 
 // Fill a JsonDocument with device telemetry for the web API (/api/health).
 void device_telemetry_fill_api(JsonDocument &doc);
-
-// Fill a JsonDocument with device telemetry optimized for MQTT publishing.
-// Intentionally excludes volatile/low-value fields like IP address.
-void device_telemetry_fill_mqtt(JsonDocument &doc);
-
-// Fill MQTT telemetry with scoped content (sensors-only, diagnostics-only, or all).
-void device_telemetry_fill_mqtt_scoped(JsonDocument &doc, MqttPublishScope scope);
 
 // Get current CPU usage percentage (0-100).
 // Returns -1 when runtime stats are unavailable (treated as unknown).

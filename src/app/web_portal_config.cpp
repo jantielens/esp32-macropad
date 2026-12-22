@@ -40,6 +40,15 @@
 #include "web_portal_json.h"
 #include "web_mcp.h"
 #include "ha_live.h"
+#include "ha_assist.h"
+#if HAS_HOME_ASSISTANT
+#include "ha_native.h"
+#include "ha_native_proto.h"
+#include <mbedtls/base64.h>
+#endif
+#if HAS_HA_VOICE
+#include "ha_satellite.h"
+#endif
 #if HAS_EXTERNAL_DATA
 #include "external_data.h"
 #include "pad_config.h"
@@ -73,6 +82,35 @@
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+
+#if HAS_HOME_ASSISTANT
+void handleRevealHaKey(AsyncWebServerRequest* request) {
+		if (!portal_auth_gate(request)) return;
+		// A custom header keeps cross-origin forms and ordinary prefetches out.
+		if (!request->hasHeader("X-Portal-Key") ||
+				request->getHeader("X-Portal-Key")->value() != "reveal") {
+				request->send(403, "application/json", "{\"error\":\"Use Reveal or Copy in the portal\"}");
+				return;
+		}
+		const DeviceConfig* config = web_portal_get_current_config();
+		if (!config || !config->ha_api_key_set) {
+				request->send(503, "application/json", "{\"error\":\"No saved encryption key. Restart to retry key setup.\"}");
+				return;
+		}
+		unsigned char encoded[45] = {};
+		size_t length = 0;
+		if (mbedtls_base64_encode(encoded, sizeof(encoded), &length,
+				config->ha_api_key, sizeof(config->ha_api_key)) != 0) {
+				LOGE("Portal", "Could not encode ESPHome key");
+				request->send(500, "application/json", "{\"error\":\"Could not read the encryption key\"}");
+				return;
+		}
+		String body = String("{\"key\":\"") + reinterpret_cast<const char*>(encoded) + "\"}";
+		AsyncWebServerResponse* response = request->beginResponse(200, "application/json", body);
+		response->addHeader("Cache-Control", "no-store");
+		request->send(response);
+}
+#endif
 
 // Parse a bool value from a JSON field that may arrive as string ("true"/"1"/"on") or native bool.
 static bool parseBoolField(const JsonDocument &doc, const char* key) {
@@ -262,17 +300,25 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["dns1"] = current_config->dns1;
 				(*doc)["dns2"] = current_config->dns2;
 
-				// MQTT settings (password not returned)
-				(*doc)["mqtt_host"] = current_config->mqtt_host;
-				(*doc)["mqtt_port"] = current_config->mqtt_port;
-				(*doc)["mqtt_username"] = current_config->mqtt_username;
-				(*doc)["mqtt_password"] = "";
-				(*doc)["mqtt_password_set"] = (strlen(current_config->mqtt_password) > 0);
-
 				// Home Assistant REST API (token not returned)
 				(*doc)["ha_url"] = current_config->ha_url;
 				(*doc)["ha_token"] = "";
 				(*doc)["ha_token_set"] = (strlen(current_config->ha_token) > 0);
+#if HAS_HOME_ASSISTANT
+				(*doc)["ha_api_key"] = "";
+				(*doc)["ha_api_key_set"] = current_config->ha_api_key_set;
+				(*doc)["ha_api_status"] = ha_native_status_text();
+#endif
+#if HAS_HA_VOICE
+#if HAS_SOUND_PLAYER
+				(*doc)["ha_satellite_allow_start_conversation"] = current_config->ha_satellite_allow_start_conversation;
+				(*doc)["ha_satellite_allow_start_conversation_active"] = ha_satellite_allows_start_conversation();
+#endif
+				{
+						const char* reason = ha_satellite_unavailable_reason();
+						(*doc)["ha_satellite_status"] = reason ? reason : "Connected to Home Assistant.";
+				}
+#endif
 #if HAS_VOICE_NOTES
 				(*doc)["voice_notes_transcription_endpoint"] = current_config->voice_notes.transcription.endpoint;
 				(*doc)["voice_notes_transcription_api_key"] = "";
@@ -291,7 +337,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				// Power settings
 				(*doc)["operating_mode"] = current_config->operating_mode;
 				(*doc)["duty_cycle_wake_seconds"] = current_config->duty_cycle_wake_seconds;
-				(*doc)["mqtt_publish_interval_seconds"] = current_config->mqtt_publish_interval_seconds;
 				(*doc)["portal_idle_timeout_seconds"] = current_config->portal_idle_timeout_seconds;
 #if HAS_AUTO_SHUTDOWN
 				(*doc)["auto_shutdown_timeout_seconds"] = current_config->auto_shutdown_timeout_seconds;
@@ -315,7 +360,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				// features that are not compiled into this firmware.
 				JsonObject caps = (*doc).createNestedObject("caps");
 				caps["ble"] = (bool)HAS_BLE;
-				caps["mqtt"] = (bool)HAS_MQTT;
 				caps["display"] = (bool)HAS_DISPLAY;
 				caps["ble_hid"] = (bool)HAS_BLE_HID;
 				caps["bthome_events"] = (bool)(HAS_BLE || HAS_BLE_HID);
@@ -327,7 +371,7 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				caps["usb_hid"] = (bool)HAS_USB_HID;
 				caps["mcp"] = (bool)HAS_MCP;
 				caps["ha_history"] = (bool)HAS_HA_HISTORY;
-				caps["ha_live"] = (bool)HAS_HA_LIVE;
+				caps["ha_live"] = (bool)(HAS_HOME_ASSISTANT && HAS_DISPLAY);
 				caps["boot_appearance"] = (bool)HAS_DISPLAY;
 				caps["boot_logo"] = (bool)HAS_BOOT_LOGO;
 #if HAS_TTF_FONTS
@@ -335,9 +379,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 #else
 				caps["ttf_fonts"] = false;
 #endif
-
-				// MQTT scope
-				(*doc)["mqtt_publish_scope"] = current_config->mqtt_publish_scope;
 
 				// Web portal Basic Auth (password not returned)
 				(*doc)["basic_auth_enabled"] = current_config->basic_auth_enabled;
@@ -413,7 +454,6 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 				(*doc)["screen_saver_fade_out_ms"] = current_config->screen_saver_fade_out_ms;
 				(*doc)["screen_saver_fade_in_ms"] = current_config->screen_saver_fade_in_ms;
 				(*doc)["screen_saver_wake_on_touch"] = current_config->screen_saver_wake_on_touch;
-				(*doc)["screen_saver_wake_binding"] = current_config->screen_saver_wake_binding;
 				(*doc)["idle_screen_enabled"] = current_config->idle_screen_enabled;
 				(*doc)["idle_screen_timeout_seconds"] = current_config->idle_screen_timeout_seconds;
 				(*doc)["idle_screen_pad"] = current_config->idle_screen_pad;
@@ -437,6 +477,30 @@ void handleGetConfig(AsyncWebServerRequest *request) {
 
 static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* current_config, JsonDocument& doc,
                                   bool reboot_after_save) {
+		char candidate_ha_url[CONFIG_HA_URL_MAX_LEN];
+		char candidate_ha_token[CONFIG_HA_TOKEN_MAX_LEN];
+		strlcpy(candidate_ha_url, current_config->ha_url, sizeof(candidate_ha_url));
+		strlcpy(candidate_ha_token, current_config->ha_token, sizeof(candidate_ha_token));
+		if (doc.containsKey("ha_url")) {
+				JsonString value = doc["ha_url"].as<JsonString>();
+				if (!doc["ha_url"].is<const char*>() || !value.c_str() ||
+						strlen(value.c_str()) != value.size() || value.size() >= sizeof(candidate_ha_url)) {
+						request->send(400, "application/json",
+								"{\"success\":false,\"message\":\"ha_url must be a string shorter than 128 characters\"}");
+						return;
+				}
+				strlcpy(candidate_ha_url, value.c_str(), sizeof(candidate_ha_url));
+		}
+		if (doc.containsKey("ha_token")) {
+				JsonString value = doc["ha_token"].as<JsonString>();
+				if (!doc["ha_token"].is<const char*>() || !value.c_str() ||
+						strlen(value.c_str()) != value.size() || value.size() >= sizeof(candidate_ha_token)) {
+						request->send(400, "application/json",
+								"{\"success\":false,\"message\":\"ha_token must be a string shorter than 184 characters\"}");
+						return;
+				}
+				if (value.size()) strlcpy(candidate_ha_token, value.c_str(), sizeof(candidate_ha_token));
+		}
 #if HAS_AUDIO_INPUT
 		const int8_t previous_mic_gain = current_config->microphone_gain_db;
 		const bool previous_mic_rumble = current_config->microphone_reduce_rumble;
@@ -506,6 +570,53 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 						"voice_notes_llm_deployment", "voice_notes_llm_api_key");
 				if (!valid) {
 						request->send(400, "application/json", "{\"success\":false,\"message\":\"Invalid Voice Notes settings\"}");
+
+						return;
+				}
+		}
+#endif
+
+#if HAS_HOME_ASSISTANT
+		uint8_t api_key[CONFIG_HA_API_KEY_LEN];
+		memcpy(api_key, current_config->ha_api_key, sizeof(api_key));
+		bool api_key_set = current_config->ha_api_key_set;
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
+		bool satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
+#endif
+		{
+				const char* ha_error = nullptr;
+				const bool clear_key = doc["ha_api_key_clear"] | false;
+				const char* key_text = doc["ha_api_key"] | "";
+				if (doc.containsKey("ha_api_key_clear") && !doc["ha_api_key_clear"].is<bool>()) {
+						ha_error = "ha_api_key_clear must be a boolean";
+				} else if (doc.containsKey("ha_api_key") && !doc["ha_api_key"].is<const char*>()) {
+						ha_error = "ha_api_key must be a string";
+				} else if (clear_key && *key_text) {
+						ha_error = "Enter a new encryption key or remove the saved key, not both";
+				} else if (clear_key) {
+						memset(api_key, 0, sizeof(api_key));
+						api_key_set = false;
+				} else if (*key_text) {
+						if (ha_native_proto::decode_key(key_text, api_key)) api_key_set = true;
+						else ha_error = "ha_api_key must be a base64 encoded 32-byte key";
+				}
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
+				if (!ha_error && doc.containsKey("ha_satellite_allow_start_conversation")) {
+						if (!doc["ha_satellite_allow_start_conversation"].is<bool>())
+								ha_error = "ha_satellite_allow_start_conversation must be a boolean";
+						else satellite_allow_start = doc["ha_satellite_allow_start_conversation"].as<bool>();
+				}
+#elif HAS_HA_VOICE
+				if (doc.containsKey("ha_satellite_allow_start_conversation"))
+						ha_error = "ha_satellite_allow_start_conversation requires speaker playback";
+#endif
+				if (ha_error) {
+						StaticJsonDocument<160> response;
+						response["success"] = false;
+						response["message"] = ha_error;
+						String response_body;
+						serializeJson(response, response_body);
+						request->send(400, "application/json", response_body);
 
 						return;
 				}
@@ -832,48 +943,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				strlcpy(current_config->dns2, doc["dns2"] | "", CONFIG_IP_STR_MAX_LEN);
 		}
 
-		// MQTT host
-		if (doc.containsKey("mqtt_host")) {
-				strlcpy(current_config->mqtt_host, doc["mqtt_host"] | "", CONFIG_MQTT_HOST_MAX_LEN);
-		}
-
-		// MQTT port (optional; 0 means default 1883)
-		if (doc.containsKey("mqtt_port")) {
-				if (doc["mqtt_port"].is<const char*>()) {
-						const char* port_str = doc["mqtt_port"];
-						current_config->mqtt_port = (uint16_t)atoi(port_str ? port_str : "0");
-				} else {
-						current_config->mqtt_port = (uint16_t)(doc["mqtt_port"] | 0);
-				}
-		}
-
-		// MQTT username
-		if (doc.containsKey("mqtt_username")) {
-				strlcpy(current_config->mqtt_username, doc["mqtt_username"] | "", CONFIG_MQTT_USERNAME_MAX_LEN);
-		}
-
-		// MQTT password (only update if provided and not empty)
-		if (doc.containsKey("mqtt_password")) {
-				const char* mqtt_pass = doc["mqtt_password"];
-				if (mqtt_pass && strlen(mqtt_pass) > 0) {
-						strlcpy(current_config->mqtt_password, mqtt_pass, CONFIG_MQTT_PASSWORD_MAX_LEN);
-				}
-		}
-
-		// Home Assistant REST API URL
-		if (doc.containsKey("ha_url")) {
-				strlcpy(current_config->ha_url, doc["ha_url"] | "", CONFIG_HA_URL_MAX_LEN);
-		}
-
-		// Home Assistant token (only update if provided and not empty)
-		if (doc.containsKey("ha_token")) {
-				const char* ha_token = doc["ha_token"];
-				if (ha_token && strlen(ha_token) > 0) {
-						strlcpy(current_config->ha_token, ha_token, CONFIG_HA_TOKEN_MAX_LEN);
-				}
-		}
-
-
 		// Operating mode (online/offline runtime + duty cycle selector)
 		if (doc.containsKey("operating_mode")) {
 				strlcpy(current_config->operating_mode, doc["operating_mode"] | "always_on", CONFIG_OPERATING_MODE_MAX_LEN);
@@ -886,16 +955,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 						current_config->duty_cycle_wake_seconds = (uint16_t)atoi(v ? v : "0");
 				} else {
 						current_config->duty_cycle_wake_seconds = (uint16_t)(doc["duty_cycle_wake_seconds"] | 0);
-				}
-		}
-
-		// MQTT publish interval (Always-On periodic publish; 0 = disabled)
-		if (doc.containsKey("mqtt_publish_interval_seconds")) {
-				if (doc["mqtt_publish_interval_seconds"].is<const char*>()) {
-						const char* v = doc["mqtt_publish_interval_seconds"];
-						current_config->mqtt_publish_interval_seconds = (uint16_t)atoi(v ? v : "0");
-				} else {
-						current_config->mqtt_publish_interval_seconds = (uint16_t)(doc["mqtt_publish_interval_seconds"] | 0);
 				}
 		}
 
@@ -917,11 +976,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				} else {
 						current_config->wifi_backoff_max_seconds = (uint16_t)(doc["wifi_backoff_max_seconds"] | 0);
 				}
-		}
-
-		// MQTT publish scope
-		if (doc.containsKey("mqtt_publish_scope")) {
-				strlcpy(current_config->mqtt_publish_scope, doc["mqtt_publish_scope"] | "sensors_only", CONFIG_MQTT_SCOPE_MAX_LEN);
 		}
 
 		#if HAS_BLE
@@ -1159,10 +1213,6 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				current_config->screen_saver_wake_on_touch = parseBoolField(doc, "screen_saver_wake_on_touch");
 		}
 
-		if (doc.containsKey("screen_saver_wake_binding")) {
-				strlcpy(current_config->screen_saver_wake_binding, doc["screen_saver_wake_binding"] | "", CONFIG_SS_WAKE_BINDING_MAX_LEN);
-		}
-
 		if (doc.containsKey("idle_screen_enabled")) {
 				current_config->idle_screen_enabled = parseBoolField(doc, "idle_screen_enabled");
 		}
@@ -1264,6 +1314,23 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 		current_config->microphone_gain_db = mic_gain;
 		current_config->microphone_reduce_rumble = mic_rumble;
 #endif
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
+		const bool previous_satellite_allow_start = current_config->ha_satellite_allow_start_conversation;
+		current_config->ha_satellite_allow_start_conversation = satellite_allow_start;
+#endif
+#if HAS_HOME_ASSISTANT
+		uint8_t previous_api_key[CONFIG_HA_API_KEY_LEN];
+		memcpy(previous_api_key, current_config->ha_api_key, sizeof(previous_api_key));
+		const bool previous_api_key_set = current_config->ha_api_key_set;
+		memcpy(current_config->ha_api_key, api_key, sizeof(api_key));
+		current_config->ha_api_key_set = api_key_set;
+#endif
+		char previous_ha_url[CONFIG_HA_URL_MAX_LEN];
+		char previous_ha_token[CONFIG_HA_TOKEN_MAX_LEN];
+		strlcpy(previous_ha_url, current_config->ha_url, sizeof(previous_ha_url));
+		strlcpy(previous_ha_token, current_config->ha_token, sizeof(previous_ha_token));
+		strlcpy(current_config->ha_url, candidate_ha_url, sizeof(current_config->ha_url));
+		strlcpy(current_config->ha_token, candidate_ha_token, sizeof(current_config->ha_token));
 #if HAS_EXTERNAL_DATA
 		if (config_manager_save(current_config, external_candidate.get())) {
 #else
@@ -1284,9 +1351,12 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 #if HAS_BLE || HAS_BLE_HID
 				if (bthome_update) bthome_events_apply_settings(bthome_candidate);
 #endif
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
 						ha_live_configure(current_config->ha_url, current_config->ha_token);
+#endif
+#if HAS_HA_VOICE
+				if (doc.containsKey("ha_url")) ha_assist_configure(current_config->ha_url);
 #endif
 #if HAS_HA_HISTORY
 				if (doc.containsKey("ha_url") || doc.containsKey("ha_token"))
@@ -1318,6 +1388,15 @@ static void process_config_update(AsyncWebServerRequest* request, DeviceConfig* 
 				}
 		} else {
 				LOGE("Portal", "Config save failed");
+				strlcpy(current_config->ha_url, previous_ha_url, sizeof(current_config->ha_url));
+				strlcpy(current_config->ha_token, previous_ha_token, sizeof(current_config->ha_token));
+#if HAS_HA_VOICE && HAS_SOUND_PLAYER
+				current_config->ha_satellite_allow_start_conversation = previous_satellite_allow_start;
+#endif
+#if HAS_HOME_ASSISTANT
+				memcpy(current_config->ha_api_key, previous_api_key, sizeof(previous_api_key));
+				current_config->ha_api_key_set = previous_api_key_set;
+#endif
 #if HAS_AUDIO_INPUT
 				current_config->microphone_gain_db = previous_mic_gain;
 				current_config->microphone_reduce_rumble = previous_mic_rumble;

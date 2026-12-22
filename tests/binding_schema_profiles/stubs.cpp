@@ -10,6 +10,14 @@ bool named_color_get(const char* name, char* out, size_t size) {
     return true;
 }
 
+#if HAS_HA_VOICE
+#include "ha_assist.h"
+HaAssistSnapshot binding_test_assist_state;
+const HaAssistSnapshot& ha_assist_display_state() {
+    return binding_test_assist_state;
+}
+#endif
+
 #include <WiFi.h>
 #include "audio.h"
 #include "audio_input.h"
@@ -42,13 +50,11 @@ const char* voice_notes_enrichment_state_name(VoiceNotesEnrichmentState) { retur
 void voice_notes_processing_snapshot(VoiceNotesProcessingSnapshot* out) { *out = {}; }
 const char* voice_notes_processing_state_name(VoiceNotesProcessingState) { return "idle"; }
 #endif
-#include "device_classes/voice_assistant/voice.h"
 #include "music_analysis.h"
 #include "net_activity.h"
 #include "timer_engine.h"
 #include "alarm_manager.h"
 #include "log_manager.h"
-#include "mqtt_sub_store.h"
 #include "ha_live.h"
 #include "binding_value.h"
 #include "sensors/sensor_manager.h"
@@ -93,14 +99,16 @@ bool image_library_runtime_current(char* out, size_t size) {
 }
 #endif
 
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
 void ha_live_status(HaLiveStatus& status) {
     status = {true, true, 1, 0, 0, "connected", ""};
 }
-bool ha_live_valid_entity(const char* entity) { return entity && strchr(entity, '.'); }
-bool ha_live_read(const char*, char* snapshot, size_t size) {
-    snprintf(snapshot, size, "{\"state\":\"12.5\",\"attributes\":{\"brightness\":42}}");
-    return true;
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size) {
+    if (!entity || !strchr(entity, '.')) return HaLiveRead::Invalid;
+    const char* key = !path[0] || !strcmp(path, ".") ? "state" : path;
+    return binding_value_extract_json_result("{\"state\":\"12.5\",\"attributes\":{\"brightness\":42}}", key,
+                                             value, size) == BINDING_VALUE_EXTRACT_OK
+        ? HaLiveRead::Ok : HaLiveRead::Unavailable;
 }
 #endif
 
@@ -123,6 +131,10 @@ size_t sensor_manager_field_count() {
 }
 const SensorField *sensor_manager_field_at(size_t index) {
     return index < sensor_manager_field_count() ? &kFixtureSensorFields[index] : nullptr;
+}
+const char *sensor_manager_key_at(size_t index) {
+    const SensorField *field = sensor_manager_field_at(index);
+    return field ? field->key : nullptr;
 }
 bool sensor_manager_get_number(const char*, double*, bool*) { return false; }
 #if HAS_BATTERY_INFO
@@ -340,13 +352,6 @@ bool audio_input_meter_get_snapshot(AudioInputMeterSnapshot* out) {
 }
 #endif
 
-#if IS_VOICE_ASSISTANT
-void voice_get_snapshot(VoiceSnapshot* out) {
-    if (out) *out = {};
-}
-const char* voice_status_name(VoiceStatus) { return "idle"; }
-#endif
-
 #if HAS_BLE_HID
 const char* ble_hid_status() { return "disabled"; }
 const char* ble_hid_state() { return "disabled"; }
@@ -381,16 +386,6 @@ int timer_format(uint8_t, char* out, size_t out_len) {
 uint32_t net_activity_age_ms(net_channel_t) { return NET_ACTIVITY_NEVER; }
 uint32_t net_activity_age_any_ms() { return NET_ACTIVITY_NEVER; }
 
-bool mqtt_sub_store_active() { return false; }
-bool mqtt_sub_store_get(const char*, char* buf, size_t buf_len, bool* changed, bool* truncated) {
-    if (buf && buf_len) buf[0] = '\0';
-    if (changed) *changed = false;
-    if (truncated) *truncated = false;
-    return false;
-}
-void mqtt_sub_store_collect_topic(void*, const char*) {}
-void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-uint32_t net_activity_age_mqtt_ms() { return NET_ACTIVITY_NEVER; }
 #include "../../src/app/item_binding_scheme.h"
 
 #if HAS_DISPLAY && HAS_PSRAM

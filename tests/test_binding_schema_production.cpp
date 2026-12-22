@@ -16,6 +16,10 @@
 #include "alarm_manager.h"
 #include "psram_json_allocator.h"
 #include "wifi_manager.h"
+#if HAS_HA_VOICE
+#include "ha_assist.h"
+extern HaAssistSnapshot binding_test_assist_state;
+#endif
 #if HAS_CAMERA
 #include "camera_motion.h"
 #endif
@@ -24,9 +28,6 @@ extern unsigned long binding_test_now_ms;
 extern char binding_test_color[8];
 extern WifiNetworkSnapshot binding_test_network;
 
-#if IS_VOICE_ASSISTANT
-#include "device_classes/voice_assistant/voice_binding.h"
-#endif
 #if IS_DARKROOM_TIMER
 #include "device_classes/darkroom_timer/expose_timer.h"
 #include "device_classes/darkroom_timer/meter.h"
@@ -458,7 +459,7 @@ static const BindingAuthoringKey* authoring_for_key(const BindingSchemeSpec& spe
 static void expect_static_authoring_complete() {
     for (uint8_t i = 0; i < binding_template_scheme_count(); ++i) {
         const char* name = binding_template_scheme_name(i);
-        if (!std::strcmp(name, "ha") || !std::strcmp(name, "mqtt") || !std::strcmp(name, "ext") ||
+        if (!std::strcmp(name, "ha") || !std::strcmp(name, "ext") ||
             !std::strcmp(name, "expr") || !std::strcmp(name, "pad")) continue;
         const auto& spec = *binding_template_scheme_spec(i);
         if (!spec.authoring || !spec.authoring->key_count) {
@@ -602,7 +603,7 @@ static void expect_composed_pad_bindings() {
             std::snprintf(out, size, "%g", !std::strcmp(params, "grid_kw")
                 ? energy_grid_kw : energy_peak_kw);
             return BINDING_RESOLVER_RESOLVED;
-        }, nullptr, source), "register energy readings in kW");
+        }, source), "register energy readings in kW");
 
     PadBinding bindings[] = {
         {"energy_state", "[expr:[pad:grid]>[pad:month_peak]?4:[pad:grid]<0?0:[pad:grid]<0.5?1:[pad:grid]<=2.5?2:3]"},
@@ -712,9 +713,6 @@ static void expect_composed_pad_bindings() {
 
 int main(int argc, char** argv) {
     binding_builtin_schemes_init();
-#if IS_VOICE_ASSISTANT
-    voice_binding_init();
-#endif
 #if IS_DARKROOM_TIMER
     print_log_init();
     meter_init();
@@ -923,7 +921,7 @@ int main(int argc, char** argv) {
            "removed health Table binding is rejected");
     expect(binding_template_validate_params("health", 6, "extended_table") != nullptr,
            "removed extended health Table binding is rejected");
-    expect(scheme_is_registered("mqtt") == bool(HAS_MQTT), "MQTT registration matches gate");
+    expect(scheme_is_registered("ha") == bool((HAS_HOME_ASSISTANT && HAS_DISPLAY)), "HA registration matches gate");
     expect(scheme_is_registered("battery") == bool(HAS_BATTERY_INFO), "battery registration matches gate");
 #if !HAS_BATTERY_INFO
     {
@@ -937,7 +935,7 @@ int main(int argc, char** argv) {
            "voice recorder registration matches gate");
     expect(scheme_is_registered("pad") == bool(HAS_DISPLAY),
            "named bindings are registered whenever display is enabled");
-    expect(scheme_is_registered("ha") == bool(HAS_HA_LIVE), "HA registration matches gate");
+    expect(scheme_is_registered("ha") == bool((HAS_HOME_ASSISTANT && HAS_DISPLAY)), "HA registration matches gate");
 #if HAS_EXTERNAL_DATA
     {
         char value[192] = {};
@@ -1017,7 +1015,7 @@ int main(int argc, char** argv) {
                    std::strcmp(value, "[health:cpu]") == 0,
                "stored templates are not evaluated recursively");
     }
-#if HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
     {
         char value[64] = {};
         binding_template_resolve("[ha:sensor.power]", value, sizeof(value));
@@ -1102,6 +1100,21 @@ int main(int argc, char** argv) {
     expect(all_registered_finite_keys_are_recognized(),
            "every production finite key is not unknown to its real resolver");
     expect_structural_resolvers_are_invoked();
+#if HAS_HA_VOICE
+    {
+        char value[64] = {};
+        binding_test_assist_state.source = HaAssistSource::None;
+        binding_template_resolve("[assist:source|none]", value, sizeof(value));
+        expect(!std::strcmp(value, "none"), "assist source fallback when unavailable");
+        binding_test_assist_state.source = HaAssistSource::Announcement;
+        binding_template_resolve("[assist:source]", value, sizeof(value));
+        expect(!std::strcmp(value, "announcement"), "assist announcement source");
+        binding_test_assist_state.source = HaAssistSource::Conversation;
+        binding_template_resolve("[assist:source]", value, sizeof(value));
+        expect(!std::strcmp(value, "conversation"), "assist conversation source");
+        binding_test_assist_state = {};
+    }
+#endif
 #if ALARM_ENABLED
     expect(scheme_is_registered("alarm"), "alarm registered when enabled");
     extern AlarmSnapshot binding_test_alarm;

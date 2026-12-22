@@ -4,6 +4,7 @@
 #include "expr_binding.h"
 #include "pad_binding.h"
 #include "pad_composition.h"
+#include "pad_validate.h"
 #include "list_source_voice_notes.h"
 #include "voice_notes.h"
 #include "widgets/list_config.h"
@@ -67,8 +68,6 @@ void heap_caps_free(void* ptr) {
 
 bool psramFound() { return true; }
 size_t heap_caps_get_total_size(uint32_t) { return 1024 * 1024; }
-extern "C" void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-
 class ListSourceTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
@@ -657,6 +656,105 @@ TEST_F(ListSourceTest, ComposedPadValidatesListIdentityAndInheritedItemAliases) 
     list["label_top"] = "[pad:selected]";
     EXPECT_NE(validate_list_pad(pad.as<JsonObjectConst>(), inherited.as<JsonObjectConst>()), nullptr);
 }
+
+#if TEST_PAD_RECOVERY
+const WidgetType* widget_find(const char* name) {
+    static WidgetType list{};
+    list.collectionRequired = true;
+    return name && !strcmp(name, "list") ? &list : nullptr;
+}
+
+TEST_F(ListSourceTest, RecoveryKeepsComposedListsAndNavigationConsistent) {
+    static const ListSourceField fields[] = {{"id", "ID", ListSourceFieldType::String, false}};
+    static const ListSourceDescriptor source{"[test:recovery]", "Test", fields, 1};
+    ASSERT_TRUE(list_source_register(&source));
+    static const ActionArgumentDef arguments[] = {
+        {"target", "List", ACTION_ARGUMENT_STRING, 0, 0, 32, true, nullptr, "list_ids"},
+        {"command", "Command", ACTION_ARGUMENT_STRING, 0, 0, 32, false, nullptr, nullptr}
+    };
+    static const ActionOperationDef operation{"list.navigate", "Navigate", arguments, 2, nullptr};
+    static const ActionTypeDef type{"list", nullptr, nullptr, ACTION_EXECUTION_SYNC,
+                                    true, false, &operation, 1};
+    action_type_register(&type);
+    for (int placement = 0; placement < 3; ++placement) {
+        JsonDocument pad, inherited;
+        ASSERT_FALSE(deserializeJson(pad, R"({
+            "action_format_version":1,"cols":5,"rows":1,
+            "pad_actions":[{"op":"list.navigate","args":{"target":"books","command":"next_page"}}],
+            "buttons":[
+                {"col":0,"widget_type":"list","widget_list_id":"keep","widget_data_binding":"[test:recovery]"},
+                {"col":1,"actions":[{"op":"list.navigate","args":{"target":"keep","command":"next_page"}},
+                                   {"op":"list.navigate","args":{"target":"books","command":"next_page"}}],
+                 "lp_actions":[{"op":"list.navigate","args":{"target":{"$template":"[var:list]"},"command":"next_page"}}]},
+                {"col":2,"widget_type":"ereader","extension_id":"old","label_top":"Keep label","bg_color":"#123456",
+                 "actions":[{"op":"list.navigate","args":{"target":"keep","command":"next_page"}}]},
+                {"col":3,"widget_type":"list","widget_list_id":"books","widget_data_binding":"[ereader:books]"}],
+            "overlay_buttons":[{"col":0,
+                "actions":[{"op":"list.navigate","args":{"target":"keep","command":"next_page"}},{"op":"removed.publish","args":{}}],
+                "lp_actions":[{"op":"list.navigate","args":{"target":"books","command":"next_page"}}],
+                "widget_numericrocker_action":{"op":"removed.adjust","args":{}}}]
+        })"));
+        if (placement) {
+            inherited["action_format_version"] = 1;
+            inherited["buttons"].to<JsonArray>().add(pad["buttons"][3]);
+            pad["buttons"].as<JsonArray>().remove(3);
+            pad["template_pad"] = 1;
+        }
+        if (placement == 2) {
+            JsonObject replacement = pad["buttons"].as<JsonArray>().add<JsonObject>();
+            replacement.set(pad["buttons"][0]);
+            replacement["col"] = 3;
+            replacement["widget_list_id"] = "books";
+            JsonObject navigation = inherited["buttons"].as<JsonArray>().add<JsonObject>();
+            navigation["col"] = 4;
+            navigation["actions"].set(pad["pad_actions"]);
+            unsigned resets = 0;
+            ASSERT_EQ(pad_reset_unavailable_content(inherited.as<JsonObject>(), resets,
+                JsonObject(), pad.as<JsonObjectConst>()), nullptr);
+            EXPECT_EQ(navigation["actions"].size(), 1u);
+        }
+        if (placement < 2) {
+            EXPECT_NE(validate_list_pad(pad.as<JsonObjectConst>(), inherited.as<JsonObjectConst>()), nullptr);
+        }
+        unsigned resets = 0;
+        ASSERT_EQ(pad_reset_unavailable_content(pad.as<JsonObject>(), resets,
+                                                 inherited.as<JsonObject>()), nullptr);
+        EXPECT_EQ(validate_list_pad(pad.as<JsonObjectConst>(), inherited.as<JsonObjectConst>()), nullptr);
+        EXPECT_EQ(pad["buttons"][0]["widget_type"], "list");
+        EXPECT_EQ(pad["buttons"][2]["label_top"], "Keep label");
+        EXPECT_EQ(pad["buttons"][2]["bg_color"], "#123456");
+        EXPECT_FALSE(pad["buttons"][2].containsKey("extension_id"));
+        EXPECT_FALSE(pad["buttons"][2].containsKey("actions"));
+        EXPECT_EQ(pad["pad_actions"].size(), placement == 2 ? 1u : 0u);
+        EXPECT_EQ(pad["buttons"][1]["actions"].size(), placement == 2 ? 2u : 0u);
+        EXPECT_EQ(pad["buttons"][1]["lp_actions"].size(), 1u);
+        EXPECT_EQ(pad["overlay_buttons"][0]["lp_actions"].size(), placement == 2 ? 1u : 0u);
+        EXPECT_FALSE(pad["overlay_buttons"][0].containsKey("actions"));
+        EXPECT_FALSE(pad["overlay_buttons"][0].containsKey("widget_numericrocker_action"));
+        EXPECT_EQ(pad_validate_action_version(pad.as<JsonObjectConst>(), false), nullptr);
+        ASSERT_EQ(pad_reset_unavailable_content(pad.as<JsonObject>(), resets,
+                                                 inherited.as<JsonObject>()), nullptr);
+        EXPECT_EQ(resets, 0u);
+    }
+    for (const char* invalid : {
+        R"({"buttons":[{"widget_type":3}]})",
+        R"({"buttons":[{"widget_type":"list","widget_data_binding":42}]})",
+        R"({"buttons":[{"widget_type":"list","widget_data_binding":"[ereader:books"}]})",
+        R"({"action_format_version":2,"pad_actions":[{"op":"removed.publish","args":{}}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"removed.publish","args":{}},{"op":"list.navigate","args":{}}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"removed.publish","args":[]}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"","args":{}}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"removed\u0000publish","args":{}}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"removed.publish","args":{},"extra":true}]})",
+        R"({"action_format_version":1,"pad_actions":[{"op":"removed.publish","args":{}},null]})"
+    }) {
+        JsonDocument pad;
+        ASSERT_FALSE(deserializeJson(pad, invalid));
+        unsigned resets = 0;
+        EXPECT_NE(pad_reset_unavailable_content(pad.as<JsonObject>(), resets), nullptr);
+    }
+}
+#endif
 
 TEST_F(ListSourceTest, PadCompositionPreservesLocalPrecedenceAndOverlayIndependence) {
     JsonDocument pad, inherited;

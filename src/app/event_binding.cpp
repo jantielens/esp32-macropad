@@ -70,7 +70,7 @@ EventBindingScope::~EventBindingScope() { current_event = previous_; }
 const ActionEventData* event_binding_current() { return current_event; }
 
 void event_binding_init() {
-    if (!binding_template_register("event", resolve_event, nullptr,
+    if (!binding_template_register("event", resolve_event,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false, key_count, key_at,
          &kEventDoc, &kAuthoring, nullptr, nullptr, event_kind}))
         LOGE("EventBind", "Failed to register event binding scheme");

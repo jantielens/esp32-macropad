@@ -5,7 +5,7 @@
   "chip_family": "ESP32-S3",
   "flash_mb": 16,
   "psram_mb": 8,
-  "capabilities": ["mcp", "mqtt", "extensions"],
+  "capabilities": ["mcp", "extensions", "esphome"],
   "wireless": {"wifi": true, "ble": true},
   "display": {"size": "7.8\"", "resolution": "1872x1404", "type": "E-Paper", "touch": false}
 }

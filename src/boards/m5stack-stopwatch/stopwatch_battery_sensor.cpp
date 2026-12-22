@@ -41,6 +41,8 @@ void board_register_sensors(SensorRegistry& registry) {
     };
     SensorCallbacks callbacks = {};
     callbacks.name = "StopWatch PMIC";
+    callbacks.report_min_interval_ms = 60000;
+    callbacks.report_max_interval_ms = 900000;
     callbacks.battery = &provider;
     registry.add(callbacks);
 #endif

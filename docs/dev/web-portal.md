@@ -298,8 +298,7 @@ RAW10 analysis and optional motion-triggered actions:
   from off to on
 * Keep the display awake while confirmed motion samples continue
 
-Verify Camera Presence through the Sensor Data fragment or the retained MQTT
-topic `camera_presence/state`. Sensing continues while the display sleeps,
+Verify Camera Presence through the Sensor Data fragment. Sensing continues while the display sleeps,
 pauses during OTA, and avoids RGB565 preview conversion and JPEG encoding when
 it is the only camera client.
 
@@ -622,7 +621,7 @@ Its owner editor exposes style (`robot` or
 transitions. Its gaze stays centered, and a settled face causes no animation redraws.
 `widget_data_binding` supplies an emotion name or a binding returning `content`,
 `relaxed`, `happy`, `worried`, `angry`, `sad`, `surprised`, or `sleepy`.
-It uses the shared widget resolution/update path, including MQTT/HA dependency
+It uses the shared widget resolution/update path, including HA dependency
 discovery and pad bindings. Empty or unrecognized results transition to `content`
 and log once until a recognized value returns. Standard explicit pipe fallbacks
 remain available. Repeated targets do not restart transitions. Without a source,
@@ -728,7 +727,7 @@ Pad background changes update the existing grid background in place.
 Pad Appearance includes an optional static `bg_image_path`, selected from the
 local image library. The editor uses the device's active coordinate dimensions
 for its size hint and previews the file through authenticated
-`GET /api/images?file=...`, with centered CSS `cover`. Pad copy/paste and
+`GET /api/files/images/file?path=...`, with centered CSS `cover`. Pad copy/paste and
 exports preserve the path; image file contents remain separate.
 Firmware uses one shared local-loader slot, keyed by path, active dimensions,
 and library-content generation. Pad switches detach the LVGL image before
@@ -960,7 +959,6 @@ Real-time device health monitoring integrated as a header badge with expandable 
 - **PSRAM**: Free/minimum values (when present). MIPI-DSI boards intentionally omit the largest-block measurement because a PSRAM heap walk can interrupt framebuffer scan-out.
 - **Flash Usage**: Used firmware space
 - **Filesystem**: FFat presence/mounted/usage (nullable when no partition present)
-- **MQTT**: Enabled/connected/publish age
 - Display update FPS when a display is present; detailed timings are API-only
 - **RSSI / IP Address**: Network signal and IP (when connected)
 - Click `✕` to close
@@ -1023,7 +1021,7 @@ every component in that custom section to the same category ID.
 **Available In:** Full Mode only (redirects to Network page in AP mode)
 
 **Sections:**
-- **⚡ Operating Mode**: Mode selection, duty-cycle wake interval, Wi-Fi backoff cap, and the recovery-portal auto-sleep. MQTT publish interval and payload scope live on the Network page in the MQTT card.
+- **⚡ Operating Mode**: Mode selection, duty-cycle wake interval, Wi-Fi backoff cap, and the recovery-portal auto-sleep.
   `operating_mode` accepts `offline` on interactive firmware; Always-On remains
   the default. Offline skips early Wi-Fi initialization and connection/fallback
   routing but preserves normal runtime and supported BLE. Empty SSID is valid
@@ -1184,7 +1182,7 @@ equal button counts with all buttons in Main and split across both layers, then
 measure the added-content cost of one warning button.
 
 The verified firmware build used `esp32-p4-lcd4b` with `HAS_DISPLAY`,
-`HAS_TOUCH`, `HAS_MCP`, `HAS_MQTT`, `HAS_NATIVE_EXTENSIONS`, `HAS_USB_HID`, and
+`HAS_TOUCH`, `HAS_MCP`, `HAS_NATIVE_EXTENSIONS`, `HAS_USB_HID`, and
 `HAS_AUDIO`. Its aggregate global-data report was 130,968 bytes; that is not a
 feature delta or a runtime heap measurement. P4 ELF layout reports
 `sizeof(PadConfig) = 4904`, `sizeof(ButtonTile) = 6376`,
@@ -1227,12 +1225,6 @@ internal fallback risk is reviewed.
 - **🔒 Security (Optional)**: HTTP Basic Authentication
   - Configure in Full Mode only (hidden/locked in Core Mode)
   - Enable, set username, and set/update password
-- **📡 MQTT Settings (Optional)**: MQTT broker settings
-  - Only shown when MQTT support is enabled in firmware (`HAS_MQTT`)
-  - Host, port, username/password
-  - Publish interval and payload scope
-  - Periodic publish cadence follows `mqtt_publish_interval_seconds` (Always-On mode only; in Duty-Cycle, one publish per wake)
-
 **Layout:** 
 - WiFi + Device Settings side-by-side on desktop
 - Network Configuration full-width on all screens
@@ -1384,7 +1376,7 @@ handler work.
 | `/api/portal/nav` | Authentication, navigation construction, and response preparation |
 | `/api/config` | Authentication, configuration projection, and response preparation |
 | `/api/pad?page=N` | Authentication, pad lookup, storage reads, parsing, secret redaction, and response preparation |
-| `/api/pad/blocks`, `/api/sounds/list`, `/api/extensions`, and button-default configuration | Catalog or configuration collection and response preparation |
+| `/api/pad/blocks`, `/api/files/{provider}/entries`, `/api/extensions`, and button-default configuration | Catalog or configuration collection and response preparation |
 | Shell, fragments, and bundled static assets | Handler phases where supplied, otherwise response preparation; fragments include asset lookup |
 | Other shared JSON response callers | JSON sizing and response setup, or error-response setup |
 
@@ -1438,7 +1430,7 @@ and a busy or unavailable inspector returns `503`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/reboot` | Reboots without saving configuration. |
-| `POST` | `/api/reboot/ota` | Requests a one-shot reboot with Bluetooth and MQTT disabled. |
+| `POST` | `/api/reboot/ota` | Requests a one-shot reboot with Bluetooth disabled. |
 | `POST` | `/api/sleep?seconds=N` | Requests one timed deep sleep, without saving configuration or changing the stored mode or cadence. |
 | `POST` | `/api/component/power-savings/activity` | Authenticated user-activity notification; `204`, available only with `HAS_AUTO_SHUTDOWN`. |
 
@@ -1448,7 +1440,7 @@ from 1 to 65535 seconds. It returns `400` for a missing or invalid duration,
 sleep, and `503` when main-loop dispatch cannot confirm admission.
 
 The OTA-mode reboot returns `409` if an update, configuration write, or network
-transition is active. The next software boot disables Bluetooth and MQTT without
+transition is active. The next software boot disables Bluetooth without
 changing settings, using saved Wi-Fi or the setup network. If saved Wi-Fi fails,
 OTA mode starts the setup network even when the saved failure policy is offline.
 The request is consumed at boot; the following reboot returns to the saved
@@ -1675,15 +1667,11 @@ data and flash the first firmware using the new scheme over serial.
 
 ### Music Library
 
-On sound-player builds, the Music portal component provides authenticated,
-management-only access to the bounded `/media` catalog. It does not expose
-playback or track-selection controls.
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/music` | Returns deterministic track entries with path, bounded ID3 metadata, fast duration when available, catalog availability, generation, overflow, skipped-path, and refresh status |
-| `POST` | `/api/music?path=/media/...mp3` | Streams a canonical MP3 to a temporary file, atomically publishes it, and refreshes the catalog before returning `201` |
-| `DELETE` | `/api/music?path=/media/...mp3` | Deletes an exact canonical Music file, including one omitted from an overflowed catalog |
+On sound-player builds, Music uses the
+[shared file API](#shared-file-manager-api) with provider `music`, rooted at
+`/media`. Listings enumerate all eligible MP3 filenames rather than the bounded
+playback catalog. Uploads are root-only; browsing supports nested folders.
+There are no file-manager playback or track-selection controls.
 
 Uploads and deletes return `409` while Music (including paused or interrupted intent), an MP3 Alert, or another Music
 storage mutation is active. Paths must be canonical `/media` descendants with
@@ -1696,19 +1684,15 @@ bindings report `interrupted` while Playing intent waits for an alert or schedul
 ringing session to release ownership. Restart begins at the remembered track's
 start, not its former elapsed position.
 
-Successful uploads and deletes rebuild the published catalog before the API
-response is sent, so the Music Library immediately returns the updated list.
+Successful uploads and deletes rebuild the published playback catalog before the API
+response is sent. A committed change whose reload fails returns a warning.
 The catalog publishes the lexicographically first 32 paths when more tracks
 exist and reports `overflow`, `total_found`, and `skipped`; uploads remain
 available while overflow is present so storage capacity, rather than catalog
 size, is the limit.
 
-`GET /api/music` returns `files` as an array of objects rather than plain path
-strings. Every object contains `path`; `title`, `artist`, `album`, and `track`
-are included only when found in the MP3's leading ID3v2 tag. `duration_s` is a
-whole-second fast duration when available. `duration_estimated` is `true` only
-when duration was derived from the first-frame CBR bitrate; Xing/Info and VBRI
-durations are frame-count based.
+ID3 metadata and fast duration estimates remain owned by the playback catalog
+and Music bindings; listing files does not parse tags.
 
 ### Image Library
 
@@ -1717,34 +1701,19 @@ local JPEG and PNG backgrounds plus shared slideshow configuration. The image li
 uses `/images` and allows files directly in that root or one immediate child
 directory. It does not recurse into nested directories.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/images?directory=/images[/album]` | Lists up to 128 supported files in one canonical image directory and immediate child directories when browsing `/images` |
-| `GET` | `/api/images?file=/images[/album]/name.png` | Streams one canonical local JPEG/PNG for editor previews with portal authentication and `Cache-Control: no-store`; missing files return `404` |
-| `POST` | `/api/images?path=/images[/album]/name.png` | Streams a JPEG or PNG up to 4 MiB to a temporary file, rejects PNG sources above 2 million pixels, then atomically renames it and rebuilds the runtime catalog |
-| `DELETE` | `/api/images?path=/images[/album]/name.png` | Deletes one canonical local image and rebuilds the runtime catalog |
+The `images` provider uses the [shared file API](#shared-file-manager-api),
+including authenticated inline file reads for pad previews. Uploads are root-only.
+Lists are paged independently of the 128-image runtime slideshow catalog.
 
 All paths are decoded then validated as canonical `/images` paths. Traversal,
 empty path segments, nested albums, control characters, and non-JPEG/PNG
 extensions are rejected. Existing destinations return `409`; uploads and
 deletes also return `409` while an image mutation is in progress. Upload state
-is request-owned and partial uploads are removed on disconnect. PNGs are
+transfers to the finalization worker on completion; partial uploads are removed
+on failure or cancellation before publication. PNGs are
 decoded at their full source resolution before scaling, so they are limited to
 2 million pixels to preserve enough PSRAM for the active display and source
 buffers.
-
-```json
-{
-  "directory": "/images",
-  "available": true,
-  "overflow": false,
-  "total_found": 1,
-  "files": [
-    "/images/01-example.png"
-  ],
-  "directories": []
-}
-```
 
 All endpoints return JSON responses with proper HTTP status codes.
 
@@ -1794,7 +1763,7 @@ use the current stack pointer and the calling task's stack base, not its
 historical high-water mark. Insufficient headroom returns unavailable and
 preserves normal fallback handling; it does not allocate PSRAM or enlarge task
 stacks. Ceilings can therefore be reached earlier on smaller task stacks.
-MQTT topic and HA entity discovery reuse the same named/expression traversal
+HA entity state references reuse the same named/expression traversal
 guards and effective pad context. HA visits direct tokens before delegating
 structural traversal, so its token scanner cannot multiply alias nesting depth.
 All registered resolvers also share a ceiling of ten active callbacks and
@@ -1840,11 +1809,17 @@ not an MCP password-retention mechanism.
 Display builds with local sensors register `[sensor:key;format]`. Its keys
 and descriptions come from the sensor registrations, including board-specific
 providers. For example, `[sensor:temperature;%.1f|N/A]` reads the shared cache
-without MQTT or hardware I/O. API and MQTT reads use the same sampled values.
+without hardware I/O. Providers that share measurement names can use
+`instance_id` to generate distinct `<instance_id>_<measurement>` keys. API,
+bindings, and ESPHome entities use the same sampled values; ESPHome publishes
+only fields with a compatible key and unit mapping.
 Adapters default to two-second sampling and may declare a different interval;
-MQTT/BLE duty-cycle wakes sample once before publishing. Failed samples retain
-last-good values until reboot; fields with no successful sample are unavailable.
-Boolean bindings resolve as `0` or `1`, while API/MQTT retain JSON booleans.
+Home Assistant/BLE duty-cycle wakes sample once before reporting. An omitted
+field leaves its cached value unchanged; explicit null or invalid values clear
+it. Fields with no successful sample are unavailable.
+Boolean bindings resolve as `0` or `1`, while APIs retain native JSON booleans.
+ESPHome reporting intervals and per-field change thresholds do not affect
+sampling, API values or local bindings.
 See the [sensor registration contract](sensors.md#sampling-contract).
 
 Battery providers use the separate `[battery:key;format]` scheme, compiled only
@@ -1854,7 +1829,8 @@ measurements use fallbacks. Key-doc groups identify board support, and provider
 notes explain measurement/averaging and calibration limits. Text status and
 numeric values carry explicit authoring types. Battery readings share the sensor
 manager's scheduling and lock, but use a typed cache with bounded freshness
-rather than generic sensors' indefinite last-good retention.
+rather than generic fields, which retain omitted values indefinitely and clear
+explicitly invalid samples.
 Disabled builds omit battery metadata from the portal and MCP reference and
 resolve battery tokens as `ERR:unknown`, even with a fallback. The portal uses
 generic binding assets; there are no separate battery assets to include.
@@ -1865,8 +1841,8 @@ registers next to its resolver (`BindingSchemeDoc`): `category`, `summary`,
 `params` (`name`, `desc`, `required`, optional `default`), `key_docs` (`key`,
 `desc`, optional `group`), `examples` (`code`, `desc`), an optional `reference`
 table (`title`, `formats`, `rows`), an optional `note`, and an optional
-`status` when the scheme cannot resolve yet, such as `No MQTT broker
-configured`. Static local values also include `authoring.keys` metadata:
+`status` when the scheme cannot resolve yet. Static local values also include
+`authoring.keys` metadata:
 `key`, `kind`, optional `unit` and `example_value`, `formats`, optional
 `integer_format`, `capabilities`, and `read_only`. Samples, value kinds, and units
 are declared next to each resolver, including device-class values. An empty
@@ -1894,8 +1870,7 @@ session lifecycle, compact attribute-list rendering, and formatting continuity
 through `bindingSourceChangeFormatting`. Automatic defaults follow the source;
 edited precision and fallbacks survive changes, while incompatible units and
 formats reset with a notice. On-device bindings and HA
-search after three characters; MQTT explicitly reads one exact topic and
-offers clickable scalar fields. HA defaults to state and permits attribute or
+search after three characters. HA defaults to state and permits attribute or
 custom-path selection. External Data lists configured sources and accepts JSON
 paths or source statistics without evaluating them while typing. The Binding
 editor evaluates completed selections and committed display options, never search
@@ -1953,7 +1928,7 @@ passes a double to printf; their units remain outside the token because the
 sensor format accepts a single floating-point conversion without a suffix.
 Illustrative values remain transient and never replace runtime readings.
 Completeness is enforced across the core and device-class host profiles.
-HA/MQTT lookup values, computed expressions, named pad bindings, and arbitrary
+HA lookup values, computed expressions, named pad bindings, and arbitrary
 custom free-form formats do not have fixed local samples.
 
 Each bindable field's Binding tools menu opens one native modal Binding editor
@@ -2106,7 +2081,7 @@ Returns comprehensive device information.
 - The catalog is generated by enumerating registered `ActionTypeDef` descriptors.
   An owner's `describe()` supplies group and label, and `available()` controls
   support. Each operation describes its ID, execution policy, and typed arguments.
-- `bthome` is available with `HAS_BLE || HAS_BLE_HID`, independently of MQTT
+- `bthome` is available with `HAS_BLE || HAS_BLE_HID`
   and keyboard transport. **Connectivity > Send BTHome event** uses
   `{"op":"bthome.send","args":{"button":4,"event":"long_press"}}`. `button` is an
   integer from 1 to 10; `event` is `press`, `double_press`, or `long_press`.
@@ -2178,7 +2153,6 @@ Returns comprehensive device information.
   `[event:step]`. Event and item context is retained for delayed or confirmed
   suffixes. Home Assistant data is validated as a JSON object after resolution.
 - StopWatch builds add the **M5Stack StopWatch** group: `power.charging.set_mode` (`mode`: `off`, `low`, `high`), `device.status_led.set` (`mode`: `on`, `off`), `device.vibrate` (`pattern`: comma-separated vibrate/pause durations such as `20,100,20`, 1-15 positive steps with an odd count and total at most 5000 ms; standalone `0` stops), and `device.shutdown` (no arguments). Vibration has one text field; `duration_ms` is not supported. Charging and LED overrides reset at boot; vibration does not pause the action list, and shutdown never resumes its remaining actions. Shutdown excludes OTA but does not save unsaved edits or flush uploads. The board-local `BOARD_ACTION_SOURCE` module supplies catalog metadata and validation; no board-specific JS, HTML, or configuration API fields are included in other firmware variants.
-- Voice Assistant builds add `voice.record.start`, `voice.record.stop_transcribe`, `voice.record.until_silence`, `voice.record.cancel`, and `voice.speak`. `voice.record.until_silence` exposes trailing-silence and speech-level threshold fields and returns pending until transcription completes, then resumes the remaining action list. Azure transcription has a 30-second limit and no automatic retry. Failure sets `[stt:status]` to `error`, puts the reason in `[stt:text]`, and stops the remaining action list. During automatic recording, `voice.record.stop_transcribe` stops capture immediately while the original automatic action retains the remaining action list. `voice.record.cancel` discards the active recording and any pending automatic continuation and stops its own action suffix. `voice.speak` resolves its text field as a binding template, then queues best-effort Azure TTS with optional voice and volume overrides; it does not pause the action list, and provider failures are logged without changing the STT bindings. The Text-to-Speech settings also expose optional ISO-639-1 language guidance and verbatim Azure instructions. A newer speech request replaces active or queued speech.
 
 **Action Editor Ownership:**
 
@@ -2192,15 +2166,44 @@ older pads: `padResetOlderActions()` removes all action fields from the draft
 and stamps `PAD_ACTION_FORMAT_VERSION` before normal validation and the
 merge-on-save snapshot. If action fields were removed, the editor shows a
 notification and keeps the draft unsaved. Current-format validation failures
-and newer or invalid versions remain blocked; recovery never writes a file
+and newer or invalid versions remain blocked, except for unavailable operations:
+`padPrepareLoaded()` clears each affected list in the draft as a
+whole, including its supported operations, matching firmware runtime loading.
+Independent lists and non-action settings remain intact; a standalone widget
+action is treated as a one-item list. Recovery warnings use bulleted toasts
+that stay visible until clicked or navigation to another fragment is accepted.
+All toasts can be dismissed by clicking them; other notifications still close
+after five seconds. The editor stays dirty until Save Pad. A missing catalog is an error,
+not evidence that operations were removed. Malformed envelopes and invalid supported-operation arguments still
+block loading; save validation remains strict. Recovery never writes a file
 until the user saves.
 
-The action configuration hosts (swipes, boot actions, hardware buttons, MQTT
-triggers, timer expiry, camera motion, shutter session hooks, and darkroom relay
+The same preparation mirrors `pad_reset_unavailable_content()`: an unregistered
+widget type or an unregistered collection required by its widget becomes a normal button.
+Reset widget fields, extension settings, and the button's whole tap and
+long-press action lists; retain grid geometry, common labels, and button
+appearance. The same warning, dirty-draft, and explicit-save rules apply.
+The `widget_catalog` from `/api/info?catalog=1` includes every registered native
+widget, even without preview metadata; `collection_required` marks widgets
+whose `widget_data_binding` must identify a registered `list_sources` entry.
+Recovery includes the immediate saved template before composed validation.
+Whole action lists targeting removed Lists are disabled, including across the
+template boundary; dynamic targets and navigation to retained Lists remain.
+Newly authored input stays strict: write paths recover only saved dependency
+copies, using the child's read-only context for template selection. Saving a
+child does not rewrite its template. Missing or failed catalogs block recovery;
+an uninitialized empty source registry returns HTTP 503 rather than cacheable
+metadata. A missing portal editor is not evidence of an unavailable native
+widget, and empty or offline collection data
+does not cause a reset. Malformed collection tokens remain errors, and raw
+write/API validation remains strict.
+
+The action configuration hosts (swipes, boot actions, hardware buttons, timer
+expiry, camera motion, shutter session hooks, and darkroom relay
 slots) recover unsupported saved documents in their firmware loaders.
 After successful JSON decoding, a configuration
-validation failure clears the whole host configuration in memory, including
-MQTT topics and filters, without writing storage. Hardware button identities
+validation failure clears the whole host configuration in memory without
+writing storage. Hardware button identities
 still come from the board. Allocation, storage, and JSON decoding failures
 remain errors. GET responses include read-only `config_reset` metadata; when
 true, the portal shows a bubble notification and permits editing and saving.
@@ -2347,11 +2350,6 @@ finalization or a subsequent reboot.
   "fs_mounted": true,
   "fs_used_bytes": 123456,
   "fs_total_bytes": 987654,
-  "mqtt_enabled": true,
-  "mqtt_publish_enabled": true,
-  "mqtt_connected": true,
-  "mqtt_last_health_publish_ms": 1234567,
-  "mqtt_health_publish_age_ms": 4000,
   "display_fps": 30,
   "display_perf": {
     "lv_timer_us": 250,
@@ -2806,7 +2804,6 @@ timezone and alarm session.
 
   "power_mode": "always_on",
   "duty_cycle_wake_seconds": 120,
-  "mqtt_publish_interval_seconds": 120,
   "portal_idle_timeout_seconds": 120,
   "wifi_backoff_max_seconds": 900,
   "ble_burst_count": 3,
@@ -2815,7 +2812,6 @@ timezone and alarm session.
   "bluetooth_active_tx_power_dbm": 9,
   "bthome_event_burst_ms": 350,
   "bthome_event_adv_interval_ms": 100,
-  "mqtt_publish_scope": "sensors_only",
 
   "basic_auth_enabled": false,
   "basic_auth_username": "",
@@ -2841,7 +2837,6 @@ timezone and alarm session.
   "screen_saver_fade_out_ms": 800,
   "screen_saver_fade_in_ms": 400,
   "screen_saver_wake_on_touch": true,
-  "screen_saver_wake_binding": "",
 
   "audio_volume": 50,
   "audio_idle_mute": true,
@@ -2849,25 +2844,10 @@ timezone and alarm session.
   "tap_beep": "",
   "lp_beep": "",
 
-  "voice_azure_host": "your-resource.services.ai.azure.com",
-  "voice_azure_model": "gpt-4o-mini-transcribe",
-  "voice_azure_language": "en",
-  "voice_azure_api_key": "",
-  "voice_api_key_configured": true,
-  "voice_tts_host": "your-resource.services.ai.azure.com",
-  "voice_tts_deployment": "gpt-4o-mini-tts",
-  "voice_tts_language": "en",
-  "voice_tts_voice": "alloy",
-  "voice_tts_instructions": "Speak clearly.",
-  "voice_tts_api_key": "",
-  "voice_tts_api_key_configured": true,
-
   "ha_url": "",
   "ha_token": "",
-  "ha_token_set": false,
+  "ha_token_set": false
 
-  "mqtt_password": "",
-  "mqtt_password_set": false
 }
 ```
 
@@ -2876,7 +2856,7 @@ timezone and alarm session.
   - Display-related fields (backlight + screen saver) are present when `HAS_DISPLAY` is enabled.
   - `screen_saver_backlight_only` is true on legacy timeout-only targets,
     such as Inkplate6flick-interactive, with instant lighting transitions. Their
-    portal moves the timeout and MQTT wake binding into Brightness and omits
+    portal moves the timeout and wake binding into Brightness and omits
     the Screen Saver navigation component. On these targets,
     `screen_saver_enabled` is always reported as true; set the timeout to `0`
     to disable automatic backlight shutdown.
@@ -2894,14 +2874,43 @@ timezone and alarm session.
     fragment shows its Amplifier section only when this capability is true.
     `GET /api/info` exposes the same support as `has_audio_amplifier_mute`.
   - Other feature-specific fields may be present depending on firmware configuration.
-  - Voice Assistant fields are present only on Voice Assistant builds. `voice_azure_api_key` and `voice_tts_api_key` are always empty in responses; `voice_api_key_configured` and `voice_tts_api_key_configured` report whether each write-only key is stored. The language fields accept optional two-letter ISO 639-1 codes. `voice_tts_instructions` is passed verbatim to Azure speech generation.
   - Every credential represented in `GET /api/config` is returned as an empty
   string. Its companion `*_set` or `*_configured` boolean states whether a
   value is stored, allowing the portal to show `Saved` without retrieving the
-  secret. This includes WiFi, MQTT, Home Assistant, Basic Auth, and Voice
-  Assistant credentials. The e-paper service endpoint follows the same
-  write-only pattern with `epaper_service_token_set`.
-- `ha_url` is the Home Assistant base URL used by the **Home Assistant Service** button action. `ha_token` (the long-lived access token) is never returned by `GET /api/config`.
+  secret. This includes WiFi, Home Assistant, and Basic Auth credentials.
+  The e-paper service endpoint follows the same write-only pattern with
+  `epaper_service_token_set`.
+- `ha_url` and `ha_token` support entity lookup and chart history. Voice
+  replies need the URL without a token. Live bindings and button actions use
+  ESPHome; URL/token access is not a fallback. The token is never returned by
+  `GET /api/config`. The URL supports 127 characters and the token supports
+  183. The URL and token are persisted as separate NVS strings, so a failed
+  flash write can leave one updated. If a config save fails, the config API
+  restores the prior in-memory URL/token pair.
+- With `HAS_HOME_ASSISTANT`, `GET /api/config` returns `ha_api_status` for this
+  boot, `ha_api_key_set` for the saved key, and an empty `ha_api_key`. MCP
+  `get_config` reports only `ha_api_key_set` for the connection.
+- The native ESPHome API starts without a saved key. In that state, mDNS
+  advertises zero-PSK provisioning and the API accepts unencrypted ESPHome
+  connections. Home Assistant 2026.9 or later provisions a key over an
+  encrypted connection using the all-zero setup key. The device restarts after
+  saving it; subsequent connections require the saved key. The portal can
+  create a key manually for older Home Assistant versions or failed discovery.
+  Duty-cycle wakes skip the native API while unpaired and reject key changes;
+  pairing requires Always-On or Config mode.
+- `POST /api/ha/key`, with `X-Portal-Key: reveal`, returns `{"key":"<base64>"}`.
+  This explicit Reveal/Copy operation uses the portal authentication gate and
+  returns `Cache-Control: no-store`; it is unavailable without native support.
+  A missing key returns 503. It does not disclose the HA token. Portal access
+  without a password, including recovery access, also permits key retrieval.
+  Setting or clearing a key through `POST /api/config` takes effect after
+  restart. The portal's **Reset pairing** control clears the key and marks
+  restart pending; deleting an automatically paired device in Home Assistant
+  also clears its provisioned key.
+- With `HAS_HA_VOICE`, `GET /api/config` also returns `ha_satellite_status`.
+  Builds with `HAS_SOUND_PLAYER` additionally return the saved
+  `ha_satellite_allow_start_conversation` and boot-latched
+  `ha_satellite_allow_start_conversation_active` booleans.
 - `ble_burst_count` and `ble_adv_interval_ms` are present only when `HAS_BLE`
   is enabled. These timings remain sensor-only, stored in NVS and also
   exposed by MCP `get_config`.
@@ -3215,10 +3224,8 @@ Save new configuration. Device reboots after successful save.
 
   "power_mode": "duty_cycle",
   "duty_cycle_wake_seconds": 120,
-  "mqtt_publish_interval_seconds": 120,
   "portal_idle_timeout_seconds": 120,
   "wifi_backoff_max_seconds": 900,
-  "mqtt_publish_scope": "sensors_only",
 
   "basic_auth_enabled": true,
   "basic_auth_username": "admin",
@@ -3243,24 +3250,12 @@ Save new configuration. Device reboots after successful save.
   "screen_saver_fade_out_ms": 800,
   "screen_saver_fade_in_ms": 400,
   "screen_saver_wake_on_touch": true,
-  "screen_saver_wake_binding": "[mqtt:devices/node/presence/state]",
 
   "audio_volume": 50,
   "audio_idle_mute": true,
   "audio_wake_delay_ms": 120,
   "tap_beep": "800:80",
   "lp_beep": "600:40 40 600:40",
-
-  "voice_azure_host": "your-resource.services.ai.azure.com",
-  "voice_azure_model": "gpt-4o-mini-transcribe",
-  "voice_azure_language": "en",
-  "voice_azure_api_key": "new-transcription-key",
-  "voice_tts_host": "your-resource.services.ai.azure.com",
-  "voice_tts_deployment": "gpt-4o-mini-tts",
-  "voice_tts_language": "en",
-  "voice_tts_voice": "alloy",
-  "voice_tts_instructions": "Speak clearly.",
-  "voice_tts_api_key": "new-speech-key",
 
   "ha_url": "http://192.168.1.50:8123",
   "ha_token": "eyJhbGciOi..."
@@ -3322,9 +3317,20 @@ Save new configuration. Device reboots after successful save.
   not override radio power. Sensor timing and HID transport are unchanged.
 - Write-only credentials use the same preservation rule: an empty string keeps
   the existing value, while a non-empty value replaces it. `POST /api/config`
-  cannot clear a stored credential.
-- `ha_url` is always updated when present. Other Voice Assistant fields update
-  only when present.
+  cannot clear a stored credential unless the API documents a clear field.
+- `ha_url` is always updated when present.
+- With `HAS_HOME_ASSISTANT`, `POST /api/config` accepts `ha_api_key` (32 bytes
+  as padded standard base64; empty keeps the saved key) or
+  `ha_api_key_clear: true` to remove it. A replacement and removal in one
+  request return HTTP 400. Saved changes take effect after restart. The portal
+  uses this clear field for **Reset pairing** and retains manual key creation
+  for Home Assistant versions before 2026.9.
+- With `HAS_HA_VOICE` and `HAS_SOUND_PLAYER`, `POST /api/config` also accepts
+  the boolean `ha_satellite_allow_start_conversation` (default `true`). Invalid values
+  return HTTP 400 without changing settings. Permission changes take effect
+  after restart; the portal marks a reboot pending. Text-only satellite builds
+  reject this field.
+  Disabling the permission does not disable plain announcements.
 - Basic Auth password is never returned by `GET /api/config`.
 - `mcp_enabled` / `mcp_control_enabled` are applied live (no reboot needed). Sending `mcp_generate_token: true` mints a new bearer token server-side (hardware RNG); the plaintext token is returned **once** in this POST response as `mcp_token` and never again. Post with `?no_reboot=1` (the portal does) so toggling MCP does not reboot the device.
 - In Core Mode (AP mode), Basic Auth settings cannot be changed via `POST /api/config`.
@@ -3365,6 +3371,39 @@ Reset configuration to factory defaults. Device reboots after reset.
 
 Returns the navigation tree used by the SPA sidebar. Categories contain sorted component items.
 
+Builds with `HAS_HOME_ASSISTANT` expose the `home-assistant` category with
+`ha-overview` and `ha-connection` (Overview and Connections). `ha-voice`
+requires `HAS_HA_VOICE`; `ha-camera` requires `HAS_CAMERA`. These nav-only
+registrations share the `ha_discovery_component.cpp` aggregation path, with the
+same gates as their portal assets.
+
+Configuration loads discard responses from fragments that have been left before
+updating shared state or inputs. Overview and Connections share URL/sign-in
+and save handling. HA sign-in callbacks return to Overview. Its single setup
+card moves from sign-in to device pairing and completion without persisted
+wizard progress. Builds without API-dependent features omit long-lived token
+creation. Completion requires saved access settings and an observed ESPHome
+connection, not a device-side API reachability test. Connections retains manual
+key and API settings.
+
+The Sign in, Add device, and Connected indicator marks completed steps and
+exposes the current step to assistive technology. Operation dialogs clone the
+same indicator; reconnecting remains part of Add device. The wizard validates
+the URL on submission, not while typing, and shows the action-permission tip
+only after connection.
+
+Both fragments reuse their initial settings response, then poll `/api/config`
+without reloading editable fields. They poll while mounted, including in a background tab,
+so existing portal activity keeps a battery setup session awake
+while the user pairs in Home Assistant. Fragment leave aborts the request and
+clears timers; window focus refreshes status immediately. During an active
+pairing attempt, loss of device access opens the existing operation dialog.
+The dialog closes when the device returns; setup completes when HA connects.
+Pairing waits offer retry after two minutes. Neither observing the reboot nor
+leaving the browser tab in the foreground is required for completion.
+This does not disable idle sleep, change recovery, or
+guarantee keep-alive when the browser suspends the tab or the network disconnects.
+
 **Response:**
 ```json
 {
@@ -3397,7 +3436,7 @@ When a board defines `PORTAL_PRIMARY_CATEGORY` (non-empty), the response include
 ```
 
 **Notes:**
-- In AP mode, only the `device` category is returned; `primary` is omitted.
+- Recovery AP mode emits only the `device` setup entry and sets `primary.fragment` to `setup`.
 - Empty categories are skipped.
 - Items within each category are sorted by `nav_order`.
 
@@ -3514,8 +3553,6 @@ While the lifecycle is active, the firmware cooperatively defers new
 nonessential work at subsystem-owned safe points:
 
 * Image fetch network reads and image decoding
-* MQTT reconnects, client processing, subscriptions, publishing, and health
-  publication
 * LVGL timers, data polling, screen updates, and new display presents
 * Home Assistant history backfill requests
 * Native-extension host HTTP requests
@@ -3720,8 +3757,7 @@ buffer.
 
 ### Home Assistant MJPEG Camera
 
-Home Assistant does not discover arbitrary MJPEG stream URLs through MQTT. Add
-the [MJPEG IP Camera](https://www.home-assistant.io/integrations/mjpeg/)
+Add the [MJPEG IP Camera](https://www.home-assistant.io/integrations/mjpeg/)
 integration manually with these URLs, replacing `<device-ip>` with the device
 address:
 
@@ -3738,7 +3774,8 @@ MJPEG client slot.
 
 ### Storage API
 
-The Storage page and feature-specific file views use the generic component API.
+The Storage page uses the [shared file manager API](#shared-file-manager-api).
+Storage status remains a generic component operation.
 All endpoints require portal authentication when HTTP Basic Auth is enabled.
 
 #### `GET /api/component/storage/status`
@@ -3759,47 +3796,102 @@ Returns the selected persistent-storage backend and cached usage information.
 `backend` is `littlefs`, `sdmmc`, or `sd_spi`. SD card types are `none`, `sd`,
 `sdhc`, or `unknown`; LittleFS reports `not_applicable`.
 
-#### `GET /api/component/storage/list?path=/`
+### Shared file manager API
 
-Returns one directory level. `path` must be an absolute, traversal-free path
-no longer than 192 characters. Results contain at most 128 entries; a true
-`truncated` field means additional entries were omitted.
+All six file screens and their internal selectors use `/api/files/{provider}`.
+Disabled or unavailable
+providers return `404`; unsupported operations return `405`.
+Every route uses normal portal authentication and CORS preflight handling.
 
-```json
-{
-  "path": "/icons",
-  "entries": [
-    {
-      "name": "home.png",
-      "path": "/icons/home.png",
-      "type": "file",
-      "size": 1420,
-      "modified_at": 1785864960
-    }
-  ],
-  "truncated": false
-}
-```
+The shared browser serves Music, Images, Fonts, Sounds, Snapshots, and Storage.
+Reuse it for these file workflows rather than adding separate file browsers or
+per-feature file routes. Keep specialized indexed-record workflows and their
+APIs with their domain owners; raw Storage is unmanaged and does not maintain
+those records.
 
-`type` is `directory` or `file`; `modified_at` is a Unix timestamp or `null`
-when the filesystem does not provide one.
+Implementation entry points:
 
-#### `GET /api/component/storage/file?path=/icons/home.png`
+* [portal_file_manager_ui.js](../../src/app/web/portal_file_manager_ui.js)
+  exports `portalFileManagerMount` for capability-driven browsers.
+* [portal_file_manager_client.js](../../src/app/web/portal_file_manager_client.js)
+  provides the shared transport; small selectors can use `listAll()` to follow
+  every page. For example, [portal_fonts.js](../../src/app/web/portal_fonts.js)
+  mounts a browser, while [portal_action_editor.js](../../src/app/web/portal_action_editor.js)
+  lists sounds for a selector.
+* [web_portal_file_manager.cpp](../../src/app/web_portal_file_manager.cpp)
+  handles authenticated API routes. [file_manager.cpp](../../src/app/file_manager.cpp)
+  defines providers and file operations; [file_manager_worker.cpp](../../src/app/file_manager_worker.cpp)
+  owns asynchronous work and reclamation.
+* [test_file_manager.cpp](../../tests/test_file_manager.cpp),
+  [test_file_manager_routes.cpp](../../tests/test_file_manager_routes.cpp), and
+  [test_portal_file_manager.js](../../tests/test_portal_file_manager.js) cover
+  the firmware, routes, and portal client.
 
-Streams one regular file from the selected storage backend. The path uses the
-same absolute, traversal-free validation as the directory list endpoint.
-Directories and missing files return `404`. PNG, JPEG, GIF, WebP, MP3, WAV,
-and Ogg files use their browser-recognized media type; other files use
-`application/octet-stream` so browsers download them.
+| Method | Suffix | Purpose |
+| --- | --- | --- |
+| `GET` | `/capabilities` | Page-lifetime provider descriptor: root, naming rules, upload limits, supported sorts, and operations |
+| `GET` | `/entries?path=...` | One sorted page of direct children with effective directory operations |
+| `GET` | `/file?path=...` | Stream one file; add `download=1` for an attachment |
+| `POST` | `/file?path=...` | Stream one new file as raw `application/octet-stream` with known Content-Length |
+| `DELETE` | `/file?path=...` | Delete one file |
+| `POST` | `/directory?path=...` | Create one directory with an existing parent, Storage only |
+| `DELETE` | `/directory?path=...&recursive=1` | Recursively delete a directory where supported |
 
-#### `DELETE /api/component/storage/delete?path=/camera/20260824/000001.jpg`
+| Provider | Root | Folders | Upload | Folder deletion |
+| --- | --- | --- | --- | --- |
+| `music` | `/media` | Nested | Root-only MP3 | No |
+| `images` | `/images` | One album level | Root-only JPEG/PNG | No |
+| `fonts` | `/fonts` | No | Named static TTF | No |
+| `sounds` | `/sounds` | No | Named MP3 | No |
+| `snapshots` | `/camera` | Dated folders | No | Dated folders |
+| `storage` | `/` | Nested | Any file | Yes |
 
-Deletes one regular file or a directory and all its contents. The path uses the
-same absolute, traversal-free validation as the list endpoint, and the storage
-root (`/`) cannot be deleted. Returns `404` for a missing path and
-`{"success":true}` after a successful deletion. The Camera **Snapshots** view
-uses this endpoint for individual images, a dated camera-roll folder, and the
-latest snapshot copy.
+Paths are canonical absolute paths with a 191-byte payload limit. Provider roots
+cannot be deleted. Images permits one album level and root-only JPEG/PNG uploads,
+retaining its 4 MiB and PNG pixel limits. Managed image mutations reload the
+runtime catalog; raw Storage mutations never repair indexes or reload features.
+
+Listings accept `sort=name|modified`, `order=asc|desc`, and an optional opaque
+`cursor`. One firmware constant selects 100 entries per page; there is no
+request `limit`. Follow `next_cursor` until null. Folders precede files in both
+directions, missing times appear last, and ties use deterministic names/paths.
+Changing path or sort resets paging. Cursors are stateless and bound to the
+request identity; listings are not snapshots of concurrent mutations.
+When the shared worker is occupied, listing admission returns HTTP 409 with
+`code: "worker_busy"`. The portal retries that response until its listing
+deadline or cancellation; other listing errors are not retried.
+
+Each entry includes `path`, `name`, `type`, nullable `size_bytes`, and nullable
+Unix-seconds `modified_at`. Responses include `operations`, `total_entries`,
+`total_files`, `skipped_entries`, and `warnings`. Totals describe eligible direct
+children from the current scan, not recursive contents or a playback catalog.
+Catalog limits are in provider capabilities, not listing warnings. The Music and
+Image Library views explain their respective playback limits.
+Fonts and sounds include `asset_id`, separate from the filename and extension.
+Small selectors use the shared `listAll()` helper; image selectors also visit
+the permitted album level. Configured unavailable selections are preserved.
+Inline responses use the supported media MIME type and `Cache-Control: no-store`;
+downloads stream without constructing a whole-file browser Blob.
+
+Uploads reject duplicates, permit empty Storage files, and publish staged files
+only after validation. The existing activity gate reserves publication briefly
+for the sole admitted writer, covering the final existence check and rename on
+both SD and internal flash. Contention returns busy; it is not retried.
+Transfer progress, finalizing, and best-effort cancellation share the existing
+operation dialog, also used by recipe font installation.
+A committed library mutation with a failed reload returns
+success with a warning instead of falsely reporting that the file change failed.
+
+One transient worker owns scans, recursive deletion, and upload finalization,
+including cleanup after disconnect. Bounded page/upload state uses PSRAM where
+available, without large internal-heap fallback. Flash-capable worker stacks
+remain in internal RAM; the polling owner reclaims stack/TCB only after the task
+has stopped. Transfer inactivity is limited to 60 seconds and worker safe-point
+deadlines to 120 seconds. These are not guarantees about backend I/O latency.
+
+The replaced per-feature file routes are not retained as compatibility aliases.
+Sound playback, storage status, typography/slideshow configuration, MCP storage
+helpers, and specialized indexed-record APIs keep their existing owners.
 
 ### Voice Notes API
 
@@ -3914,8 +4006,7 @@ pad settings and `set_buttons` edits selected positions within one layer.
 The complete candidate passes `pad_validate_with_template`, including geometry,
 both layers, combined capacity, template composition, bindings, and actions.
 The existing deferred main-loop callback calls `pad_config_save_raw`, which
-refreshes the changed pad and its template dependents, then refreshes MQTT
-subscriptions. It does not redundantly rebuild unrelated pad caches.
+refreshes the changed pad and its template dependents, then refreshes dependent state. It does not redundantly rebuild unrelated pad caches.
 Save-time validation and storage/OTA guards remain in that shared path.
 Candidate JSON and serialized buffers prefer PSRAM; allocation failures are
 returned as errors.
@@ -4125,6 +4216,56 @@ Save boot action configuration to the selected storage backend.
 
 ---
 
+### Home Assistant Actions API
+
+Available with `HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)`, under
+**Actions > Home Assistant Actions**. The component and its fragment use
+`ha-remote-actions`. Both endpoints use portal authentication when enabled.
+Configuration is stored through `Storage` at `/config/ha_remote_actions.json`.
+
+`GET /api/component/ha-remote-actions/config` returns
+`action_format_version: 1`, `config_reset`, and exactly three positional
+`buttons`, each containing an `actions` array. The arrays are empty by default.
+An unavailable or malformed saved document returns HTTP 409 instead of an
+empty success response.
+
+`POST /api/component/ha-remote-actions/config` replaces all three lists.
+The maximum body size is 12,288 bytes. Each list accepts up to
+`MAX_BUTTON_ACTIONS` typed operations, using the existing action validator:
+
+```json
+{
+  "action_format_version": 1,
+  "buttons": [
+    {"actions": [{"op": "screen.open", "args": {"target": "pad_0"}}]},
+    {"actions": []},
+    {"actions": []}
+  ]
+}
+```
+
+The standard component save response is `{"success":true}` on success;
+validation, storage, and admission failures return a JSON error.
+Saves atomically replace the file before updating the cache, take effect
+without rebooting, and do not alter an in-flight action snapshot. A committed
+replacement updates the cache even if backup cleanup fails. If an interrupted
+replacement leaves the primary file missing, startup loads the validated
+backup and the next save restores the primary before replacing it. On load,
+an unavailable operation clears only its containing list in memory and sets
+`config_reset`; explicit Save replaces the stored configuration. Malformed
+actions and unsupported document versions remain errors.
+
+The three ESPHome buttons always exist on supported builds, regardless of
+whether their lists are configured. Presses queue work for the main loop;
+they never dispatch actions on the native API task. The slot stays busy until
+its final continuation finishes or is released. Same-slot repeated presses
+are rejected with a device warning, while different slots are independent.
+Lists have no active-pad or List-item context and do not implicitly wake the
+display. OTA-time requests are rejected and queued work is discarded after an
+OTA epoch change. See [incoming remote actions](home-assistant-native-api.md#incoming-remote-actions).
+
+---
+
 ### Hardware Buttons API
 
 Available when the board declares physical buttons. The board's `board_overrides.h` must set `HAS_BUTTON true` explicitly (it defaults to `false` and is not auto-derived) and define `NUM_HW_BUTTONS` plus the `HW_BUTTON_DEFS[]` table. Independent of `HAS_DISPLAY` — works on headless boards. Gated by Basic Auth when enabled. Per-button tap/hold action lists are stored on the `Storage` facade at `/config/hw_buttons.json` and applied immediately without reboot.
@@ -4146,49 +4287,6 @@ Save hardware button action configuration.
 - Unavailable operations are rejected during validation.
 
 ---
-
-### MQTT Triggers API
-
-Available when `HAS_MQTT && (HAS_DISPLAY || HAS_BUTTON)` (so headless boards with a physical button are included, while display-less and button-less boards are excluded). Gated by Basic Auth when enabled. Triggers are stored on the `Storage` facade at `/config/mqtt_triggers.json` and applied immediately without reboot; subscriptions are (re)established on every MQTT (re)connect.
-
-A trigger pairs a topic with an optional exact-value filter and up to 3 sequential `ButtonAction` objects. When a subscribed topic receives a message whose payload equals the filter (or the filter is empty, matching any payload), the trigger's actions are dispatched. Capacity is `MAX_MQTT_TRIGGERS` (default 8, lowered to 3 on non-PSRAM boards).
-
-#### `GET /api/component/mqtt-triggers/config`
-
-Returns the configured triggers and the device's capacity.
-
-- **Response:** JSON object with `action_format_version: 1`, `config_reset`, `max` (number, `MAX_MQTT_TRIGGERS`) and a `triggers` array. Each entry contains `topic` (string), `value` (string, exact-match filter; empty = match any), and `actions` (array of up to 3 typed operations). Empty (unconfigured) slots are omitted.
-- Default (no file saved): `max` with an empty `triggers` array.
-
-#### `POST /api/component/mqtt-triggers/config`
-
-Save the MQTT trigger configuration.
-
-- **Body:** JSON object with `action_format_version: 1` and a `triggers` array of `{ topic, value, actions }` objects. At most `MAX_MQTT_TRIGGERS` entries are accepted. Wildcard topics (containing `#` or `+`) are rejected with an error. Use exact topic names.
-- **Response:** standard component save response on success; JSON error on failure (e.g. wildcard topic, too many triggers, payload too large).
-- Operations unavailable on the target board are rejected during validation.
-
-### MQTT Topic Inspection API
-
-Used by the binding builder to sample a single MQTT topic. Available only when
-`HAS_MQTT && HAS_DISPLAY` and gated by Basic Auth when enabled.
-
-#### `POST /api/mqtt/inspect`
-
-Start an inspection using a JSON body containing one exact topic, such as
-`{"topic":"sensors/room/state"}`. Wildcard topics are not supported. Returns
-HTTP 202 with a handle and `queued` status.
-
-#### `GET /api/mqtt/inspect?handle=<id>`
-
-Poll an inspection handle. The JSON response includes its status, whether a
-message was received, whether its sample was truncated or cached, and the sample
-when available.
-
-#### `DELETE /api/mqtt/inspect?handle=<id>`
-
-Release the temporary inspection subscription. Returns HTTP 202 while cleanup
-is processed.
 
 ---
 
@@ -4470,21 +4568,16 @@ generated asset registry. Configured portal
 authentication and OPTIONS registration apply to all routes.
 
 The fragment combines device typography selection and its own Save changes
-button with a separate font library card. Format and pad-style notes accompany
-the catalog and responsive upload row, with the required font ID field and
-byte-transfer progress retained. Uploading refreshes the selection list without
-selecting the uploaded font.
-
-| Method | Route | Response |
-|--------|-------|----------|
-| GET | `/api/fonts/list` | Array of `{name, size_bytes}` for completed assets |
-| POST | `/api/fonts/upload?name=<id>` | Raw static TTF body; `{"status":"ok"}` after publication |
-| DELETE | `/api/fonts?name=<id>` | `{"status":"ok"}` after deletion |
+button with a shared font file manager. Provider `fonts` uses the
+[common file API](#shared-file-manager-api), including raw upload to
+`/file?path=/fonts/<id>.ttf`. Uploading refreshes the selection list without
+selecting the uploaded font. Selectors consume every page.
 
 IDs contain 1-31 lowercase ASCII letters, digits, `_`, or `-`, without `.ttf`.
 Assets persist through `Storage` at `/fonts/<id>.ttf`. One upload transaction is
-active at a time, with request-owned state and a temporary file. Completion
-validates and renames the file; disconnects and failures remove the request's
+active at a time, with owned state and a temporary file. Worker completion
+validates through file-backed read-at access, without allocating a font-sized
+validation buffer, and publishes the file. Disconnects and failures remove the transaction's
 temporary data. Lists never include incomplete uploads. Storage changes publish
 health usage and an atomic generation; the display thread rebuilds cached pads
 at a safe point without HTTP callbacks touching LVGL.
@@ -4497,36 +4590,19 @@ Deletion is permitted even when pads reference the font, once any cold load
 finishes. There is no fixed
 upload-byte cap, font-instance cap, or font-memory budget.
 
-See the [Fonts workflow](../web-portal-guide.md#fonts),
-[label styles](../pad-editor-guide.md#uploaded-fonts), and
+See the [Fonts workflow](../user/media/fonts.md),
+[label styles](../user/pads/appearance.md#use-label-style-syntax), and
 [accepted backend OOM limitation](display-touch-architecture.md#accepted-backend-oom-limitation).
 
 ### Sound File API
 
-All sound endpoints require `HAS_SOUND_PLAYER` (defaults to `HAS_AUDIO`) and are gated by Basic Auth when enabled. Sound files are stored on LittleFS at `/sounds/<name>.mp3`.
-
-#### `POST /api/sounds/upload?name=<name>`
-
-Upload an MP3 sound file.
-
-- **Query Parameters:** `name` (required, `[a-zA-Z0-9_-]`, max 31 chars)
-- **Body:** Raw MP3 bytes (`Content-Type: application/octet-stream`)
-- **Max size:** 512 KB
-- **Validation:** Rejects files that do not start with a valid MP3 frame sync word or ID3v2 tag header.
-- **Response:** `{"status": "ok"}` on success; JSON error on failure
-
-#### `GET /api/sounds/list`
-
-List all uploaded sound file names (without `.mp3` extension).
-
-- **Response:** JSON array of name strings, e.g. `["alert", "chime", "doorbell"]`
-
-#### `DELETE /api/sounds?name=<name>`
-
-Delete a sound file.
-
-- **Query Parameters:** `name` (required)
-- **Response:** `{"status": "ok"}` on success; `404` if not found
+Sound file management requires `HAS_SOUND_PLAYER` and uses provider `sounds`
+through the [common file API](#shared-file-manager-api). Files are stored through
+`Storage` at `/sounds/<name>.mp3`, with case-sensitive logical IDs containing
+1-31 ASCII letters, digits, underscores, or hyphens.
+Uploads stream to temporary storage, reject duplicates, retain the 512 KiB limit,
+and validate the existing MP3 frame-sync or ID3v2 header. Whole uploads are not
+accumulated in RAM. Playback remains feature-owned:
 
 #### `POST /api/sounds/play?name=<name>`
 
@@ -4600,7 +4676,7 @@ Recipes may declare a `provision` object for configuration that accompanies thei
 buttons. `${parameter}` templates expand recursively throughout this object.
 For partial recipes, the reserved `${target_pad}` value resolves to the selected pad's screen ID,
 such as `pad_6`; it cannot be declared as a user parameter. Optional `requires`
-values are `display`, `mqtt`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
+values are `display`, `audio`, `alarm`, `sound_player`, and `ttf_fonts`. Alarm support
 uses `/api/info`'s `has_alarm`, derived from `ALARM_ENABLED`.
 Optional `device_classes` restricts either recipe mode to a nonempty allowlist
 of `/api/info`'s existing `device_class_slug` values; the shared installer contains
@@ -4639,7 +4715,7 @@ with the existing text style syntax, such as `font:dseg7-classic;font_size:96`.
 Recipes declaring fonts automatically require `/api/info`'s `has_ttf_fonts`.
 Before changing icons or saving the pad, the browser lists installed fonts,
 skips existing names, and downloads and uploads missing fonts through
-`POST /api/fonts/upload?name=<name>`. URLs must permit browser cross-origin
+`POST /api/files/fonts/file?path=/fonts/<name>.ttf`. URLs must permit browser cross-origin
 fetches and return static TTF bytes, not ZIP, WOFF2, or variable fonts. External
 downloads omit credentials. The device's existing font validation remains in
 effect. Font names are assumed to identify stable content: recipes do not
@@ -4725,7 +4801,7 @@ Resolve `[scheme:params]` binding tokens against the device's **live** data and 
 {
   "screen": "pad_0",
   "bindings": ["[time:%H:%M]", "[health:heap_free]"],
-  "button": { "label_center": "[mqtt:home/solar;power;%.0f]W", "fg_color": "[expr:[net:any]?\"#22c55e\":\"#334155\"]" }
+  "button": { "label_center": "[ha:sensor.solar_power;;%.0f]W", "fg_color": "[expr:[net:any]?\"#22c55e\":\"#334155\"]" }
 }
 ```
   `screen` (optional) supplies that pad's `[pad:name]` context. At least one of `bindings` / `button` is required; a `button` object resolves its bindable `label_*` / `*_color` / `btn_state` / `widget_data_binding[_2..4]` fields.
@@ -4909,8 +4985,8 @@ DNS server redirects all requests to device IP in AP mode:
     for the reTerminal E1003. `epaper_frame_offline_refreshes_between_syncs`
     is additionally gated by Service mode, SD-cache capability, and enabled SD
     caching. It accepts only `0..16`; the UI supplies an interval-based cadence
-    hint and explains that longer offline runs delay new server content and MQTT
-    telemetry.
+    hint and explains that longer offline runs delay new server content and
+    status updates.
 
     The e-paper Image & Schedule fragment also contains a client-only Battery
     Horizon estimator. Its battery capacity, new-photo, and manual-refresh
@@ -4935,7 +5011,7 @@ DNS server redirects all requests to device IP in AP mode:
     cache/download aggregates, including failed transfer counts and partial
     bytes. `recorded_at_unix` is blank until the clock is valid, and
     `sidecar_http_status` is blank in Service mode. `pre_delivery_ms` ends
-    before CSV logging and MQTT; `selected_image_fetch_ms` covers only the
+    before CSV logging and status reporting; `selected_image_fetch_ms` covers only the
     selected image's cache read or download, not all batch requests.
     `batch_manifest_result` is `not_attempted` if no manifest request was
     made. `batch_http_ms` sums manifest and batch-image HTTP setup and transfer
@@ -5035,11 +5111,6 @@ Use these ownership mechanisms:
 For example:
 
 ```javascript
-// @portal-if HAS_MQTT
-function init_mqtt_fragment() {
-    loadMqttConfig();
-}
-// @portal-endif
 ```
 
 Unknown predicates and malformed blocks fail generation, including blocks in
@@ -5224,8 +5295,8 @@ If WiFi fails to connect after firmware update or reboot:
 
 ### Entering Config Mode Without a Button
 
-Headless sensor builds (`!HAS_DISPLAY && !IS_EPAPER_FRAME`) configured for
-`duty_cycle_mqtt` or `duty_cycle_ble` temporarily select `PowerMode::Config`
+headless sensor builds (`!HAS_DISPLAY && !IS_EPAPER_FRAME`) configured for
+`duty_cycle_ha` or `duty_cycle_ble` temporarily select `PowerMode::Config`
 on any reset other than `ESP_RST_DEEPSLEEP`. They connect to saved Wi-Fi,
 falling back to the recovery AP if needed, without modifying `operating_mode`.
 Explicit Config/AP entry requests take precedence. Always-on and device-class

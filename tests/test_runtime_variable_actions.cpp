@@ -287,6 +287,58 @@ static bool malformed_operation_templates() {
     return ok;
 }
 
+#if HAS_MCP || HAS_HOME_ASSISTANT
+static uint32_t observed_token = 0;
+static ActionResult observed_result = ACTION_PENDING;
+static ActionResult observe_pause(const ActionResolvedArgument*, const char*, uint32_t token) {
+    observed_token = token;
+    return observed_result;
+}
+static const ActionOperationDef observed_operations[] = {
+    {"test.observed", "Observed", nullptr, 0, observe_pause, ACTION_EXECUTION_PAUSABLE}
+};
+static const ActionTypeDef observed_type = {
+    "test_observed", nullptr, nullptr, ACTION_EXECUTION_PAUSABLE, true, false, observed_operations, 1
+};
+
+static bool observed_run_lifetime() {
+    action_type_register(&observed_type);
+    JsonDocument document;
+    if (deserializeJson(document, R"({"op":"test.observed","args":{}})")) return false;
+    ActionStorage storage = {};
+    ButtonAction actions[2] = {};
+    {
+        ActionStorageScope scope(&storage);
+        action_parse(document.as<JsonObject>(), actions[0]);
+    }
+    actions[1] = actions[0];
+    unsigned releases = 0;
+    const ActionRunObserver observer = {&releases, nullptr, nullptr,
+        [](void* data) { ++*static_cast<unsigned*>(data); }};
+    bool ok = !storage.failed && action_list_dispatch_observed(actions, 2, "observed",
+        ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == ACTION_PENDING && !releases;
+    ok = ok && action_continuation_complete(observed_token, true);
+    action_list_dispatch_continuation();
+    ok = ok && !releases && action_continuation_complete(observed_token, false);
+    action_list_dispatch_continuation();
+    ok = ok && releases == 1;
+    releases = 0;
+    ok = ok && action_list_dispatch_observed(actions, 1, "cancelled",
+        ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == ACTION_PENDING && !releases;
+    action_continuation_release(observed_token);
+    ok = ok && releases == 1;
+    for (ActionResult result : {ACTION_COMPLETE, ACTION_FAILED}) {
+        releases = 0;
+        observed_result = result;
+        ok = ok && action_list_dispatch_observed(actions, 1, "immediate",
+            ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == result && releases == 1;
+    }
+    observed_result = ACTION_PENDING;
+    action_storage_clear(storage);
+    return ok;
+}
+#endif
+
 #if HAS_DISPLAY && HAS_PSRAM
 #include "audio.h"
 #include "camera.h"
@@ -366,32 +418,10 @@ DisplayTaskDispatchResult display_manager_dispatch(
 #include "../src/app/actions/button_navigation_action.cpp"
 #include "../src/app/actions/list_navigation_action.cpp"
 #include "../src/app/actions/bthome_action.cpp"
-#undef HAS_MQTT
-#define HAS_MQTT 1
-#define MQTT_MANAGER_H
-struct MqttManager {
-    bool accepted = true;
-    bool retained = true;
-    unsigned calls = 0;
-    char topic[CONFIG_MQTT_TOPIC_MAX_LEN] = {};
-    char payload[CONFIG_MQTT_PAYLOAD_MAX_LEN] = {};
-    bool publish(const char* new_topic, const char* new_payload, bool new_retained) {
-        ++calls;
-        strlcpy(topic, new_topic, sizeof(topic));
-        strlcpy(payload, new_payload, sizeof(payload));
-        retained = new_retained;
-        return accepted;
-    }
-};
-static MqttManager mqtt_manager;
-#include "../src/app/actions/mqtt_action.cpp"
 #include "../src/app/actions/sound_alert_action.cpp"
 #include "../src/app/actions/alarm_tone_action.cpp"
 #include "../src/app/actions/alarm_mp3_action.cpp"
 #include "../src/app/actions/alarm_action.cpp"
-#undef MQTT_MANAGER_H
-#undef HAS_MQTT
-#define HAS_MQTT 0
 #undef ARDUINO
 #define HAS_IMAGE_LIBRARY 1
 #include "../src/app/actions/image_next_action.cpp"
@@ -621,9 +651,9 @@ static void capture_alert(const char* source, uint8_t volume, bool loop,
     alert_generation = generation;
     alert_alarm = alarm;
 }
-bool audio_submit_tone(const char* pattern, uint8_t volume, bool loop,
+bool audio_submit_tone(const char* pattern, uint16_t volume, bool loop,
                        AudioPlaybackGuard guard, uint32_t generation, bool alarm,
-                       AudioPlaybackFinished) {
+                       AudioPlaybackFinished, AudioVolumeMode) {
     ++tone_requests;
     capture_alert(pattern, volume, loop, guard, generation, alarm);
     return alert_accepted;
@@ -772,7 +802,7 @@ static bool hid_operation_boundaries() {
     hid_keyboard_accepted = true;
     ok = ok && run_navigation_sequence(keyboard, nullptr, ACTION_FAILED) && hid_keyboard_calls == 3;
 
-    binding_template_register("longtext", resolve_hid_text, nullptr,
+    binding_template_register("longtext", resolve_hid_text,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true});
     const char* type_text = R"({"op":"keyboard.type","args":{"text":{"$template":"[longtext:x]"}}})";
     std::string long_text(KEYBOARD_TEXT_MAX_BYTES, 'a');
@@ -1141,52 +1171,36 @@ static bool run_messaging_sequence(const ButtonAction* actions, const char* even
         screen_calls == before + (expected == ACTION_COMPLETE ? 1u : 0u);
 }
 
-static bool messaging_operation_boundaries() {
+static bool bthome_operation_boundaries() {
     const unsigned saved_screen_calls = screen_calls;
     char saved_screen[sizeof(shown_screen)];
     strlcpy(saved_screen, shown_screen, sizeof(saved_screen));
 
     JsonDocument input;
     if (deserializeJson(input, R"([
-        {"op":"mqtt.publish","args":{"topic":{"$template":"[var:topic]"},"payload":{"$template":"[event:value]"}}},
         {"op":"bthome.send","args":{"button":{"$template":"[var:button]"},"event":{"$template":"[event:value]"}}},
         {"op":"screen.open","args":{"target":"pad_1"}}
     ])")) return false;
     ActionStorage storage = {};
-    ButtonAction mqtt[2] = {};
     ButtonAction bthome_actions[2] = {};
-    runtime_variable_set("topic", "home/before");
     runtime_variable_set("button", "1");
     {
         ActionStorageScope scope(&storage);
-        action_parse(input[0].as<JsonObject>(), mqtt[0]);
-        action_parse(input[1].as<JsonObject>(), bthome_actions[0]);
-        action_parse(input[2].as<JsonObject>(), mqtt[1]);
-        action_parse(input[2].as<JsonObject>(), bthome_actions[1]);
+        action_parse(input[0].as<JsonObject>(), bthome_actions[0]);
+        action_parse(input[1].as<JsonObject>(), bthome_actions[1]);
     }
-    bool ok = !storage.failed && action_operation_for_action(mqtt[0]) &&
-        action_operation_for_action(bthome_actions[0]) && action_operation_for_action(mqtt[1]);
-    runtime_variable_set("topic", "home/kitchen");
-    ok = ok && run_messaging_sequence(mqtt, "on", ACTION_COMPLETE) &&
-        mqtt_manager.calls == 1 && !std::strcmp(mqtt_manager.topic, "home/kitchen") &&
-        !std::strcmp(mqtt_manager.payload, "on") && !mqtt_manager.retained;
-    runtime_variable_set("topic", "home/other");
-    mqtt_manager.accepted = false;
-    ok = ok && run_messaging_sequence(mqtt, "off", ACTION_FAILED) &&
-        mqtt_manager.calls == 2 && !std::strcmp(mqtt_manager.topic, "home/other") &&
-        !std::strcmp(mqtt_manager.payload, "off");
-    mqtt_manager.accepted = true;
-    runtime_variable_set("topic", "");
-    ok = ok && run_messaging_sequence(mqtt, "ignored", ACTION_FAILED) &&
-        mqtt_manager.calls == 2;
+    bool ok = !storage.failed && action_operation_for_action(bthome_actions[0]) &&
+        action_operation_for_action(bthome_actions[1]);
 
     runtime_variable_set("button", "10");
     ok = ok && run_messaging_sequence(bthome_actions, "double_press", ACTION_COMPLETE) &&
         bthome_calls == 1 && bthome_button == 10 && bthome_event == bthome::double_press;
+    const unsigned screen_calls_after_success = screen_calls;
     runtime_variable_set("button", "2");
     bthome_accepted = false;
     ok = ok && run_messaging_sequence(bthome_actions, "long_press", ACTION_FAILED) &&
-        bthome_calls == 2 && bthome_button == 2 && bthome_event == bthome::long_press;
+        bthome_calls == 2 && bthome_button == 2 && bthome_event == bthome::long_press &&
+        screen_calls == screen_calls_after_success;
     bthome_accepted = true;
     runtime_variable_set("button", "11");
     ok = ok && run_messaging_sequence(bthome_actions, "press", ACTION_FAILED) && bthome_calls == 2;
@@ -1198,6 +1212,71 @@ static bool messaging_operation_boundaries() {
     strlcpy(shown_screen, saved_screen, sizeof(shown_screen));
     return ok;
 }
+
+#if TEST_HA_EVENTS
+static unsigned ha_event_calls = 0;
+static bool ha_event_accept = true;
+static bool ha_event_entity = false;
+static char ha_event_name[64];
+static char ha_event_data[128];
+bool ha_native_enqueue_event(bool entity, const char* name, const char* data) {
+    ++ha_event_calls;
+    ha_event_entity = entity;
+    strlcpy(ha_event_name, name, sizeof(ha_event_name));
+    strlcpy(ha_event_data, data, sizeof(ha_event_data));
+    return ha_event_accept;
+}
+
+static bool home_assistant_event_operations() {
+    const unsigned saved_screen_calls = screen_calls;
+    char saved_screen[sizeof(shown_screen)];
+    strlcpy(saved_screen, shown_screen, sizeof(saved_screen));
+    JsonDocument input;
+    if (deserializeJson(input, R"([
+        {"op":"ha.event.send","args":{"event_name":{"$template":"[event:value]"},"data_json":{"$template":"[var:ha_data]"}}},
+        {"op":"screen.open","args":{"target":"pad_1"}},
+        {"op":"ha.event_entity.trigger","args":{"event":{"$template":"[event:value]"}}}
+    ])")) return false;
+    ActionStorage storage = {};
+    ButtonAction actions[3] = {};
+    {
+        ActionStorageScope scope(&storage);
+        for (size_t i = 0; i < 3; ++i) action_parse(input[i].as<JsonObject>(), actions[i]);
+    }
+    runtime_variable_set("ha_data", "{\"room\":\"office\"}");
+    bool ok = !storage.failed && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) &&
+        ha_event_calls == 1 && !ha_event_entity && !strcmp(ha_event_name, "opened") &&
+        !strcmp(ha_event_data, "{\"room\":\"office\"}");
+    ha_event_accept = false;
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    ha_event_accept = true;
+    runtime_variable_set("ha_data", "{\"device_id\":1}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    runtime_variable_set("ha_data", "{\"value\":[]}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_FAILED) && ha_event_calls == 2;
+    const std::string max_data = "{\"x\":\"" + std::string(119, 'a') + "\"}";
+    runtime_variable_set("ha_data", max_data.c_str());
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) &&
+        ha_event_calls == 3 && !strcmp(ha_event_data, max_data.c_str());
+    runtime_variable_set("ha_data", "{\"a\":0,\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0,\"i\":0,\"j\":0,\"k\":0,\"l\":0,\"m\":0,\"n\":0,\"o\":0,\"p\":0,\"q\":0,\"r\":0,\"s\":0,\"t\":0}");
+    ok = ok && run_messaging_sequence(actions, "opened", ACTION_COMPLETE) && ha_event_calls == 4;
+    ActionEventData event = {"event_20", nullptr, BINDING_VALUE_KIND_UNKNOWN};
+    {
+        EventBindingScope scope(&event);
+        ok = ok && action_dispatch(actions[2], "event") == ACTION_COMPLETE &&
+            ha_event_calls == 5 && ha_event_entity && !strcmp(ha_event_name, "event_20");
+    }
+    event.value = "event_21";
+    {
+        EventBindingScope scope(&event);
+        ok = ok && action_dispatch(actions[2], "event") == ACTION_FAILED && ha_event_calls == 5;
+    }
+    action_storage_clear(storage);
+    screen_calls = saved_screen_calls;
+    strlcpy(shown_screen, saved_screen, sizeof(shown_screen));
+    return ok;
+}
+#endif
 
 static bool navigation_operation_boundaries() {
     const unsigned saved_screen_calls = screen_calls;
@@ -2452,7 +2531,7 @@ static bool real_operations_survive_pause() {
 }
 #endif
 
-#if HAS_MQTT || HAS_HA_LIVE
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY)
 #error Runtime variable action test requires network bindings disabled
 #endif
 
@@ -2673,15 +2752,6 @@ static bool board_shutdown_operation() {
 #endif
 
 #if HAS_DISPLAY && HAS_PSRAM
-#if IS_VOICE_ASSISTANT
-#include "device_classes/voice_assistant/voice.h"
-
-static bool voice_accept = true;
-static uint32_t voice_token = 0;
-static uint16_t voice_silence = 0;
-static uint8_t voice_threshold = 0, voice_volume = 0;
-static char voice_text[60] = {}, voice_name[8] = {};
-#endif
 #if TEST_SPECIALIZED_MCP_BRIDGE && (IS_COFFEE_SCALE || IS_DARKROOM_TIMER)
 #include "mcp_tool_registry.h"
 #include <freertos/task.h>
@@ -2959,113 +3029,6 @@ static bool relay_host_operations() {
     return ok;
 }
 #endif
-#if IS_VOICE_ASSISTANT
-bool voice_start_recording() { return voice_accept; }
-bool voice_start_until_silence(uint16_t silence, uint8_t threshold, uint32_t token) {
-    voice_silence = silence;
-    voice_threshold = threshold;
-    voice_token = token;
-    return voice_accept;
-}
-VoiceStopResult voice_stop_and_transcribe(uint32_t token) {
-    voice_token = token;
-    return voice_accept ? VOICE_STOP_PENDING : VOICE_STOP_FAILED;
-}
-bool voice_cancel_recording() { return voice_accept; }
-bool voice_speak(const char* text, const char* voice, uint8_t volume) {
-    strlcpy(voice_text, text, sizeof(voice_text));
-    strlcpy(voice_name, voice, sizeof(voice_name));
-    voice_volume = volume;
-    return voice_accept;
-}
-
-static bool voice_assistant_operations() {
-    JsonDocument input;
-    if (deserializeJson(input, R"({"op":"voice.record.until_silence","args":{"silence_ms":{"$template":"[var:voice_delay]"},"speech_threshold":7}})"))
-        return false;
-    ActionStorage storage = {};
-    ButtonAction actions[2] = {};
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    actions[1] = set_variable_action("voice_after", "done");
-    runtime_variable_set("voice_after", "before");
-    runtime_variable_set("voice_delay", "1200");
-    voice_accept = false;
-    bool ok = !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED &&
-        get_equals("voice_after", "before");
-    voice_accept = true;
-    voice_token = 0;
-    ok = ok && action_list_dispatch_result(actions, 2, "voice") == ACTION_PENDING &&
-        voice_token && voice_silence == 1200 && voice_threshold == 7 &&
-        get_equals("voice_after", "before");
-    if (ok) {
-        ok = action_continuation_complete(voice_token, true);
-        action_list_dispatch_continuation();
-        ok = ok && get_equals("voice_after", "done");
-    }
-    runtime_variable_set("voice_delay", "10001");
-    ok = ok && action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED;
-    action_storage_clear(storage);
-
-    input.clear();
-    if (deserializeJson(input, R"({"op":"voice.speak","args":{"text":{"$template":"[var:message]"},"voice":"nova","volume":45}})"))
-        return false;
-    runtime_variable_set("message", "hello");
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed && action_dispatch(actions[0], "voice") == ACTION_COMPLETE &&
-        !std::strcmp(voice_text, "hello") && !std::strcmp(voice_name, "nova") && voice_volume == 45;
-    voice_accept = false;
-    ok = ok && action_dispatch(actions[0], "voice") == ACTION_FAILED;
-    voice_accept = true;
-    action_storage_clear(storage);
-
-    input.clear();
-    input["op"] = "voice.record.start";
-    input["args"].to<JsonObject>();
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed && action_dispatch(actions[0], "voice") == ACTION_COMPLETE;
-    voice_accept = false;
-    ok = ok && action_dispatch(actions[0], "voice") == ACTION_FAILED;
-    voice_accept = true;
-    action_storage_clear(storage);
-
-    input["op"] = "voice.record.stop_transcribe";
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    runtime_variable_set("voice_after", "before");
-    voice_token = 0;
-    ok = ok && !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_PENDING && voice_token;
-    if (ok) {
-        action_continuation_release(voice_token);
-        ok = !action_continuation_complete(voice_token, true) && get_equals("voice_after", "before");
-    }
-    action_storage_clear(storage);
-
-    input["op"] = "voice.record.cancel";
-    {
-        ActionStorageScope scope(&storage);
-        action_parse(input.as<JsonObject>(), actions[0]);
-    }
-    ok = ok && !storage.failed &&
-        action_list_dispatch_result(actions, 2, "voice") == ACTION_FAILED &&
-        get_equals("voice_after", "before");
-    action_storage_clear(storage);
-    return ok;
-}
-#endif
-
 #if IS_DARKROOM_TIMER || IS_COFFEE_SCALE || TEST_SHUTTER_OPERATIONS
 static bool mcp_mapping_dispatch(JsonDocument& input) {
     ActionStorage storage = {};
@@ -3943,6 +3906,12 @@ int main() {
     action_type_register(&sync_context_action);
     action_type_register(&wide_type);
     action_type_register(&number_type);
+#if HAS_MCP || HAS_HOME_ASSISTANT
+    if (!observed_run_lifetime()) {
+        std::puts("FAIL: observed run lifetime across continuations");
+        return 1;
+    }
+#endif
 #if HAS_DISPLAY
     if (!synchronous_operation_locks()) {
         std::puts("FAIL: synchronous operation lock ownership");
@@ -4020,12 +3989,6 @@ int main() {
     action_type_register(&boundary_action);
     action_type_register(&typed_type);
     action_type_register(&pause_type);
-#if IS_VOICE_ASSISTANT
-    if (!voice_assistant_operations()) {
-        std::printf("FAIL: voice assistant operations\n");
-        return 1;
-    }
-#endif
 #if IS_DARKROOM_TIMER
     if (!darkroom_simple_operations()) {
         std::printf("FAIL: darkroom simple operations\n");
@@ -4082,10 +4045,16 @@ int main() {
         std::puts("FAIL: normalized audio alert operations and queue rejection");
         return 1;
     }
-    if (!messaging_operation_boundaries()) {
-        std::puts("FAIL: messaging operation dispatch and suffix failure");
+    if (!bthome_operation_boundaries()) {
+        std::puts("FAIL: BTHome operation dispatch and suffix failure");
         return 1;
     }
+#if TEST_HA_EVENTS
+    if (!home_assistant_event_operations()) {
+        std::puts("FAIL: Home Assistant event dispatch and suffix failure");
+        return 1;
+    }
+#endif
     if (!wifi_operation_boundaries()) {
         std::puts("FAIL: Wi-Fi operation dispatch and suffix failure");
         return 1;

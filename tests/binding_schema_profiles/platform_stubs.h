@@ -20,9 +20,6 @@ class String {};
 #define HAS_BATTERY_INFO 0
 #endif
 #endif
-#ifndef HAS_MQTT
-#define HAS_MQTT 1
-#endif
 #define HAS_MCP 0
 #ifndef HAS_PSRAM
 #define HAS_PSRAM 1
@@ -32,12 +29,12 @@ class String {};
 #endif
 #define TELEMETRY_ALLOW_PSRAM_POOL_WALK 0
 #define HAS_CAMERA 0
-#ifndef HAS_HA_LIVE
+#ifndef HAS_HOME_ASSISTANT
 #if defined(BINDING_SCHEMA_PROFILE_FULL)
 #define HAS_IMAGE_LIBRARY 1
-#define HAS_HA_LIVE HAS_PSRAM
+#define HAS_HOME_ASSISTANT HAS_PSRAM
 #else
-#define HAS_HA_LIVE 0
+#define HAS_HOME_ASSISTANT 0
 #endif
 #endif
 
@@ -48,7 +45,8 @@ class String {};
 #define HAS_MUSIC_ANALYSIS 1
 #define HAS_AUDIO_INPUT 1
 #define HAS_BLE_HID 1
-#define IS_VOICE_ASSISTANT 0
+#define HAS_TOUCH 1
+#define HAS_HA_VOICE HAS_PSRAM
 #elif defined(BINDING_SCHEMA_PROFILE_CAMERA)
 #undef HAS_CAMERA
 #define HAS_CAMERA 1
@@ -57,21 +55,12 @@ class String {};
 #define HAS_MUSIC_ANALYSIS 0
 #define HAS_AUDIO_INPUT 0
 #define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 0
-#elif defined(BINDING_SCHEMA_PROFILE_VOICE)
-#define HAS_AUDIO 0
-#define HAS_SOUND_PLAYER 0
-#define HAS_MUSIC_ANALYSIS 0
-#define HAS_AUDIO_INPUT 0
-#define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 1
 #elif defined(BINDING_SCHEMA_PROFILE_DARKROOM)
 #define HAS_AUDIO 1
 #define HAS_SOUND_PLAYER 0
 #define HAS_MUSIC_ANALYSIS 0
 #define HAS_AUDIO_INPUT 0
 #define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 0
 #define IS_DARKROOM_TIMER 1
 #elif defined(BINDING_SCHEMA_PROFILE_COFFEE)
 #define HAS_AUDIO 0
@@ -79,7 +68,6 @@ class String {};
 #define HAS_MUSIC_ANALYSIS 0
 #define HAS_AUDIO_INPUT 0
 #define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 0
 #define IS_COFFEE_SCALE 1
 #define HAS_SCALE 1
 #elif defined(BINDING_SCHEMA_PROFILE_SHUTTER)
@@ -88,7 +76,6 @@ class String {};
 #define HAS_MUSIC_ANALYSIS 0
 #define HAS_AUDIO_INPUT 0
 #define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 0
 #define IS_SHUTTER_TESTER 1
 #define SHUTTER_SENSOR_MAX 9
 #define SHUTTER_HISTORY_SIZE 8
@@ -98,7 +85,6 @@ class String {};
 #define HAS_MUSIC_ANALYSIS 0
 #define HAS_AUDIO_INPUT 0
 #define HAS_BLE_HID 0
-#define IS_VOICE_ASSISTANT 0
 #endif
 
 #define DEVICE_TELEMETRY_H

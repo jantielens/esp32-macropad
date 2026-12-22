@@ -105,7 +105,7 @@ bool binding_template_scheme_known(const char* scheme, size_t name_len) {
 }
 
 bool binding_template_has_bindings(const char* text) {
-    return text && std::strstr(text, "[mqtt:");
+    return text && std::strstr(text, "[ha:");
 }
 
 bool binding_template_resolve_checked(const char*, char*, size_t) { return false; }
@@ -188,7 +188,7 @@ static size_t g_registered_pad_tool_count = 0;
 static std::string stored_pad;
 static std::string active_pad;
 static JsonDocument template_pad;
-static unsigned save_calls = 0, cache_rebuilds = 0, subscription_refreshes = 0;
+static unsigned save_calls = 0, cache_rebuilds = 0;
 static unsigned saved_pad_reads = 0, internal_allocations = 0, outstanding_allocations = 0;
 static bool fail_allocations = false;
 static LoopBridgeResult bridge_status = LOOP_BRIDGE_OK;
@@ -275,7 +275,6 @@ bool pad_config_save_raw(uint8_t, const uint8_t* json, size_t length,
     return true;
 }
 void pad_config_rebuild_all_caches() { ++cache_rebuilds; active_pad = stored_pad; }
-bool mqtt_sub_store_subscribe_all() { ++subscription_refreshes; return true; }
 
 static bool call_pad_tool(McpToolHandler handler, const char* input,
                           const char* expected_error = nullptr) {
@@ -291,10 +290,10 @@ static bool call_pad_tool(McpToolHandler handler, const char* input,
 }
 
 static void test_pad_replacement() {
-    stored_pad = R"({"action_format_version":1,"name":"Old","cols":4,"rows":4,"bg_color":"#123456","template_pad":2,"buttons":[{"col":3,"row":3}],"overlay_buttons":[{"col":2,"row":3}],"bindings":{"old":"[mqtt:old]"},"pad_actions":[{"op":"screen.open","args":{"target":"pad_1"}}]})";
+    stored_pad = R"({"action_format_version":1,"name":"Old","cols":4,"rows":4,"bg_color":"#123456","template_pad":2,"buttons":[{"col":3,"row":3}],"overlay_buttons":[{"col":2,"row":3}],"bindings":{"old":"[ha:sensor.old]"},"pad_actions":[{"op":"screen.open","args":{"target":"pad_1"}}]})";
     active_pad = stored_pad;
-    CHECK(call_pad_tool(tool_replace_pad, R"({"screen":"pad_0","pad":{"action_format_version":1,"cols":2,"rows":2,"buttons":[{"col":1,"row":1,"widget_type":"template","widget_template_id":"health_overview","label_center":"[pad:new]","actions":[{"op":"screen.open","args":{"target":"pad_1"}}]}],"overlay_buttons":[{"col":0,"row":0}],"bindings":{"new":"[mqtt:new]"},"pad_actions":[{"op":"timer.adjust","args":{"timer":1,"seconds":15}}]}})"));
-    CHECK(save_calls == 1 && cache_rebuilds == 0 && subscription_refreshes == 1);
+    CHECK(call_pad_tool(tool_replace_pad, R"({"screen":"pad_0","pad":{"action_format_version":1,"cols":2,"rows":2,"buttons":[{"col":1,"row":1,"widget_type":"template","widget_template_id":"health_overview","label_center":"[pad:new]","actions":[{"op":"screen.open","args":{"target":"pad_1"}}]}],"overlay_buttons":[{"col":0,"row":0}],"bindings":{"new":"[ha:sensor.new]"},"pad_actions":[{"op":"timer.adjust","args":{"timer":1,"seconds":15}}]}})"));
+    CHECK(save_calls == 1 && cache_rebuilds == 0);
     CHECK(stored_pad == active_pad && saved_pad_reads == 0);
     JsonDocument saved;
     CHECK(!deserializeJson(saved, stored_pad));
@@ -303,7 +302,7 @@ static void test_pad_replacement() {
     CHECK(saved["buttons"][0]["col"] == 1 && saved["overlay_buttons"][0]["row"] == 0);
     CHECK(saved["buttons"][0]["widget_template_id"] == "health_overview");
     CHECK(saved["buttons"][0]["actions"].size() == 1 && saved["pad_actions"].size() == 1);
-    CHECK(saved["bindings"].size() == 1 && saved["bindings"]["new"] == "[mqtt:new]");
+    CHECK(saved["bindings"].size() == 1 && saved["bindings"]["new"] == "[ha:sensor.new]");
     CHECK(!saved.containsKey("name") && !saved.containsKey("bg_color") &&
           !saved.containsKey("template_pad"));
 
@@ -519,7 +518,7 @@ int main() {
         }
         button["bg_opacity"] = 50.5;
         CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
-        button["bg_opacity"] = "[mqtt:opacity]";
+        button["bg_opacity"] = "[ha:sensor.opacity]";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
         button.remove("bg_opacity");
         for (const char* field : {"fg_color", "border_color", "icon_color",
@@ -528,7 +527,7 @@ int main() {
             CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
             button.remove(field);
         }
-        button["bg_color"] = "[mqtt:background|#333333]";
+        button["bg_color"] = "[ha:sensor.background|#333333]";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         button["bg_color"] = "translucent";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
@@ -661,7 +660,7 @@ int main() {
     {
         JsonDocument doc;
         JsonObject button = make_button(doc);
-        button["bg_image_url"] = "https://images.example/[mqtt:cover].jpg";
+        button["bg_image_url"] = "https://images.example/[ha:sensor.cover].jpg";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         button["bg_image_user"] = "user";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) != nullptr);
@@ -1006,15 +1005,15 @@ int main() {
         JsonDocument doc;
         make_button(doc);
         JsonObject bindings = doc["bindings"].to<JsonObject>();
-        bindings["power"] = "[mqtt:home/solar/power;watts;%.0f]";
-        bindings["hot"] = "[expr:[mqtt:home/solar/power;watts]>3000?1:0]";
+        bindings["power"] = "[ha:sensor.home_solar_power;watts;%.0f]";
+        bindings["hot"] = "[expr:[ha:sensor.home_solar_power;watts]>3000?1:0]";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         bindings["hot"] = "[expr:[pad:power]>3000?1:0]";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         bindings["power"] = "[pad:hot]";
         CHECK(pad_validate(doc.as<JsonObjectConst>()) == nullptr);
         JsonDocument inherited;
-        inherited["bindings"]["power"] = "[mqtt:home/solar/power;watts]";
+        inherited["bindings"]["power"] = "[ha:sensor.home_solar_power;watts]";
         inherited["bindings"]["hot"] = "[expr:[pad:power]>3000?1:0]";
         PadComposedContext context;
         CHECK(pad_compose_context(doc.as<JsonObjectConst>(), inherited.as<JsonObjectConst>(), context) == nullptr);

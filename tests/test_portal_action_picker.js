@@ -15,6 +15,8 @@ const catalogBinary = process.env.ACTION_CATALOG_BINARY || path.resolve('build/h
 const productionCatalogs = JSON.parse(execFileSync(catalogBinary, ['--catalog'], {encoding:'utf8'}));
 const voiceCatalogs = JSON.parse(execFileSync(path.join(path.dirname(catalogBinary), 'test_action_parse_voice_notes'),
     ['--catalog'], {encoding:'utf8'}));
+const fullCatalogs = process.env.ACTION_CATALOG_FULL_BINARY
+    ? JSON.parse(execFileSync(process.env.ACTION_CATALOG_FULL_BINARY, ['--catalog'], {encoding:'utf8'})) : null;
 assert.deepStrictEqual(productionCatalogs.portal, productionCatalogs.mcp.map(entry => {
     const metadata = {...entry};
     delete metadata.fields;
@@ -74,6 +76,7 @@ const FIXTURE_CATALOG = productionCatalogs.portal.concat(
 const context = {
     console,
     TextEncoder,
+    URLSearchParams, AbortController, setTimeout, clearTimeout,
     document,
     escAttr(s) { return (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); },
     deviceInfoCache: { catalog: FIXTURE_CATALOG },
@@ -83,7 +86,9 @@ const context = {
     padGetBindableColor() { return ''; },
     bindingAttachValidation() {}
 };
+context.window = context;
 vm.createContext(context);
+vm.runInContext(fs.readFileSync('src/app/web/portal_file_manager_client.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor_screen.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/app/web/portal_action_editor_gamepad.js', 'utf8'), context);
@@ -159,6 +164,11 @@ for (const action of [
     context.actionEditorLoad('mixed-host', action);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('mixed-host'))), action);
 }
+for (const op of ['ha_assist.start', 'ha_assist.toggle']) {
+    const action = { op, args: { listen_volume: 100, thinking_volume: 100, reply_volume: 100 } };
+    context.actionEditorLoad('mixed-host', action);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('mixed-host'))), action);
+}
 context.actionEditorLoad('mixed-host', { op: 'unknown.operation', args: { value: 'preserve' } });
 assert.throws(() => context.actionEditorBuild('mixed-host'), /unavailable/);
 const restoredSelect = document.getElementById('restored-type');
@@ -183,9 +193,7 @@ assert.strictEqual(restoredSelect.value, '');
 assert.strictEqual(document.getElementById('restored-remove').hidden, true);
 const mockCatalog = JSON.parse(fs.readFileSync('tools/mock-data/pad-editor.json', 'utf8')).catalog;
 const catalogsToCheck = [productionCatalogs.portal, voiceCatalogs.portal];
-if (process.env.ACTION_CATALOG_FULL_BINARY) {
-    catalogsToCheck.push(JSON.parse(execFileSync(process.env.ACTION_CATALOG_FULL_BINARY, ['--catalog'], {encoding:'utf8'})).portal);
-}
+if (fullCatalogs) catalogsToCheck.push(fullCatalogs.portal);
 for (const catalog of catalogsToCheck) {
     for (const entry of catalog) {
         assert.deepStrictEqual(mockCatalog.find(item => item.type === entry.type), entry);
@@ -270,6 +278,23 @@ assert.strictEqual(context.actionEditorBuild('operation-test').args.data_json, '
 haAction.args.data_json = { $template: '[var:service_data]' };
 context.actionEditorLoad('operation-test', haAction);
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('operation-test'))), haAction);
+if (fullCatalogs) {
+    const savedCatalog = context.deviceInfoCache.catalog;
+    context.deviceInfoCache.catalog = fullCatalogs.portal;
+    for (const action of [
+        { op: 'ha.event.send', args: { event_name: 'door_opened', data_json: '{"room":"office"}' } },
+        { op: 'ha.event.send', args: { event_name: { $template: '[var:name]' }, data_json: { $template: '[var:data]' } } },
+        { op: 'ha.event_entity.trigger', args: { event: 'event_20' } },
+        { op: 'ha.event_entity.trigger', args: { event: { $template: '[var:event]' } } }
+    ]) {
+        context.actionEditorLoad('operation-test', action);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(context.actionEditorBuild('operation-test'))), action);
+    }
+    context.actionEditorLoad('operation-test', { op: 'ha.event_entity.trigger', args: { event: 'event_01' } });
+    document.getElementById('operation-test-op-ha.event_entity.trigger-event-fixed').value = 'event_21';
+    assert.throws(() => context.actionEditorBuild('operation-test'), /available choice/);
+    context.deviceInfoCache.catalog = savedCatalog;
+}
 for (const button of [1, 10]) {
     const saved = { op: 'bthome.send', args: { button, event: 'press' } };
     context.actionEditorLoad('operation-test', saved);
@@ -301,20 +326,26 @@ context.actionEditorUpdateSounds(soundInput, ['bell.mp3']);
 assert.deepStrictEqual(soundInput.options.map(option => option.value), ['', 'bell.mp3', 'missing.mp3']);
 assert.strictEqual(soundInput.value, 'missing.mp3');
 context.fetch = url => {
-    assert.strictEqual(url, '/api/sounds/list');
-    return Promise.resolve({ ok: true, json: () => Promise.resolve(['chime.mp3']) });
+    const query = new URL(url, 'http://device');
+    assert.strictEqual(query.pathname, '/api/files/sounds/entries');
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({
+        entries: query.searchParams.has('cursor') ? [{ asset_id: 'chime.mp3' }] : [],
+        next_cursor: query.searchParams.has('cursor') ? null : 'page-two'
+    }) });
 };
 const pickerOperation = context.actionEditorOperation('test.pickers');
 const soundPickerTest = context.actionEditorLoadOperationSounds('operation-test', pickerOperation)
     .then(() => {
         assert.deepStrictEqual(soundInput.options.map(option => option.value), ['', 'chime.mp3', 'missing.mp3']);
         assert.strictEqual(soundInput.value, 'missing.mp3');
-        context.fetch = () => Promise.resolve({ ok: false, status: 503 });
+        context.fetch = () => Promise.resolve({ ok: false, status: 503, json: async () => ({ message: 'Busy' }) });
         return context.actionEditorLoadOperationSounds('operation-test', pickerOperation);
     }).then(() => {
         const message = document.getElementById('operation-test-op-test.pickers-file-load-error');
         assert.match(message.textContent, /Could not load sounds/);
-        context.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(['bell.mp3']) });
+        context.fetch = () => Promise.resolve({ ok: true, json: async () => ({
+            entries: [{ asset_id: 'bell.mp3' }], next_cursor: null
+        }) });
         return context.actionEditorLoadOperationSounds('operation-test', pickerOperation);
     }).then(() => {
         assert.strictEqual(document.getElementById('operation-test-op-test.pickers-file-load-error').textContent, '');
@@ -615,4 +646,46 @@ async function testBrewTemplateLoading() {
     await context.actionEditorLoadBrewTemplates('brew-test', operation);
     assert(document.getElementById(base + '-load-error').textContent.includes('Could not load'));
 }
-soundPickerTest.then(testBrewTemplateLoading).catch(error => { console.error(error); process.exitCode = 1; });
+async function testHaRemoteActions() {
+    const messages = [];
+    context.window = context;
+    context.getDeviceInfo = async () => context.deviceInfoCache;
+    context.actionConfigShowReset = () => {};
+    context.actionEditorWireFragment = () => {};
+    context.showMessage = (message, kind) => messages.push({message, kind});
+    vm.runInContext(fs.readFileSync('src/app/web/portal_ha_remote_actions.js', 'utf8'), context);
+    const config = {action_format_version: 1, buttons: [
+        {actions: [{op: 'variable.set', args: {name: 'note', value: 'hello'}}]},
+        {actions: [{op: 'delay.wait', args: {duration_ms: 42}}]},
+        {actions: []}
+    ]};
+    let posted;
+    context.fetch = async (url, options) => {
+        assert.strictEqual(url, '/api/component/ha-remote-actions/config');
+        if (options) {
+            posted = JSON.parse(options.body);
+            return {ok: true, json: async () => ({success: true})};
+        }
+        return {ok: true, json: async () => config};
+    };
+    await context.init_ha_remote_actions_fragment();
+    assert.strictEqual(document.getElementById('ha-remote-actions-save').disabled, false);
+    await context.saveHaRemoteActions();
+    assert.deepStrictEqual(posted, config, 'all three action lists survive load/save independently');
+    assert.strictEqual(messages.at(-1).kind, 'success');
+
+    context.fetch = async () => ({ok: false, json: async () => ({error: 'storage unavailable'})});
+    await context.saveHaRemoteActions();
+    assert.strictEqual(messages.at(-1).kind, 'error');
+    assert(messages.at(-1).message.includes('storage unavailable'));
+    await context.init_ha_remote_actions_fragment();
+    assert.strictEqual(document.getElementById('ha-remote-actions-save').disabled, true);
+    posted = null;
+    context.fetch = async () => { throw new Error('must not save after a failed load'); };
+    await context.saveHaRemoteActions();
+    assert.strictEqual(posted, null);
+    assert(messages.at(-1).message.includes('Load Home Assistant actions'));
+}
+
+soundPickerTest.then(testBrewTemplateLoading).then(testHaRemoteActions)
+    .catch(error => { console.error(error); process.exitCode = 1; });

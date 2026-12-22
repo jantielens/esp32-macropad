@@ -129,7 +129,7 @@ Conventions:
 - `description` is for **hardware only** — brand, model, and physically distinguishing features. Firmware capabilities belong in the board's `capabilities` list; site copy for each device class lives in `tools/esp-web-tools-site/device-classes.json`.
 - `capabilities` is an optional list of firmware features shown as tooltip-enabled
   badges. Supported values are `mcp`, `ble_hid`, `usb_hid`, `bthome`, `image_fetch`,
-  `camera`, `audio`, `microphone`, `extensions`, `sd_card`, and `mqtt`.
+  `camera`, `audio`, `microphone`, `extensions`, `sd_card`, `esphome`, and `rtc`.
   Keep the list limited to features that distinguish one firmware image from
   another; the device-class section already communicates the primary use case.
 - Missing metadata file falls back to `device_class=macropad` and `board_label=<board>` with a one-line `INFO` log.
@@ -214,9 +214,8 @@ preserving its other compiler flags. Shared action descriptors use default
 member initializers with aggregate initialization, and execution context uses
 C++17 inline variables. C compilation and other platforms retain their defaults.
 
-P4 builds use the isolated LVGL revision described in
-[library management](library-management.md#installed-libraries). The resolved
-FQBN selects this dependency for every P4 target.
+All board builds use the LVGL release described in
+[library management](library-management.md#installed-libraries).
 
 All board builds link with `--wrap=vApplicationGetIdleTaskMemory`.
 The sketch-root allocator in `src/app/rtos_idle_stack.cpp` gives each core's
@@ -308,14 +307,6 @@ Startup logs record internal free heap and largest block before/after BLE, plus
 remaining PSRAM. Compare the final `Mem: setup` and loaded runtime minimums
 against the same configuration without BLE, not only the firmware size report.
 
-MQTT trigger configuration and its registered-topic cache share one
-`config_psram_alloc()` block on all trigger-enabled boards. Reinitialization
-reuses that block and retains subscription history; mutex/allocation failure
-leaves the feature unavailable and is logged. Non-PSRAM boards allocate it on
-the heap rather than retaining a static topic array; this is not a universal
-1 KB heap saving. The pending bitmask and synchronization objects stay internal.
-The compact allocation-failed hook remains; temporary stack tracing is removed.
-
 To roll back a board independently, set `BLE_BACKEND` to `0` and restore its
 original `LVGL_FAST_MEM_IN_IRAM` and `MALLOC_PSRAM_THRESHOLD_BYTES` values.
 Keep the pinned dependency while any target selects it. Enabling radios or HID
@@ -325,10 +316,10 @@ Hardware acceptance remains pending. Home Assistant receipt of a Button 1
 press was confirmed, and the subsequent
 [LVGL flash-placement change](display-touch-architecture.md#memory-usage)
 recovered 60,928 bytes of internal heap at boot. The latest capture confirms HA
-live connection and navigation without allocation failures, with MQTT disabled.
+live connection and navigation without allocation failures.
 The earlier four-hour stable run preceded the LVGL placement change and is not
 a soak of the final configuration. Verify repeated Button 1/10 events and all
-supported event types alongside live HA/MQTT, ping monitoring, display
+supported event types alongside live HA, ping monitoring, display
 interaction, and OTA before declaring acceptance. Do not enable BLE HID with
 this profile.
 
@@ -362,7 +353,7 @@ PSRAM retain the SDK allocation policy.
 
 Ordinary allocations larger than the selected threshold prefer PSRAM; allocations
 at or below it prefer internal RAM. Sticky overrides the threshold to 128 bytes.
-The LCD4B family (standard, SD-primary, and Voice Assistant) overrides it to
+The LCD4B family (standard and SD-primary) overrides it to
 512 bytes to preserve internal DMA headroom for the Wi-Fi SDIO transport.
 The allocator can fall back to the other pool.
 Explicit capability allocations, including DMA-specific buffers, and task-stack

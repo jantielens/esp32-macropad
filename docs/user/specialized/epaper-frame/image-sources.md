@@ -56,7 +56,7 @@ images during an online cycle. It selects the first and queues later candidates.
 For example, 5 offline refreshes at 5-minute cadence means roughly one online
 sync every 30 minutes, plus work time.
 
-Offline wakes use no Wi-Fi/MQTT, so server selection and telemetry can lag.
+Offline wakes use no Wi-Fi, so server selection can lag.
 The queue is best-effort, survives deep sleep, and is not durable across full
 power loss. Button refresh clears it and goes online.
 Source/token/mode/cache/batch changes or cache clearing invalidate queued work.

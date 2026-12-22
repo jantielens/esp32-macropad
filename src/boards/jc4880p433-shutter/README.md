@@ -47,7 +47,7 @@ while using this rig.
 ## Firmware and recovery differences
 
 USB HID and remote image fetching are disabled. Native USB is configured for
-hardware CDC serial. The firmware retains Wi-Fi/MQTT, BLE keyboard support,
+hardware CDC serial. The firmware retains Wi-Fi, BLE keyboard support,
 MCP, audio, camera support, and native Extensions from the base target.
 The portal starts at the Shutter Tester session browser.
 

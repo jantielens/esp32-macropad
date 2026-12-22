@@ -1,8 +1,11 @@
 // portal_pad_io.js - Pad clipboard, import/export, and device config I/O
 // Part of the ESP32 Macropad configuration portal.
 
-const PAD_ACTION_RESET_WARNING = 'This pad uses an older action format. Actions were removed from this draft. Save Pad to apply, or leave without saving to keep the original.';
-const PAD_BACKGROUND_RESET_WARNING = 'Unsupported button backgrounds were removed from this draft. Their color and opacity now inherit the device defaults. Save Pad to apply, or leave without saving to keep the original.';
+const PAD_ACTION_RESET_WARNING = 'This pad uses an older action format. Its actions were removed from this draft.';
+const PAD_UNAVAILABLE_ACTION_RESET_WARNING = 'Action lists with unsupported actions or missing Lists were removed in full.';
+const PAD_UNAVAILABLE_WIDGET_RESET_WARNING = 'Unavailable widgets and Lists were reset to normal buttons. Their widget settings and button actions were removed.';
+const PAD_BACKGROUND_RESET_WARNING = 'Unsupported button backgrounds were removed. Their color and opacity now use the device defaults.';
+const PAD_RECOVERY_SAVE_NOTICE = 'Save Pad to keep these changes, or leave without saving to keep the original.';
 
 function padStripPosition(btn) {
     const copy = padCloneJson(btn);
@@ -246,7 +249,106 @@ function padResetUnsupportedBackgrounds(pad) {
     return removed;
 }
 
-function padCheckImportedActionFormat(pad) {
+function padResetUnavailableActions(pad, removedList) {
+    if (!removedList) padCheckImportedActionFormat(pad, true);
+    let removed = false;
+    const check = (owner, field, actions) => {
+        if (!(actions || []).some(action => !actionEditorOperation(action.op) ||
+            (removedList && action.op === 'list.navigate' && action.args.target === removedList))) return;
+        if (!Array.isArray(deviceInfoCache.catalog) ||
+            !deviceInfoCache.catalog.some(entry => Array.isArray(entry.operations) && entry.operations.length))
+            throw new Error('Action catalog is unavailable. Reload the pad editor before removing unsupported actions.');
+        delete owner[field];
+        removed = true;
+    };
+    check(pad, 'pad_actions', pad.pad_actions);
+    for (const button of (pad.buttons || []).concat(pad.overlay_buttons || [])) {
+        check(button, 'actions', button.actions);
+        check(button, 'lp_actions', button.lp_actions);
+        if (button.widget_numericrocker_action !== undefined)
+            check(button, 'widget_numericrocker_action', [button.widget_numericrocker_action]);
+    }
+    return removed;
+}
+
+function padResetUnavailableWidgets(pad, onReset = () => {}) {
+    let removed = false;
+    for (const button of (pad.buttons || []).concat(pad.overlay_buttons || [])) {
+        if (button.widget_type === undefined) continue;
+        if (typeof button.widget_type !== 'string' || button.widget_type.includes('\0') ||
+            new TextEncoder().encode(button.widget_type).length >= 16)
+            throw new Error('Invalid widget_type.');
+        if (!button.widget_type) continue;
+        const catalog = deviceInfoCache?.widget_catalog;
+        if (!Array.isArray(catalog) || !catalog.length ||
+            !catalog.every(widget => widget && typeof widget.type === 'string' && widget.type))
+            throw new Error('Widget catalog is unavailable. Reload the pad editor before removing unsupported widgets.');
+        const widget = catalog.find(entry => entry.type === button.widget_type);
+        let reset = !widget;
+        if (widget?.collection_required === true) {
+            const source = button.widget_data_binding;
+            if (typeof source !== 'string' || !source || source.includes('\0') ||
+                new TextEncoder().encode(source).length >= 192)
+                throw new Error('List source must be a collection token.');
+            const sources = deviceInfoCache?.list_sources;
+            if (!Array.isArray(sources) || !sources.length ||
+                !sources.every(entry => entry && typeof entry.token === 'string' && entry.token))
+                throw new Error('List source catalog is unavailable. Reload the pad editor before removing unsupported widgets.');
+            if (!sources.some(entry => entry.token === source)) {
+                const tokens = bindingTokenize(source);
+                if (tokens.length !== 1 || tokens[0].unclosed || tokens[0].raw !== source)
+                    throw new Error('List source must be a collection token.');
+                reset = true;
+            }
+        }
+        if (!reset) continue;
+        onReset(button);
+        for (const field of Object.keys(button)) {
+            if (field.startsWith('widget_') || field.startsWith('extension_') ||
+                field === 'rocker_group_layout' || field === 'actions' || field === 'lp_actions')
+                delete button[field];
+        }
+        removed = true;
+    }
+    return removed;
+}
+
+async function padReadTemplate(template, page) {
+    if (!Number.isInteger(template) || template < 0 || template === page) return {};
+    const response = await fetch('/api/pad?page=' + template);
+    if (response.status === 404) return {};
+    if (!response.ok) throw new Error('Could not load template pad: HTTP ' + response.status);
+    return response.json();
+}
+
+function padPrepareLoaded(pad, template = {}) {
+    const warnings = new Set();
+    for (const document of [pad, template]) {
+        if (!document || typeof document !== 'object' || Array.isArray(document) ||
+            ['buttons', 'overlay_buttons'].some(layer => document[layer] !== undefined &&
+                (!Array.isArray(document[layer]) || document[layer].some(button =>
+                    !button || typeof button !== 'object' || Array.isArray(button)))))
+            throw new Error('Invalid pad document.');
+        padCheckImportedKeys(document);
+        if (padResetOlderActions(document)) warnings.add(PAD_ACTION_RESET_WARNING);
+        if (padResetUnavailableActions(document)) warnings.add(PAD_UNAVAILABLE_ACTION_RESET_WARNING);
+        if (padResetUnsupportedBackgrounds(document)) warnings.add(PAD_BACKGROUND_RESET_WARNING);
+    }
+    const inherited = new Set(template.buttons?.length ? padSelectTemplateButtons(pad, template.buttons) : []);
+    for (const document of [pad, template]) {
+        if (padResetUnavailableWidgets(document, button => {
+            if (document !== pad && !inherited.has(button)) return;
+            if (typeof button.widget_list_id !== 'string' || !button.widget_list_id) return;
+            for (const owner of [pad, template]) {
+                if (padResetUnavailableActions(owner, button.widget_list_id))
+                    warnings.add(PAD_UNAVAILABLE_ACTION_RESET_WARNING);
+            }
+        })) warnings.add(PAD_UNAVAILABLE_WIDGET_RESET_WARNING);
+    }
+    return warnings.size ? [...warnings, PAD_RECOVERY_SAVE_NOTICE] : [];
+}
+
+function padCheckImportedActionFormat(pad, allowUnavailable = false) {
     if (pad.action_format_version !== undefined && pad.action_format_version !== PAD_ACTION_FORMAT_VERSION)
         throw new Error('Unsupported action format version.');
     const buttons = (pad.buttons || []).concat(pad.overlay_buttons || []);
@@ -264,10 +366,14 @@ function padCheckImportedActionFormat(pad) {
         for (const action of actions) {
             if (pad.action_format_version !== PAD_ACTION_FORMAT_VERSION || !action || typeof action !== 'object' ||
                 Array.isArray(action) || Object.keys(action).some(key => key !== 'op' && key !== 'args') ||
-                typeof action.op !== 'string' || !action.args || typeof action.args !== 'object' ||
-                Array.isArray(action.args) || !actionEditorOperation(action.op))
+                typeof action.op !== 'string' || !action.op || action.op.includes('\0') ||
+                !action.args || typeof action.args !== 'object' || Array.isArray(action.args))
                 throw new Error('Pad actions require action format version ' + PAD_ACTION_FORMAT_VERSION + ' and supported operation envelopes.');
             const operation = actionEditorOperation(action.op);
+            if (!operation) {
+                if (allowUnavailable) continue;
+                throw new Error('Unknown or unavailable operation: ' + action.op);
+            }
             if (!Array.isArray(operation.arguments))
                 throw new Error('Operation argument information is unavailable: ' + action.op);
             const argumentsByName = new Map(operation.arguments.map(argument => [argument.name, argument]));
@@ -395,9 +501,9 @@ async function padImportPad(evt) {
             (json.overlay_buttons !== undefined && !Array.isArray(json.overlay_buttons))) {
             throw new Error('Invalid pad JSON: missing cols, rows, or buttons');
         }
-        const actionsReset = padResetOlderActions(json);
-        padCheckImportedActionFormat(json);
-        const backgroundsReset = padResetUnsupportedBackgrounds(json);
+        const template = await padReadTemplate(json.template_pad, page);
+        if (padState.page !== page || document.getElementById('pad-config-section') !== section) return;
+        const warnings = padPrepareLoaded(json, template);
         const importedSources = padValidateImportedIconSources([json], json._icon_sources);
         if (json.buttons.length + (json.overlay_buttons || []).length > padMaxButtons())
             throw new Error('Combined Main and Overlay button limit exceeded (' + padMaxButtons() + ')');
@@ -442,15 +548,12 @@ async function padImportPad(evt) {
         padState.templatePad = (json.template_pad !== undefined && json.template_pad !== null &&
             json.template_pad !== padState.page) ? json.template_pad : -1;
         padPopulateTemplateDropdown(padState.page);
-        await padLoadTemplateButtons();
-        if (padState.page !== page || document.getElementById('pad-config-section') !== section) return;
+        padState.templateButtons = template.buttons || [];
 
         padRenderGrid();
         padState.loadError = null;
         padMarkDirty();
-        if (actionsReset || backgroundsReset) showMessage([
-            actionsReset && PAD_ACTION_RESET_WARNING, backgroundsReset && PAD_BACKGROUND_RESET_WARNING,
-        ].filter(Boolean).join(' '), 'info');
+        if (warnings.length) showMessage(warnings, 'info', { persistent: true });
         else showMessage('Pad imported (unsaved) — click Save Pad to apply', 'success');
     } catch (err) {
         showMessage('Import failed: ' + err.message, 'error');
@@ -461,7 +564,7 @@ async function padImportPad(evt) {
 
 function devicePortableSettings(config) {
     const omitted = new Set(['device_name', 'device_name_sanitized', 'wifi_ssid', 'fixed_ip',
-        'subnet_mask', 'gateway', 'dns1', 'dns2', 'basic_auth_username', 'basic_auth_enabled', 'mqtt_username',
+        'subnet_mask', 'gateway', 'dns1', 'dns2', 'basic_auth_username', 'basic_auth_enabled',
         'save_current_brightness', 'save_current_volume']);
     return Object.fromEntries(Object.entries(config).filter(([key]) =>
         !omitted.has(key) && !/password|token|api_key/.test(key)));

@@ -6,9 +6,8 @@
 #undef HAS_DISPLAY
 #define HAS_DISPLAY 0
 #define HAS_BUTTON 1
-#undef HAS_MQTT
-#define HAS_MQTT 0
-#undef HAS_HA_LIVE
-#define HAS_HA_LIVE 0
+#ifndef HAS_HOME_ASSISTANT
+#define HAS_HOME_ASSISTANT 0
+#endif
 
 #endif

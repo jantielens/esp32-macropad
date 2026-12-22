@@ -20,6 +20,7 @@ collapsing a section does not disable it.
 * [Option selector](option-selector.md) for choosing one of several named values
 * [Rocker and Numeric Rocker](rockers.md) for adjustments
 * [List](list.md) for browsing collection items and running item actions
+* [Home Assistant Voice Assistant](../integrations/home-assistant.md#home-assistant-voice-assistant) for tap-to-talk voice conversations
 * [Toggle switch](#toggle-switch) for local state or a reported on/off category
 
 ## Visualize
@@ -125,10 +126,10 @@ pad widgets.
 6. Select **Save Pad**. No reboot is needed. Inspect the face on the device;
  the editor grid shows the widget symbol, not a live animation.
 
-For example, to react to power consumption from MQTT, enter this in **Emotion**:
+For example, to react to a Home Assistant power sensor, enter this in **Emotion**:
 
 ```text
-[expr:[mqtt:home/power]>2000?"worried":"relaxed"]
+[expr:[ha:sensor.home_power]>2000?"worried":"relaxed"]
 ```
 
 Values above 2000 produce `worried`; 2000 or lower produces `relaxed`. This simple

@@ -731,7 +731,9 @@ async function checkFailedLoadProtectsSavedPad() {
 	const validationErrors = [];
 	const testContext = {
 		console, TextEncoder, MAX_ACTIONS: 3,
-		deviceInfoCache: { available_screens: [] },
+		deviceInfoCache: { available_screens: [], catalog: [{ operations: [{ id: 'screen.open' }] }],
+			widget_catalog: [{ type: 'numericrocker' }, { type: 'list', collection_required: true }],
+			list_sources: [{ token: '[test:collection]' }] },
 		document: {
 			getElementById(id) {
 				if (!controls.has(id)) controls.set(id, { value: '', style: {} });
@@ -745,13 +747,20 @@ async function checkFailedLoadProtectsSavedPad() {
 		padGetBindableColor() { return ''; }, padColorsToHex() {},
 		padCaptureIconLayout() { return {}; }, actionEditorListBuild() { return []; },
 		padBindingsFromJson() { return []; }, padColorToHex() { return ''; },
-		actionEditorOperation() { return { arguments: [{ name: 'target', type: 'screen', max_length: 31 }] }; },
+		actionEditorOperation(id) { return id === 'screen.open'
+			? { arguments: [{ name: 'target', type: 'screen', max_length: 31 }] } : null; },
 		actionEditorListLoad() {}, padLoadTemplateButtons: async () => {},
-		showMessage(message) { messages.push(message); },
+		showMessage(message, type, options) {
+			messages.push(Array.isArray(message) ? message.join(' ') : message);
+			if (options?.persistent) testContext.persistentWarning = true;
+		},
 		padDialogShowValidationError(error) { validationErrors.push(error.message); },
 	};
 	vm.createContext(testContext);
 	const providedGlobals = { ...testContext };
+	const bindingContext = vm.createContext({});
+	vm.runInContext(fs.readFileSync('src/app/web/portal_binding_validator.js', 'utf8'), bindingContext);
+	testContext.bindingTokenize = bindingContext.bindingTokenize;
 	vm.runInContext(fs.readFileSync('src/app/web/portal_pad_colors.js', 'utf8'), testContext);
 	Object.assign(testContext, providedGlobals);
 	vm.runInContext(fs.readFileSync('src/app/web/portal_pad_io.js', 'utf8'), testContext);
@@ -784,11 +793,11 @@ async function checkFailedLoadProtectsSavedPad() {
 		cols: 2, rows: 2, name: 'Old pad', custom_setting: { retained: true },
 		pad_actions: [{ type: 'screen' }],
 		buttons: [{ col: 0, row: 0, label: 'Keep me', bg_color: 'aabbcc',
-			actions: [{ type: 'screen' }], lp_actions: [{ type: 'mqtt' }],
+			actions: [{ type: 'screen' }], lp_actions: [{ type: 'screen' }],
 			action: 'screen', action_screen: 'pad_1', lp_action: 'screen', lp_action_screen: 'pad_2',
-			widget_type: 'numericrocker', widget_numericrocker_action: { type: 'mqtt' } }],
+			widget_type: 'numericrocker', widget_numericrocker_action: { type: 'screen' } }],
 		overlay_buttons: [{ col: 1, row: 1, label: 'Overlay', actions: [{ type: 'screen' }],
-			lp_actions: [{ type: 'mqtt' }] }],
+			lp_actions: [{ type: 'screen' }] }],
 	};
 	testContext.fetch = async () => ({
 		ok: true,
@@ -811,6 +820,37 @@ async function checkFailedLoadProtectsSavedPad() {
 	}, 'The save payload must preserve non-action settings without restoring legacy action fields');
 	assert.doesNotThrow(() => testContext.padCheckImportedActionFormat(recovered));
 
+	const unavailablePad = {
+		action_format_version: 1, cols: 2, rows: 2, name: 'Keep me',
+		custom_setting: { retained: true },
+		pad_actions: [{ op: 'screen.open', args: { target: 'pad_1' } }, { op: 'removed.publish', args: {} }],
+		buttons: [{ col: 0, row: 0, label: 'Keep button',
+			actions: [{ op: 'screen.open', args: { target: 'pad_1' } }],
+			lp_actions: [{ op: 'removed.publish', args: {} }] }],
+		overlay_buttons: [{ col: 1, row: 1, widget_type: 'numericrocker',
+			actions: [{ op: 'removed.publish', args: {} }],
+			widget_numericrocker_action: { op: 'removed.adjust', args: {} } },
+			{ col: 0, row: 1, widget_type: 'ereader', extension_id: 'old', label_top: 'Keep label' }],
+	};
+	testContext.fetch = async () => ({ ok: true, async json() { return JSON.parse(JSON.stringify(unavailablePad)); } });
+	await testContext.padLoadPage(0);
+	assert.strictEqual(vm.runInContext('padState.loadError', testContext), null);
+	assert.strictEqual(vm.runInContext('padDirty', testContext), true);
+	assert.strictEqual(writes, 0, 'Loading must not persist unavailable-action cleanup');
+	assert(messages.some(message => /action lists.*removed in full/i.test(message)));
+	assert.strictEqual(testContext.persistentWarning, true, 'Open recovery warnings must stay visible');
+	const unavailablePayload = JSON.parse(buildSaveContext().body);
+	assert.deepStrictEqual(unavailablePayload.buttons, [{ col: 0, row: 0, label: 'Keep button',
+		actions: unavailablePad.buttons[0].actions }]);
+	assert.deepStrictEqual(unavailablePayload.overlay_buttons, [{ col: 1, row: 1, widget_type: 'numericrocker' },
+		{ col: 0, row: 1, label_top: 'Keep label' }]);
+	assert.strictEqual(unavailablePayload.pad_actions, undefined, 'The entire mixed pad action list must be removed');
+	assert.deepStrictEqual(unavailablePayload.custom_setting, { retained: true });
+	assert.strictEqual(unavailablePad.pad_actions.length, 2, 'The original saved pad must remain unchanged');
+	testContext.fetch = async () => ({ ok: true, async json() { return unavailablePayload; } });
+	await testContext.padLoadPage(0);
+	assert.strictEqual(vm.runInContext('padDirty', testContext), false, 'A saved cleanup must not repeat');
+
 	const backgroundPad = {
 		action_format_version: 1, cols: 3, rows: 2, name: 'Background cleanup',
 		custom_setting: { retained: true },
@@ -831,7 +871,7 @@ async function checkFailedLoadProtectsSavedPad() {
 	assert.strictEqual(vm.runInContext('padState.loadError', testContext), null);
 	assert.strictEqual(vm.runInContext('padDirty', testContext), true, 'Background cleanup must remain an unsaved change');
 	assert.strictEqual(writes, 0, 'Background cleanup must not write the saved pad');
-	assert(messages.some(message => /unsupported button backgrounds.*draft/i.test(message)));
+	assert(messages.some(message => /unsupported button backgrounds/i.test(message)));
 	const backgroundPayload = JSON.parse(buildSaveContext().body);
 	assert.deepStrictEqual(backgroundPayload.buttons, [
 		{ col: 0, row: 0, label: 'Keep me', actions: [{ op: 'screen.open', args: { target: 'pad_1' } }] },

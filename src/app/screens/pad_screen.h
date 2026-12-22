@@ -26,7 +26,7 @@ class PadScreen;
 // Config is loaded lazily from LittleFS on first update() and when the
 // generation counter changes.
 
-// Runtime MQTT label binding — template-based
+// Runtime label binding — template-based
 // Labels containing [scheme:params] tokens are resolved on passive refresh.
 struct RuntimeLabelBinding {
     char templ[CONFIG_LABEL_MAX_LEN];                 // Original label text (template)
@@ -233,7 +233,7 @@ private:
     // Build/destroy tile LVGL objects from config
     void buildTiles();
     void clearTiles();
-    void pollMqttBindings(bool refreshPassive, bool force);
+    void pollBindings(bool refreshPassive, bool force);
     void pollColorBindings();
     void pollNumberBindings();
     void pollBtnStateBindings();

@@ -18,7 +18,7 @@ fi
 
 OUT_DIR="${1:-$REPO_ROOT/site}"
 CLASS_CONTENT="$TEMPLATE_DIR/device-classes.json"
-class_slugs=(macropad headless epaper_frame coffee_scale darkroom_timer shutter_tester voice_assistant)
+class_slugs=(macropad headless epaper_frame coffee_scale darkroom_timer shutter_tester)
 footprint_nav=""
 if [[ -n "${FOOTPRINT_DATASET:-}" ]]; then
   jq -e '.schema_version == 1 and (.reports | type == "array")' "$FOOTPRINT_DATASET" >/dev/null
@@ -111,7 +111,7 @@ get_capability_label() {
     microphone) echo "Microphone" ;;
     extensions) echo "Extensions" ;;
     sd_card) echo "SD card" ;;
-    mqtt) echo "MQTT / HA" ;;
+    esphome) echo "ESPHome" ;;
     rtc) echo "RTC" ;;
   esac
 }
@@ -128,7 +128,7 @@ get_capability_tooltip() {
     microphone) echo "Captures microphone audio for voice features." ;;
     extensions) echo "Runs installable native visual extensions." ;;
     sd_card) echo "Stores files and media on a microSD card." ;;
-    mqtt) echo "Connects to MQTT and Home Assistant for telemetry and control." ;;
+    esphome) echo "Pairs with Home Assistant through its ESPHome integration." ;;
     rtc) echo "Restores time from a hardware clock at boot for offline operation after initial synchronization." ;;
   esac
 }
@@ -416,7 +416,7 @@ for board_name in "${boards[@]}"; do
     done < <(jq -r '.capabilities[]?' "$metadata_file")
 
     case "$device_class" in
-      macropad|epaper_frame|headless|shutter_tester|coffee_scale|darkroom_timer|voice_assistant) ;;
+      macropad|epaper_frame|headless|shutter_tester|coffee_scale|darkroom_timer) ;;
       *)
         echo "WARNING: Unknown device_class '$device_class' in $metadata_file, defaulting to 'macropad'" >&2
         device_class="macropad"

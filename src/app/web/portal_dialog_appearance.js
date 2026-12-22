@@ -141,7 +141,7 @@ window.init_dialog_appearance_fragment = async function() {
         if (fontName !== '@builtin' && !family && !loadedFonts.has(fontName) && typeof FontFace !== 'undefined') {
             loadedFonts.set(fontName, null);
             var face = new FontFace('DialogPreview' + loadedFonts.size,
-                'url("/api/component/storage/file?path=' + encodeURIComponent('/fonts/' + fontName + '.ttf') + '")');
+                'url("' + portalFileManagerClient.readUrl('fonts', '/fonts/' + fontName + '.ttf') + '")');
             face.load().then(function(ready) {
                 if (!panel.isConnected) return;
                 document.fonts.add(ready);
@@ -206,7 +206,10 @@ window.init_dialog_appearance_fragment = async function() {
         info = data[1]; defaults = data[2];
         var templates = data[0].dialog_appearance;
         if (!templates || !templates.notification || !templates.confirmation) throw new Error('Dialog appearance missing from device configuration');
-        var fonts = info.has_ttf_fonts ? await request('/api/fonts/list') : [];
+        var fonts = info.has_ttf_fonts
+            ? (await portalFileManagerClient.listAll('fonts', '/fonts')).map(function (entry) {
+                return { name: entry.asset_id };
+            }) : [];
         if (!panel.isConnected) return;
         ['notification', 'confirmation'].forEach(function(type) {
             var confirmation = type === 'confirmation';

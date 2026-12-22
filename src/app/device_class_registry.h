@@ -26,7 +26,6 @@ enum class DeviceClass {
     SHUTTER_TESTER,
     COFFEE_SCALE,
     DARKROOM_TIMER,
-    VOICE_ASSISTANT,
 };
 
 struct DeviceClassDescriptor {

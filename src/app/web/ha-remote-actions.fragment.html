@@ -1,0 +1,18 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">touch_app</span>Home Assistant Actions</h2>
+  <p>Run device actions from Home Assistant automations using three ESPHome buttons.</p>
+</div>
+<div class="card mb-3">
+  <div class="card-body">
+    <p class="form-text">Configure Remote action 1, 2, and 3, then invoke their button entities in Home Assistant.
+      Empty lists do nothing. Another press of the same button is ignored while its actions are running.
+      Requests are not accepted during firmware updates.</p>
+    <div id="ha-remote-action-editors"></div>
+    <div class="save-bar">
+      <button type="button" class="btn btn-primary btn-sm" id="ha-remote-actions-save" disabled
+        onclick="saveHaRemoteActions()">Save Home Assistant Actions</button>
+    </div>
+    <p class="form-text">Changes apply immediately after saving; no reboot is required.
+      Actions run independently of the active pad and do not wake the display unless configured to do so.</p>
+  </div>
+</div>

@@ -144,18 +144,3 @@ bool device_class_dispatch_defer_wifi_init(const DeviceConfig *config,
 		}
 		return false;
 }
-
-// MQTT ------------------------------------------------------------------------
-void device_class_dispatch_mqtt_discovery(MqttManager &mqtt, bool *skip_generic) {
-		for (unsigned i = 0; i < g_count; ++i) {
-				const DeviceClass *c = g_classes[i];
-				if (c && c->mqtt_on_discovery) c->mqtt_on_discovery(mqtt, skip_generic);
-		}
-}
-
-void device_class_dispatch_mqtt_state(MqttManager &mqtt) {
-		for (unsigned i = 0; i < g_count; ++i) {
-				const DeviceClass *c = g_classes[i];
-				if (c && c->mqtt_publish_state) c->mqtt_publish_state(mqtt);
-		}
-}

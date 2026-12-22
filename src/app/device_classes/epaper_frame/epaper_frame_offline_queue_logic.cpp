@@ -153,25 +153,3 @@ bool epaper_frame_offline_queue_complete_head(EpaperOfflineQueueState* state,
 		--state->count;
 		return true;
 }
-
-void epaper_frame_offline_telemetry_record(EpaperOfflineTelemetryAggregate* aggregate,
-		uint8_t result, uint32_t elapsed_ms, uint16_t battery_mv,
-		uint32_t content_crc32, const char* image_key) {
-		if (!aggregate) return;
-		if (aggregate->count < UINT32_MAX) ++aggregate->count;
-		aggregate->latest_result = result;
-		aggregate->latest_elapsed_ms = elapsed_ms;
-		aggregate->latest_battery_mv = battery_mv;
-		aggregate->latest_content_crc32 = content_crc32;
-		strncpy(aggregate->latest_image_key, image_key ? image_key : "",
-				sizeof(aggregate->latest_image_key) - 1);
-		aggregate->latest_image_key[
-				sizeof(aggregate->latest_image_key) - 1] = '\0';
-}
-
-void epaper_frame_offline_telemetry_publish_complete(
-		EpaperOfflineTelemetryAggregate* aggregate, bool publish_succeeded) {
-		if (aggregate && publish_succeeded) {
-				memset(aggregate, 0, sizeof(*aggregate));
-	}
-}

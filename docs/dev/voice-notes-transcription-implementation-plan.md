@@ -31,9 +31,10 @@ mark hardware behavior verified from source inspection.
 ## Non-negotiable implementation boundaries
 
 * Deliver record, save, Transcribe, and read the saved result first.
-* Keep Voice Notes independent of the Voice Assistant class, including its
-  configuration, certificates, headers, assets, and initialization. Preserve
-  mutual exclusion of the two features. Do not refactor or remove Voice Assistant.
+* Keep Voice Notes independent of Home Assistant Assist settings and its
+  conversation lifecycle. Both features may be enabled together; microphone
+  capture ownership serializes access. The retired Azure Voice Assistant class
+  is not a dependency and must not be restored.
 * Keep one active transcription and one saved transcript per note. No queue,
   automatic retries, request history, result versions, or recovery framework.
 * Recording takes priority. Reject transcription starts during a recording
@@ -67,9 +68,9 @@ mark hardware behavior verified from source inspection.
   of transcript text.
 * [Storage facade](../../src/app/storage.cpp) provides verified temporary writes
   and backup/replace behavior through `storage_write_atomic()`. Reuse it.
-* [Voice Assistant](../../src/app/device_classes/voice_assistant/voice.cpp) uses
-  a deployment-style Azure route, whole-WAV buffers, and small fixed response
-  buffers. Its buffering and configuration ownership are not reused.
+* The retired Azure Voice Assistant used a deployment-style route, whole-WAV
+  buffers, and small fixed response buffers. Its buffering and configuration
+  ownership were not reused.
 * [Component navigation](../../src/app/web_portal_component_api.cpp) enumerates
   category IDs. Registering a component in an unknown category is insufficient.
 * [Current portal module](../../src/app/web/portal_voice_clips.js) already has
@@ -116,7 +117,7 @@ Retain shared `voice_wav.{h,cpp}` and PCM WAV output for simplicity and provider
 support, not compatibility with historical recordings. There is no requirement
 to read old recording filenames, headers, catalogs, or metadata. Rename
 directly affected test files/targets to match the feature; do not rename generic
-indexed-store tests. Keep unrelated Voice Assistant symbols and settings intact.
+indexed-store tests. Keep Home Assistant Assist symbols and settings intact.
 
 Update gate references in the board defaults/override, ES8311 driver, startup,
 shutdown/reboot/reset/OTA paths, action registry capacity, manifests, tests, and
@@ -236,7 +237,7 @@ captures its own settings snapshot. Never read a concurrently mutable
 candidate config if persistence fails, following neighboring config patterns.
 
 No language setting is added initially; use service language detection.
-No Voice Assistant setting or runtime module is reused or modified.
+No Home Assistant Assist setting or runtime module is reused or modified.
 
 ### Durable transcript representation
 
@@ -344,9 +345,10 @@ Do not probe internet reachability first. Worker startup rechecks readiness
 before opening the reader lease; races can fail the operation.
 
 Use `HTTPClient` with a verified `WiFiClientSecure`, not raw HTTP parsing copied
-from Voice Assistant. Use the built-in CA bundle on the current ESP32 core,
-following the external-data example. Do not use `setInsecure()` or include the
-Voice Assistant certificate. Reject redirects rather than forwarding credentials.
+from the retired Azure Voice Assistant. Use the built-in CA bundle on the
+current ESP32 core, following the external-data example. Do not use
+`setInsecure()` or restore its retired certificate. Reject redirects rather
+than forwarding credentials.
 
 Implement the
 [PRD service contract](voice-notes-transcription-prd.md#transcription-api-contract)
@@ -584,8 +586,8 @@ Update the existing authoritative owners rather than creating another manual:
   `tools/mock-data/binding-docs.json`: reconcile with final source metadata
 
 Update affected user index labels/anchors if the audio topic heading changes.
-Do not add unrelated Voice Assistant cleanup, a tool catalog, or a new user
-topic without approval.
+Do not add unrelated Home Assistant Assist cleanup, a tool catalog, or a new
+user topic without approval.
 
 ## Validation commands
 

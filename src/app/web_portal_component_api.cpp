@@ -36,6 +36,9 @@ static const NavCategory kNavCategories[] = {
     {"actions",      "Actions",      "\xe2\x9a\xa1"},               // ⚡
     {"alarm",        "Alarm",        "\xe2\x8f\xb0"},
     {"connectivity", "Connectivity", "\xf0\x9f\x93\xa1"},           // 📡
+#if HAS_HOME_ASSISTANT
+    {"home-assistant", "Home Assistant", "home"},
+#endif
 #if HAS_VOICE_NOTES
     {"voice-notes",  "Voice Notes",  "voice"},
 #endif

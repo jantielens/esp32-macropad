@@ -89,7 +89,6 @@ python3 tools/generate-board-driver-table.py --update-drivers-readme
 | esp32-4848S040 | ST7701_RGB | ST7701 | SPI | 480×480 | 0 | GT911 |  |
 | esp32-p4-lcd4b | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
 | esp32-p4-lcd4b-sd | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
-| esp32-p4-lcd4b-voice | ST7703_DSI | ST7703 | DSI | 720×720 | 0 | GT911 |  |
 | esp32c3-withsensors | ? | ? | ? | ?×? | ? | none |  |
 | firebeetle2-esp32c6-aht10 | ? | ? | ? | ?×? | ? | none |  |
 | inkplate5v2-frame | ? | ? | ? | ?×? | ? | none |  |
@@ -109,6 +108,8 @@ python3 tools/generate-board-driver-table.py --update-drivers-readme
 | jc4880p433-nau7802 | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
 | jc4880p433-sd | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
 | jc4880p433-shutter | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
+| jc4880p443-v3 | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
+| jc4880p443-v3-sd | ST7701_DSI | ST7701 | DSI | 480×800 | 0 | GT911 |  |
 | m5stack-stopwatch | ARDUINO_GFX_CO5300 | CO5300 | QSPI | 466×466 | 0 | CST820B |  |
 | m5stack-tab5 | TAB5_DSI | ST7121/ST7123 | DSI | 720×1280 | 0 | ST7123 |  |
 | m5stack-tab5-sd | TAB5_DSI | ST7121/ST7123 | DSI | 720×1280 | 0 | ST7123 |  |

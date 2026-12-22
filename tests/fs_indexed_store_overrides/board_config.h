@@ -5,6 +5,5 @@
 #define HAS_VOICE_NOTES 1
 #define HAS_FILESYSTEM 1
 #define USE_SD_STORAGE 0
-#define IS_VOICE_ASSISTANT 0
 
 #endif

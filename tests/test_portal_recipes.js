@@ -122,16 +122,16 @@ assert.strictEqual(catalog.recipes[0].provision.components.timers['1'].expire_ac
 
 const energyRecipe = catalog.recipes.find(recipe => recipe.id === 'home-energy');
 const energy = context.recipeExpand(energyRecipe, {
-    grid_power: '[mqtt:grid]', solar_power: '[mqtt:solar]',
+    grid_power: '[ha:sensor.grid]', solar_power: '[ha:sensor.solar]',
     grid_history_entity: 'sensor.grid_history', solar_history_entity: 'sensor.solar_history',
     home_history_entity: 'sensor.home_history',
 });
-assert.strictEqual(energy.provision.pad.bindings.grid, '[mqtt:grid]');
-assert.strictEqual(energy.provision.pad.bindings.solar, '[mqtt:solar]');
+assert.strictEqual(energy.provision.pad.bindings.grid, '[ha:sensor.grid]');
+assert.strictEqual(energy.provision.pad.bindings.solar, '[ha:sensor.solar]');
 assert.strictEqual(energy.layout.buttons[4].widget_type, 'sparkline');
 assert.strictEqual(energy.layout.buttons[4].widget_sparkline_ha_entity_3, 'sensor.home_history');
-assert.strictEqual(energy.provision.pad.bindings.home, '[expr:[mqtt:grid] + [mqtt:solar]]');
-assert.strictEqual(energyRecipe.parameters[0].description, 'MQTT value for imported and exported grid power in kW.');
+assert.strictEqual(energy.provision.pad.bindings.home, '[expr:[ha:sensor.grid] + [ha:sensor.solar]]');
+assert.strictEqual(energyRecipe.parameters[0].description, 'Home Assistant entity for imported and exported grid power in kW.');
 assert.strictEqual(context.recipeImpactSummary(energyRecipe), 'Adds 5 buttons | needs a 3x4 free area | adds 3 named bindings');
 const clockRecipe = catalog.recipes.find(recipe => recipe.id === 'alarm-clock');
 assert.strictEqual(clockRecipe.layout.buttons[0].fg_color, '333333');
@@ -203,10 +203,10 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(context.recipeDeepMerge(
     appearance: { color: '#000000', labels: ['new'], border: 2 }, enabled: true, delay_ms: 300,
 });
 assert.deepStrictEqual(JSON.parse(JSON.stringify(context.recipeMergeBindings(
-    { grid: '[mqtt:grid]' }, { grid: '[mqtt:grid]', solar: '[mqtt:solar]' }
-))), { grid: '[mqtt:grid]', solar: '[mqtt:solar]' });
+    { grid: '[ha:sensor.grid]' }, { grid: '[ha:sensor.grid]', solar: '[ha:sensor.solar]' }
+))), { grid: '[ha:sensor.grid]', solar: '[ha:sensor.solar]' });
 assert.throws(
-    () => context.recipeMergeBindings({ grid: '[mqtt:old]' }, { grid: '[mqtt:new]' }),
+    () => context.recipeMergeBindings({ grid: '[ha:sensor.old]' }, { grid: '[ha:sensor.new]' }),
     /grid.*different value/
 );
 
@@ -321,25 +321,29 @@ async function testInstallation() {
                 getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
                 createElement: element,
             },
+            portalFileManagerClient: {
+                async listAll(provider, root) {
+                    assert.strictEqual(provider, 'fonts');
+                    assert.strictEqual(root, '/fonts');
+                    if (outcome === 'font-list-failure') throw new Error('Font list unavailable');
+                    return outcome === 'font-existing' ? [{ asset_id: 'digital' }] : [];
+                },
+            },
+            async portalFileManagerUpload(provider, path, body) {
+                assert.strictEqual(provider, 'fonts');
+                assert.strictEqual(iconsUploaded, false);
+                assert.strictEqual(body, fontData);
+                writes.push({ url: '/api/files/fonts/file?path=' + encodeURIComponent(path), body });
+                if (outcome === 'font-upload-failure') throw new Error('Unsupported static TrueType file');
+                return { success: true };
+            },
             fetch: async (url, options) => {
-                if (url === '/api/fonts/list') {
-                    return { ok: outcome !== 'font-list-failure', status: 503,
-                        json: async () => outcome === 'font-existing' ? [{ name: 'digital', size_bytes: 4 }] : [] };
-                }
                 if (url === 'https://example.org/digital.ttf') {
                     assert.strictEqual(iconsUploaded, false);
                     assert.strictEqual(options.credentials, 'omit');
                     downloads.push(url);
                     if (outcome === 'font-network-failure') throw new Error('Network failure');
                     return { ok: outcome !== 'font-download-failure', status: 404, blob: async () => fontData };
-                }
-                if (url.startsWith('/api/fonts/upload')) {
-                    assert.strictEqual(iconsUploaded, false);
-                    assert.strictEqual(options.headers['Content-Type'], 'application/octet-stream');
-                    assert.strictEqual(options.body, fontData);
-                    writes.push({ url, body: options.body });
-                    return { ok: outcome !== 'font-upload-failure', status: 400,
-                        json: async () => ({ message: 'Unsupported static TrueType file' }) };
                 }
                 if (options && options.method === 'POST') {
                     writes.push({ url, body: JSON.parse(options.body) });
@@ -372,7 +376,7 @@ async function testInstallation() {
         await Promise.all([install.recipeInstall(), install.recipeInstall()]);
         assert.strictEqual(rebootOffers, outcome === 'font-success' ? 1 : 0, outcome);
         assert.strictEqual(install.state.installing, false);
-        const configWrites = writes.filter(write => !write.url.startsWith('/api/fonts/'));
+        const configWrites = writes.filter(write => !write.url.startsWith('/api/files/fonts/'));
         if (outcome === 'capacity-exceeded') {
             assert.strictEqual(configWrites.length, 0);
             assert.strictEqual(iconsUploaded, false);
@@ -407,7 +411,7 @@ async function testInstallation() {
         }
         if (outcome === 'font-success') {
             assert.strictEqual(downloads.length, 1);
-            assert.strictEqual(writes[0].url, '/api/fonts/upload?name=digital');
+            assert.strictEqual(writes[0].url, '/api/files/fonts/file?path=%2Ffonts%2Fdigital.ttf');
         }
         if (outcome === 'font-prepare-failure') assert.strictEqual(downloads.length, 0);
         if (success) {
@@ -636,19 +640,25 @@ async function testCoffeeInstallation() {
                 events.push('pad:' + prepared.page);
                 savedPads.set(prepared.page, JSON.parse(prepared.body));
             },
+            portalFileManagerClient: {
+                async listAll(provider, root) {
+                    assert.strictEqual(provider, 'fonts');
+                    assert.strictEqual(root, '/fonts');
+                    return fontInstalled ? [{ asset_id: 'atkinsonhyperlegiblenext' }] : [];
+                },
+            },
+            async portalFileManagerUpload(provider, path, body) {
+                assert.strictEqual(provider, 'fonts');
+                assert.strictEqual(path, '/fonts/atkinsonhyperlegiblenext.ttf');
+                assert(body instanceof Blob);
+                events.push('upload');
+                return { success: true };
+            },
             fetch: async (url, options) => {
-                if (url === '/api/fonts/list') return {
-                    ok: true, json: async () => fontInstalled ? [{ name: 'atkinsonhyperlegiblenext' }] : [],
-                };
                 if (url === coffeeWorkflow.fonts[0].url) {
                     assert.strictEqual(options.credentials, 'omit');
                     events.push('download');
                     return { ok: true, blob: async () => new Blob(['font fixture']) };
-                }
-                if (url === '/api/fonts/upload?name=atkinsonhyperlegiblenext') {
-                    assert.strictEqual(options.method, 'POST');
-                    events.push('upload');
-                    return { ok: true };
                 }
                 const match = /^\/api\/component\/(fonts|pad-defaults|named-colors)\/config$/.exec(url);
                 assert(match, 'Unexpected recipe request: ' + url);
@@ -697,3 +707,26 @@ async function testCoffeeInstallation() {
     console.log('coffee recipe installation: PASS (five relocated pads, shared settings, font download/reuse)');
 }
 testCoffeeInstallation().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function testPagedFontReuse() {
+    let calls = 0;
+    const paged = {
+        console, URLSearchParams, AbortController, setTimeout, clearTimeout,
+        fetch: async url => {
+            const query = new URL(url, 'http://device');
+            assert.strictEqual(query.pathname, '/api/files/fonts/entries');
+            calls++;
+            return { ok: true, json: async () => query.searchParams.has('cursor')
+                ? { entries: [{ asset_id: 'digital' }], next_cursor: null }
+                : { entries: Array.from({ length: 100 }, (_, index) => ({ asset_id: 'font-' + index })),
+                    next_cursor: 'second-page' } };
+        }
+    };
+    paged.window = paged;
+    vm.createContext(paged);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_file_manager_client.js', 'utf8'), paged);
+    vm.runInContext(fs.readFileSync('src/app/web/portal_recipes.js', 'utf8'), paged);
+    assert.strictEqual(await paged.recipeInstallFonts([{ name: 'digital', url: 'https://example.org/digital.ttf' }]), false);
+    assert.strictEqual(calls, 2, 'A font on page two is reused without download or upload');
+}
+testPagedFontReuse().catch(error => { console.error(error); process.exitCode = 1; });

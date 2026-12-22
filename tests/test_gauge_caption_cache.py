@@ -24,7 +24,6 @@ harness = r'''
 #include <cstdint>
 #include <cstring>
 #include <string>
-#define HAS_MQTT 1
 #define HAS_DISPLAY 1
 #define CONFIG_BINDABLE_SHORT_LEN 64
 #define LV_OBJ_FLAG_HIDDEN 1
@@ -67,19 +66,19 @@ int main() {
     GaugeConfig config;
     GaugeState state;
     binding = "Power";
-    gauge_update_start_label(&label, "[mqtt:value]", &config, &state, 0);
+    gauge_update_start_label(&label, "[ha:sensor.value]", &config, &state, 0);
     assert(placements == 1 && text_sets == 1 && !label.hidden);
     for (int tick = 0; tick < 100; ++tick)
-        gauge_update_start_label(&label, "[mqtt:value]", &config, &state, 0);
+        gauge_update_start_label(&label, "[ha:sensor.value]", &config, &state, 0);
     assert(placements == 1 && text_sets == 1);
     binding = "Longer caption";
-    gauge_update_start_label(&label, "[mqtt:value]", &config, &state, 0);
+    gauge_update_start_label(&label, "[ha:sensor.value]", &config, &state, 0);
     assert(placements == 2 && text_sets == 2);
     binding = "";
-    gauge_update_start_label(&label, "[mqtt:value]", &config, &state, 0);
+    gauge_update_start_label(&label, "[ha:sensor.value]", &config, &state, 0);
     assert(label.hidden && placements == 2);
     binding = "Power";
-    gauge_update_start_label(&label, "[mqtt:value]", &config, &state, 0);
+    gauge_update_start_label(&label, "[ha:sensor.value]", &config, &state, 0);
     assert(!label.hidden && placements == 3);
     lv_obj_t rebuilt;
     gauge_update_start_label(&rebuilt, "Power", &config, &state, 3);

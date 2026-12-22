@@ -4,16 +4,8 @@
 
 #include "log_manager.h"
 #include "sensor_manager.h"
-#include "ha_discovery.h"
-#if HAS_MQTT
-#include "mqtt_manager.h"
-#endif
 
 static Ld2410OutSensor g_ld2410_out;
-
-#if HAS_MQTT
-static constexpr const char *kPresenceStateTopicSuffix = "presence/state";
-#endif
 
 static void IRAM_ATTR ld2410_out_isr() {
 		// ISR should be minimal; just flag state changes.
@@ -35,9 +27,6 @@ bool Ld2410OutSensor::begin() {
 		_presence = digitalRead(LD2410_OUT_PIN) == HIGH;
 		_available = true;
 
-		_pending_publish = true;
-		_pending_presence = _presence;
-
 		attachInterrupt(digitalPinToInterrupt(LD2410_OUT_PIN), ld2410_out_isr, CHANGE);
 		LOGI("Sensor", "LD2410 OUT ready on GPIO%d", LD2410_OUT_PIN);
 		return true;
@@ -50,7 +39,7 @@ void Ld2410OutSensor::handleChangeFromISR() {
 		}
 		_last_isr_ms = now;
 
-		// ISR only updates volatile state; publishing must happen in normal context.
+		// ISR only updates volatile state; sensor work runs in normal context.
 		_presence = (digitalRead(LD2410_OUT_PIN) == HIGH);
 		_changed = true;
 }
@@ -75,17 +64,9 @@ bool Ld2410OutSensor::loop() {
 		interrupts();
 
 		if (changed) {
-				_pending_publish = true;
-				_pending_presence = presence;
 				consumeChangeLog(presence);
 		}
 
-#if HAS_MQTT
-		// Publish immediately when MQTT is connected (no periodic batching).
-		if (_pending_publish && sensor_manager_publish_binary_state(kPresenceStateTopicSuffix, _pending_presence, true)) {
-				_pending_publish = false;
-		}
-#endif
 		return changed;
 }
 
@@ -106,20 +87,6 @@ static bool ld2410_out_loop() {
 		return g_ld2410_out.loop();
 }
 
-#if HAS_MQTT
-static void ld2410_out_publish_ha(MqttManager &mqtt) {
-		// Use a direct ON/OFF topic (no JSON template needed).
-		ha_discovery_publish_binary_sensor_config_with_topic_suffix(
-				mqtt,
-				"presence",
-				"Presence",
-				kPresenceStateTopicSuffix,
-				"presence",
-				nullptr
-		);
-}
-#endif
-
 void register_ld2410_out_sensor(SensorRegistry &registry) {
 		static const SensorField fields[] = {{"presence", "Presence detected: 1 or 0.", "", "1"}};
 		SensorCallbacks callbacks = {};
@@ -128,12 +95,8 @@ void register_ld2410_out_sensor(SensorRegistry &registry) {
 		callbacks.loop = ld2410_out_loop;
 		callbacks.sample = ld2410_out_sample;
 		callbacks.event_driven = true;
-		callbacks.include_in_mqtt = false;
 		callbacks.fields = fields;
 		callbacks.field_count = sizeof(fields) / sizeof(fields[0]);
-#if HAS_MQTT
-		callbacks.publish_ha = ld2410_out_publish_ha;
-#endif
 		registry.add(callbacks);
 }
 

@@ -34,7 +34,7 @@ BOOT also supports configured runtime tap/hold actions.
 
 ## Firmware support
 
-The base target stores files in internal flash. It supports Wi-Fi/MQTT,
+The base target stores files in internal flash. It supports Wi-Fi,
 USB/BLE keyboard transport, remote images, MCP, ES8311 speaker/MP3 playback,
 native Extensions, and an OV02C10 camera when fitted.
 The Extension partition has two 56 KiB slots and one 120 KiB slot for ESP32-P4

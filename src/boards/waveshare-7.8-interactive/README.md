@@ -89,7 +89,7 @@ behavior on your hardware.
 Check rapid configured-button navigation, a full refresh queued during updates,
 and OTA/restart. Results from another IT8951 board do not qualify this HAT.
 
-Wi-Fi/MQTT, MCP, and native Extensions are enabled. Use signed ESP32-S3
+Wi-Fi, MCP, and native Extensions are enabled. Use signed ESP32-S3
 (`-s3.ext`) packages and prefer slow-changing Extension widgets on e-paper.
 Audio, USB/BLE keyboard output, SD storage, remote image fetching, the image
 library, battery telemetry, and deep-sleep operation are not enabled by this

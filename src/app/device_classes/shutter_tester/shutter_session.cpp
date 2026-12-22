@@ -607,6 +607,11 @@ static bool write_session_json(File& f,
 // ============================================================================
 
 static bool persist_session(const PersistContext& ctx) {
+    const StorageMutationGuard guard(StorageMutationMode::Background);
+    if (!guard) {
+        LOGE(TAG, "Cannot save session: storage is busy");
+        return false;
+    }
     if (!ctx.measurements || ctx.measurements->empty()) {
         LOGW(TAG, "persist_session: no measurements to save");
         return false;
@@ -895,7 +900,7 @@ static void session_stop(uint32_t expected_id, bool require_match) {
     xSemaphoreGive(s_lifecycle_mutex);
 
     // Fire the user-configured "save started" lifecycle action (e.g. notify
-    // bubble, screen navigation, MQTT publish). Dispatched AFTER releasing
+    // bubble, screen navigation, Home Assistant action). Dispatched AFTER releasing
     // s_session_mutex so an action handler that indirectly re-enters the session
     // module cannot deadlock. Runs on the LVGL/action-dispatch task — safe
     // to call action_dispatch() directly. No-op when unconfigured.

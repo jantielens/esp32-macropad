@@ -172,6 +172,7 @@ const WidgetType* widget_at(uint8_t) { return nullptr; }
 bool binding_template_scheme_known(const char*, size_t) { return false; }
 const char* binding_template_validate_params(const char*, size_t, const char*) { return nullptr; }
 bool binding_template_well_formed(const char*) { return true; }
+bool binding_template_single_token(const char*, BindingTokenView*) { return false; }
 bool binding_template_has_bindings(const char* text) { return text && strchr(text, '['); }
 const ActionOperationDef* action_operation_find(const char* id, const ActionTypeDef**) {
     static const ActionOperationDef operation = {

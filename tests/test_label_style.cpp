@@ -79,11 +79,11 @@ int main() {
     {
         LabelStyle s;
         char bind[CONFIG_LABEL_STYLE_MAX_LEN];
-        label_style_parse("color:[expr:threshold([mqtt:t;v];\"a;b\";10;\"#111\")];font_size:24",
+        label_style_parse("color:[expr:threshold([ha:sensor.t;v];\"a;b\";10;\"#111\")];font_size:24",
                           &s, bind, sizeof(bind));
         CHECK(s.font_size == 24);
         CHECK((s.color & 0x01000000) == 0);
-        CHECK(strcmp(bind, "[expr:threshold([mqtt:t;v];\"a;b\";10;\"#111\")]") == 0);
+        CHECK(strcmp(bind, "[expr:threshold([ha:sensor.t;v];\"a;b\";10;\"#111\")]") == 0);
     }
 
     // 5. Capture buffer is cleared when the color is static / absent.

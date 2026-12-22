@@ -16,6 +16,7 @@
 namespace {
 
 struct ExtensionUploadState {
+    StorageMutationGuard mutation;
     File file;
     uint8_t slot;
     size_t total;
@@ -57,19 +58,20 @@ bool upload_start(AsyncWebServerRequest* request, size_t total) {
         web_portal_send_json_error(request, 409, "Extension slot upload already in progress");
         return false;
     }
-    if (!Storage.exists("/extensions") && !Storage.mkdir("/extensions")) {
-        portENTER_CRITICAL(&s_upload_lock);
-        s_slot_uploading[slot] = false;
-        portEXIT_CRITICAL(&s_upload_lock);
-        web_portal_send_json_error(request, 500, "Unable to create extension storage");
-        return false;
-    }
     auto* state = new ExtensionUploadState{};
     if (!state) {
         portENTER_CRITICAL(&s_upload_lock);
         s_slot_uploading[slot] = false;
         portEXIT_CRITICAL(&s_upload_lock);
         web_portal_send_json_error(request, 500, "Unable to start extension upload");
+        return false;
+    }
+    if (!state->mutation || (!Storage.exists("/extensions") && !Storage.mkdir("/extensions"))) {
+        portENTER_CRITICAL(&s_upload_lock);
+        s_slot_uploading[slot] = false;
+        portEXIT_CRITICAL(&s_upload_lock);
+        delete state;
+        web_portal_send_json_error(request, 503, "Extension storage is busy or unavailable");
         return false;
     }
     state->slot = slot;

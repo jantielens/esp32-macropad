@@ -5,7 +5,7 @@
   "chip_family": "ESP32-S3",
   "flash_mb": 16,
   "psram_mb": 8,
-  "capabilities": ["ble_hid", "extensions", "sd_card"],
+  "capabilities": ["ble_hid", "extensions", "sd_card", "esphome"],
   "wireless": {"wifi": true, "ble": true},
   "display": {"size": "3.6\"", "resolution": "360x360", "type": "IPS", "touch": true}
 }

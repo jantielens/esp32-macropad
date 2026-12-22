@@ -1,11 +1,10 @@
 ---
 title: Actions without a pad-button tap
-description: Configure swipe, startup, physical-button, and MQTT-triggered actions with safe context and save behavior.
+description: Configure swipe, startup, and physical-button actions with safe context and save behavior.
 ---
 
-Triggers run actions in response to events, without needing a tap on a pad
-button. Events can include startup, swipes, physical input, and incoming MQTT
-messages, depending on the firmware.
+Triggers run actions in response to events without needing a tap on a pad
+button. Supported events include startup, swipes, and physical input.
 
 The portal's **Actions** category offers the hosts supported by your firmware.
 They use the same action editor as pad buttons, but each event has its own
@@ -13,10 +12,9 @@ context. An action is not automatically meaningful on every host.
 
 If saved action configuration is unsupported, the firmware clears that host's
 settings in memory and the portal shows a notification. You can edit and save
-the empty configuration normally. For MQTT triggers, this also clears topics
-and value filters. Recreate any needed settings before saving; the stored file
-is replaced only when you save. Storage, unreadable JSON, and allocation errors
-still block loading rather than clearing configuration.
+the empty configuration normally. The stored file is replaced only when you
+save. Storage, unreadable JSON, and allocation errors still block loading
+rather than clearing configuration.
 
 ## Swipe actions
 
@@ -71,32 +69,11 @@ actions belong in the [hardware reference](../hardware.md).
 A headless device cannot use display, notification, or timer actions even if
 other physical-button actions are available.
 
-## MQTT triggers
-
-Configure the broker under **Connectivity > MQTT**, save, and reboot if required
-before using **Actions > MQTT Triggers**.
-
-1. Enter an exact topic, such as `house/pad/command`. Wildcards `+` and `#`
-   are not supported for these triggers.
-2. Leave **Value filter** empty for any message, or enter an exact payload
-   string such as `ON`.
-3. Configure up to three sequential actions.
-4. Select **Save MQTT Triggers**. Changes apply immediately; subscriptions are
-   also restored when the broker reconnects.
-
-Use the number of slots the portal shows; it depends on firmware capacity.
-Test from a separate publisher and check that each intended message causes
-one event.
-
-> [!WARNING]
-> Avoid publishing back to the same topic that triggers the action, especially
-> with an empty filter. A feedback loop can repeatedly dispatch actions.
-
 ## Check action context
 
 Navigation can select an available screen or a **Binding value** target.
 Keep the resolved screen ID valid. A List-selection binding needs a List
-selection event; boot, swipe, and MQTT messages do not supply that context.
+selection event; boot and swipe actions do not supply that context.
 
 Save each host's configuration separately from **Save Pad**. Actions that need
 external services still require those services and credentials.

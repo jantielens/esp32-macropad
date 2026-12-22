@@ -34,7 +34,7 @@ that still contain them. Back up or update those pads before switching builds.
    symbol rather than a live animation. Button labels, icons, and ordinary tap
    and hold actions remain available.
 
-For example, enter `[mqtt:work/progress]` as the current value, `60` as the
+For example, enter `[ha:sensor.work_progress]` as the current value, `60` as the
 maximum, and `60` as the unit count, then turn off **Auto-fit complete grid**
 to show exactly sixty successive units. Bind both
 maximum and count to the same year-length source when the number of days can

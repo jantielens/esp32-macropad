@@ -1,0 +1,27 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">record_voice_over</span>Wake word</h2>
+  <p>Listen on the device for a wake word and run actions when it is heard, such as starting Home Assistant Assist. Detection runs locally; no audio leaves the device until an action starts Assist.</p>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Detection</h5></div>
+  <div class="card-body">
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" id="wake-word-enabled" type="checkbox" role="switch">
+      <label class="form-check-label" for="wake-word-enabled">Listen for the wake word</label>
+      <div class="form-text">Keeps the microphone open while idle, so voice notes and live microphone streaming are unavailable until you turn this off. Detection pauses while Assist is active.</div>
+    </div>
+    <label class="form-label" for="wake-word-model">Wake word</label>
+    <select class="form-select mb-3" id="wake-word-model"></select>
+    <div class="form-text" id="wake-word-status">Status unavailable.</div>
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Actions on Wake Word Detected</h5></div>
+  <div class="card-body">
+    <div id="wake-word-action-editors"></div>
+    <div class="form-text mt-2">Add a Home Assistant Assist action to start listening for a voice command.</div>
+  </div>
+</div>
+<div class="save-bar mb-3">
+  <button type="button" class="btn btn-primary btn-sm" id="wake-word-save-btn">Save wake word settings</button>
+</div>

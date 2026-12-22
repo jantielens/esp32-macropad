@@ -9,7 +9,6 @@
 # Examples:
 #   WiFi
 #   ArduinoJson@6.21.3
-#   PubSubClient@2.8
 #
 # To find library names: arduino-cli lib search <keyword>
 
@@ -24,12 +23,6 @@ XPT2046_Touchscreen@1.4.0
 # Note: NetBIOS library is included in ESP32 core (no separate install needed)
 
 # Add additional libraries below:
-
-# MQTT
-PubSubClient@2.8
-
-# Home Assistant live-data WebSocket transport
-WebSockets@2.7.1
 
 # Sticky broadcast-only BLE backend
 NimBLE-Arduino@2.5.0
@@ -48,7 +41,7 @@ HX711 Arduino Library@0.7.5
 
 # Display (TFT_eSPI for compatible SPI displays)
 TFT_eSPI@2.5.43
-lvgl@9.6.0
+lvgl@9.6.1
 
 # Display (Arduino_GFX for JC3248W535, JC3636W518, and other QSPI displays)
 GFX Library for Arduino@1.6.5
@@ -58,3 +51,6 @@ GFX Library for Arduino@1.6.5
 # setup.sh (see the reTerminal block there). These two are its registry deps.
 Adafruit GFX Library
 JPEGDEC
+
+# Wake word (microWakeWord streaming models on TFLite Micro, Apache-2.0)
+Chirale_TensorFLowLite@2.0.0

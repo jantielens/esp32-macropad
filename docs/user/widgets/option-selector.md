@@ -200,30 +200,28 @@ unavailable, so it can mask an outage. A fallback matching an option highlights
 that option as if it were reported. Runtime variables survive pad changes but
 clear on reboot; see [runtime variables](../pads/bindings.md#read-a-runtime-variable).
 
-## Request and follow an MQTT mode
+## Request and follow a Home Assistant mode
 
-Suppose an automation accepts `low`, `medium`, and `high` in a JSON command
-on `home/fan/set` and publishes its actual mode in the `mode` field of JSON
-on `home/fan/state`. Configure **Low**, **Medium**, and **High** options with
-those values, choose **Bound**, and set **State source** to:
+Suppose a Home Assistant `select` entity reports a fan mode and accepts
+`low`, `medium`, and `high`. Configure **Low**, **Medium**, and **High**
+options with those values, choose **Bound**, and set **State source** to:
 
 ```text
-[mqtt:home/fan/state;mode]
+[ha:select.living_room_fan]
 ```
 
-Add a **Publish MQTT message** option action with topic `home/fan/set`. Enable
-**Dynamic** for **Payload** and enter `{"mode":"[event:value]"}`. Tapping **High** sends
-`{"mode":"high"}`. The selector highlights **High** when the state topic
-reports `{"mode":"high"}`, including when the mode changes elsewhere.
+Add a **Call Home Assistant service** option action for the fan entity, using
+the service and data expected by that integration. The selected value can be
+included in dynamic service data. The selector highlights the reported value
+when Home Assistant updates the entity, including changes made elsewhere.
 
-Configure MQTT first and adapt topics, payloads, and values to your receiving
-automation. The command alone does not update the reported state. Until a
-state message is available, the selector blocks taps; retained state can help
-after reconnecting. Avoid a fallback if hiding an unavailable source would be
-misleading. See [MQTT setup and actions](../integrations/mqtt.md).
+Pair through [ESPHome](../integrations/home-assistant.md#pair-through-esphome)
+first. A service call alone does not update the reported state. Until Home
+Assistant reports a value, the selector blocks taps; avoid a fallback if
+hiding an unavailable source would be misleading.
 
 For repeatable commands without reported state, use **None** instead. The same
-MQTT action can publish the selected value on every tap, but the selector will
-not show which mode the remote device is actually using.
+service action can run on every tap, but the selector will not show which mode
+the remote device is actually using.
 
 [Widget chooser](README.md) | [Bindings](../pads/bindings.md) | [User guides](../README.md)

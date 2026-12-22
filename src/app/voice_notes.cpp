@@ -328,10 +328,17 @@ bool create_session(Session& session) {
         set_error("Cannot allocate a unique note ID", true);
         return false;
     }
-    session.file = Storage.open(session.temporary, "w+");
-    if (!session.file) {
-        set_error("Cannot create recording file", true);
-        return false;
+    {
+        const StorageMutationGuard guard(StorageMutationMode::Background);
+        if (!guard) {
+            set_error("Recording storage is busy", true);
+            return false;
+        }
+        session.file = Storage.open(session.temporary, "w+");
+        if (!session.file) {
+            set_error("Cannot create recording file", true);
+            return false;
+        }
     }
     uint8_t header[VOICE_WAV_HEADER_BYTES];
     voice_wav_build_header(header, 0, session.format.sample_rate, session.format.channels, 16);
@@ -489,7 +496,7 @@ bool publish(Session& session, bool type_after_transcription = false) {
         set_error("Note catalog unavailable", true);
         return false;
     }
-    const StorageMutationGuard publication_guard;
+    const StorageMutationGuard publication_guard(StorageMutationMode::Background);
     if (!publication_guard) {
         xSemaphoreGive(g_catalog_mutex);
         set_error("Cannot publish recording", true);

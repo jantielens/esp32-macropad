@@ -28,6 +28,9 @@ require hardware validation.
 
 Use this exact target for the initial full flash. OTA is supported afterward.
 
+Like the standard target, it includes the Home Assistant
+[Voice Assistant](../../../docs/user/integrations/home-assistant.md#home-assistant-voice-assistant).
+
 ## References
 
 * [Variant assignments](board_overrides.h)

@@ -9,7 +9,7 @@
 // ============================================================================
 // Lock-free record of the "last activity" timestamp per network transport
 // channel. Producers call net_activity_mark() from any task (web / AsyncTCP,
-// MQTT network task, BLE host, OTA writer). Consumers read age / active state
+// BLE host, OTA writer). Consumers read age / active state
 // — primarily the LVGL task via the [net:...] binding scheme, which lets users
 // bind icon colors, labels, or widget inputs to live network activity.
 //
@@ -25,8 +25,6 @@ extern "C" {
 typedef enum {
     NET_CH_PORTAL = 0,   // Inbound web portal HTTP requests
     NET_CH_MCP,          // Inbound MCP (Model Context Protocol) JSON-RPC
-    NET_CH_MQTT_RX,      // Inbound MQTT messages
-    NET_CH_MQTT_TX,      // Outbound MQTT publishes
     NET_CH_HTTP,         // Outbound HTTP client (image fetch, Home Assistant REST)
     NET_CH_BLE,          // BLE HID reports
     NET_CH_OTA,          // Firmware OTA flash writes
@@ -40,7 +38,6 @@ typedef enum {
 // names that are not a single physical channel. They live just past the real
 // channel range so callers can distinguish them from a NET_CH_* value.
 #define NET_CH_AGG_ANY   (NET_CH_COUNT)       // "any"  — any channel
-#define NET_CH_AGG_MQTT  (NET_CH_COUNT + 1)   // "mqtt" — mqtt_rx or mqtt_tx
 
 // Default "active" window used by the plain [net:channel] binding (ms).
 #define NET_ACTIVITY_DEFAULT_WINDOW_MS  400u
@@ -55,16 +52,12 @@ uint32_t net_activity_age_ms(net_channel_t ch);
 // NET_ACTIVITY_NEVER when nothing has happened yet.
 uint32_t net_activity_age_any_ms(void);
 
-// Milliseconds since the most recent inbound OR outbound MQTT activity
-// (min of mqtt_rx / mqtt_tx), or NET_ACTIVITY_NEVER when neither has fired.
-uint32_t net_activity_age_mqtt_ms(void);
-
 // True when the channel saw activity within the last window_ms.
 bool net_activity_is_active(net_channel_t ch, uint32_t window_ms);
 
 // Resolve a channel name to an id. Recognizes the channel names
-// ("portal", "mcp", "mqtt_rx", "mqtt_tx", "http", "ble", "ota") and the
-// aggregates "any" (NET_CH_AGG_ANY) and "mqtt" (NET_CH_AGG_MQTT, rx+tx).
+// ("portal", "mcp", "http", "ble", "ota") and the aggregate "any"
+// (NET_CH_AGG_ANY).
 // Returns the channel/aggregate id, or -1 for an unknown name. Exposed for the
 // binding scheme and unit tests.
 int net_activity_channel_from_name(const char* name);

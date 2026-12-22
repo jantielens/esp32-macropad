@@ -41,6 +41,7 @@ struct BatteryFieldInfo {
     const char *description;
     const char *unit;
     const char *example;
+    float report_min_change;
 };
 
 const BatteryFieldInfo &battery_field_info(BatteryField field);

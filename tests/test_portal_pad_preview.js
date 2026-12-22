@@ -50,6 +50,9 @@ function visibleText(node) {
 const context = {
     TextEncoder,
     window: {},
+    portalFileManagerClient: {
+        readUrl: (provider, path) => '/api/files/' + provider + '?path=' + encodeURIComponent(path)
+    },
     deviceInfoCache: { widget_catalog: [] },
     document: {
         createElement, createElementNS: createElement,
@@ -165,7 +168,7 @@ for (const layer of ['main', 'overlay']) {
     assert(descendants(cell).some(child => child.textContent === 'Visible content'));
     context.padRenderCellContent(cell, { bg_color: '#333333', bg_opacity: 50 });
     assert.strictEqual(cell.style.background, 'rgba(51,51,51,0.5)');
-    context.padRenderCellContent(cell, { bg_color: '[mqtt:background]' });
+    context.padRenderCellContent(cell, { bg_color: '[ha:sensor.background]' });
     assert.strictEqual(cell.style.background, '#333333', 'Unresolved preview must not retain stale transparency');
     context.padRenderCellContent(cell, { bg_color: '#333333' });
     assert.strictEqual(cell.style.background, '#333333', 'Opaque editing must clear transparency');
@@ -206,8 +209,8 @@ for (const [background, button, expected] of [
     assert(!cell.classes.has('pad-cell-boundary-guide'), 'Appearance edits must remove stale guides');
 }
 context.document.getElementById = () => null;
-const longBinding = '[mqtt:home/building/room/sensor/temperature;state;%.1f C|offline]';
-const nestedExpression = '[expr:[mqtt:home/setpoint;state;%.1f]*2]';
+const longBinding = '[ha:sensor.home_building_room_temperature;state;%.1f C|offline]';
+const nestedExpression = '[expr:[ha:sensor.home_setpoint;state;%.1f]*2]';
 const mixedBindingText = 'Room ' + longBinding + ' is [health:cpu]\nTarget ' + nestedExpression;
 const bindingButton = { label_center: mixedBindingText };
 const bindingButtonBefore = JSON.stringify(bindingButton);
@@ -216,7 +219,7 @@ context.padRenderCellContent(bindingCell, bindingButton);
 const bindingLabel = bindingCell.querySelector('.pad-cell-label-center');
 const bindingSpans = descendants(bindingLabel).filter(child => child.className === 'pad-cell-binding');
 const longAbbreviation = bindingSpans[0].textContent;
-assert(longAbbreviation.startsWith('[mqtt:...') && longAbbreviation.endsWith('/temperature]'));
+assert(longAbbreviation.startsWith('[ha:...') && longAbbreviation.endsWith('_temperature]'));
 assert.strictEqual(visibleText(bindingLabel), 'Room ' + longAbbreviation + ' is [health:cpu]\nTarget [expr:...]');
 assert.deepStrictEqual(bindingSpans.slice(1).map(span => span.textContent), ['[health:cpu]', '[expr:...]']);
 assert.deepStrictEqual(bindingSpans.map(span => span.title), [longBinding, '[health:cpu]', nestedExpression]);
@@ -226,7 +229,7 @@ assert.strictEqual(JSON.stringify(bindingButton), bindingButtonBefore);
 assert(bindingSpans.every(span => span.textContent.length <= 28));
 
 for (const [field, value, expected] of [
-    ['label_top', '[mqtt:home/setpoint;state;%.1f|offline]', '[mqtt:home/setpoint]'],
+    ['label_top', '[ha:sensor.home_setpoint;state;%.1f|offline]', '[ha:sensor.home_setpoint]'],
     ['label_bottom', '[health:cpu]', '[health:cpu]']
 ]) {
     const labeledCell = createElement();
@@ -238,18 +241,18 @@ for (const [field, value, expected] of [
 }
 
 const incompleteCell = createElement();
-const incompleteBinding = '[mqtt:home/building/temperature;state';
+const incompleteBinding = '[ha:sensor.home_building_temperature;state';
 context.padRenderCellContent(incompleteCell, { label_center: incompleteBinding });
 const incompleteLabel = incompleteCell.querySelector('.pad-cell-label-center');
-assert(visibleText(incompleteLabel).startsWith('[mqtt:...') && visibleText(incompleteLabel).endsWith('/temperature'));
+assert(visibleText(incompleteLabel).startsWith('[ha:...') && visibleText(incompleteLabel).endsWith('_temperature'));
 assert.strictEqual(incompleteCell.attributes['aria-description'], incompleteBinding);
 
 const iconBindingCell = createElement();
 context.padRenderCellContent(iconBindingCell, {
-    icon: { catalog_id: 'noto:thermometer', kind: 'color' }, icon_position: 'left', label_center: '[mqtt:home/very/long/temperature]'
+    icon: { catalog_id: 'noto:thermometer', kind: 'color' }, icon_position: 'left', label_center: '[ha:sensor.home_very_long_temperature]'
 });
 const iconRowLabel = iconBindingCell.querySelector('.pad-cell-label-center');
-assert(visibleText(iconRowLabel).startsWith('[mqtt:...') && visibleText(iconRowLabel).endsWith('/temperature]'));
+assert(visibleText(iconRowLabel).startsWith('[ha:...') && visibleText(iconRowLabel).endsWith('_temperature]'));
 {
     const button = { widget_type: 'sparkline', icon: { kind: 'color' }, label_center: 'Room' };
     const appearance = { widget_position: 'overlay-bottom-right', group_size_pct: 90,
@@ -352,7 +355,7 @@ context.padState = { cols: 3, rows: 1, selectedLayer: 'main', mainButtons: [{ co
     get buttons() { return this.selectedLayer === 'overlay' ? this.overlayButtons : this.mainButtons; },
     set buttons(value) { if (this.selectedLayer === 'overlay') this.overlayButtons = value; else this.mainButtons = value; },
     templateButtons: [{ col: 1, row: 0, col_span: 2, widget_type: 'gauge',
-        label_top: '[mqtt:home/building/temperature;state;%.1f C]' }] };
+        label_top: '[ha:sensor.home_building_temperature;state;%.1f C]' }] };
 context.padBuildOccupancySet = () => new Set();
 vm.runInContext(grid, context);
 {
@@ -391,7 +394,7 @@ assert.strictEqual(gridElement.children[1].style.gridColumn, '2 / span 2');
 assert.strictEqual(gridElement.children[1].style.gridRow, '1 / span 1');
 assert.strictEqual(gridElement.children[1].querySelector('.pad-content-widget-region').title, 'Gauge widget placeholder, not a live rendering');
 const templateBindingLabel = gridElement.children[1].querySelector('.pad-cell-label-top');
-assert(visibleText(templateBindingLabel).startsWith('[mqtt:...') && visibleText(templateBindingLabel).endsWith('/temperature]'));
+assert(visibleText(templateBindingLabel).startsWith('[ha:...') && visibleText(templateBindingLabel).endsWith('_temperature]'));
 const css = fs.readFileSync('src/app/web/portal-custom.css', 'utf8');
 {
     const originalRenderGrid = context.padRenderGrid;

@@ -137,6 +137,99 @@ by the [microphone API](web-portal.md#microphone-api).
 on the same 48 kHz I2S clock. The ES8311 driver owns both channels and exposes
 the existing RX channel through `AudioInputDriver`; input capture neither
 reconfigures the shared I2S transport nor interrupts playback.
+RX DMA overrun detection is enabled for all ES8311 input builds, independently
+of Voice Notes. An overrun remains latched until capture restarts.
+
+HA Assist logs `overrun` separately from `driver-error` when a capture read
+fails. On capture release, it logs the native sample rate and channel count,
+elapsed capture time, successfully sent frames, and read timeout count
+(including timeouts that returned partial audio). A second summary reports
+maximum read-start-to-read-start spacing, read duration, WebSocket servicing
+duration, and audio-send duration in milliseconds during listening. Compare
+these timings with the DMA buffering budget when investigating stalls.
+Summaries contain no audio, transcript, credentials, or speech URLs; nothing
+is logged per frame. Capture failures still end the session without an
+automatic mid-utterance restart.
+
+Assist reuses the microphone meter task as its capture owner and keeps
+WebSocket operations on the Assist worker. A bounded PSRAM queue holds up to
+512 blocks of 480 mono frames, or 5.12 seconds at 48 kHz when reads are full.
+If it fills, Assist stops capture and reports an error instead of sending
+discontinuous speech. The queue and its session state are allocated in PSRAM;
+no additional task or task stack is created for capture.
+
+Wake-word detection also uses the meter task for capture while inference runs
+on the detector task. A PSRAM queue holds 14,400 mono frames (300 ms at 48 kHz);
+partial reads retain their order. A microphone overrun or full queue stops the
+capture and resets the detector before retrying. Timing summaries include
+capture read gaps and durations, detector processing and inference maxima,
+queue high-water frames, overruns, and queue overflows. The queue and detector
+scratch require PSRAM; wake-word detection reports an error and retries if
+allocation fails. They are allocated on first enable and retained until reboot.
+On a microphone overrun, the preceding read-start gap is broken down into the
+previous read, queue push, and other elapsed time. These are wall-clock times,
+including task preemption. Periodic timing summaries use debug logging.
+
+HA Assist's listening cue, thinking cue, and reply volumes each default to
+100% of master volume and accept 0-500%. Zero disables that item. Relative
+percentages use 16-bit storage; the audio worker scales before narrowing and
+caps the resulting output at 100%, without amplification above unity.
+Tone and MP3 commands apply relative volume in the audio worker, so master
+changes and mute remain effective during playback without modifying the saved
+master volume.
+Other audio commands retain their absolute volume override semantics.
+Builds without MP3 output run Assist only through the conversation stage,
+regardless of the configured reply volume.
+
+HA Assist replies stream in both Direct and Satellite mode instead of
+downloading fully first. The Assist worker writes the HTTP body into a 64 KB PSRAM
+single-producer, single-consumer `AudioByteStream`, and
+`audio_submit_mp3_stream()` gives the audio worker the consumer reference. The
+player waits for two MP3 frames plus a header, 8 KB, or end of stream before
+decoding, skips a leading ID3v2 tag, and reports a waiting step when the ring
+is empty. The audio worker then sleeps 5 ms without ending playback. Streams
+cannot restart. Stopping playback closes the consumer, so the producer stops
+writing. A full ring applies backpressure to the download, during which the
+worker keeps servicing playback and, in Satellite mode, HA events. A body
+shorter than its `Content-Length` is reported as an incomplete download after
+the received audio plays.
+
+Satellite announcements use the same stream for the optional chime and then
+the announcement, at 100% of master volume. They replace ordinary playback
+and active Assist sessions, but do not interrupt alarms. A replacement
+invalidates the previous announcement's playback owner and completion.
+The HA FFmpeg MP3 proxy uses `application/octet-stream`; that content type is
+accepted only for satellite announcements and media from its MP3 endpoint,
+and the stream must produce decoded audio.
+The microphone is not reserved for a plain announcement; a start-conversation
+request reserves it after playback and uses the existing capture pipeline.
+Cancellation, OTA, connection loss, and a busy microphone terminate the request.
+
+`HAS_HA_MEDIA_PLAYER` exposes an ESPHome media player that is independent of
+Assist and the microphone; `AUDIO_MP3_STREAMING` enables the shared network
+MP3 path for Assist replies, the media player, or both. A separate
+PSRAM-stack worker owns each download independently of an Assist run, feeding
+the same audio worker through a 64 KB PSRAM ring. It supports fixed-length,
+chunked, and connection-delimited MP3 responses, checks cancellation during
+network reads and ring backpressure, and stops on a 15-second network stall.
+It downloads any plain `http://` URL sent by the authenticated HA connection,
+without redirects, credentials, or unsafe paths. A
+generation guard invalidates replaced downloads and decoder commands; local
+wake-word detection remains paused while a media request is active. On
+satellite builds, a media-player announcement cancels an active Assist conversation on the media
+worker, not the native API task, and waits for the Assist worker to finish
+releasing the microphone before playback. A failed release or a five-second
+timeout rejects the announcement. Native satellite announcements run on the
+Assist worker after the previous session finishes and retain their own completion
+lifecycle.
+
+The Satellite server is a separate task with a 12 KB PSRAM stack. It holds one
+authenticated ESPHome native API connection plus at most one newer connection
+that must finish its encrypted handshake within 10 seconds before replacing it.
+Each connection's 32 KB receive and 2 KB send buffers are allocated in PSRAM on
+accept. Its first connection logs the stack
+high-water mark. Resampling microphone audio to 16 kHz uses the same
+`AudioDecimator` as wake-word detection.
 
 The reTerminal Sticky selects an independent PDM input driver on I2S0. It
 targets 16 kHz, mono, 16-bit PCM and powers the microphone only for capture.
@@ -157,10 +250,10 @@ buffer prefer PSRAM, with internal RAM fallback.
 
 ## Local Voice Notes
 
-`HAS_VOICE_NOTES` enables an independent local recorder, requires SD-primary
-storage, and is mutually exclusive with `IS_VOICE_ASSISTANT`. One worker owns
-capture, using a PSRAM-first stack. Another uses an internal stack to own the unfinished file and write
-native 16-bit PCM through `Storage`.
+`HAS_VOICE_NOTES` enables an independent local recorder and requires SD-primary
+storage. One worker owns capture, using a PSRAM-first stack. Another uses an
+internal stack to own the unfinished file and write native 16-bit PCM through
+`Storage`.
 They exchange bounded audio batches through a PSRAM-first queue, with an internal
 RAM fallback. The storage worker publishes a finalized WAV only after indexed
 registration. The microphone remains reserved while paused. The meter yields
@@ -179,8 +272,8 @@ design. Capture can now continue while the storage worker is blocked, but flash
 cache stalls still require DMA buffering. Longer recordings, memory headroom,
 and worst-case stalls need device validation.
 
-Voice Notes transcription has its own single-job worker and settings; it does
-not use the Voice Assistant. The worker holds a WAV reader lease while streaming
+Voice Notes transcription has its own single-job worker and settings, separate
+from Home Assistant Assist. The worker holds a WAV reader lease while streaming
 the recording to the configured Azure deployment over verified TLS. Transcript
 JSON is stored separately through atomic replacement, leaving the WAV and any
 previous transcript intact on failure. Recording and OTA checkpoints abandon
@@ -190,53 +283,6 @@ Catalog and details responses use strict PSRAM-backed documents and stream JSON
 without intermediate catalog strings. Details copies only the requested index
 entry. The one-shot transcription connection is closed before response parsing
 and the TCP close-settling delay.
-
-## Voice Assistant
-
-The `esp32-p4-lcd4b-voice` board variant enables the `voice_assistant` device
-class. It reserves the same board-neutral microphone input from a background
-worker, downsamples the 48 kHz input to 16 kHz mono PCM WAV in PSRAM, and sends
-the recording to Azure AI Foundry for transcription. Recordings are discarded
-after the request completes and are never persisted.
-
-The worker is the sole capture owner while recording. `record_start` begins a
-manual recording; `record_stop_transcribe` stops it and pauses any later
-actions in that action array. `record_until_silence` begins an automatic
-recording, detects speech from the same 0-100 RMS scale as `[audio:input.rms]`,
-then stops after its configured trailing silence. Its action fields are
-`silence_ms` (100-10000, default 1000) and `speech_threshold` (0-100, default
-2). It waits for speech before counting silence and has the same 30-second cap
-as manual recording. A successful transcription resumes later actions, so a
-following ordinary MQTT action can publish `[stt:text]`. During automatic
-recording, a `record_stop_transcribe` action requests an immediate stop but the
-original automatic action owns the resumed suffix. `record_cancel` discards an
-active manual or automatic recording without transcribing or running later
-actions. Failed and timed-out work discards the remaining actions.
-
-The Azure API key, host, deployment name, and optional ISO 639-1 language code
-are stored in NVS. An empty language code uses Azure auto-detection. The portal
-accepts the API key as a write-only password field and only reports whether it
-is configured; it never returns or logs the value. An empty input preserves a
-stored key, while a replacement shows an orange pending-save state until saved.
-The endpoint CA certificate is versioned in `voice_assistant/azure_ca.h`. MQTT
-publication is an ordinary action that uses `[stt:text]` after the transcription
-continuation succeeds.
-
-Pads can display `[stt:status]` (`idle`, `recording`, `listening`,
-`transcribing`, `ready`, or `error`) and `[stt:text]` (the latest transcript or
-error message).
-
-The same device class can queue Azure Text-to-Speech MP3 responses. Its worker
-downloads bounded MP3 data to PSRAM and transfers that buffer to the audio task;
-it never writes a temporary sound file. The audio task owns the buffer after
-queueing and frees it on successful completion, decoder errors, a stop request,
-or queue flush. TTS action text is the one bindable action value; voice and
-volume remain optional per-action overrides. Each request carries a generation
-guard, so a newer request stops playback and prevents older HTTP responses from
-starting later. TTS has independent Azure host, deployment, API key, optional
-two-letter ISO 639-1 language, default voice, and optional instructions
-settings. The language contributes speech guidance, while instructions are
-passed verbatim to Azure for dialect, accent, or pronunciation guidance.
 
 ## Music CD Player
 
@@ -259,12 +305,17 @@ track metadata plus Xing/Info, VBRI, or CBR-estimated duration. This avoids a
 full-file decode before playback; elapsed time advances only after PCM output
 is accepted.
 
-The worker has one primary source, not a general mixer. Priority is alarm,
-ordinary alert, then Music, identically for tones and MP3. Ordinary alerts replace
-ordinary alerts and are discarded during an alarm. TTS and sound previews are
-ordinary alerts; MQTT sirens have alarm priority. Only one MP3 decoder is allocated
-at a time. `HAS_AUDIO` gates all playback, and `HAS_SOUND_PLAYER` separately gates
-MP3, TTS playback, and Music; beep-only builds retain tones and feedback.
+The worker has one primary source, not a general mixer. Alarms and ordinary
+alerts take priority over Music and ordinary Home Assistant media. Media-player
+announcements replace ordinary playback and alerts, but not alarms. Ordinary alerts
+replace ordinary alerts and are discarded during an alarm. TTS and sound
+previews are ordinary alerts; alarms have priority over both. Music and Home
+Assistant media stop one another on a new ordinary play request and do not
+resume automatically. Assist and satellite announcements also stop Home
+Assistant media. Both types of announcement pause local Music without automatic
+resume. Only one MP3 decoder is allocated at a time. `HAS_AUDIO` gates all
+playback, and `HAS_SOUND_PLAYER` separately gates MP3, TTS playback, and Music;
+beep-only builds retain tones and feedback.
 
 An interruption closes Music and remembers its canonical track path. On release,
 Music restarts that track from the beginning only if its desired state is Playing.
@@ -333,6 +384,8 @@ Audio-capable boards select their driver and pin mapping in
 | --- | --- | --- |
 | `esp32-p4-lcd4b` | ES8311 codec | `ES8311Driver` |
 | `jc4880p433` | ES8311 codec | `ES8311Driver` |
+| `jc4880p443-v3` (playback validation pending) | ES8311 codec | `ES8311Driver` |
+| `jc4880p443-v3-sd` (playback validation pending) | ES8311 codec | `ES8311Driver` |
 | `jc1060p470c` | ES8311 codec | `ES8311Driver` |
 | `jc3636w518` | PCM510xA DAC | `PCM510xADriver` |
 | `m5stack-stopwatch` (hardware validation pending) | ES8311 + AW8737A, M5IOE1 power/mute | `ES8311Driver` |
@@ -345,7 +398,9 @@ changing that rate.
 Tab5 uses 16-bit stereo at 48 kHz with 256x MCLK. Its board callback controls
 the amplifier through the shared I2C expander. The driver configures the codec
 before starting I2S and shuts it down while I2S clocks are still running.
-Microphone input is not enabled. Speaker playback and portal reboots have been
+The ES7210 microphone uses the shared I2S clocks and a separately managed
+receive channel. Its 48 kHz stereo input and the selected voice features require
+physical validation on Tab5. Speaker playback and portal reboots have been
 observed on Tab5; other restart paths and the SD variant remain unverified.
 
 The ES8388 driver opts into continuous idle output and replaces exact-zero
@@ -384,13 +439,14 @@ rather than scaling each PCM sample in software.
 ### StopWatch Speaker Bring-Up
 
 The StopWatch board enables `HAS_AUDIO` and derived MP3 playback support for
-hardware validation; installer audio capabilities remain unadvertised until
+hardware validation; installer speaker capabilities remain unadvertised until
 combined-load memory and speaker behavior have been validated. Its output path
 reuses ES8311 at 48 kHz, with MCLK GPIO18, BCLK GPIO17, LRCK GPIO15, and TX
 GPIO21. `AUDIO_PA_PIN=-1`: amplifier enable and codec power are **M5IOE1 IO10
 and IO3**, respectively, not ESP32 GPIOs. Board initialization keeps both off;
 the ES8311 hardware path owns enabling and muting them through the shared I2C
-bus. The unused microphone input stays disabled.
+bus. Microphone capture uses the ES8311 ADC output on RX GPIO16, and Home
+Assistant Voice Assistant selects the left input channel.
 
 StopWatch startup keeps the amplifier muted through codec initialization,
 initial volume programming, and a short silence write. Playback unmutes it;
@@ -457,7 +513,10 @@ PSRAM is not DMA-capable for this transfer path. At 48 kHz, the current TX DMA
 payload is $6 \times 240 \times 4 = 5760$ bytes, excluding descriptors and
 driver metadata.
 
-MP3 decode and resampling buffers are transient and PSRAM-first. Boards that
+MP3 decode and resampling buffers are transient. When PSRAM is present, the
+player and all of its buffers are PSRAM-only: an allocation failure fails
+playback rather than consuming roughly 40 KB of internal RAM. Boards without
+PSRAM use internal RAM. Boards that
 enable `AUDIO_MP3_SCRATCH_PSRAM` require PSRAM for decoder scratch space. Keep
 large decode buffers out of task stacks, check allocations, and keep output
 driver operations limited to I2S and hardware control.
@@ -515,8 +574,8 @@ Stop alerts (`stop`, `audio_stop()`) ends current and queued alert audio without
 changing Music intent or dismissing a scheduled ringing session. Music Stop
 clears Music intent without stopping alerts. Stop all audio (`stop_all`,
 `audio_stop_all()`) also clears Music intent and feedback independently of queue
-capacity. It does not disable future scheduled alarms or dismiss a current
-scheduled ringing session.
+capacity and invalidates pending or active Home Assistant media. It does not
+disable future scheduled alarms or dismiss a current scheduled ringing session.
 
 A scheduled alarm retains primary ownership through silence after a one-shot
 hook until dismissal, snooze, or timeout. A standalone loop retains ownership only

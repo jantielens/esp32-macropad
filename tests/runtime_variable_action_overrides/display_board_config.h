@@ -3,9 +3,7 @@
 
 #include "../board_config.h"
 
-#undef HAS_MQTT
-#define HAS_MQTT 0
-#undef HAS_HA_LIVE
-#define HAS_HA_LIVE 0
+#undef HAS_HOME_ASSISTANT
+#define HAS_HOME_ASSISTANT 0
 
 #endif

@@ -33,6 +33,7 @@ void action_type_register(const ActionTypeDef*) {}
 struct WorkerIdle {};
 static TaskFunction_t worker = nullptr;
 static std::function<void()> idle_hook;
+static std::function<void()> audio_receive_hook;
 static bool ota = false;
 static uint32_t ota_epoch = 0;
 static uint32_t owner_generation = 1;
@@ -41,6 +42,21 @@ static int64_t now_us = 1;
 static bool amplifier_wake_pending = false;
 static bool owner_guard(uint32_t generation) { return generation == owner_generation; }
 static void owner_finished(uint32_t generation) { finished_generation = generation; }
+#if HAS_HA_MEDIA_PLAYER
+static uint32_t media_sequence = 0;
+static bool media_active = false;
+static bool media_announcement = false;
+static bool media_guard(uint32_t generation) { return media_active && generation == media_sequence; }
+uint32_t ha_media_player_generation() { return media_active ? media_sequence : 0; }
+uint32_t ha_media_player_sequence() { return media_sequence; }
+void ha_media_player_music_snapshot(uint32_t& sequence, bool& announcement) {
+    sequence = media_sequence;
+    announcement = media_active && media_announcement;
+}
+void ha_media_player_stop_generation(uint32_t generation) {
+    if (generation == media_sequence) media_active = false;
+}
+#endif
 bool ota_activity_is_active() { return ota; }
 uint32_t ota_activity_epoch() { return ota_epoch; }
 int64_t esp_timer_get_time() { return now_us; }
@@ -68,6 +84,11 @@ QueueHandle_t xQueueCreate(size_t capacity, size_t item_size) {
     return new TestAudioQueue{capacity, item_size, {}};
 }
 BaseType_t xQueueReceive(QueueHandle_t queue, void* item, TickType_t) {
+    if (queue == audio_queue && audio_receive_hook) {
+        auto hook = std::move(audio_receive_hook);
+        audio_receive_hook = nullptr;
+        hook();
+    }
     if (queue->items.empty()) return pdFALSE;
     memcpy(item, queue->items.front().data(), queue->item_size);
     queue->items.pop_front();
@@ -165,7 +186,6 @@ bool music_catalog_store_init() { return true; }
 MusicCatalogSnapshot* music_catalog_store_begin_build() { return &catalog; }
 void music_catalog_store_publish(MusicCatalogResult) {}
 const MusicCatalogSnapshot* music_catalog_store_active_for_audio() { return &catalog; }
-bool music_catalog_store_copy(MusicCatalogSnapshot* out, MusicCatalogStatus*) { *out = catalog; return true; }
 bool music_catalog_store_status(MusicCatalogStatus* out) {
     *out = {};
     out->available = true;
@@ -196,6 +216,11 @@ SoundPlayer* sound_player_begin_path(AudioOutputDriver*, const char* path,
 SoundPlayer* sound_player_begin_memory(AudioOutputDriver* driver, const uint8_t*, size_t) {
     return sound_player_begin_path(driver, "memory", nullptr, nullptr);
 }
+#if AUDIO_MP3_STREAMING
+SoundPlayer* sound_player_begin_stream(AudioOutputDriver* driver, AudioByteStream*) {
+    return sound_player_begin_path(driver, "stream", nullptr, nullptr);
+}
+#endif
 SoundPlayerStepResult sound_player_step(SoundPlayer* player) {
     if (strstr(player->path.c_str(), "corrupt")) return SOUND_PLAYER_STEP_ERROR;
     if (player->frames == 3) return SOUND_PLAYER_STEP_COMPLETE;
@@ -212,9 +237,10 @@ bool sound_player_restart(SoundPlayer* player) {
     player->frames = 0;
     return true;
 }
+static bool timing_stalled = false;
 bool sound_player_get_timing(const SoundPlayer* player, uint64_t* total, uint64_t* elapsed) {
     *total = 0;
-    *elapsed = player->frames * 1000000;
+    *elapsed = timing_stalled ? 0 : player->frames * 1000000;
     return true;
 }
 void sound_player_close(SoundPlayer* player) { --decoder_count; delete player; }
@@ -232,16 +258,360 @@ static void reset() {
     now_us = 1;
     amplifier_wake_pending = false;
     idle_hook = nullptr;
+    audio_receive_hook = nullptr;
     ++owner_generation;
     finished_generation = 0;
     audio_set_volume(70);
     audio_set_amplifier_policy(true, AUDIO_WAKE_DELAY_DEFAULT_MS);
+#if HAS_HA_MEDIA_PLAYER
+    media_sequence = 0;
+    media_active = false;
+    media_announcement = false;
+#endif
 #if HAS_SOUND_PLAYER
     assert(decoder_count == 0);
     opened.clear();
     decoder_peak = 0;
 #endif
 }
+
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
+static int live_blocks = 0;
+static std::vector<AudioMp3Event> mp3_events;
+void* heap_caps_malloc(size_t size, uint32_t) {
+    ++live_blocks;
+    return malloc(size);
+}
+size_t heap_caps_get_free_size(uint32_t) { return 0; }
+size_t heap_caps_get_minimum_free_size(uint32_t) { return 0; }
+size_t heap_caps_get_largest_free_block(uint32_t) { return 0; }
+void heap_caps_free(void* ptr) {
+    if (ptr) --live_blocks;
+    free(ptr);
+}
+static void observe_mp3(uint32_t, AudioMp3Event event) { mp3_events.push_back(event); }
+
+// Queues a finished 32-byte reply stream; the audio task holds the only reference afterwards.
+static bool submit_reply(uint16_t volume_percent, bool media = false, bool announcement = false) {
+    AudioByteStream* stream = AudioByteStream::create(64);
+    assert(stream);
+    const uint8_t data[32] = {};
+    assert(stream->write(data, sizeof(data)) == sizeof(data));
+    stream->finish();
+    const bool queued = audio_submit_mp3_stream(stream, volume_percent, owner_guard, owner_generation, observe_mp3,
+                                                media, announcement);
+    stream->release();
+    return queued;
+}
+
+static void test_stream_mp3() {
+    for (const bool stale : {false, true}) {
+        reset();
+        mp3_events.clear();
+        assert(submit_reply(70));
+        if (stale) ++owner_generation;
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(100);
+        };
+        run_worker();
+        assert(live_blocks == 0 && decoder_count == 0);
+        if (stale) {
+            assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+            assert(output.writes == 0);
+        } else {
+            assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+            assert(output.writes == 3);
+            assert((volumes == std::vector<uint8_t>{49, 0, 70}));
+        }
+
+    }
+    for (const uint16_t volume_percent : {140, 500}) {
+        reset();
+        assert(submit_reply(volume_percent));
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(10);
+        };
+        run_worker();
+        if (volume_percent == 140)
+            assert((volumes == std::vector<uint8_t>{98, 0, 14}));
+        else
+            assert((volumes == std::vector<uint8_t>{100, 0, 50}));
+        assert(live_blocks == 0 && decoder_count == 0 && audio_get_volume() == 10);
+    }
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100));
+    std::vector<uint8_t> master_volumes;
+    output.on_write = [&] {
+        master_volumes.push_back(output.volume);
+        if (output.writes == 1) audio_set_volume(0);
+        if (output.writes == 2) audio_set_volume(35);
+    };
+    run_worker();
+    assert((master_volumes == std::vector<uint8_t>{70, 0, 35}));
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:1000", 0, false, owner_guard, owner_generation));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100));
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:20", 0, true, owner_guard, owner_generation, true));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100));
+        if (output.writes == 4) audio_stop();
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+    assert(output.writes == 4 && live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100));
+    output.on_write = [&] {
+        if (output.writes == 1) {
+            ++owner_generation;
+            assert(submit_reply(100));
+        }
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Failed,
+                                                      AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+    reset();
+    mp3_events.clear();
+    // A reply shorter than the timing resolution still completes successfully.
+    timing_stalled = true;
+    assert(submit_reply(70));
+    run_worker();
+    timing_stalled = false;
+    assert(live_blocks == 0 && decoder_count == 0);
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    reset();
+    mp3_events.clear();
+    const AudioCommand filler{};
+    for (size_t i = 0; i < audio_queue->capacity; ++i)
+        assert(xQueueSend(audio_queue, &filler, 0) == pdTRUE);
+    assert(!submit_reply(70));
+    assert(live_blocks == 0 && mp3_events.empty());
+    AudioCommand discarded;
+    while (xQueueReceive(audio_queue, &discarded, 0) == pdTRUE) {}
+}
+
+static void test_media_arbitration() {
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true));
+    };
+    run_worker();
+    AudioMusicInfo info = {};
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_STOPPED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) {
+            assert(audio_pause_music(owner_guard, owner_generation));
+            assert(submit_reply(100, false, true));
+        }
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true, true));
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, false, true));
+    };
+    run_worker();
+    audio_get_music_info(&info);
+    assert(info.status == AUDIO_MUSIC_PAUSED);
+    assert((opened == std::vector<std::string>{"/media/first.mp3", "stream"}));
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:1000", 0, false, owner_guard, owner_generation));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true));
+        if (output.writes == 4) audio_stop();
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:1000", 0, false, owner_guard, owner_generation));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true, true));
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert((opened == std::vector<std::string>{"stream"}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(audio_submit_tone("400:20", 0, true, owner_guard, owner_generation, true));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(submit_reply(100, true, true));
+        if (output.writes == 4) audio_stop();
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+    assert(output.writes == 4 && live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100, true));
+    output.on_write = [&] {
+        if (output.writes == 1) assert(audio_submit_tone("400:20", 0, false));
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Failed}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100, true));
+    output.on_write = [&] {
+        if (output.writes == 1) {
+            ++owner_generation;
+            assert(submit_reply(100, true));
+        }
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Failed,
+                                                      AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    mp3_events.clear();
+    assert(submit_reply(100, true));
+    output.on_write = [&] {
+        if (output.writes == 1) ++owner_generation;
+    };
+    run_worker();
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Failed}));
+    assert(live_blocks == 0 && decoder_count == 0);
+}
+
+#if HAS_HA_MEDIA_PLAYER
+static void test_media_music_commands() {
+    reset();
+    media_sequence = 1;
+    media_active = true;
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    assert(!media_active);
+    output.on_write = [&] {
+        if (output.writes == 1) assert(audio_music_command(MUSIC_COMMAND_STOP) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    };
+    run_worker();
+    assert((opened == std::vector<std::string>{"/media/first.mp3"}));
+
+    reset();
+    media_sequence = 2;
+    media_active = true;
+    assert(audio_music_command(MUSIC_COMMAND_NEXT) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    assert(media_active);
+    run_worker();
+    assert(opened.empty());
+
+    reset();
+    media_sequence = 2;
+    media_active = true;
+    media_announcement = true;
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_BUSY);
+    assert(media_active && music_work_queue->items.empty());
+
+    reset();
+    media_sequence = 3;
+    assert(audio_music_command(MUSIC_COMMAND_PLAY_PAUSE) == AUDIO_MUSIC_SUBMIT_QUEUED);
+    ++media_sequence;
+    media_active = true;
+    run_worker();
+    assert(opened.empty());
+}
+
+static void test_media_stop_all() {
+    reset();
+    media_sequence = 1;
+    media_active = true;
+    audio_stop();
+    assert(media_active);
+    audio_stop_all();
+    assert(!media_active);
+
+    mp3_events.clear();
+    AudioByteStream* stale = AudioByteStream::create(64);
+    assert(stale);
+    stale->finish();
+    assert(audio_submit_mp3_stream(stale, 100, media_guard, 1, observe_mp3, true));
+    stale->release();
+    ++media_sequence;
+    media_active = true;
+    run_worker();
+    assert(media_active && opened.empty());
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Failed}));
+    assert(live_blocks == 0 && decoder_count == 0);
+
+    reset();
+    media_sequence = 2;
+    media_active = true;
+    mp3_events.clear();
+    audio_receive_hook = [] {
+        audio_stop_all();
+        assert(!media_active);
+        ++media_sequence;
+        media_active = true;
+        assert(submit_reply(100, true));
+    };
+    run_worker();
+    assert(media_active);
+    assert((mp3_events == std::vector<AudioMp3Event>{AudioMp3Event::Started, AudioMp3Event::Complete}));
+    assert(live_blocks == 0 && decoder_count == 0);
+}
+#endif
+#endif
 
 static ActionResult dispatch_sound_operation(const char* id, const ActionResolvedArgument* args) {
     const ActionTypeDef* owners[] = {&kSoundAlertActionType, &kAlarmToneActionType, &kAlarmMp3ActionType};
@@ -317,6 +687,52 @@ int main() {
     test_sound_operations();
     run_worker();
     assert(output.writes == 0 && output.muted);
+#if AUDIO_MP3_STREAMING && HAS_SOUND_PLAYER
+    test_stream_mp3();
+    test_media_arbitration();
+#if HAS_HA_MEDIA_PLAYER
+    test_media_music_commands();
+    test_media_stop_all();
+#endif
+#endif
+    reset();
+    audio_set_volume(65);
+    std::vector<uint8_t> relative_volumes;
+    output.on_write = [&] {
+        relative_volumes.push_back(output.volume);
+        if (output.writes == 1) audio_set_volume(0);
+        if (output.writes == 2) audio_set_volume(100);
+    };
+    assert(audio_submit_tone("400:80", 70, false, owner_guard, owner_generation,
+                             false, nullptr, AudioVolumeMode::RelativeToMaster));
+    run_worker();
+    assert(relative_volumes.size() >= 3);
+    assert(relative_volumes[0] == 45 && relative_volumes[1] == 0 && relative_volumes[2] == 70);
+    assert(audio_get_volume() == 100 && output.volume == 100);
+    reset();
+    audio_set_volume(1);
+    output.on_write = [] { assert(output.volume == 0); };
+    assert(audio_submit_tone("400:20", 70, false, owner_guard, owner_generation,
+                             false, nullptr, AudioVolumeMode::RelativeToMaster));
+    run_worker();
+    assert(output.writes > 0 && audio_get_volume() == 1);
+    for (const uint16_t volume_percent : {140, 500}) {
+        reset();
+        std::vector<uint8_t> volumes;
+        output.on_write = [&] {
+            volumes.push_back(output.volume);
+            if (output.writes == 1) audio_set_volume(0);
+            if (output.writes == 2) audio_set_volume(10);
+            if (output.writes == 3) audio_set_volume(100);
+        };
+        assert(audio_submit_tone("400:100", volume_percent, false, owner_guard, owner_generation,
+                                 false, nullptr, AudioVolumeMode::RelativeToMaster));
+        run_worker();
+        assert(volumes.size() >= 4);
+        assert(volumes[0] == (volume_percent == 140 ? 98 : 100));
+        assert(volumes[1] == 0 && volumes[2] == (volume_percent == 140 ? 14 : 50) && volumes[3] == 100);
+        assert(audio_get_volume() == 100 && output.volume == 100);
+    }
     reset();
     audio_set_amplifier_policy(false, 35);
     run_worker();

@@ -17,9 +17,11 @@ For one static image behind the entire pad, use
 ## Upload a local background
 
 1. Open **Display > Image Library**.
-2. Choose a JPEG or PNG and select **Upload**. Each file can be at most 4 MiB;
+2. At the Image Library root, choose one JPEG or PNG and select **Upload**.
+   Each file can be at most 4 MiB;
    PNGs are additionally limited to 2 million source pixels.
-3. Wait for success and the refreshed file list.
+3. Wait for the operation dialog to finish, including **Finalizing...**, and
+   check the refreshed file list. An existing filename is rejected, not replaced.
 4. In **Pads > Pad Editor**, select a button and open **Content > Background
    image > Local Image**.
 5. Choose the uploaded image, set **Image fit**, then **Save Pad**.
@@ -38,6 +40,15 @@ Prepare images near the intended display size to reduce decoding/memory load.
 
 Delete unused files through Image Library. A pad referencing a deleted image
 does not receive a replacement automatically.
+Use the same [sorting, paging, download, and cancellation controls](../device/storage.md#browse-and-download)
+as Storage. Image Library lists supported files beyond the slideshow's
+128-image limit per folder. The slideshow uses the first 128 filenames in
+case-sensitive order. Additional images stay on the device and can still be
+selected individually, but do not appear in the slideshow. Adding or removing
+images can change which filenames fall within the first 128.
+You can browse one album-folder level, but uploads are available only at the
+Image Library root. Use Storage to create folders or place files inside albums;
+those raw changes do not reload the library automatically.
 
 ## Follow a slideshow
 
@@ -96,7 +107,7 @@ The **Image or Stream URL** also accepts [binding templates](../pads/bindings.md
 including a complete URL from `[pad:image_url]` or a mixed template such as:
 
 ```text
-https://images.example/covers/[mqtt:player/cover_id].jpg
+https://images.example/covers/[ha:sensor.player_cover_id].jpg
 ```
 
 Leave **Auth User** and **Auth Password** empty for binding-based URLs.

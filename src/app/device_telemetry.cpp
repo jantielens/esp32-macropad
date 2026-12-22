@@ -32,10 +32,6 @@
 #define TELEMETRY_HAS_PER_CORE_IDLE_COUNTER 0
 #endif
 
-#if HAS_MQTT
-#include "mqtt_manager.h"
-#endif
-
 #if HAS_DISPLAY
 #include "display_manager.h"
 #endif
@@ -52,7 +48,7 @@ extern DeviceConfig device_config;
 #endif
 
 // Cached WiFi RSSI — sampled once at boot (and optionally on reconnect) to
-// avoid repeated ESP-Hosted RPC calls from the hot health-publish path.
+// avoid repeated ESP-Hosted RPC calls from the health API path.
 static int16_t s_cached_rssi = 0;
 static bool    s_rssi_valid  = false;
 
@@ -436,7 +432,7 @@ static size_t cached_free_sketch_space = 0;
 static temperature_sensor_handle_t s_temp_sensor = nullptr;
 #endif
 
-static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool include_api_only_fields, bool include_mqtt_self_report);
+static void fill_common(JsonDocument &doc);
 
 static void fill_health_window_fields(JsonDocument &doc);
 
@@ -650,7 +646,7 @@ void device_telemetry_log_memory_snapshot(const char *tag) {
 }
 
 void device_telemetry_fill_api(JsonDocument &doc) {
-		fill_common(doc, true, true, true);
+		fill_common(doc);
 
 			RuntimeDiagnostics runtime = {};
 			portENTER_CRITICAL(&s_runtime_diagnostics_mux);
@@ -735,8 +731,6 @@ void device_telemetry_fill_api(JsonDocument &doc) {
 		// IMPORTANT:
 		// - The key "cpu_temperature" is used for the SoC/internal temperature.
 		//   You can safely use "temperature" for an external/ambient sensor.
-		// - If you also publish these over MQTT, keep the JSON keys identical in
-		//   device_telemetry_fill_mqtt() so you can reuse the same HA templates.
 		//
 		// Example (commented out):
 		// doc["temperature"] = 23.4;
@@ -760,47 +754,6 @@ void device_telemetry_fill_api(JsonDocument &doc) {
 				}
 		}
 		#endif
-}
-
-void device_telemetry_fill_mqtt_scoped(JsonDocument &doc, MqttPublishScope scope) {
-		if (scope == MqttPublishScope::SensorsOnly) {
-				JsonObject root = doc.to<JsonObject>();
-				sensor_manager_append_mqtt(root);
-				return;
-		}
-
-		// For MQTT publishing we keep the payload focused on device/system telemetry.
-		// MQTT connection/publish status is better represented by availability/LWT,
-		// and many consumers can infer publish cadence from broker-side timestamps.
-		// Keep mqtt_* fields in /api/health only.
-		fill_common(doc, false, false, false);
-
-		// =====================================================================
-		// USER-EXTEND: Add your own sensors to the MQTT state payload
-		// =====================================================================
-		// The MQTT integration publishes ONE batched JSON document (retained) to:
-		//   devices/<sanitized>/health/state
-		// Home Assistant entities then extract values via value_template, e.g.:
-		//   {{ value_json.temperature }}
-		//
-		// Add your custom sensor fields below.
-		//
-		// IMPORTANT:
-		// - The key "cpu_temperature" is used for the SoC/internal temperature.
-		//   You can safely use "temperature" for an external/ambient sensor.
-		//
-		// Example (commented out):
-		// doc["temperature"] = 23.4;
-		// doc["humidity"] = 55.2;
-
-		if (scope == MqttPublishScope::All) {
-				JsonObject root = doc.as<JsonObject>();
-				sensor_manager_append_mqtt(root);
-		}
-}
-
-void device_telemetry_fill_mqtt(JsonDocument &doc) {
-		device_telemetry_fill_mqtt_scoped(doc, MqttPublishScope::All);
 }
 
 void device_telemetry_init() {
@@ -1051,7 +1004,7 @@ bool device_telemetry_get_health_window_bands(DeviceHealthWindowBands* out_bands
 		return true;
 }
 
-static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool include_api_only_fields, bool include_mqtt_self_report) {
+static void fill_common(JsonDocument &doc) {
 		// System
 		uint64_t uptime_us = esp_timer_get_time();
 		doc["uptime_seconds"] = uptime_us / 1000000;
@@ -1083,10 +1036,8 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 				doc["cpu_usage"] = cpu_usage;
 		}
 
-		// Per-core values are API-only diagnostics. Keep MQTT's established
-		// aggregate schema unchanged, and omit the fields where unavailable.
+		// Per-core values are API-only diagnostics; omit fields where unavailable.
 		#if portNUM_PROCESSORS > 1
-		if (include_api_only_fields) {
 			for (uint8_t core = 0; core < portNUM_PROCESSORS; ++core) {
 				const int core_usage = cpu_usage_per_core[core];
 				if (core_usage < 0) continue;
@@ -1094,7 +1045,6 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 				snprintf(field, sizeof(field), "cpu_usage_core_%u", (unsigned)core);
 				doc[field] = core_usage;
 			}
-		}
 		#endif
 
 		// CPU / SoC temperature (persistent handle, installed once in device_telemetry_init)
@@ -1171,36 +1121,7 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 				device_telemetry_append_fs_health(doc, fs);
 		}
 
-		// MQTT health (self-report)
-		// Only included in the web API (/api/health). For MQTT consumers, availability/LWT is a better
-		// source of truth, and retained state can make connection booleans misleading.
-		if (include_mqtt_self_report) {
-				#if HAS_MQTT
-				{
-						doc["mqtt_enabled"] = mqtt_manager.enabled() ? true : false;
-						doc["mqtt_publish_enabled"] = mqtt_manager.publishEnabled() ? true : false;
-						doc["mqtt_connected"] = mqtt_manager.connected() ? true : false;
-
-						const unsigned long last_pub = mqtt_manager.lastHealthPublishMs();
-						if (last_pub == 0) {
-								doc["mqtt_last_health_publish_ms"] = nullptr;
-								doc["mqtt_health_publish_age_ms"] = nullptr;
-						} else {
-								doc["mqtt_last_health_publish_ms"] = last_pub;
-								doc["mqtt_health_publish_age_ms"] = (unsigned long)(millis() - last_pub);
-						}
-				}
-				#else
-				doc["mqtt_enabled"] = false;
-				doc["mqtt_publish_enabled"] = false;
-				doc["mqtt_connected"] = false;
-				doc["mqtt_last_health_publish_ms"] = nullptr;
-				doc["mqtt_health_publish_age_ms"] = nullptr;
-				#endif
-		}
-
-		// Display FPS (API-only; excluded from MQTT payload).
-	if (include_api_only_fields) {
+		// Display FPS and performance diagnostics are API-only.
 				#if HAS_DISPLAY
 				if (displayManager) {
 						DisplayPerfStats stats;
@@ -1355,9 +1276,7 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 				doc["display_presentation"] = nullptr;
 #endif
 				#endif
-		}
-
-// WiFi stats — use cached RSSI to avoid ESP-Hosted RPC on every publish.
+// WiFi stats — use cached RSSI to avoid ESP-Hosted RPC on every API read.
 	if (WiFi.status() == WL_CONNECTED) {
 			WifiConnectionDiagnostics wifi_diagnostics = {};
 			wifi_manager_get_diagnostics(&wifi_diagnostics);
@@ -1365,7 +1284,6 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 			int16_t rssi = device_telemetry_get_cached_rssi(&rssi_ok);
 			doc["wifi_rssi"] = rssi_ok ? (int)rssi : (int)0;
 
-				if (include_ip_and_channel) {
 					doc["wifi_channel"] = wifi_diagnostics.associated ? wifi_diagnostics.channel : 0;
 					if (wifi_diagnostics.has_disconnect_reason) {
 						doc["wifi_disconnect_reason"] = wifi_diagnostics.disconnect_reason;
@@ -1391,11 +1309,9 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 						doc["ip_address"] = ip_buf;
 
 						doc["hostname"] = WiFi.getHostname();
-				}
 		} else {
 				doc["wifi_rssi"] = nullptr;
 
-				if (include_ip_and_channel) {
 						doc["wifi_channel"] = nullptr;
 						doc["wifi_bssid"] = nullptr;
 						doc["wifi_disconnect_reason"] = nullptr;
@@ -1404,7 +1320,6 @@ static void fill_common(JsonDocument &doc, bool include_ip_and_channel, bool inc
 						doc["wifi_last_recovery_ms"] = nullptr;
 						doc["ip_address"] = nullptr;
 						doc["hostname"] = nullptr;
-				}
 		}
 }
 

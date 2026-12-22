@@ -107,10 +107,10 @@ int main() {
         &kFreeAuthoring,
     };
 
-    expect(binding_template_register("finite", resolve, nullptr, finite), "finite scheme registered");
-        expect(binding_template_register("unavailable", unavailable_resolve, nullptr, finite),
+    expect(binding_template_register("finite", resolve, finite), "finite scheme registered");
+        expect(binding_template_register("unavailable", unavailable_resolve, finite),
             "unavailable finite scheme registered");
-    expect(binding_template_register("free", resolve, nullptr, free_form), "free scheme registered");
+    expect(binding_template_register("free", resolve, free_form), "free scheme registered");
     expect(binding_template_validate_params("finite", 6, "one") == nullptr, "known key accepted");
     expect(binding_template_validate_params("finite", 6, "missing") != nullptr, "unknown key rejected");
 
@@ -122,7 +122,7 @@ int main() {
     expect(binding_template_resolve_registered("unavailable", 11, "missing", resolved, sizeof(resolved)) ==
                BINDING_RESOLVER_UNKNOWN,
            "undeclared finite key is unknown");
-        expect(binding_template_register("declared_unknown", declared_key_unknown_resolve, nullptr, finite),
+        expect(binding_template_register("declared_unknown", declared_key_unknown_resolve, finite),
             "declared key regression scheme registered");
         expect(!all_finite_keys_are_recognized(),
             "generic scan catches a declared finite key reported as unknown");
@@ -213,10 +213,10 @@ int main() {
     expect(!binding_schema_emit(&missing, true, "") && missing.size() == 0,
            "empty filter does not fall back to all bindings");
 
-    expect(binding_template_register("patterned", resolve, nullptr,
+    expect(binding_template_register("patterned", resolve,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, false, patterned_key_count, patterned_key_at,
          nullptr, &kPatternedAuthoring}), "patterned scheme registered");
-    expect(binding_template_register("structural", resolve, nullptr,
+    expect(binding_template_register("structural", resolve,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
          nullptr, &kPatternedAuthoring}), "structural scheme registered");
     JsonDocument patterns;

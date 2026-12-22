@@ -64,10 +64,11 @@ the screen to show on wake.
 
 ## Keep the display awake from a binding
 
-If MQTT is configured, a wake binding can follow a presence signal, for example:
+If ESPHome is configured, a wake binding can follow a Home Assistant presence
+entity, for example:
 
 ```text
-[mqtt:devices/room/presence/state]
+[ha:binary_sensor.room_presence;state]
 ```
 
 An `ON` value wakes and leaves Idle Screen/Display Sleep and holds both stages
@@ -100,8 +101,8 @@ If shutdown fails, its notice is cleared without dismissing a replacement
 notification.
 
 Touch, physical buttons, deliberate portal interaction, authenticated changes,
-and MCP tool calls restart the inactivity interval. MQTT traffic and background
-portal polling do not. External power suspends shutdown; removing it starts a
+and MCP tool calls restart the inactivity interval. Home Assistant state
+updates and background portal polling do not. External power suspends shutdown; removing it starts a
 fresh interval. Unknown power readings do not trigger shutdown.
 
 Setup and configuration recovery remain available and use their existing

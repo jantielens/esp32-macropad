@@ -30,12 +30,4 @@ ActionResult action_dispatch_synchronous(const ButtonAction& act, const char* la
 // Process deferred action work and loop-owned action continuations — call from loop().
 void action_dispatch_loop();
 
-#if HAS_MQTT || HAS_HA_LIVE
-// Collect MQTT topics referenced by an action's bindable fields into a
-// binding_template_collect_topics() context, so tokens used only inside
-// button actions (e.g. a bound visual-alert color) get subscribed. Mirrors
-// the bindable-field set that action bindings resolve at dispatch time.
-void action_collect_binding_topics(const ButtonAction& act, void* user_data);
-#endif
-
 #endif // HAS_DISPLAY || HAS_BUTTON

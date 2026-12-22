@@ -1,7 +1,7 @@
 #pragma once
 
 #include "board_config.h"
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include <ArduinoJson.h>
 
 // Compact attribute suggestions for the existing dotted-object-path resolver.

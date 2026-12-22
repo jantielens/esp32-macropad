@@ -48,9 +48,6 @@
 #include "list_source.h"
 #endif
 #include "pad_block.h"
-#if HAS_MQTT
-#include "mqtt_sub_store.h"
-#endif
 
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
@@ -150,7 +147,7 @@ static bool tool_get_capabilities(const JsonObject& args, JsonObject& result, St
     pf["template_pad"] = "int pad index 0..MAX_PADS-1 to inherit source Main buttons into empty destination Main positions (-1 = none). Overlay buttons do not suppress inheritance.";
     pf["bindings"] = "object of name->binding-template, referenced as [pad:name]. Values may reference other names in the same effective pad, in any definition order; local definitions override template names. See the pad scheme's authoring.definitions for input limits and runtime depth/work bounds. Dependencies are not checked on save: missing names, cycles and excessive depth/work become unavailable at runtime (--- or an explicit fallback).";
     pf["pad_actions"] = "ordered array of up to grid.max_actions full-screen tap actions. These capture taps before Main and Overlay buttons and widgets. [] clears the list. Template pads never contribute pad_actions.";
-    pad["bindings_example"] = "{\"power\":\"[mqtt:home/solar/power;watts]\",\"hot\":\"[expr:[pad:power]>3000?1:0]\"}";
+    pad["bindings_example"] = "{\"power\":\"[ha:sensor.solar_power]\",\"hot\":\"[expr:[pad:power]>3000?1:0]\"}";
 
     JsonObject btn = result.createNestedObject("button");
     JsonArray bf = btn.createNestedArray("fields");
@@ -288,18 +285,9 @@ static void exec_pad_save(const void* ctx, bool* ok, char* msg, size_t msg_len) 
         strlcpy(msg, save_error ? save_error : "save failed", msg_len);
         return;
     }
-    const uint32_t saved_ms = millis();
-#if HAS_MQTT
-    // Subscribe to any MQTT topics newly referenced by this pad's bindings so
-    // they start resolving immediately — matching the portal save path. Without
-    // this, an [mqtt:...] binding added via MCP showed '---' until the pad was
-    // re-saved in the portal (issue #37).
-    mqtt_sub_store_subscribe_all();
-#endif
     const uint32_t completed_ms = millis();
-    LOGI("MCPPad", "Pad %u write complete (save=%lu ms, subscriptions=%lu ms, total=%lu ms)",
-         c->page, (unsigned long)(saved_ms - started_ms),
-         (unsigned long)(completed_ms - saved_ms),
+    LOGI("MCPPad", "Pad %u write complete (save=%lu ms, total=%lu ms)",
+         c->page, (unsigned long)(completed_ms - started_ms),
          (unsigned long)(completed_ms - c->queued_ms));
     *ok = true;
     strlcpy(msg, "saved", msg_len);
@@ -409,7 +397,7 @@ static bool tool_validate_pad(const JsonObject& args, JsonObject& result, String
     return true;
 }
 
-#if HAS_MQTT || HAS_HA_LIVE || HAS_EXTERNAL_DATA
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY) || HAS_EXTERNAL_DATA
 // ============================================================================
 // resolve_bindings (read tool, authoring-gated) — resolve binding tokens
 // against LIVE data on the LVGL task; no save. Powers debugging/preview of what
@@ -593,7 +581,7 @@ static const McpTool s_tool_validate_pad = {
 };
 REGISTER_MCP_TOOL(s_tool_validate_pad);
 
-#if HAS_MQTT || HAS_HA_LIVE || HAS_EXTERNAL_DATA
+#if (HAS_HOME_ASSISTANT && HAS_DISPLAY) || HAS_EXTERNAL_DATA
 static const McpTool s_tool_resolve_bindings = {
     "resolve_bindings",
     "Resolve [scheme:params] binding tokens against the device's LIVE data and return the resolved text — to debug/preview what a binding or a proposed button renders to, WITHOUT saving. Args: bindings (array of template strings) and/or button (a proposed button object; its bindable fields label_*/*_color/btn_state/widget_data_binding[_2..4] are resolved), plus optional screen (pad_N or friendly name) to supply that pad's [pad:name] context. Best practice: after adding or editing any binding, call this to confirm it resolves to the intended value — writes only check binding SYNTAX, so a valid binding can still resolve to '---' or the wrong value. Returns resolved VALUES only — it does not render pixels (use GET /api/screenshot for a visual). Read-only; nothing is persisted. Requires pad authoring.",

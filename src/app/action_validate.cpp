@@ -229,19 +229,24 @@ static const char* validate_argument_literal(const ActionArgumentDef& argument, 
         ? "argument out of range" : nullptr;
 }
 
-const char* action_operation_validate_json(JsonObjectConst action, bool validate_bindings) {
+const char* action_operation_validate_envelope(JsonObjectConst action) {
     if (!action["op"].is<const char*>()) return "operation is required";
     const JsonString id = action["op"].as<JsonString>();
-    if (strlen(id.c_str()) != id.size()) return "invalid operation identifier";
-    const ActionOperationDef* operation = action_operation_find(id.c_str());
-    if (!operation) return "unknown or unavailable operation";
-    if (const char* error = action_operation_validate_descriptor(*operation)) return error;
+    if (!id.size() || strlen(id.c_str()) != id.size()) return "invalid operation identifier";
     if (!action["args"].is<JsonObjectConst>()) return "operation arguments must be an object";
     for (JsonPairConst pair : action) {
         if (strlen(pair.key().c_str()) != pair.key().size()) return "invalid operation field";
         if (strcmp(pair.key().c_str(), "op") && strcmp(pair.key().c_str(), "args"))
             return "unknown operation field";
     }
+    return nullptr;
+}
+
+const char* action_operation_validate_json(JsonObjectConst action, bool validate_bindings) {
+    if (const char* error = action_operation_validate_envelope(action)) return error;
+    const ActionOperationDef* operation = action_operation_find(action["op"]);
+    if (!operation) return "unknown or unavailable operation";
+    if (const char* error = action_operation_validate_descriptor(*operation)) return error;
     JsonObjectConst args = action["args"].as<JsonObjectConst>();
     for (JsonPairConst pair : args) {
         if (strlen(pair.key().c_str()) != pair.key().size()) return "invalid operation argument";

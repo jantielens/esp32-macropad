@@ -41,6 +41,8 @@ that does not match a file's `applyTo` pattern:
 * Board flags and driver selection: [compile-time flags](instructions/compile-time-flags.instructions.md)
 * Display and touch: [display/touch](instructions/display-touch.instructions.md)
 * Web components, routes, and UI: [web portal](instructions/web-portal.instructions.md)
+* Shared file management, including firmware and portal callers:
+  [shared file management](instructions/web-portal.instructions.md#shared-file-management)
 * Configuration settings: [config settings](instructions/adding-config-settings.instructions.md)
 * Binding schemes: [binding system](instructions/binding-system.instructions.md)
 * Audio: [audio subsystem](instructions/audio.instructions.md)

@@ -20,6 +20,7 @@
 static NAU7802 s_nau;
 static bool  s_initialized = false;
 static std::atomic<bool> s_available{false};
+static std::atomic<bool> s_has_sample{false};
 static ScaleSmoothingState s_smooth_state = {};
 static std::atomic<float> s_weight{0}, s_weight_ema{0}, s_flow_rate{0};
 
@@ -52,6 +53,7 @@ static bool poll_once() {
     s_weight.store(s_smooth_state.weight_display);
     s_weight_ema.store(s_smooth_state.weight_ema);
     s_flow_rate.store(s_smooth_state.flow_rate);
+    s_has_sample.store(true);
     return true;
 }
 
@@ -154,7 +156,7 @@ static bool nau7802_loop_cb() {
 }
 
 static void nau7802_sample(JsonObject &doc) {
-    if (!s_available) return;
+    if (!s_available || !s_has_sample) return;
     sensor_manager_set_number(doc, "weight_g", nau7802_get_weight(), true);
     sensor_manager_set_number(doc, "flow_rate", nau7802_get_flow_rate(), true);
 }
@@ -166,6 +168,7 @@ void register_nau7802_sensor(SensorRegistry &registry) {
     };
     SensorCallbacks callbacks = {};
     callbacks.name        = "NAU7802";
+    callbacks.report_min_interval_ms = 1000;
     callbacks.init        = nau7802_init_cb;
     callbacks.loop        = nau7802_loop_cb;
     callbacks.sample      = nau7802_sample;

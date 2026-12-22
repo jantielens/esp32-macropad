@@ -15,7 +15,7 @@ This page is the shared physical-hardware reference for both targets.
 ## Frame firmware
 
 The frame wakes, joins Wi-Fi, optionally fetches an image, refreshes, and
-returns to deep sleep. MQTT and MCP are available while awake and connected.
+returns to deep sleep. MCP is available while awake and connected.
 JPEG, PNG, and BMP images can be rendered in eight gray levels.
 Prepare images for the panel size and selected rotation.
 

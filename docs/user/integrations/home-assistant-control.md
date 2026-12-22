@@ -1,93 +1,79 @@
 ---
 title: Control the device from Home Assistant
-description: Use discovered screens, audio, camera controls, and the complete notification command language.
+description: Use ESPHome entities to run configured actions, navigate screens, switch the display, and restart the device.
 ---
 
-Home Assistant can expose supported device features as entities for dashboards
-and automations. These controls let other events navigate the device, show a
-notification, or request sound and camera operations without a local button tap.
+ESPHome-capable firmware can expose device controls to Home Assistant. The
+available entities depend on the board; see the [entity list](home-assistant.md#esphome-entities).
 
-First configure [MQTT/discovery](home-assistant.md#discover-the-device).
-Use entity IDs from your HA device page; names below describe capabilities,
-not guaranteed identifiers.
-Sleeping [Frame firmware](../specialized/epaper-frame/status.md) uses a different
-telemetry model and is not an always-connected remote-control endpoint.
+## Run configured actions
+
+On firmware with a display or physical buttons, three ESPHome button entities
+let Home Assistant automations run device actions without a visible pad button.
+Pair through [ESPHome](home-assistant.md#pair-through-esphome), then:
+
+1. Open **Actions > Home Assistant Actions** in the device portal.
+2. Expand **Remote action 1**, **Remote action 2**, or **Remote action 3** and
+   configure its action list using the shared [action editor](../pads/actions.md).
+   Each list supports the same limit as other device buttons, normally three actions.
+3. Select **Save Home Assistant Actions**. Changes apply immediately without
+   restarting the device. An already-running list keeps its original actions.
+4. In your HA automation, use **Button: Press** and select the corresponding
+   **Remote action** entity. You can rename these entities in HA.
+
+For example, configure Remote action 1 to open a pad and play a sound, then add
+this to an HA automation's action sequence:
+
+```yaml
+actions:
+  - action: button.press
+    target:
+      entity_id: button.hallway_macropad_remote_action_1
+```
+
+Replace the example entity ID with the one HA assigned to your device.
+This incoming command needs neither an HA URL/token nor the permission for
+the device to perform HA actions. If the configured list calls HA services,
+those outgoing calls still require that permission.
+
+The three buttons always appear on supported firmware, even when their lists
+are empty. Empty lists do nothing. Another press of the same button is ignored
+while its list is queued or running, including waits; the device logs a warning.
+Different slots can run independently, subject to shared device resources.
+HA does not receive confirmation that the list completed.
+
+These are device-wide actions, not actions on the active pad. Pad and List-item
+context are not supplied. The display does not wake automatically; configure
+an appropriate display or screen action when needed. The device must be online
+and running normally. Commands are not stored for delivery after reconnecting.
+Requests during firmware updates are rejected, and queued requests are
+discarded if an update starts before execution.
+
+Back up this configuration separately from
+[Export Device Config](../device/backup-and-restore.md#choose-the-backup-scope).
 
 ## Navigate and wake
 
-The screen Select entity navigates to supported screens.
-MQTT equivalents use `<base>/screen/set` and `<base>/screen/state`.
-Use an advertised screen ID, not a pad's display label.
-Screen navigation wakes/reset inactivity on success.
-The [wake binding](../device/display-and-sleep.md) can keep the display awake
-while an external ON value remains true; it is different from a one-time wake.
+Use the **Active screen** Select entity to choose an advertised pad or system
+screen. Pad options use IDs such as `pad_0`, not their display labels. Selecting
+a screen wakes the display and resets its inactivity timer.
 
-## Send a notification
+The **Screen** switch turns the display on or puts it to sleep. The device
+reports the state it observes, so local touch and screen-saver activity update
+Home Assistant too. A system screen that is not in the selectable list can
+appear as an unknown Active screen state.
 
-The Notify text entity accepts plain text or a JSON command:
+## Restart
 
-```json
-{"text":"Washer finished","duration_ms":5000}
-```
+Use the **Restart** diagnostic button to reboot the device. Do not restart
+during an update or while the device is saving configuration.
 
-Text is required in JSON and holds up to 191 UTF-8 bytes.
-Duration is a literal integer: 1000-300000 ms, default 3000, or 0 for persistent.
-Plain text uses the default duration. To send literal text beginning with `{`,
-wrap it as the text value in valid JSON.
-Send an empty value to dismiss the active notification.
+## E-Paper Frame status
 
-```yaml
-action: text.set_value
-target:
-  entity_id: text.YOUR_DEVICE_notify
-data:
-  value: '{"text":"Washer finished","duration_ms":0}'
-```
-
-Replace the entity placeholder using HA's entity selector.
-Direct topics are `<base>/notify/set` and retained `<base>/notify/state`.
-State is the last accepted text, not proof a dialog remains visible.
-Do not retain notification commands.
-
-Appearance comes from [Dialog appearance](../pads/dialogs-and-alerts.md).
-Notifications block underlying input and can replace confirmations, canceling
-their waiting lists. Tap, dismissal, screen changes, or replacement can end them.
-
-## Audio controls
-
-Siren supports tones default, alert, doorbell, warning, and custom.
-Turn on with optional duration in seconds and volume_level 0.0-1.0.
-Without duration it loops until stopped/replaced.
-Volume number 0-100 changes the current device volume without persisting it;
-a siren volume override affects that playback only.
-Use the portal or a **Save volume** action to retain the current volume after
-reboot. See [volume settings](../media/audio.md#set-volume-and-amplifier-behavior).
-Custom Tone text uses the [tone language](../media/audio.md#write-a-tone-pattern);
-a trailing gap controls repetition spacing.
-Beep/Double/Triple buttons request one-shot alerts.
-
-New ordinary alerts replace prior ordinary alerts; they do not override a
-scheduled ringing alarm. Feedback, Music interruption, and stop ownership follow
-[audio priority](../media/audio.md#understand-sound-priority).
-Use a bounded duration and an explicit stop control when automating a siren.
-See the [alert example](../examples/home-assistant-alerts.md).
-
-## Camera controls
-
-Camera-capable firmware discovers Save Camera Snapshot, Save Camera Snapshot
-and Roll, and Camera Presence when motion sensing is enabled.
-Presence is motion-derived; a still person can time out.
-Snapshot roll needs valid time and available storage.
-
-For video, add HA's MJPEG IP Camera integration with:
-
-```text
-http://DEVICE_IP/api/camera/stream
-http://DEVICE_IP/api/camera/snapshot.jpg
-```
-
-Use portal Basic Auth credentials if enabled and avoid stream preloading.
-The [camera guide](../media/camera.md) owns stream limits, motion tuning, and
-snapshot privacy.
+An E-Paper Frame is not an always-connected remote-control endpoint. During an
+online wake it reports the refresh result and supported battery readings.
+Offline refreshes are not sent later, so Home Assistant can show stale data
+while the Frame sleeps. See [Frame status](../specialized/epaper-frame/status.md)
+for interpreting refresh outcomes.
 
 [Integration tasks](README.md) | [User guides](../README.md)

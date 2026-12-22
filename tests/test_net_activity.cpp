@@ -63,9 +63,9 @@ static void test_mark_and_age() {
 static void test_rollover() {
     // Mark just before the millis() wrap, then read after the wrap.
     s_millis = 0xFFFFFF00u;
-    net_activity_mark(NET_CH_MQTT_RX);
+    net_activity_mark(NET_CH_HTTP);
     s_millis = 0x00000030u;  // 0x130 ms later, across the 32-bit boundary
-    check_eq_u(net_activity_age_ms(NET_CH_MQTT_RX), 0x130u,
+    check_eq_u(net_activity_age_ms(NET_CH_HTTP), 0x130u,
                "age is correct across millis() rollover");
 }
 
@@ -83,36 +83,12 @@ static void test_any_aggregate() {
                "any aggregate returns the most recent channel's age");
 }
 
-static void test_mqtt_aggregate() {
-    // mqtt aggregate = min(mqtt_rx, mqtt_tx), independent of other channels.
-    s_millis = 30000;
-    net_activity_mark(NET_CH_MQTT_TX);
-    s_millis = 30040;
-    check_eq_u(net_activity_age_mqtt_ms(), 40, "mqtt aggregate tracks mqtt_tx");
-
-    s_millis = 30100;
-    net_activity_mark(NET_CH_MQTT_RX);
-    s_millis = 30110;
-    check_eq_u(net_activity_age_mqtt_ms(), 10,
-               "mqtt aggregate returns the more recent of rx/tx");
-
-    // A non-MQTT mark must not affect the mqtt aggregate.
-    s_millis = 30120;
-    net_activity_mark(NET_CH_HTTP);
-    s_millis = 30130;
-    check_eq_u(net_activity_age_mqtt_ms(), 30,
-               "mqtt aggregate ignores non-MQTT channels");
-}
-
 static void test_channel_names() {
     check(net_activity_channel_from_name("portal") == NET_CH_PORTAL, "name portal");
     check(net_activity_channel_from_name("mcp") == NET_CH_MCP, "name mcp");
-    check(net_activity_channel_from_name("mqtt_rx") == NET_CH_MQTT_RX, "name mqtt_rx");
-    check(net_activity_channel_from_name("mqtt_tx") == NET_CH_MQTT_TX, "name mqtt_tx");
     check(net_activity_channel_from_name("http") == NET_CH_HTTP, "name http");
     check(net_activity_channel_from_name("ble") == NET_CH_BLE, "name ble");
     check(net_activity_channel_from_name("ota") == NET_CH_OTA, "name ota");
-    check(net_activity_channel_from_name("mqtt") == NET_CH_AGG_MQTT, "name mqtt -> aggregate");
     check(net_activity_channel_from_name("any") == NET_CH_AGG_ANY, "name any -> aggregate");
     check(net_activity_channel_from_name("bogus") == -1, "unknown name -> -1");
     check(net_activity_channel_from_name("") == -1, "empty name -> -1");
@@ -132,7 +108,6 @@ int main() {
     test_mark_and_age();
     test_rollover();
     test_any_aggregate();
-    test_mqtt_aggregate();
     test_channel_names();
     test_out_of_range();
 

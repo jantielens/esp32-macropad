@@ -512,10 +512,7 @@ static BindingResolverStatus shutter_binding_resolve(const char* params, char* o
 // No-op topic collector — shutter data is local
 // ============================================================================
 
-static void shutter_binding_collect(const char* params, void* user_data) {
-    (void)params;
-    (void)user_data;
-}
+
 
 // ============================================================================
 // Init
@@ -648,7 +645,7 @@ static const BindingAuthoringKey kShutterAuthoringKeys[] = {
 static const BindingAuthoringSpec kShutterAuthoring = {BINDING_DOC_LIST(kShutterAuthoringKeys)};
 
 void shutter_binding_init() {
-    if (!binding_template_register("shutter", shutter_binding_resolve, shutter_binding_collect,
+    if (!binding_template_register("shutter", shutter_binding_resolve,
                                    {1, 2, 1, 1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
                                     &kShutterDoc, &kShutterAuthoring})) {
         LOGE(TAG, "Failed to register shutter binding scheme");

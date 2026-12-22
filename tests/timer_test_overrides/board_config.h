@@ -3,7 +3,6 @@
 #define BOARD_CONFIG_H
 #define HAS_DISPLAY 1
 #define HAS_BUTTON 0
-#define HAS_MQTT 0
 #define HAS_MCP 1
 #define HAS_BLE_HID 0
 #define HAS_USB_HID 0

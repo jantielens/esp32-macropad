@@ -15,6 +15,16 @@ and several actions can form an ordered sequence.
 > [pad replacement guidance](../device/backup-and-restore.md#export-and-restore-one-pad).
 > Available operations depend on the installed firmware.
 
+If an operation in a current-format saved pad is unavailable in the installed
+firmware, the pad still loads, but its entire affected action list is disabled.
+For example, a list containing Play sound, a removed action, and Navigate to
+screen runs none of those steps. Other lists and pad settings remain intact.
+The editor removes the affected lists from its draft and warns you. A standalone
+widget action is treated as a one-item list. Recreate the actions you still
+need, then choose **Save Pad** to persist the cleanup; leaving without saving
+keeps the original file. Malformed actions and newer formats remain protected
+from this cleanup.
+
 ## Configure one interaction
 
 In Button **Actions**, choose an unused Tap or Long-press slot.
@@ -46,8 +56,8 @@ still applies, so a widget value is not necessarily valid for every argument.
 
 Choose **Set variable** and enter a **Name** and a **Value**. Fixed values
 are stored literally; choose **Dynamic** beside an argument to resolve its
-binding or expression when the action runs. The action does not require MQTT
-or Home Assistant.
+binding or expression when the action runs. The action is local and does not
+require a network integration.
 
 1. Add **Set variable** to a button's Tap actions. Set **Name** to `counter`
 	and select **Dynamic** for **Value**. Enter `[expr:[var:counter|0] + 1]`.
@@ -123,13 +133,13 @@ device is already in setup mode, use its displayed credentials and portal URL.
 ## Choose the feature owner
 
 * [Keyboard, mouse, and gamepad actions](../integrations/keyboard-mouse-gamepad.md)
-* [MQTT publishing](../integrations/mqtt.md) and [Home Assistant calls](../integrations/home-assistant.md)
+* [Home Assistant service actions](../integrations/home-assistant.md#add-a-service-action)
 * [BTHome Bluetooth button events](../integrations/home-assistant.md#send-a-bthome-button-event)
   use device-wide event timing in **Connectivity > Bluetooth**, not
   per-action radio settings.
 * [Timers](../device/timers.md), [alarms](../device/alarms.md), and [audio](../media/audio.md)
-* [Boot, swipe, physical-button, and MQTT-trigger hosts](../device/triggers.md)
-* [Voice capture and speech](../specialized/voice-assistant.md)
+* [Boot, swipe, and physical-button hosts](../device/triggers.md)
+* [Record and process Voice Notes](../media/voice-notes.md)
 
 Validate bindings and test harmless actions before adding external effects.
 

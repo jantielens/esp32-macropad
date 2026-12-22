@@ -49,8 +49,8 @@ rather than introducing a fallback or expanding scope.
 * Recording interruption is normal supported behavior. Recording must not wait
   for LLM responses or network timeouts. Preserve the existing owner-safe
   handoff rather than deleting tasks or closing another task's transport.
-* Keep Voice Notes independent of Voice Assistant. No new dependency, cloud
-  worker, hosted agent, SDK, library, or provisioning/deployment workflow.
+* Keep Voice Notes independent of Home Assistant Assist. No new dependency,
+  cloud worker, hosted agent, SDK, library, or provisioning/deployment workflow.
 
 Before coding, read the repository contracts for
 [configuration](../../.github/instructions/adding-config-settings.instructions.md),
@@ -85,8 +85,8 @@ and [verification](../../.github/instructions/agent-guidelines.instructions.md).
   preserves active audio players.
 * Existing [native tests](../../tests/test_voice_notes.cpp) exercise the
   recorder and real coordinator with a fake request. The
-  [Voice Assistant request test](../../tests/test_voice_transcription_request.cpp)
-  is not coverage for standalone Voice Notes or LLM structured responses.
+  [Voice Notes enrichment test](../../tests/test_voice_notes_enrichment.cpp)
+  covers the standalone structured-response request.
 
 ## Fixed configuration contract
 

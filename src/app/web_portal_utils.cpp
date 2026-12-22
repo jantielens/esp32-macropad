@@ -3,6 +3,7 @@
 #include "storage.h"
 #if HAS_FILESYSTEM
 #include <memory>
+#include <string.h>
 
 struct FileStreamContext {
 		File file;
@@ -11,7 +12,9 @@ struct FileStreamContext {
 
 void sendFileThrottled(AsyncWebServerRequest *request,
                        const char *path,
-                       const char *content_type) {
+                       const char *content_type,
+                       bool attachment,
+                       bool no_store) {
 		if (!request) return;
 
 		auto ctx = std::make_shared<FileStreamContext>();
@@ -33,11 +36,32 @@ void sendFileThrottled(AsyncWebServerRequest *request,
 						return ctx->file.read(buffer, to_read);
 				}
 		);
+		if (!response) {
+				request->send(503, "application/json",
+				              "{\"success\":false,\"message\":\"Cannot stream file\"}");
+				return;
+		}
 		response->addHeader("X-Content-Type-Options", "nosniff");
+		if (no_store) response->addHeader("Cache-Control", "no-store");
+		if (attachment) {
+				char disposition[512];
+				size_t used = strlcpy(disposition, "attachment; filename=\"", sizeof(disposition));
+				const char *name = strrchr(path, '/');
+				name = name ? name + 1 : path;
+				for (const char *cursor = name; *cursor && used + 3 < sizeof(disposition); ++cursor) {
+						if (*cursor == '"' || *cursor == '\\') disposition[used++] = '\\';
+						disposition[used++] = *cursor;
+				}
+				if (used + 2 < sizeof(disposition)) {
+						disposition[used++] = '"';
+						disposition[used] = '\0';
+						response->addHeader("Content-Disposition", disposition);
+				}
+		}
 		request->send(response);
 }
 #else
-void sendFileThrottled(AsyncWebServerRequest* request, const char*, const char*) {
+void sendFileThrottled(AsyncWebServerRequest* request, const char*, const char*, bool, bool) {
     if (request) request->send(404, "application/json", "{\"error\":\"filesystem unavailable\"}");
 }
 #endif

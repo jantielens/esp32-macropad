@@ -344,7 +344,7 @@ rectangles in a tick callback.
 Call `host->binding->resolve(extension_context, instance_id, template, out,
 out_size)` from `create`, event callbacks, or `tick` to resolve the current
 value of any existing binding template. The resolver uses the widget instance's
-own pad context, so `[pad:name]` works as well as `[mqtt:...]`,
+own pad context, so `[pad:name]` works as well as `[ha:entity_id]`,
 `[health:...]`, `[time:...]`, `[expr:...]`, `[timer:...]`, `[var:...]`, and
 `[net:...]`.
 
@@ -474,6 +474,8 @@ clock digits.
 `extensions/brick-breaker-clock` demonstrates a self-playing canvas game with
 embedded RGB565 arcade sprites, a timezone-aware `time` binding, and a
 responsive time-brick layout that scales to the owning button.
+`extensions/dial-mosaic-clock` demonstrates animated canvas dials, time bindings,
+and stationary rendering on displays that disable animations.
 `extensions/word-clock` demonstrates a responsive letter-matrix clock with
 rounded, minute-dots, and accurate phrase modes, bundled font selection, and
 button-color integration.

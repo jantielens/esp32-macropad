@@ -1,4 +1,3 @@
-#include "ha_live_state.h"
 #include "ha_lookup_data.h"
 #include "ha_lookup.h"
 #include "bounded_psram_json_allocator.h"
@@ -9,11 +8,10 @@
 #include "expr_binding.h"
 #include "ha_binding.h"
 #include "ha_live.h"
+#include "binding_value.h"
+#include <ArduinoJson.h>
+#include <string.h>
 #include "pad_binding.h"
-#include "mqtt_sub_store.h"
-
-void mqtt_sub_store_ensure_binding_subscribed(const char*) {}
-
 static bool thermostat_connected = true;
 static std::string thermostat_snapshot;
 
@@ -21,249 +19,30 @@ void ha_live_status(HaLiveStatus& status) {
     status = {true, thermostat_connected, 1, 0, 0, "test", ""};
 }
 
-bool ha_live_valid_entity(const char* value) {
-    return strcmp(value, "climate.bureau_boven_thermostaat") == 0;
-}
-
-bool ha_live_read(const char*, char* out, size_t size) {
-    if (!thermostat_connected) return false;
+HaLiveRead ha_live_read(const char* entity, const char* path, char* value, size_t size) {
+    if (!ha_live_valid_entity(entity)) return HaLiveRead::Invalid;
+    if (!thermostat_connected) return HaLiveRead::Unavailable;
     ArduinoJson::JsonDocument snapshot;
-    if (deserializeJson(snapshot, thermostat_snapshot)) return false;
-    if (!ha_live_state_available(snapshot.as<ArduinoJson::JsonVariantConst>())) return false;
-    snprintf(out, size, "%s", thermostat_snapshot.c_str());
-    return true;
+    if (deserializeJson(snapshot, thermostat_snapshot)) return HaLiveRead::Unavailable;
+    const char* state = snapshot["state"] | "";
+    if (!state[0] || !strcmp(state, "unknown") || !strcmp(state, "unavailable")) return HaLiveRead::Unavailable;
+    const char* key = !path[0] || !strcmp(path, ".") ? "state" : path;
+    switch (binding_value_extract_json_result(thermostat_snapshot.c_str(), key, value, size)) {
+    case BINDING_VALUE_EXTRACT_OK: return HaLiveRead::Ok;
+    case BINDING_VALUE_EXTRACT_OVERFLOW: return HaLiveRead::Overflow;
+    default: return HaLiveRead::Unavailable;
+    }
 }
 
 namespace {
 using namespace ArduinoJson;
-const char* entity = "sensor.power";
-
-void reference(HaLiveEntry& entry, const char* id, bool saved, uint32_t now) {
-    snprintf(entry.entity, sizeof(entry.entity), "%s", id);
-    ++entry.generation;
-    entry.reference(saved, now);
-}
-
-TEST(HaLive, SubscriptionChurnPreservesSavedOwnershipAndSnapshot) {
-    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
-    HaLiveSubscriptions subscriptions;
-    HaLiveCommand command;
-    reference(entries[0], "sensor.saved", true, 100);
-    ASSERT_EQ(subscriptions.next(entries.data(), 100, command), nullptr);
-    const auto saved_id = command.id;
-    ASSERT_TRUE(subscriptions.awaiting(saved_id));
-    subscriptions.acknowledge();
-    snprintf(entries[0].snapshot, sizeof(entries[0].snapshot),
-             "%s", R"({"state":"42","attributes":{}})");
-    entries[0].available = true;
-
-    reference(entries[1], "sensor.preview", false, 200);
-    ASSERT_EQ(subscriptions.next(entries.data(), 200, command), nullptr);
-    const auto preview_id = command.id;
-    EXPECT_GT(preview_id, saved_id);
-    EXPECT_EQ(command.subscription, 0u);
-    EXPECT_EQ(subscriptions.event_slot(saved_id, entries.data()), 0u);
-    subscriptions.acknowledge();
-    EXPECT_EQ(subscriptions.event_slot(preview_id, entries.data()), 1u);
-
-    EXPECT_FALSE(entries[1].expire(60199));
-    EXPECT_TRUE(entries[1].expire(60200));
-    EXPECT_EQ(subscriptions.event_slot(preview_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-    ASSERT_EQ(subscriptions.next(entries.data(), 60200, command), nullptr);
-    EXPECT_EQ(command.subscription, preview_id);
-    EXPECT_GT(command.id, preview_id);
-    subscriptions.acknowledge();
-    ASSERT_EQ(subscriptions.next(entries.data(), 60201, command), nullptr);
-    EXPECT_EQ(command.id, 0u);
-    EXPECT_EQ(subscriptions.event_slot(saved_id, entries.data()), 0u);
-    EXPECT_TRUE(entries[0].available);
-    EXPECT_STREQ(entries[0].snapshot, R"({"state":"42","attributes":{}})");
-}
-
-TEST(HaLive, LateAcknowledgementsAndEventsCannotReachReusedOwnership) {
-    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
-    HaLiveSubscriptions subscriptions;
-    HaLiveCommand command;
-    reference(entries[0], "sensor.preview", false, 0);
-    ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
-    const auto old_id = command.id;
-    ASSERT_EQ(subscriptions.next(entries.data(), 1, command), nullptr);
-    EXPECT_EQ(command.id, 0u); // Only one outstanding command.
-    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-    ASSERT_TRUE(entries[0].expire(60000));
-    reference(entries[0], "sensor.preview", false, 60001);
-    ASSERT_TRUE(subscriptions.awaiting(old_id));
-    subscriptions.acknowledge(); // Late subscribe success still needs an unsubscribe.
-    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-    ASSERT_EQ(subscriptions.next(entries.data(), 60002, command), nullptr);
-    const auto unsubscribe_id = command.id;
-    EXPECT_EQ(command.subscription, old_id);
-    EXPECT_FALSE(subscriptions.awaiting(old_id)); // Duplicate result is ignored.
-    ASSERT_TRUE(entries[0].expire(120001));
-    reference(entries[0], "sensor.replacement", true, 120002);
-    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-    ASSERT_TRUE(subscriptions.awaiting(unsubscribe_id));
-    subscriptions.acknowledge();
-    ASSERT_EQ(subscriptions.next(entries.data(), 120003, command), nullptr);
-    const auto new_id = command.id;
-    EXPECT_GT(new_id, unsubscribe_id);
-    EXPECT_EQ(command.subscription, 0u);
-    EXPECT_FALSE(subscriptions.awaiting(unsubscribe_id));
-    EXPECT_TRUE(subscriptions.issued(old_id));
-    EXPECT_FALSE(subscriptions.issued(new_id + 1));
-    subscriptions.acknowledge();
-    EXPECT_EQ(subscriptions.event_slot(old_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-    EXPECT_EQ(subscriptions.event_slot(new_id, entries.data()), 0u);
-    // Ownership can also change while an event is decoded outside the mutex.
-    ASSERT_TRUE(entries[0].saved);
-    entries[0].saved = false;
-    ASSERT_TRUE(entries[0].expire(120004));
-    reference(entries[0], "sensor.replacement", true, 120005);
-    EXPECT_EQ(subscriptions.event_slot(new_id, entries.data()), HA_LIVE_MAX_ENTITIES);
-}
-
-TEST(HaLive, PreviewRenewalPromotionDemotionAndClockWrap) {
-    HaLiveEntry entry;
-    reference(entry, "sensor.preview", false, UINT32_MAX - 10000);
-    const auto generation = entry.generation;
-    EXPECT_FALSE(entry.expire(49998));
-    entry.reference(false, 49998);
-    EXPECT_EQ(entry.generation, generation);
-    EXPECT_FALSE(entry.expire(109997));
-    entry.reference(true, 109997);
-    entry.reference(false, 200000);
-    EXPECT_TRUE(entry.saved);
-    EXPECT_EQ(entry.preview_until, 0u);
-    EXPECT_FALSE(entry.expire(300000));
-    entry.saved = false; // Saved-pad reconciliation no longer discovers this entity.
-    EXPECT_TRUE(entry.expire(300000));
-    EXPECT_EQ(entry.entity[0], '\0');
-    EXPECT_FALSE(entry.available);
-    reference(entry, "sensor.wrap", false, UINT32_MAX - 59999);
-    EXPECT_EQ(entry.preview_until, 0u); // Zero is a valid deadline at millis() wrap.
-    EXPECT_FALSE(entry.expire(UINT32_MAX));
-    EXPECT_TRUE(entry.expire(0));
-}
-
-TEST(HaLive, RetiresBeforeAddingAndNeverReusesConnectionRequestIds) {
-    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
-    HaLiveSubscriptions subscriptions;
-    HaLiveCommand command;
-    for (size_t i = 0; i < entries.size(); ++i) {
-        const auto id = "sensor.entity_" + std::to_string(i);
-        reference(entries[i], id.c_str(), true, 0);
-    }
-    for (size_t i = 0; i < entries.size(); ++i) {
-        ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
-        EXPECT_EQ(command.id, i + 1);
-        subscriptions.acknowledge();
-    }
-    entries[0].saved = false;
-    ASSERT_TRUE(entries[0].expire(1));
-    entries.back().saved = false;
-    ASSERT_TRUE(entries.back().expire(1));
-    reference(entries[0], "sensor.new", true, 2);
-    ASSERT_EQ(subscriptions.next(entries.data(), 2, command), nullptr);
-    EXPECT_EQ(command.subscription, 1u);
-    subscriptions.acknowledge();
-    ASSERT_EQ(subscriptions.next(entries.data(), 3, command), nullptr);
-    EXPECT_EQ(command.subscription, HA_LIVE_MAX_ENTITIES);
-    subscriptions.acknowledge();
-    ASSERT_EQ(subscriptions.next(entries.data(), 4, command), nullptr);
-    EXPECT_EQ(command.subscription, 0u);
-    EXPECT_EQ(command.slot, 0u);
-    subscriptions.acknowledge();
-    subscriptions.last_id = INT32_MAX;
-    reference(entries.back(), "sensor.last", true, 5);
-    EXPECT_STREQ(subscriptions.next(entries.data(), 5, command), "HA request ID space exhausted");
-    EXPECT_EQ(command.id, 0u);
-    subscriptions.reset(); // IDs restart only on a new socket.
-    EXPECT_EQ(subscriptions.event_slot(1, entries.data()), HA_LIVE_MAX_ENTITIES);
-    ASSERT_EQ(subscriptions.next(entries.data(), 6, command), nullptr);
-    EXPECT_EQ(command.id, 1u);
-}
-
-TEST(HaLive, AcknowledgementTimeoutAndTransitionGuardsPreserveFailureBoundaries) {
-    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
-    HaLiveSubscriptions subscriptions;
-    HaLiveCommand command;
-    reference(entries[0], "sensor.saved", true, 0);
-    ASSERT_EQ(subscriptions.next(entries.data(), UINT32_MAX - 10000, command), nullptr);
-    EXPECT_EQ(subscriptions.next(entries.data(), 4998, command), nullptr);
-    EXPECT_STREQ(subscriptions.next(entries.data(), 4999, command),
-                 "HA subscription acknowledgement timeout");
-    EXPECT_TRUE(ha_live_retryable_result("timeout"));
-    EXPECT_TRUE(ha_live_retryable_result("home_assistant_error"));
-    EXPECT_TRUE(ha_live_retryable_result("unknown_error"));
-    for (const char* code : {"unauthorized", "invalid_format", "unknown_command",
-                             "id_reuse", "not_found", ""})
-        EXPECT_FALSE(ha_live_retryable_result(code));
-    EXPECT_TRUE(ha_live_context_current(10, 10, 20, 20, false, true));
-    EXPECT_FALSE(ha_live_context_current(10, 11, 20, 20, false, true));
-    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 20, true, true));
-    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 21, false, true));
-    EXPECT_FALSE(ha_live_context_current(10, 10, 20, 20, false, false));
-}
-
-TEST(HaLive, SubscriptionResultsDistinguishCleanupTransientAndTerminalErrors) {
-    std::vector<HaLiveEntry> entries(HA_LIVE_MAX_ENTITIES);
-    HaLiveSubscriptions subscriptions;
-    HaLiveCommand command;
-    JsonDocument result;
-    bool terminal;
-    reference(entries[0], "sensor.preview", false, 0);
-    ASSERT_EQ(subscriptions.next(entries.data(), 0, command), nullptr);
-    const auto subscription_id = command.id;
-    result["id"] = subscription_id;
-    result["success"] = false;
-    result["error"]["code"] = "not_found";
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_TRUE(terminal); // not_found is not successful subscription creation.
-    EXPECT_TRUE(subscriptions.awaiting(subscription_id));
-    result["error"]["code"] = "timeout";
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_FALSE(terminal);
-    EXPECT_TRUE(subscriptions.awaiting(subscription_id));
-    result["success"] = true;
-    ASSERT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_EQ(subscriptions.event_slot(subscription_id, entries.data()), 0u);
-    ASSERT_TRUE(entries[0].expire(60000));
-    ASSERT_EQ(subscriptions.next(entries.data(), 60000, command), nullptr);
-    const auto unsubscribe_id = command.id;
-    // A duplicate subscribe acknowledgement must not acknowledge the unsubscribe.
-    EXPECT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_TRUE(subscriptions.awaiting(unsubscribe_id));
-    result["id"] = unsubscribe_id;
-    result["success"] = false;
-    result["error"]["code"] = "unauthorized";
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_TRUE(terminal);
-    EXPECT_TRUE(subscriptions.awaiting(unsubscribe_id));
-    result["error"]["code"] = "not_found";
-    ASSERT_EQ(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_EQ(subscriptions.pending.id, 0u);
-    EXPECT_EQ(subscriptions.slots[0].id, 0u);
-    result["id"] = unsubscribe_id + 1;
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    EXPECT_TRUE(terminal);
-    result["id"] = -1;
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-    result["id"] = unsubscribe_id;
-    result.remove("success");
-    EXPECT_NE(subscriptions.result(result.as<JsonObjectConst>(), terminal), nullptr);
-}
 
 void init_bindings() {
     static const bool initialized = [] {
         ha_binding_init();
         expr_binding_init();
         pad_binding_init();
-        return binding_template_register("mqtt",
-            [](const char*, char*, size_t) { return BINDING_RESOLVER_UNAVAILABLE; },
-            [](const char* params, void* context) {
-                if (context)
-                    static_cast<std::vector<std::string>*>(context)->emplace_back(params, strcspn(params, ";"));
-            }, {1, 3, 2, 2, BINDING_VALIDATION_STANDARD, true});
+        return true;
     }();
     ASSERT_TRUE(initialized);
 }
@@ -362,14 +141,14 @@ TEST(HaLive, ComposedAliasesDiscoverEntitiesAndResolveWithTheEffectiveContext) {
               (std::vector<std::string>{"climate.bureau_boven_thermostaat"}));
 }
 
-TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanoutLikeMqtt) {
+TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanout) {
     init_bindings();
     PadBinding bindings[] = {
-        {"a", "[pad:b]"}, {"b", "[expr:[ha:climate.bureau_boven_thermostaat]+[mqtt:energy]]"},
+        {"a", "[pad:b]"}, {"b", "[expr:[ha:climate.bureau_boven_thermostaat]+[ha:sensor.energy]]"},
         {"third", "[pad:a]"}, {"cycle", "[pad:cycle]"},
     };
     PadBindingScope scope(bindings, 4);
-    EXPECT_EQ(collected_entities("[pad:a]").size(), 1u);
+    EXPECT_EQ(collected_entities("[pad:a]").size(), 2u);
     EXPECT_TRUE(collected_entities("[pad:third]").empty());
     EXPECT_TRUE(collected_entities("[pad:cycle]").empty());
     EXPECT_TRUE(collected_entities("[pad:missing]").empty());
@@ -379,94 +158,10 @@ TEST(HaLive, DiscoveryBoundsCyclesDepthAndFanoutLikeMqtt) {
     nested = "[expr:" + nested + "]";
     EXPECT_TRUE(collected_entities(nested.c_str()).empty());
     snprintf(bindings[0].value, sizeof(bindings[0].value), "[pad:b][pad:b][pad:b][pad:b][pad:b]");
-    const auto ha = collected_entities("[pad:a]");
-    EXPECT_GT(ha.size(), 0u);
-    EXPECT_LE(ha.size(), PAD_BINDING_MAX_EVALUATIONS);
-    std::vector<std::string> mqtt;
-    binding_template_collect_topics("[pad:a]", &mqtt);
-    EXPECT_EQ(ha.size(), mqtt.size());
-    for (const auto& topic : mqtt) EXPECT_EQ(topic, "energy");
-    EXPECT_EQ(collected_entities("[pad:b]").size(), 1u);
-}
-
-const char* apply(JsonDocument& state, const std::string& payload) {
-    JsonDocument event;
-    const auto error = deserializeJson(event, payload);
-    if (error) return "test input invalid";
-    return ha_live_apply_state(state, event.as<JsonObjectConst>(), entity);
-}
-
-TEST(HaLive, SnapshotThenStateAndAttributeDeltas) {
-    JsonDocument state;
-    ASSERT_EQ(apply(state, R"({"a":{"sensor.power":{"s":"12.5","a":{"unit":"W","nested":{"value":1},"keep":true},"lc":10,"lu":11}}})"), nullptr);
-    EXPECT_TRUE(ha_live_state_available(state.as<JsonVariantConst>()));
-    EXPECT_STREQ(state["entity_id"], entity);
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"+":{"s":"14","a":{"nested":{"value":2},"new":42},"lu":12}}}})"), nullptr);
-    EXPECT_STREQ(state["state"], "14");
-    EXPECT_STREQ(state["attributes"]["unit"], "W");
-    EXPECT_TRUE(state["attributes"]["keep"].as<bool>());
-    EXPECT_EQ(state["attributes"]["nested"]["value"], 2);
-    EXPECT_EQ(state["attributes"]["new"], 42);
-    EXPECT_EQ(state["last_changed"], 10);
-    EXPECT_EQ(state["last_updated"], 12);
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"-":{"a":["unit","missing"]}}}})"), nullptr);
-    EXPECT_TRUE(state["attributes"]["unit"].isUnbound());
-    EXPECT_EQ(state["attributes"]["new"], 42);
-}
-
-TEST(HaLive, AttributeOnlyUpdatesAndUnavailableStates) {
-    JsonDocument state;
-    ASSERT_EQ(apply(state, R"({"a":{"sensor.power":{"s":"1","a":{"brightness":10}}}})"), nullptr);
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"+":{"a":{"brightness":20}}}}})"), nullptr);
-    EXPECT_STREQ(state["state"], "1");
-    EXPECT_EQ(state["attributes"]["brightness"], 20);
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"+":{"s":"unavailable"}}}})"), nullptr);
-    EXPECT_FALSE(ha_live_state_available(state.as<JsonVariantConst>()));
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"+":{"s":"unknown"}}}})"), nullptr);
-    EXPECT_FALSE(ha_live_state_available(state.as<JsonVariantConst>()));
-    ASSERT_EQ(apply(state, R"({"c":{"sensor.power":{"+":{"s":"0"}}}})"), nullptr);
-    EXPECT_TRUE(ha_live_state_available(state.as<JsonVariantConst>()));
-}
-
-TEST(HaLive, RemovalAndNewSnapshotDoNotRetainOldAttributes) {
-    JsonDocument state;
-    ASSERT_EQ(apply(state, R"({"a":{"sensor.power":{"s":"1","a":{"old":10}}}})"), nullptr);
-    ASSERT_EQ(apply(state, R"({"r":["sensor.other"]})"), nullptr);
-    EXPECT_TRUE(ha_live_state_available(state.as<JsonVariantConst>()));
-    ASSERT_EQ(apply(state, R"({"r":["sensor.power"]})"), nullptr);
-    EXPECT_FALSE(ha_live_state_available(state.as<JsonVariantConst>()));
-    EXPECT_NE(apply(state, R"({"c":{"sensor.power":{"+":{"s":"2"}}}})"), nullptr);
-    ASSERT_EQ(apply(state, R"({"a":{"sensor.power":{"s":"3","a":{}}}})"), nullptr);
-    EXPECT_TRUE(state["attributes"]["old"].isUnbound());
-}
-
-TEST(HaLive, RejectMalformedStateAndAttributeChanges) {
-    JsonDocument state;
-    EXPECT_NE(apply(state, R"({"a":{"sensor.power":{"s":1,"a":{}}}})"), nullptr);
-    EXPECT_NE(apply(state, R"({"a":{"sensor.power":{"s":"1","a":[]}}})"), nullptr);
-    ASSERT_EQ(apply(state, R"({"a":{"sensor.power":{"s":"1","a":{}}}})"), nullptr);
-    EXPECT_NE(apply(state, R"({"c":{"sensor.power":{"+":{"a":123}}}})"), nullptr);
-    EXPECT_NE(apply(state, R"({"c":{"sensor.power":{"-":{"a":[123]}}}})"), nullptr);
-    EXPECT_NE(apply(state, R"({"c":{"sensor.power":{"+":{"s":"a\u0000b"}}}})"), nullptr);
-}
-
-TEST(HaLive, FragmentedMessagesAreBoundedAndResetBetweenMessages) {
-    std::string storage(15 * 1024 + 1, '\0');
-    HaLiveMessage frame{storage.data(), storage.size() - 1};
-    const std::string body(15 * 1024, 'x');
-    ASSERT_EQ(frame.append(body.data(), 10, true, true), nullptr);
-    EXPECT_TRUE(frame.fragmented);
-    ASSERT_EQ(frame.append(body.data() + 10, body.size() - 10, false, false), nullptr);
-    EXPECT_FALSE(frame.fragmented);
-    EXPECT_EQ(frame.size, body.size());
-    EXPECT_EQ(storage[frame.size], '\0');
-    EXPECT_NE(frame.append("x", 1, false, false), nullptr);
-    ASSERT_EQ(frame.append("ok", 2, true, false), nullptr);
-    EXPECT_STREQ(frame.data, "ok");
-    EXPECT_NE(frame.append(body.data(), body.size() + 1, true, false), nullptr);
-    ASSERT_EQ(frame.append("first", 5, true, true), nullptr);
-    EXPECT_NE(frame.append("overlap", 7, true, false), nullptr);
-    EXPECT_NE(frame.append(body.data(), body.size(), false, false), nullptr);
+    const auto entities = collected_entities("[pad:a]");
+    EXPECT_GT(entities.size(), 0u);
+    EXPECT_LE(entities.size(), PAD_BINDING_MAX_EVALUATIONS);
+    EXPECT_EQ(collected_entities("[pad:b]").size(), 2u);
 }
 
 TEST(HaLookup, AttributePathsMatchResolverAndExcludeUnsupportedKeys) {

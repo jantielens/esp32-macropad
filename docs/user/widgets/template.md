@@ -237,7 +237,7 @@ Fixtures are a JSON object with optional sections:
 
 An unprovided collection or invalid item fails the preview rather than
 pretending it is empty. The host uses built-in fonts and a neutral background;
-it does not simulate device fonts, panel rendering, touch, live MQTT, Home
+it does not simulate device fonts, panel rendering, touch, live data, Home
 Assistant, or a running clock. Health and timer fixture keys share one namespace.
 Other device-only bindings can resolve to their fallback or be unavailable.
 The host fixture's available schemes and sources differ from each board, so

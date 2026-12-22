@@ -30,15 +30,14 @@ The display and touch subsystem is built on four main pillars:
 4. **Manager Classes** - Centralized management of hardware, LVGL, and lifecycle
 
 **Key Technologies:**
-- **LVGL 9.6.0** - Embedded graphics library
+- **LVGL 9.6.1** - Embedded graphics library
 - **TFT_eSPI** - Default display driver (supports ILI9341, ST7789, ST7735, etc.)
 - **XPT2046_Touchscreen** - Resistive touch support
 - **FreeRTOS** - Task-based continuous rendering
 
-Non-P4 targets use LVGL 9.6.0; P4 builds select the upstream revision pinned in
-`config.sh`. The P4 LVGL PPA drawing backend is enabled independently of the
-MIPI-DSI driver's PPA rotation path. Set `LVGL_USE_PPA` to false in a board
-override to use software drawing instead. One software draw unit remains enabled
+All targets use LVGL 9.6.1. The P4 LVGL PPA drawing backend is enabled
+independently of the MIPI-DSI driver's PPA rotation path. Set `LVGL_USE_PPA`
+to false in a board override to use software drawing instead. One software draw unit remains enabled
 for operations the PPA backend does not support. The candidate requires
 patterned-button and bar-track checks, rounded clipping, partial redraws,
 repeated pad navigation, and a hardware soak test.
@@ -61,7 +60,7 @@ false in a board override to disable this cache independently of PPA drawing.
 LVGL still uses its existing PSRAM-first allocator for ordinary draw tasks and
 transient image-decoder state; that allocator can fall back to internal RAM.
 The cache budget does not measure those transient allocations or SDK control
-objects. The pinned LVGL A8 decoder also does not handle every transient
+objects. The LVGL A8 decoder also does not handle every transient
 allocation failure safely. Hardware memory-pressure checks are required before
 considering these profiles validated.
 
@@ -79,7 +78,7 @@ graph TD
     TD --> TImpl["XPT2046_Driver<br/>AXS15231B_Touch<br/>CST816S_Driver<br/>GT911_Driver<br/>ST7123TouchDriver"]
     DImpl --> Lib1["TFT_eSPI library<br/>Arduino_GFX lib"]
     TImpl --> Lib2["XPT2046 library<br/>Wire.h (I2C)<br/>Vendored drivers"]
-    Lib1 --> LVGL["**LVGL 9.6.0**<br/>Widget rendering<br/>Themes · Fonts · Animations"]
+    Lib1 --> LVGL["**LVGL 9.6.1**<br/>Widget rendering<br/>Themes · Fonts · Animations"]
     Lib2 --> LVGL
     LVGL --> HW["**Hardware**<br/>(SPI · Display Panel · Touch Controller)"]
 ```
@@ -910,6 +909,14 @@ classDiagram
 - Backlight PWM with configurable duty mapping
 - Defines `MipiDsiTimingConfig` struct for per-panel timing parameters
 
+The DSI bus configuration leaves `phy_clk_src` zero-initialized so ESP-IDF
+selects the clock for the build's supported silicon revision: PLL_F20M before
+P4 v3 and XTAL for production P4. The deprecated
+`MIPI_DSI_PHY_CLK_SRC_DEFAULT` alias always selects the legacy clock.
+Old and production silicon require separate Arduino SDK builds; the
+`jc4880p443-v3` and `jc4880p443-v3-sd` targets select `ChipVariant=postv3`
+and inherit the existing JC4880 hardware configuration.
+
 `LVGL_DSI_FRAME_SWAP` enables coherent presentation in all configured P4
 MIPI-DSI families. At native rotation, LVGL renders dirty areas into the
 inactive of two panel-owned PSRAM framebuffers and copies previously changed
@@ -1198,6 +1205,10 @@ A widget with a `WidgetType.cancelInput` hook owns native input unless it sets
 widget; `widget_cancel_input()` routes press loss, input reset, blocked overlays,
 and gesture cancellation to its hook. Slider registers this hook to discard an
 unfinished drag without dispatch. Toggle retains parent-button short clicks.
+A widget with a `WidgetType.tap` hook keeps ordinary parent input and must not
+own input. After the usual input, dialog, and swipe guards, `PadScreen::tapAt()`
+calls the hook instead of the button's tap actions. HA Assist uses it to start
+or cancel a conversation.
 Template sets `preservesParentInput`: its button nodes have guarded,
 non-bubbling hit surfaces. It caches whether the selected authored view contains
 buttons; the pad input guard suppresses background pointer activation in those
@@ -1380,7 +1391,7 @@ content remain subject to button clipping.
 The table widget consumes a structured JSON payload, not plain formatted text.
 
 **Binding constraints:**
-- Use an exact single-token data binding template such as `[mqtt:devices/table;.]`
+- Use an exact single-token data binding template such as `[ha:sensor.table_value]`
 - Do not add static prefix or suffix text around the token
 - Do not add a format parameter in the binding token
 
@@ -1514,16 +1525,16 @@ remain available at their existing lower levels.
 
 #### Accepted Backend OOM Limitation
 
-The grayscale and flag-disabled paths use unpatched LVGL 9.6.0/STB. Allocation
+The grayscale and flag-disabled paths use unpatched LVGL 9.6.1/STB. Allocation
 failure inside font cache creation or rasterization can assert forever,
 crash, or reboot, even for a valid font. Watchdog recovery is not guaranteed;
 a saved font-heavy pad may fail again after reboot. There are no new font
 caps, budgets, global caches, allocator changes, or guarantees of graceful
 backend OOM fallback. Ordinary upload/storage errors still clean up their
 own transaction and report errors. `test_runtime_ttf_oom` characterizes the
-known cache-creation limitation rather than proving OOM recovery. With 9.6.0,
-the third injected allocation failure causes a segmentation fault instead of
-the 9.5.0 assertion timeout. Either known outcome at that allocation index
+known cache-creation limitation rather than proving OOM recovery. With 9.6.0
+and 9.6.1, the third injected allocation failure causes a segmentation fault
+instead of the 9.5.0 assertion timeout. Either known outcome at that allocation index
 prints a warning and returns 77, which CTest reports as skipped, not passed.
 Baseline rendering and the first two allocation-failure probes still run;
 remaining probes do not run after the known limitation. The exception is
@@ -2544,9 +2555,10 @@ The latest setup completed with 97,484 bytes free internally, a 79,952-byte
 minimum through setup, and a 55,284-byte largest internal block.
 Navigation and HA live data worked in the supplied capture without allocation
 failures. These observations do not establish sustained rendering performance,
-MQTT-enabled load, OTA safety, or a completed soak of the final configuration.
+additional network-service load, OTA safety, or a completed soak of the final
+configuration.
 
-Alarm configuration and session actions, timer instances, MQTT binding scratch,
+Alarm configuration and session actions, timer instances, Home Assistant binding scratch,
 device-level button defaults, and the pad-list cache
 use `config_psram_alloc()`. Each block is allocated once when its subsystem
 initializes. Button
@@ -2554,7 +2566,7 @@ defaults also allocate on an early getter call. Reinitialization and cache
 rebuilds reuse the blocks. The allocator prefers PSRAM and falls back to internal
 RAM on boards without PSRAM or when PSRAM allocation fails.
 
-If both allocations fail, timers and alarms stay unavailable, MQTT bindings
+If both allocations fail, timers and alarms stay unavailable, Home Assistant bindings
 resolve as unavailable, and the pad list stays empty. The defaults getter remains non-null by returning
 immutable built-in styling from flash; saving defaults fails before writing.
 Failed allocations can be retried by initialization or the next relevant call.

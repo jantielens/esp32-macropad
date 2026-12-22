@@ -382,19 +382,6 @@ function renderHealth(health) {
         if (ipEl) ipEl.textContent = 'N/A';
     }
 
-    // MQTT
-    const mqttEl = document.getElementById('health-mqtt');
-    if (mqttEl) {
-        if (!health.mqtt_enabled) {
-            mqttEl.textContent = 'Disabled';
-        } else {
-            const status = health.mqtt_connected ? 'Connected' : 'Disconnected';
-            const pub = health.mqtt_publish_enabled ? 'publish on' : 'publish off';
-            const age = (health.mqtt_health_publish_age_ms === null) ? 'age --' : `age ${(health.mqtt_health_publish_age_ms / 1000).toFixed(0)}s`;
-            mqttEl.textContent = `${status} (${pub}, ${age})`;
-        }
-    }
-
     // Display
     const displayRow = document.getElementById('health-display-row');
     const displayEl = document.getElementById('health-display');

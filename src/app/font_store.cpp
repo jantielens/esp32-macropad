@@ -338,6 +338,53 @@ static bool font_memory_read(void* context, size_t offset, uint8_t* data, size_t
     return true;
 }
 
+constexpr size_t FONT_TTF_READ_CACHE_BYTES = 512;
+
+struct FontFileReadContext {
+    File* file;
+    const std::atomic<bool>* cancelled;
+    uint32_t deadline_ms;
+    bool interrupted;
+    bool read_error;
+    uint8_t* cache;
+    size_t cache_offset;
+    size_t cache_length;
+    size_t file_length;
+};
+
+static bool font_file_read(void* opaque, size_t offset, uint8_t* data, size_t length) {
+    auto* context = static_cast<FontFileReadContext*>(opaque);
+    if (!context || !context->file || !*context->file ||
+        (context->cancelled && context->cancelled->load(std::memory_order_acquire)) ||
+        ota_activity_is_active() ||
+        (context->deadline_ms && static_cast<int32_t>(context->deadline_ms - millis()) <= 0)) {
+        if (context) context->interrupted = true;
+        return false;
+    }
+    while (length) {
+        if (offset < context->cache_offset ||
+            offset - context->cache_offset >= context->cache_length) {
+            context->cache_offset = offset;
+            context->cache_length = context->file_length - offset;
+            if (context->cache_length > FONT_TTF_READ_CACHE_BYTES)
+                context->cache_length = FONT_TTF_READ_CACHE_BYTES;
+            if (!context->cache_length || !context->file->seek(offset) ||
+                context->file->read(context->cache, context->cache_length) != context->cache_length) {
+                context->read_error = true;
+                return false;
+            }
+        }
+        const size_t within_cache = offset - context->cache_offset;
+        size_t count = context->cache_length - within_cache;
+        if (count > length) count = length;
+        memcpy(data, context->cache + within_cache, count);
+        data += count;
+        offset += count;
+        length -= count;
+    }
+    return true;
+}
+
 static void font_abort_locked(FontUpload& upload) {
     if (active_upload != &upload) return;
     LOGD("Fonts", "Upload '%s' aborted after %zu bytes", upload.name, upload.received);
@@ -383,7 +430,8 @@ FontStoreResult font_store_write(FontUpload& upload, const uint8_t* data, size_t
     return FontStoreResult::Ok;
 }
 
-FontStoreResult font_store_finish(FontUpload& upload, size_t expected) {
+FontStoreResult font_store_finish(FontUpload& upload, size_t expected,
+                                  const std::atomic<bool>* cancelled, uint32_t deadline_ms) {
     std::lock_guard<std::mutex> lock(font_store_mutex);
     if (active_upload != &upload) return FontStoreResult::Busy;
     upload.file.flush();
@@ -392,30 +440,42 @@ FontStoreResult font_store_finish(FontUpload& upload, size_t expected) {
     FontStoreResult result = FontStoreResult::Ok;
     if (!file || file.size() != expected || upload.received != expected) result = FontStoreResult::IoError;
     else {
-        uint8_t* data = static_cast<uint8_t*>(heap_caps_malloc(expected, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!data) {
-            LOGW("Fonts", "Upload '%s': PSRAM validation allocation failed for %zu bytes", upload.name, expected);
+        const uint32_t cache_caps = psramFound()
+            ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+            : MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        uint8_t* cache = static_cast<uint8_t*>(heap_caps_malloc(FONT_TTF_READ_CACHE_BYTES, cache_caps));
+        if (!cache) {
             result = FontStoreResult::IoError;
-        }
-        else {
-            for (size_t offset = 0; offset < expected;) {
-                const size_t chunk = expected - offset > 4096 ? 4096 : expected - offset;
-                if (ota_activity_is_active() || file.read(data + offset, chunk) != chunk) {
-                    result = FontStoreResult::IoError;
-                    break;
-                }
-                offset += chunk;
-            }
-            if (result == FontStoreResult::Ok && !font_ttf_validate(expected, font_memory_read, data))
-                result = FontStoreResult::Invalid;
-            heap_caps_free(data);
+        } else {
+            FontFileReadContext context{&file, cancelled, deadline_ms, false, false,
+                                        cache, SIZE_MAX, 0, expected};
+            if (!font_ttf_validate(expected, font_file_read, &context))
+                result = context.interrupted || context.read_error
+                    ? FontStoreResult::IoError : FontStoreResult::Invalid;
+            heap_caps_free(cache);
         }
     }
     file.close();
     char path[48];
     font_store_path(upload.name, path, sizeof(path));
-    if (result == FontStoreResult::Ok && Storage.exists(path)) result = FontStoreResult::Duplicate;
-    if (result == FontStoreResult::Ok && !Storage.rename(font_temp_path, path)) result = FontStoreResult::IoError;
+    bool publication = false;
+    if (result == FontStoreResult::Ok &&
+        ((cancelled && cancelled->load(std::memory_order_acquire)) || ota_activity_is_active() ||
+         (deadline_ms && static_cast<int32_t>(deadline_ms - millis()) <= 0)))
+        result = FontStoreResult::Busy;
+    if (result == FontStoreResult::Ok) {
+        publication = storage_mutation_try_begin_publication();
+        if (!publication) result = FontStoreResult::Busy;
+    }
+    if (publication) {
+        if ((cancelled && cancelled->load(std::memory_order_acquire)) || ota_activity_is_active() ||
+            (deadline_ms && static_cast<int32_t>(deadline_ms - millis()) <= 0))
+            result = FontStoreResult::Busy;
+        if (result == FontStoreResult::Ok && Storage.exists(path)) result = FontStoreResult::Duplicate;
+        if (result == FontStoreResult::Ok && !Storage.rename(font_temp_path, path))
+            result = FontStoreResult::IoError;
+        storage_mutation_finish_publication();
+    }
     if (result != FontStoreResult::Ok) Storage.remove(font_temp_path);
     else font_generation.fetch_add(1);
     if (result == FontStoreResult::Ok) {
@@ -454,26 +514,6 @@ FontStoreResult font_store_delete(const char* name) {
     font_generation.fetch_add(1);
     LOGI("Fonts", "Deleted '%s', generation=%lu", name, static_cast<unsigned long>(font_generation.load()));
     storage_publish_usage();
-    return FontStoreResult::Ok;
-}
-
-FontStoreResult font_store_list(bool (*visitor)(const char*, size_t, void*), void* context) {
-    std::lock_guard<std::mutex> lock(font_store_mutex);
-    if (!font_store_available()) return FontStoreResult::Unavailable;
-    if (!font_store_mount()) return FontStoreResult::IoError;
-    File directory = Storage.open("/fonts");
-    if (!directory || !directory.isDirectory()) return FontStoreResult::IoError;
-    for (File file = directory.openNextFile(); file; file = directory.openNextFile()) {
-        const char* name = strrchr(file.name(), '/');
-        name = name ? name + 1 : file.name();
-        const size_t length = strlen(name);
-        if (file.isDirectory() || length <= 4 || length - 4 >= FONT_NAME_MAX_LEN ||
-            strcmp(name + length - 4, ".ttf") != 0) continue;
-        char id[FONT_NAME_MAX_LEN];
-        memcpy(id, name, length - 4);
-        id[length - 4] = '\0';
-        if (font_store_validate_name(id) && !visitor(id, file.size(), context)) return FontStoreResult::IoError;
-    }
     return FontStoreResult::Ok;
 }
 

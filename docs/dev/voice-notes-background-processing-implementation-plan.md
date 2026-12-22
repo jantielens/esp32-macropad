@@ -472,8 +472,8 @@ Keep new cases focused. Extend
 [mock-server tests](../../tests/test_portal_dev_server.py) for the changed
 contracts. Use a new request-focused test only if existing coverage cannot
 exercise the new failure/header contract; justify it and register it in CTest.
-The existing `test_voice_transcription_request` targets Voice Assistant and is
-not evidence for the standalone Voice Notes request.
+The standalone Voice Notes request is covered by its dedicated feature tests,
+not by tests for Home Assistant Assist.
 
 Run the smallest relevant selector after each phase. Final focused commands:
 

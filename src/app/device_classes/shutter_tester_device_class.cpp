@@ -128,9 +128,8 @@ static void config_api_set_hook(DeviceConfig * /*config*/, JsonObject &body) {
 }
 
 // ---------------------------------------------------------------------------
-// Class instance + registration. No owned power mode (shutter tester runs
-// in the always-on display path), no MQTT hooks (the shutter modules publish
-// their own state via the binding engine).
+// Class instance + registration. The shutter tester runs in the always-on
+// display path and exposes its state through the binding engine.
 // ---------------------------------------------------------------------------
 static const DeviceClass kShutterTesterClass = {
 		/* name */              "shutter_tester",
@@ -146,8 +145,6 @@ static const DeviceClass kShutterTesterClass = {
 		/* config_save */       on_config_save_hook,
 		/* config_api_get */    config_api_get_hook,
 		/* config_api_set */    config_api_set_hook,
-		/* mqtt_on_discovery */ nullptr,
-		/* mqtt_publish_state */ nullptr,
 		/* pad_hold_scheme */   "[shutter:",
 		/* pad_hold_acquire */  shutter_capture_acquire,
 		/* pad_hold_release */  shutter_capture_release,

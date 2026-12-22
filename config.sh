@@ -33,9 +33,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_NAME="esp32-macropad"
 PROJECT_DISPLAY_NAME="ESP32 Macropad"
 
-# Upstream LVGL revision with ESP-IDF 5.x PPA compatibility for P4 targets.
-P4_LVGL_REVISION="cf22a42f1dc552160a2e48fde738cc8f31821827"
-
 # Board configuration (FQBN - Fully Qualified Board Name)
 # Define target boards as an associative array: ["board-name"]="FQBN"
 # - Board name is the key (used for directories, script arguments, CI/CD matrix)
@@ -69,12 +66,13 @@ declare -A FQBN_TARGETS=(
     ["jc4827w543c"]="esp32:esp32:esp32s3:FlashSize=4M,PSRAM=opi,PartitionScheme=huge_app,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-S3 GUITION JC4827W543C (480x272 NV3041A QSPI + GT911 touch; 4MB + 8MB OPI PSRAM; no OTA)
     ["esp32-p4-lcd4b"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 Waveshare WIFI6-Touch-LCD-4B (720x720 MIPI-DSI + GT911 touch; 32MB + 32MB PSRAM; constrained to 16MB for extension XIP)
     ["esp32-p4-lcd4b-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 LCD4B SDMMC primary-storage variant
-    ["esp32-p4-lcd4b-voice"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext" # ESP32-P4 LCD4B Azure Voice Assistant variant; constrained to 16MB for extension XIP
     ["crowpanel-9-advanced"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
     ["crowpanel-9-advanced-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default"
     ["m5stack-tab5"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc"
     ["m5stack-tab5-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc"
     ["jc4880p433"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 GUITION JC4880P433 (480x800 MIPI-DSI ST7701 + GT911 touch; 16MB + 32MB PSRAM)
+    ["jc4880p443-v3"]="esp32:esp32:esp32p4:ChipVariant=postv3,FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # GUITION JC4880P443C_I_W, production P4 v3.x; not for older P4 silicon
+    ["jc4880p443-v3-sd"]="esp32:esp32:esp32p4:ChipVariant=postv3,FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # GUITION JC4880P443C_I_W P4 v3 SDMMC primary-storage variant
     ["jc4880p433-sd"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=default,CDCOnBoot=default" # ESP32-P4 GUITION JC4880P433 SDMMC primary-storage variant
     ["jc4880p433-shutter"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-P4 GUITION JC4880P433 + BPW34 photodiode array (Shutter Tester variant)
     ["jc4880p433-hx711"]="esp32:esp32:esp32p4:FlashSize=16M,PSRAM=enabled,PartitionScheme=ota_6mb_16MB_ext,USBMode=hwcdc,CDCOnBoot=cdc" # ESP32-P4 GUITION JC4880P433 + HX711 load cell amplifier (Coffee Scale variant)
@@ -266,7 +264,6 @@ device_class_brand_prefix() {
         shutter_tester) echo "ESP32-MP Shutter Tester" ;;
         coffee_scale)   echo "ESP32-MP Coffee Scale" ;;
         darkroom_timer) echo "ESP32-MP Darkroom Timer" ;;
-        voice_assistant) echo "ESP32-MP Voice Assistant" ;;
         *)              echo "" ;;
     esac
 }
@@ -293,10 +290,6 @@ device_class_for_board() {
         fi
         if grep -qE '^[[:space:]]*#define[[:space:]]+IS_DARKROOM_TIMER[[:space:]]+true[[:space:]]*$' "$overrides_file"; then
             echo "darkroom_timer"
-            return
-        fi
-        if grep -qE '^[[:space:]]*#define[[:space:]]+IS_VOICE_ASSISTANT[[:space:]]+true[[:space:]]*$' "$overrides_file"; then
-            echo "voice_assistant"
             return
         fi
         if grep -qE '^[[:space:]]*#define[[:space:]]+IS_EPAPER_FRAME[[:space:]]+true[[:space:]]*$' "$overrides_file"; then

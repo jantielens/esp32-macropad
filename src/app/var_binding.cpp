@@ -58,7 +58,7 @@ static const BindingAuthoringSpec kVarAuthoring = {
 };
 
 void var_binding_init_impl() {
-    binding_template_register("var", resolve_var, nullptr,
+    binding_template_register("var", resolve_var,
         {1, 1, 1, -1, BINDING_VALIDATION_STANDARD, true, nullptr, nullptr,
          &kVarDoc, &kVarAuthoring, valid_var_name});
 }

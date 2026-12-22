@@ -10,10 +10,9 @@
 #include <cstdint>
 #include <cstdio>
 
-// Block board_config.h and disable display/mqtt to avoid LVGL dependencies.
+// Block board_config.h and disable display to avoid LVGL dependencies.
 #define BOARD_CONFIG_H
 #define HAS_DISPLAY 0
-#define HAS_MQTT    0
 
 #include "widgets/widget.h"
 

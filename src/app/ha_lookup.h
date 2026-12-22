@@ -1,7 +1,7 @@
 #pragma once
 
 #include "board_config.h"
-#if HAS_HA_LIVE
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include <stddef.h>
 #include <stdint.h>
 

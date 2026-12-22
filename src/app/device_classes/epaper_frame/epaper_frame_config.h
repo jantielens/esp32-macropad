@@ -39,8 +39,6 @@ struct EpaperConfig {
 		uint32_t wake_wifi_budget_ms;                  // WiFi association cap
 		uint32_t wake_fetch_target_ms;                 // expected image fetch duration
 		uint32_t wake_fetch_budget_ms;                 // image fetch cap
-		uint32_t wake_mqtt_target_ms;                  // expected MQTT delivery duration
-		uint32_t wake_mqtt_budget_ms;                  // MQTT delivery cap
 		uint32_t wake_cutoff_retry_seconds;            // 0 = use normal refresh interval
 		uint8_t offline_refreshes_between_syncs;        // Service + SD cache only; 0..16
 		uint8_t epaper_frame_rotation;                      // 0..3, default 0

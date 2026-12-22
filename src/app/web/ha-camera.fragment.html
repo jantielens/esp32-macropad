@@ -1,0 +1,31 @@
+<div class="section-header">
+  <h2><span class="portal-icon" aria-hidden="true">photo_camera</span>Home Assistant Camera</h2>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Camera Controls</h5></div>
+  <div class="card-body">
+    <p><strong>Camera presence</strong> reports detected presence when motion detection is enabled. <strong>Save snapshot</strong> saves a snapshot on the device.</p>
+    <p class="small text-muted mb-0">For a camera image in Home Assistant, configure the separate MJPEG feed below.</p>
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h5 class="mb-0">Camera Feed</h5></div>
+  <div class="card-body">
+    <p>Add the MJPEG IP Camera integration in Home Assistant and enter these URLs. <a href="https://www.home-assistant.io/integrations/mjpeg/" target="_blank" rel="noopener">Home Assistant documentation<span aria-hidden="true">&#160;&#8599;</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>
+    <div class="mb-3">
+      <label class="form-label" for="ha-camera-stream-url">MJPEG stream URL</label>
+      <div class="input-group">
+        <input class="form-control" id="ha-camera-stream-url" readonly>
+        <button type="button" class="btn btn-outline-secondary" id="ha-camera-stream-copy">Copy stream URL</button>
+      </div>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="ha-camera-snapshot-url">Still image URL</label>
+      <div class="input-group">
+        <input class="form-control" id="ha-camera-snapshot-url" readonly>
+        <button type="button" class="btn btn-outline-secondary" id="ha-camera-snapshot-copy">Copy image URL</button>
+      </div>
+    </div>
+    <p class="small text-muted mb-0">If portal Basic Authentication is enabled, use the same credentials. Do not enable stream preloading; concurrent MJPEG clients are limited.</p>
+  </div>
+</div>

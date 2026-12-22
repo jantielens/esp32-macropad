@@ -4,8 +4,6 @@
 #include <unordered_map>
 #include "Arduino.h"
 #include "board_config.h"
-#undef HAS_MQTT
-#define HAS_MQTT 0
 #include "fill_draw.h"
 #include "fill_style_runtime.h"
 
@@ -258,7 +256,7 @@ TEST_F(FillDraw, RuntimeDetectsSchemesInEveryStyleColor) {
         ASSERT_NE(runtime, nullptr);
         EXPECT_TRUE(fill_style_has_scheme(runtime, "[shutter:"));
         EXPECT_TRUE(fill_style_has_scheme(runtime, "[time:"));
-        EXPECT_FALSE(fill_style_has_scheme(runtime, "[mqtt:"));
+        EXPECT_FALSE(fill_style_has_scheme(runtime, "[ha:"));
         EXPECT_FALSE(fill_style_has_scheme(runtime, nullptr));
         EXPECT_FALSE(fill_style_has_scheme(runtime, ""));
         lv_obj_delete(button);

@@ -1,5 +1,5 @@
 #include "binding_sources.h"
-#if HAS_DISPLAY && (HAS_MQTT || HAS_HA_LIVE)
+#if HAS_HOME_ASSISTANT && HAS_DISPLAY
 #include "pad_config.h"
 #include "pad_binding.h"
 #include "display_manager_lock.h"

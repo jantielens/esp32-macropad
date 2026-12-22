@@ -47,7 +47,7 @@ For example, `[expr:[event:step]*60]` changes the countdown in minutes.
 
 Open **Actions > Timers**. For each slot, configure up to three actions, then
 select **Save Timer Config**. For example, add a Sound alert with tone pattern
-`1000:300 200 1000:300`, or an MQTT publish action.
+`1000:300 200 1000:300`, or a Home Assistant service action.
 Audio/network actions require their corresponding configured capability.
 
 A countdown copies the expiry list when it starts. A prepared countdown copies

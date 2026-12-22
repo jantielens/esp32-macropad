@@ -40,13 +40,10 @@ async function padLoadTypographyFonts() {
     // @portal-if HAS_TTF_FONTS
     if (PAD_TYPOGRAPHY_STATUS.ttf_supported) {
         try {
-            var response = await fetch('/api/fonts/list');
-            if (!response.ok) throw new Error('Font list unavailable');
-            var fonts = await response.json();
-            if (!Array.isArray(fonts)) throw new Error('Invalid font list');
+            var fonts = await portalFileManagerClient.listAll('fonts', '/fonts');
             fonts.forEach(function(font) {
-                select.add(new Option(font.name, font.name));
-                if (font.name === selected) available = true;
+                select.add(new Option(font.asset_id, font.asset_id));
+                if (font.asset_id === selected) available = true;
             });
         } catch (error) {
             console.error('Typography font list:', error);
@@ -415,7 +412,7 @@ function padRenderBindings() {
             '<input id="pad-binding-name-' + idx + '" type="text" class="pad-binding-name" value="' + escAttr(b.name) + '" placeholder="e.g. temperature" maxlength="31" spellcheck="false"></label>' +
             '<button type="button" class="btn btn-outline-danger btn-sm pad-binding-del" aria-label="Delete binding ' + (idx + 1) + '" title="Delete binding"><span class="portal-icon" aria-hidden="true">delete</span><span class="portal-icon-fallback">Delete</span></button>' +
             '<label class="pad-binding-expression" for="pad-binding-value-' + idx + '">Binding' +
-            '<input id="pad-binding-value-' + idx + '" type="text" class="pad-binding-value" value="' + escAttr(b.value) + '" placeholder="[mqtt:topic;path]" maxlength="191" spellcheck="false"></label>';
+            '<input id="pad-binding-value-' + idx + '" type="text" class="pad-binding-value" value="' + escAttr(b.value) + '" placeholder="[health:cpu]" maxlength="191" spellcheck="false"></label>';
         row.querySelector('.pad-binding-name').addEventListener('input', function() {
             var v = this.value.trim();
             padState.bindings[idx].name = v;

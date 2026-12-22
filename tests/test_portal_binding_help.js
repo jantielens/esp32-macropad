@@ -71,7 +71,7 @@ assert.strictEqual(context.bindingHelpDisplayKey('seg_time:#'), 'seg_time:N');
 assert.strictEqual(context.bindingHelpKeyToken(scheme('timer'), '#_state'), '[timer:1_state]');
 assert.strictEqual(context.bindingHelpKeyToken(scheme('item'), '*'), '[item:id]');
 assert.strictEqual(context.bindingHelpKeyToken(scheme('health'), 'cpu'), '[health:cpu]');
-assert.strictEqual(context.bindingHelpSignature(scheme('mqtt')), '[mqtt:topic;path?;format?]');
+assert.strictEqual(context.bindingHelpSignature(scheme('ha')), '[ha:entity;path?;format?]');
 
 const categories = context.bindingHelpCategories(fixture.schemes).map(entry => entry[0]);
 assert.strictEqual(JSON.stringify(categories.slice(0, 4)), '["Data","Device","Time","Logic"]');
@@ -98,8 +98,8 @@ assert.strictEqual(context.bindingBuilderFormat('number', 1, ' %'), '%.1f %%');
 assert.strictEqual(context.bindingBuilderFormat('text', 1, ' watts'), '%s watts');
 assert.strictEqual(context.bindingBuilderToken('ha', 'sensor.temp', '', '%.1f C', 'Offline'),
     '[ha:sensor.temp;;%.1f C|Offline]');
-assert.strictEqual(context.bindingBuilderToken('mqtt', 'house/temp', 'value', '', ''),
-    '[mqtt:house/temp;value]');
+assert.strictEqual(context.bindingBuilderToken('ha', 'sensor.house_temp', 'attributes.value', '', ''),
+    '[ha:sensor.house_temp;attributes.value]');
 assert.strictEqual(context.bindingBuilderToken('ha', 'light.kitchen', 'attributes.brightness', '%s', ''),
     '[ha:light.kitchen;attributes.brightness;%s]');
 for (const invalid of ['a;b', 'a|b', 'a[b', 'a]b']) {
@@ -277,7 +277,6 @@ for (const status of ['idle', '', 'Invalid token']) {
     context._bhRenderNav();
     assert.strictEqual(helpElements['binding-docs-nav'].innerHTML.includes('binding-docs-dot'), warning);
 }
-assert.strictEqual(context.bindingHelpHasStatusWarning({ name: 'mqtt', status: 'idle' }), true);
 let referenceClicks = 0;
 const referenceTrigger = { click() { referenceClicks++; } };
 const referenceKeydown = listeners.find(listener => listener.type === 'keydown' && !listener.capture).handler;
@@ -444,8 +443,8 @@ delete context.testHelpSchemes;
     assert.strictEqual(expressionLoad('[health:cpu]').supported, true);
     assert.strictEqual(expressionLoad('[expr:[health:cpu] + 1]').expression, '[health:cpu] + 1');
     assert.deepStrictEqual(JSON.parse(JSON.stringify(expressionLoad(
-        '[expr:[mqtt:topic;path|"offline|later"] + 1;%.2f %%]'))), {
-        supported: true, expression: '[mqtt:topic;path|"offline|later"] + 1',
+        '[expr:[ha:sensor.topic;attributes.path|"offline|later"] + 1;%.2f %%]'))), {
+        supported: true, expression: '[ha:sensor.topic;attributes.path|"offline|later"] + 1',
         formatting: { enabled: true, decimals: 2, unit: '%' }, error: '', prefix: '', suffix: ''
     });
     const mixedExpression = expressionLoad('  Temperature: [expr:1 + 2] \u00b0C  ');
@@ -475,9 +474,9 @@ delete context.testHelpSchemes;
         '[expr:"quoted ] value" ]');
     assert.deepStrictEqual(JSON.parse(JSON.stringify(context.bindingSplitParams(
         String.raw`"a\";b";%.1f`))), [String.raw`"a\";b"`, '%.1f']);
-    const nestedExpression = String.raw`  [mqtt:topic;path|fallback   text]   +   "say \"value\"  now"  `;
+    const nestedExpression = String.raw`  [ha:sensor.topic;attributes.path|fallback   text]   +   "say \"value\"  now"  `;
     assert.strictEqual(context.expressionBuilderFoldWhitespace(nestedExpression),
-        String.raw`[mqtt:topic;path|fallback   text] + "say \"value\"  now"`);
+        String.raw`[ha:sensor.topic;attributes.path|fallback   text] + "say \"value\"  now"`);
     assert.strictEqual(expressionGenerate('1.234', { enabled: true, decimals: 2, unit: '%' }).binding,
         '[expr:1.234;%.2f %%]');
     assert.strictEqual(expressionGenerate('1', {}, 191, { isWidgetBinding: true }).valid, true);
@@ -1947,9 +1946,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(vm.runInContext('_bindingHelp.error', context), '');
     context.getDeviceInfo = async () => appearanceFixture;
     vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_catalog.js', 'utf8'), context);
-    vm.runInContext(fs.readFileSync('src/app/web/portal_binding_builder_mqtt.js', 'utf8'), context);
     const catalogProvider = vm.runInContext('catalogBindingProvider', context);
-    const mqttProvider = vm.runInContext('mqttBindingProvider', context);
     const variableScheme = fixture.schemes.find(scheme => scheme.name === 'var');
     assert(variableScheme, 'runtime variable scheme is present in generated Binding Reference metadata');
     assert.strictEqual(variableScheme.first_param_pattern, '^[A-Za-z0-9_.-]{1,32}$');
@@ -2051,16 +2048,17 @@ delete context.testHelpSchemes;
     assert.strictEqual(catalogToken('health', 'cpu_core_0'), '[health:cpu_core_0]');
     assert.strictEqual(catalogToken('music', 'title'), '[music:title]');
     assert.strictEqual(catalogToken('time', '%H:%M', 'Europe/Amsterdam'), '[time:%H:%M;Europe/Amsterdam]');
-    assert.strictEqual(catalogToken('mqtt', 'room/state', '', '%.1f'), '[mqtt:room/state;;%.1f]');
-    assert.strictEqual(catalogToken('mqtt', 'room/state', '', ''), '[mqtt:room/state]');
+    assert.strictEqual(catalogToken('ha', 'sensor.room', 'attributes.value', '%.1f'),
+        '[ha:sensor.room;attributes.value;%.1f]');
+    assert.strictEqual(catalogToken('ha', 'sensor.room'), '[ha:sensor.room]');
     assert.strictEqual(context.catalogBindingToken(catalogReference('health', 'cpu'), { isWidgetBinding: true }),
         '[health:cpu]');
     assert.throws(() => context.catalogBindingToken(catalogReference('health', 'cpu', '%ld'),
         { isWidgetBinding: true }), /Widget data bindings/);
-    assert.strictEqual(catalogToken('expr', '[mqtt:room/state;watts|0] > 0 ? "A;B|C" : "off"', '%.1f'),
-        '[expr:[mqtt:room/state;watts|0] > 0 ? "A;B|C" : "off";%.1f]');
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(context.catalogBindingReference('[mqtt:room/state;;%.1f|none]'))),
-        { scheme: 'mqtt', params: ['room/state', '', '%.1f'], fallback: 'none' });
+    assert.strictEqual(catalogToken('expr', '[ha:sensor.room;attributes.watts|0] > 0 ? "A;B|C" : "off"', '%.1f'),
+        '[expr:[ha:sensor.room;attributes.watts|0] > 0 ? "A;B|C" : "off";%.1f]');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(context.catalogBindingReference('[ha:sensor.room;;%.1f|none]'))),
+        { scheme: 'ha', params: ['sensor.room', '', '%.1f'], fallback: 'none' });
     assert.throws(() => catalogToken('music', 'missing'), /registered key/);
     assert.throws(() => catalogToken('time', ''), /Enter format/);
     assert.throws(() => catalogToken('time', '%H:%M;injected'), /top-level/);
@@ -2119,91 +2117,12 @@ delete context.testHelpSchemes;
     assert.strictEqual(catalogTruncated.capabilities.numericWidget, false);
     assert.strictEqual(providerRequests, 0, 'Catalog samples do not make device-preview requests');
 
-    const mqttResponse = (status, payload, ok = true) => ({
-        ok, status, json: async () => payload
-    });
-    const mqttInspect = async (payload, topic = 'sensors/room/state') => {
-        const requests = [];
-        const responses = [
-            mqttResponse(202, { handle: 77, status: 'queued' }),
-            mqttResponse(200, payload),
-            mqttResponse(202, { handle: 77, status: 'released' })
-        ];
-        context.fetch = async (url, options = {}) => {
-            requests.push({ url, options });
-            return responses.shift();
-        };
-        const candidate = await mqttProvider.inspect(
-            { topic }, new AbortController().signal);
-        return { candidate, requests };
-    };
-    assert.strictEqual(context.mqttBindingTopicValid('sensors/room/state'), true);
-    for (const topic of ['', 'sensors/#', 'sensors/+', '\ud800']) {
-        assert.strictEqual(context.mqttBindingTopicValid(topic), false);
-    }
-    assert.strictEqual(context.mqttBindingTopicValid('x'.repeat(128)), false);
-    const mqttReceived = await mqttInspect({
-        status: 'received', received: true, cached: true, truncated: false,
-        sample: '{"temperature":21.37,"active":true,"nested":{"value":"ok"}}'
-    });
-    assert.strictEqual(mqttReceived.candidate.cached, true);
-    assert.deepStrictEqual(Array.from(mqttReceived.candidate.fields, item => item.path),
-        ['', 'temperature', 'active', 'nested.value']);
-    const selectedTemperature = context.mqttBindingBuilderSelectedField(
-        mqttReceived.candidate, 'temperature');
-    assert.strictEqual(selectedTemperature.sample, '21.37');
-    assert.strictEqual(mqttProvider.buildBinding(selectedTemperature, {
-        path: 'temperature', mode: 'number', decimals: 1, unit: '\u00b0C'
-    }), '[mqtt:sensors/room/state;temperature;%.1f \u00b0C]');
-    await mqttProvider.dispose(mqttReceived.candidate);
-    assert.strictEqual(mqttReceived.requests[2].options.method, 'DELETE');
+    const selectedTemperature = context.haButtonBuilderCandidate({
+        entity_id: 'sensor.room_temperature', state: '21.37', unit: '', paths: []
+    }, 'Room temperature');
 
-    const longScalar = await mqttInspect({
-        status: 'received', received: true, truncated: false,
-        sample: JSON.stringify({ description: 'x'.repeat(128) })
-    });
-    const selectedLongScalar = context.mqttBindingBuilderSelectedField(
-        longScalar.candidate, 'description');
-    assert.strictEqual(selectedLongScalar.sampleTruncated, true);
-    assert.strictEqual(selectedLongScalar.capabilities.numericWidget, false);
-
-    for (const sample of ['', '---', 'ERR:mock']) {
-        const result = await mqttInspect({
-            status: 'received', received: true, truncated: false, sample
-        });
-        assert.strictEqual(result.candidate.acquisitionState, 'received');
-        assert.strictEqual(result.candidate.sample, sample);
-    }
-    const malformed = await mqttInspect({
-        status: 'received', received: true, truncated: false, sample: '{"temperature":'
-    });
-    assert.strictEqual(malformed.candidate.malformedJson, true);
-    assert.deepStrictEqual(Array.from(malformed.candidate.fields, item => item.path), ['']);
-    const truncated = await mqttInspect({
-        status: 'received', received: true, truncated: true, sample: 'x'.repeat(2047)
-    });
-    assert.strictEqual(truncated.candidate.payloadTruncated, true);
-    assert.deepStrictEqual(Array.from(truncated.candidate.fields, item => item.path), ['']);
-
-    const cancellation = new AbortController();
-    let cancelReleased = false;
-    context.fetch = async (url, options = {}) => {
-        if (options.method === 'POST') return mqttResponse(202, { handle: 78 }, true);
-        if (options.method === 'DELETE') {
-            cancelReleased = true;
-            return mqttResponse(202, { handle: 78, status: 'released' }, true);
-        }
-        cancellation.abort();
-        throw new DOMException('Inspection cancelled', 'AbortError');
-    };
-    await assert.rejects(
-        mqttProvider.inspect({ topic: 'sensors/cancel' }, cancellation.signal),
-        { name: 'AbortError' });
-    assert.strictEqual(cancelReleased, true);
-
-    // Additional button sources reuse acquisition and enforce numeric evidence per selected value.
+    // Button sources share numeric-evidence rules.
     const catalogButtons = vm.runInContext('catalogButtonBuilderProvider', context);
-    const mqttButtons = vm.runInContext('mqttButtonBuilderProvider', context);
     assert.strictEqual(catalogButtons.listOnOpen, undefined, 'catalog does not show every entry on open');
     assert.deepStrictEqual(JSON.parse(JSON.stringify((await catalogButtons.search('he')).candidates)), [],
         'catalog waits for three characters before suggesting entries');
@@ -2279,11 +2198,11 @@ delete context.testHelpSchemes;
     assert.strictEqual(context.bindingSourceToken(selectedCpu, selectedCpu.selection, true), '[health:cpu|Offline]');
     assert.strictEqual(context.bindingSourceSample(selectedCpu, selectedCpu.selection), '42 %');
     assert.throws(() => context.bindingSourceToken(selectedCpu, { ...selectedCpu.selection, unit: '[bad]' }), /delimiters/);
-    const selectedMqtt = { ...selectedTemperature, selection: {
+    const selectedHa = { ...selectedTemperature, selection: {
         mode: 'number', decimals: 2, unit: 'C', fallback: 'Offline'
     } };
-    assert.strictEqual(context.bindingSourceToken(selectedMqtt, selectedMqtt.selection),
-        '[mqtt:sensors/room/state;temperature;%.2f C|Offline]');
+    assert.strictEqual(context.bindingSourceToken(selectedHa, selectedHa.selection),
+        '[ha:sensor.room_temperature;;%.2f C|Offline]');
     assert.strictEqual(context.bindingSourceSelection(selectedTemperature).mode, 'number');
     assert.strictEqual(context.bindingSourceSelection({
         ...selectedTemperature, sample: '0'
@@ -2296,12 +2215,12 @@ delete context.testHelpSchemes;
     }).mode, 'raw', 'An explicit display choice is preserved');
     for (const sample of ['', '0', 'unavailable']) {
         assert.strictEqual(context.bindingSourceSample({
-            ...selectedMqtt, sample, acquisitionState: 'received'
+            ...selectedHa, sample, acquisitionState: 'received'
         }, { mode: 'raw', decimals: 1, unit: '', fallback: 'Offline' }), sample,
-        'Received MQTT text must not be confused with a missing sample');
+        'Received Home Assistant state must not be confused with a missing sample');
     }
     assert.strictEqual(context.bindingSourceSample({
-        ...selectedMqtt, acquisitionState: 'unavailable'
+        ...selectedHa, acquisitionState: 'unavailable'
     }, { mode: 'raw', decimals: 1, unit: '', fallback: 'Offline' }), 'Offline');
     const sampleController = new AbortController();
     context.fetch = async () => { throw new Error('Authoring must not require a live device read'); };
@@ -2343,7 +2262,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(clock.capabilities.numericWidget, false,
         'Example output does not grant undeclared numeric capabilities');
     for (const scheme of fixture.schemes.filter(scheme =>
-        !['ha', 'mqtt', 'expr', 'pad'].includes(scheme.name))) {
+        !['ha', 'expr', 'pad'].includes(scheme.name))) {
         for (const key of scheme.free_form ? [] : scheme.keys) {
             const candidate = catalogButtons.prepare(catalogReference(scheme.name, key));
             assert.strictEqual(typeof candidate.sample, 'string', scheme.name + ':' + key + ' sample');
@@ -2377,7 +2296,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(rawDuration.selection.unit, '');
     assert.strictEqual(context.bindingSourceToken(duration, rawDuration.selection, true),
         '[timer:1|Offline]', 'Raw widget inputs still omit display units');
-    const activityAge = catalogButtons.prepare(catalogReference('net', 'mqtt_rx', 'age'));
+    const activityAge = catalogButtons.prepare(catalogReference('net', 'http', 'age'));
     assert.strictEqual(activityAge.sample, '125');
     assert.strictEqual(activityAge.valueKind, 'integer');
     assert.strictEqual(activityAge.unit, 'ms', 'Age variants do not inherit unitless activity metadata');
@@ -2416,27 +2335,27 @@ delete context.testHelpSchemes;
         });
         return pickerNodes.get(selector);
     } };
-    const providerInputs = [{ value: 'catalog' }, { value: 'mqtt' }, { value: 'ha' }];
-    const pickerSession = { dialog: pickerRoot, picker: true, config: { caps: { mqtt: true }, mqtt_host: 'broker' } };
-    context.padButtonBuilderChooseProvider('mqtt', pickerSession);
+    const providerInputs = [{ value: 'catalog' }, { value: 'ha' }];
+    const pickerSession = { dialog: pickerRoot, picker: true, config: { caps: { ha_live: true } } };
+    context.padButtonBuilderChooseProvider('ha', pickerSession);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-catalog-search-panel]').hidden, false,
         'Changing provider restores the input after a catalog selection');
-    assert.strictEqual(pickerRoot.querySelector('[data-bb-use]').hidden, false);
+    assert.strictEqual(pickerRoot.querySelector('[data-bb-use]').hidden, true);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-picked]').hidden, true);
-    assert.deepStrictEqual(providerInputs.map(input => input.checked), [false, true, false]);
+    assert.deepStrictEqual(providerInputs.map(input => input.checked), [false, true]);
     context.padButtonBuilderChooseProvider('catalog', pickerSession);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-use]').hidden, true,
         'Searchable sources do not need an extra confirmation button');
     assert.strictEqual(pickerRoot.querySelector('[data-bb-catalog-search-panel]').hidden, false);
-    assert.deepStrictEqual(providerInputs.map(input => input.checked), [true, false, false]);
-    const configuredSources = { ...haConfigured, caps: { ha_live: true, mqtt: true }, mqtt_host: 'broker' };
+    assert.deepStrictEqual(providerInputs.map(input => input.checked), [true, false]);
+    const configuredSources = { ...haConfigured, caps: { ha_live: true } };
     assert.deepStrictEqual(Array.from(context.bindingSourceProviders(configuredSources), item => item.id).sort(),
-        ['catalog', 'ha', 'mqtt']);
-    const unconfiguredSources = { caps: { ha_live: true, mqtt: true } };
+        ['catalog', 'ha']);
+    const unconfiguredSources = { caps: { ha_live: true } };
     assert.deepStrictEqual(Array.from(context.bindingSourceProviders(unconfiguredSources), item => item.id).sort(),
-        ['catalog', 'ha', 'mqtt'], 'Unconfigured integrations remain selectable');
+        ['catalog', 'ha'], 'Unconfigured Home Assistant remains selectable');
     assert.strictEqual((context.bindingSourceProviderOptions(unconfiguredSources, 'test-source')
-        .match(/Setup needed/g) || []).length, 2);
+        .match(/Setup needed/g) || []).length, 1);
     assert.ok(!context.bindingSourceProviderOptions(configuredSources, 'test-source').includes('Setup needed'));
     assert.deepStrictEqual(Array.from(context.bindingSourceProviders({ caps: {} }), item => item.id), ['catalog'],
         'Unsupported integrations are omitted rather than offering unusable settings');
@@ -2445,9 +2364,7 @@ delete context.testHelpSchemes;
     assert.strictEqual(pickerRoot.querySelector('[data-bb-source]').hidden, true);
     assert.strictEqual(pickerRoot.querySelector('[data-bb-setup]').hidden, false);
     assert.match(pickerRoot.querySelector('[data-bb-setup-message]').textContent, /Configure Home Assistant/);
-    assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#ha-discovery');
-    context.padButtonBuilderChooseProvider('mqtt', pickerSession, false);
-    assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#mqtt');
+    assert.strictEqual(pickerRoot.querySelector('[data-bb-settings]').href, '#ha-overview');
     const closeBinding = context.expressionBuilderClose;
     const closeButton = context.padButtonBuilderClose;
     let settingsClosedBuilder = '';
@@ -2499,73 +2416,18 @@ delete context.testHelpSchemes;
         '[health:cpu_core_0;%ld]');
     assert.strictEqual(historyBuilder.available(candidateSession(generic, valueBuilder).draft, runtime), true);
 
-    const acquiredButton = async (sample, extra = {}, topic = 'sensors/room') => {
-        const requests = [];
-        context.fetch = async (url, options = {}) => {
-            requests.push({ url, options });
-            if (options.method === 'POST') return mqttResponse(202, { handle: 91 });
-            if (options.method === 'DELETE') return mqttResponse(202, { status: 'release_pending' });
-            return mqttResponse(200, { status: 'received', received: true, truncated: false, sample, ...extra });
-        };
-        const candidate = await mqttButtons.inspect({ topic }, new AbortController().signal);
-        assert.strictEqual(requests.filter(request => request.options.method === 'DELETE').length, 1,
-            'Button acquisition releases immediately, before selection or draft creation');
-        assert.strictEqual(candidate.reference.handle, undefined);
-        await mqttButtons.dispose(candidate);
-        assert.strictEqual(requests.length, 3, 'Draft lifetime cannot retain or re-release a preview handle');
-        return candidate;
-    };
-    for (const sample of ['0', '', '---', 'ERR:mock', 'unavailable', 'true', '12abc', '1e999', '{}', '[]']) {
-        const acquired = await acquiredButton(sample);
-        const selected = mqttButtons.selectField(acquired, '');
-        const session = candidateSession(selected, valueBuilder);
-        assert.strictEqual(selected.sample, sample);
-        assert.strictEqual(Object.hasOwn(selected, 'unit'), false, 'MQTT never invents a unit');
-        for (const builder of [barBuilder, gaugeBuilder, historyBuilder]) {
-            assert.strictEqual(builder.available(session.draft, runtime), sample === '0');
-        }
-        assert.strictEqual(toggleBuilder.available(session.draft), false);
-        assert.ok(!JSON.stringify(context.padButtonBuilderBuild(session)).includes('ha_entity'));
-    }
-    const objectSample = await acquiredButton('{"temperature":21.37,"active":true,"custom":0,"text":"12abc"}');
-    const mqttTemperature = mqttButtons.selectField(objectSample, 'temperature');
-    assert.strictEqual(mqttButtons.buildBinding(mqttTemperature), '[mqtt:sensors/room;temperature]');
-    assert.strictEqual(context.padButtonBuilderBuild(candidateSession(mqttTemperature, barBuilder)).label_bottom,
-        '[mqtt:sensors/room;temperature;%.1f]');
-    for (const path of ['active', 'text']) {
-        const selected = mqttButtons.selectField(objectSample, path);
-        assert.strictEqual(historyBuilder.available(candidateSession(selected, valueBuilder).draft, runtime), false);
-    }
-    assert.strictEqual(mqttButtons.selectField(objectSample, 'custom').sample, '0');
-    const manualSample = await acquiredButton('{"room":{"sensor value":12,"\u6e29\u5ea6":0}}');
-    assert.strictEqual(mqttButtons.selectField(manualSample, '.room..sensor value.').sample, '12');
-    assert.strictEqual(mqttButtons.selectField(manualSample, 'room.\u6e29\u5ea6').sample, '0');
-    assert.strictEqual(mqttButtons.selectField(objectSample, '.').reference.path, '');
-    assert.throws(() => mqttButtons.selectField(objectSample, 'missing'), /scalar value/);
-    assert.throws(() => mqttButtons.selectField(objectSample, 'x'.repeat(48)), /47 UTF-8/);
-    assert.throws(() => mqttButtons.selectField(objectSample, 'temperature;bad'), /dotted scalar/);
-    const bounded = await acquiredButton(JSON.stringify(Object.fromEntries(
-        Array.from({ length: 34 }, (_, index) => ['v' + index, index]))));
-    assert.strictEqual(bounded.fields.length, 33);
-    assert.strictEqual(mqttButtons.selectField(bounded, 'v33').sample, '33', 'Manual paths work beyond the suggestion cap');
-    const oversized = await acquiredButton('x'.repeat(128));
-    assert.throws(() => mqttButtons.selectField(oversized, ''), /127 UTF-8 bytes/);
-    const truncatedButton = await acquiredButton('123', { truncated: true });
-    assert.throws(() => mqttButtons.selectField(truncatedButton, ''), /127 UTF-8 bytes/);
-    assert.throws(() => mqttButtons.selectField(truncatedButton, 'value'), /complete JSON/);
-    const malformedButton = await acquiredButton('{"value":');
-    assert.strictEqual(mqttButtons.selectField(malformedButton, '').sample, '{"value":');
-    assert.throws(() => mqttButtons.selectField(malformedButton, 'value'), /complete JSON/);
-
     // Per-series tokens and backfill are independent of ordering and display-unit overrides.
     context.window.__device_caps = { ha_history: true };
+    const historyTemperature = makeCandidate({
+        entity_id: 'sensor.room_temperature', state: '21.37', unit: '', paths: []
+    }, 'Room temperature');
     const mixed = candidateSession(makeCandidate(temperature), historyBuilder);
-    mixed.draft.sources.push(context.padButtonBuilderSource(historyBuilder, mqttTemperature, 1),
+    mixed.draft.sources.push(context.padButtonBuilderSource(historyBuilder, historyTemperature, 1),
         context.padButtonBuilderSource(historyBuilder, cpu, 2));
-    assert.strictEqual(context.padButtonBuilderHistoryIcon(mqttTemperature), 'numbers');
-    const mqttIconHistory = context.padButtonBuilderBuild(candidateSession(mqttTemperature, iconHistoryBuilder));
-    assert.strictEqual(mqttIconHistory.widget_data_binding, '[mqtt:sensors/room;temperature]');
-    assert.strictEqual(mqttIconHistory.widget_sparkline_ha_entity, undefined);
+    assert.strictEqual(context.padButtonBuilderHistoryIcon(historyTemperature), 'numbers');
+    const haIconHistory = context.padButtonBuilderBuild(candidateSession(historyTemperature, iconHistoryBuilder));
+    assert.strictEqual(haIconHistory.widget_data_binding, '[ha:sensor.room_temperature]');
+    assert.strictEqual(haIconHistory.widget_sparkline_ha_entity, 'sensor.room_temperature');
     context.padButtonBuilderSetScenario(mixed, iconHistoryBuilder);
     const singleFromMulti = context.padButtonBuilderBuild(mixed);
     assert.strictEqual(singleFromMulti.widget_data_binding_2, undefined);
@@ -2573,14 +2435,15 @@ delete context.testHelpSchemes;
     context.padButtonBuilderSetScenario(mixed, historyBuilder);
     let mixedButton = context.padButtonBuilderBuild(mixed);
     assert.strictEqual(mixedButton.widget_data_binding, '[ha:sensor.living_room_temperature]');
-    assert.strictEqual(mixedButton.widget_data_binding_2, '[mqtt:sensors/room;temperature]');
+    assert.strictEqual(mixedButton.widget_data_binding_2, '[ha:sensor.room_temperature]');
     assert.strictEqual(mixedButton.widget_data_binding_3, '[health:cpu]');
-    assert.strictEqual(mixedButton.widget_sparkline_current_label_2, '[mqtt:sensors/room;temperature;%.1f]');
+    assert.strictEqual(mixedButton.widget_sparkline_current_label_2, '[ha:sensor.room_temperature;;%.1f]');
     assert.strictEqual(mixedButton.widget_sparkline_current_label_3, '[health:cpu;%ld] %');
     assert.strictEqual(mixedButton.widget_sparkline_ha_entity, temperature.entity_id);
     assert.strictEqual(mixedButton.widget_sparkline_unified_scale, false);
+    assert.strictEqual(mixedButton.widget_sparkline_ha_entity_2, 'sensor.room_temperature');
+    assert.strictEqual(Object.hasOwn(mixedButton, 'widget_sparkline_ha_entity_3'), false);
     for (const suffix of ['_2', '_3']) {
-        assert.strictEqual(Object.hasOwn(mixedButton, 'widget_sparkline_ha_entity' + suffix), false);
         assert.strictEqual(Object.hasOwn(mixedButton, 'widget_sparkline_ha_stat' + suffix), false);
     }
     mixed.draft.sources.forEach(source => { source.options.unit = '%'; });
@@ -2599,102 +2462,20 @@ delete context.testHelpSchemes;
     assert.strictEqual(Object.hasOwn(mixedButton, 'widget_sparkline_ha_entity'), false);
     assert.strictEqual(mixedButton.widget_sparkline_ha_entity_2, humidity.entity_id);
     const noDecimalSource = context.padButtonBuilderSource(historyBuilder, cpu, 0,
-        { candidate: mqttTemperature, options: { decimals: 6, unit: 'leaked', color: '#123456', entity_id: 'bad' } });
+        { candidate: selectedTemperature, options: { decimals: 6, unit: 'leaked', color: '#123456', entity_id: 'bad' } });
     assert.deepStrictEqual(JSON.parse(JSON.stringify(noDecimalSource.options)), { unit: '%', color: '#123456' });
-    const backToMqtt = context.padButtonBuilderSource(historyBuilder, mqttTemperature, 0, noDecimalSource);
-    assert.strictEqual(backToMqtt.options.unit, '');
-    assert.strictEqual(backToMqtt.options.decimals, 1);
-    const longTopic = await acquiredButton('0', {}, 's'.repeat(60));
-    const longTopicButton = context.padButtonBuilderBuild(
-        candidateSession(mqttButtons.selectField(longTopic, ''), historyBuilder));
-    assert.ok(new TextEncoder().encode(longTopicButton.label_center).length > 63,
+    const backToHa = context.padButtonBuilderSource(historyBuilder, historyTemperature, 0, noDecimalSource);
+    assert.strictEqual(backToHa.options.unit, '');
+    assert.strictEqual(backToHa.options.decimals, 1);
+    const historyCapabilities = context.window.__device_caps;
+    context.window.__device_caps = {};
+    const longEntity = context.haButtonBuilderCandidate({
+        entity_id: 'sensor.' + 's'.repeat(60), state: '0', paths: []
+    }, 'Long entity');
+    const longEntityButton = context.padButtonBuilderBuild(candidateSession(longEntity, historyBuilder));
+    assert.ok(new TextEncoder().encode(longEntityButton.label_center).length > 63,
         'A single-value chart uses the larger button-label limit instead of the series-caption limit');
-    assert.throws(() => mqttButtons.buildBinding(mqttTemperature, { format: 'x'.repeat(24) }), /24 UTF-8/);
-
-    // Failed, canceled, and superseded acquisitions cannot mutate the prior valid draft.
-    context.padButtonBuilderRenderFields = () => {};
-    context.padButtonBuilderRenderChoices = () => {};
-    const acquisitionSession = candidateSession(cpu, historyBuilder);
-    acquisitionSession.provider = mqttButtons;
-    acquisitionSession.dialog = buttonDialog;
-    context.testButtonSession = acquisitionSession;
-    vm.runInContext('padButtonBuilderSession = testButtonSession', context);
-    const priorDraft = JSON.stringify(context.padButtonBuilderBuild(acquisitionSession));
-    for (const error of ['timeout', 'subscribe_failed', 'expired', 'broker_disconnected']) {
-        context.padButtonBuilderPickSource(1);
-        buttonSearch.value = 'sensors/failure';
-        let deleted = false;
-        context.fetch = async (url, options = {}) => {
-            if (options.method === 'POST') return mqttResponse(202, { handle: 92 });
-            if (options.method === 'DELETE') {
-                deleted = true;
-                return mqttResponse(202, { status: 'release_pending' });
-            }
-            return mqttResponse(200, { status: 'failed', error });
-        };
-        await context.padButtonBuilderLookup(true);
-        assert.strictEqual(deleted, true);
-        assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(acquisitionSession)), priorDraft);
-        assert.strictEqual(sourceNodes['[data-bb-create]'].disabled, true);
-        assert.strictEqual(buttonStatus.dataset.kind, 'error');
-    }
-    context.padButtonBuilderPickSource(1);
-    buttonSearch.value = 'sensors/late';
-    let resolveLate;
-    let lateReleased = 0;
-    context.fetch = async (url, options = {}) => {
-        if (options.method === 'POST') return mqttResponse(202, { handle: 93 });
-        if (options.method === 'DELETE') {
-            lateReleased++;
-            return mqttResponse(202, { status: 'release_pending' });
-        }
-        return new Promise(resolve => { resolveLate = resolve; });
-    };
-    const lateAcquisition = context.padButtonBuilderLookup(true);
-    await new Promise(resolve => setImmediate(resolve));
-    context.padButtonBuilderPickSource(1);
-    resolveLate(mqttResponse(200, { status: 'received', received: true, sample: '0' }));
-    await lateAcquisition;
-    assert.strictEqual(lateReleased, 1);
-    assert.strictEqual(acquisitionSession.pendingCandidate, undefined);
-    assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(acquisitionSession)), priorDraft);
-    context.padButtonBuilderPickSource(1);
-    buttonSearch.value = 'sensors/cleanup';
-    for (const status of [202, 503]) {
-        context.fetch = async (url, options = {}) => {
-            if (options.method === 'POST') return mqttResponse(202, { handle: 94 });
-            if (options.method === 'DELETE') {
-                return mqttResponse(status, { status: 'cleanup_failed', error: 'unsubscribe_failed' }, status === 202);
-            }
-            return mqttResponse(200, { status: 'received', received: true, sample: '0' });
-        };
-        await context.padButtonBuilderLookup(true);
-        assert.strictEqual(acquisitionSession.pendingCandidate, undefined);
-        assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(acquisitionSession)), priorDraft);
-        assert.strictEqual(buttonStatus.dataset.kind, 'error');
-    }
-    context.padButtonBuilderStopLookup();
-    assert.throws(() => context.padButtonBuilderAcceptCandidate(acquisitionSession,
-        mqttButtons.selectField(objectSample, 'active')), /numeric/);
-    assert.strictEqual(JSON.stringify(context.padButtonBuilderBuild(acquisitionSession)), priorDraft);
-    context.padButtonBuilderAcceptCandidate(acquisitionSession, mqttTemperature);
-    assert.strictEqual(acquisitionSession.draft.sources.length, 2);
-    assert.strictEqual(acquisitionSession.draft.sources[1].options.unit, '');
-    assert.strictEqual(acquisitionSession.sourceIndex, undefined);
-    const controlReplacement = candidateSession(makeCandidate(light), toggleBuilder);
-    controlReplacement.provider = catalogButtons;
-    controlReplacement.dialog = buttonDialog;
-    controlReplacement.sourceIndex = 0;
-    context.testButtonSession = controlReplacement;
-    vm.runInContext('padButtonBuilderSession = testButtonSession', context);
-    context.padButtonBuilderAcceptCandidate(controlReplacement, cpu);
-    const withoutControl = context.padButtonBuilderBuild(controlReplacement);
-    assert.strictEqual(controlReplacement.scenario.id, 'value');
-    assert.strictEqual(withoutControl.label_center, '[health:cpu;%ld]');
-    for (const key of ['actions', 'fg_color', 'icon_id', 'widget_sparkline_ha_entity']) {
-        assert.strictEqual(Object.hasOwn(withoutControl, key), false);
-    }
-    assert.deepStrictEqual(Object.keys(controlReplacement.draft.options).sort(), ['title', 'unit']);
+    context.window.__device_caps = historyCapabilities;
 
     // Catalog source selection configures parameters without acquiring a sample first.
     const parameters = { hidden: true, setAttribute() { this.hidden = true; } };
@@ -2708,25 +2489,37 @@ delete context.testHelpSchemes;
         assert.strictEqual(screen, 'pad_0');
         configuredReference = reference;
         chooseCatalog = onUse;
-        return () => { stoppedConfigurations++; };
+        return () => { stoppedConfigurations++; parameters.hidden = true; };
     };
     context.fetch = () => { throw new Error('Catalog selection must not fetch device previews'); };
+    const controlNodes = new Map([
+        ['#button-builder-search', { value: '' }],
+        ['[data-bb-matches]', { replaceChildren() {} }],
+        ['[data-bb-retry]', { hidden: true }],
+        ['[data-bb-parameters]', parameters],
+        ['[data-bb-catalog-search-panel]', { hidden: false }],
+        ['[data-bb-status]', { hidden: true, textContent: '', dataset: {} }]
+    ]);
+    const controlReplacement = candidateSession(cpu, valueBuilder);
+    controlReplacement.provider = catalogButtons;
+    controlReplacement.dialog = { querySelector: selector => controlNodes.get(selector) };
+    let acceptedCandidate;
+    controlReplacement.onCandidate = candidate => { acceptedCandidate = candidate; };
     controlReplacement.sourceIndex = 0;
     const musicReference = catalogReference('music', 'title');
-    await context.padButtonBuilderLookup(true, { reference: musicReference });
+    await context.padButtonBuilderLookup(true, { reference: musicReference }, controlReplacement);
     assert.strictEqual(configuredReference, musicReference);
     assert.strictEqual(parameters.hidden, false);
     assert.strictEqual(context.padButtonBuilderBuild(controlReplacement).label_center, '[health:cpu;%ld]');
-    context.padButtonBuilderStopLookup();
+    context.padButtonBuilderStopLookup(controlReplacement);
     assert.strictEqual(stoppedConfigurations, 1);
     assert.strictEqual(parameters.hidden, true);
-    await context.padButtonBuilderLookup(true, { reference: musicReference });
+    await context.padButtonBuilderLookup(true, { reference: musicReference }, controlReplacement);
     chooseCatalog(context.catalogBindingCandidate(musicReference));
     assert.strictEqual(stoppedConfigurations, 2);
     assert.strictEqual(parameters.hidden, true);
-    assert.strictEqual(context.padButtonBuilderBuild(controlReplacement).label_center, '[music:title]');
+    assert.strictEqual(acceptedCandidate.sourceId, '[music:title]');
     const acceptCandidate = context.padButtonBuilderAcceptCandidate;
-    let acceptedCandidate;
     context.padButtonBuilderAcceptCandidate = (_session, candidate) => { acceptedCandidate = candidate; };
     const bindingPickSession = { ...controlReplacement, picker: true, bindingOnly: true };
     configuredReference = null;

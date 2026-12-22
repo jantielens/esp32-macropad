@@ -14,6 +14,7 @@ import argparse
 import ast
 import base64
 import copy
+import functools
 import time
 import json
 import math
@@ -22,9 +23,11 @@ import re
 import struct
 import sys
 import subprocess
+import threading
 from _render_html_template import render
+from portal_assets import source_blocks
 from widget_manifest import expand_bundle
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -39,8 +42,12 @@ SD_PROFILE_BASES = {
     "esp32-p4-lcd4b-sd": "esp32-p4-lcd4b",
     "reterminal-sticky-interactive-sd": "reterminal-sticky-interactive",
 }
+JC4880P433_PROFILES = ("jc4880p433", "jc4880p433-sd")
+BASIC_HA_PROFILE = "firebeetle2-esp32c6-aht10"
+SPEAKER_HA_PROFILE = "speaker-only-preview"
 PROFILES = ("esp32-p4-lcd4b", "jc3248w535", "reterminal-e1003-frame", "crowpanel-4.2-interactive",
-            "reterminal-sticky-interactive", *SD_PROFILE_BASES)
+            "reterminal-sticky-interactive", BASIC_HA_PROFILE, SPEAKER_HA_PROFILE, *JC4880P433_PROFILES, *SD_PROFILE_BASES)
+MOCK_HA_KEY = base64.b64encode(bytes(range(32))).decode("ascii")
 SCENARIOS = ("normal", "load-error", "save-error", "invalid-bindings")
 
 
@@ -83,7 +90,7 @@ MOCK_NOW_EPOCH = 1791370589
 SCREENSAVER_DEFAULTS = {
     "screen_saver_enabled": True, "screen_saver_timeout_seconds": 300,
     "screen_saver_fade_out_ms": 800, "screen_saver_fade_in_ms": 400,
-    "screen_saver_wake_on_touch": True, "screen_saver_wake_binding": "",
+    "screen_saver_wake_on_touch": True,
     "idle_screen_enabled": False, "idle_screen_timeout_seconds": 60, "idle_screen_pad": "",
 }
 EPAPER_PRESENTATION_DEFAULTS = {
@@ -118,6 +125,9 @@ def remote_log_response_limit():
 
 
 LOG_RESPONSE_RECORDS = remote_log_response_limit()
+MOCK_FONT = (SCRIPT_DIR.parent / "tests/fixtures/DevanagariTest.ttf").read_bytes()
+MOCK_SNAPSHOT = (SCRIPT_DIR.parent / "docs/dev/photoframe-next-image/conformance/photoframe-next-image-v1"
+                 / "profiles/e1003-landscape/vectors/valid/baseline.jpg").read_bytes()
 
 
 def reset_pad_fixtures(server, scenario="normal"):
@@ -130,19 +140,36 @@ def reset_pad_fixtures(server, scenario="normal"):
     server.scenario = scenario
     server.mock_ha_lookup_job = 0
     server.mock_ha_lookup_result = None
-    server.mock_mqtt_inspections = {}
-    server.mock_mqtt_next_handle = 1
     server.mock_screen = "pad_0"
     server.mock_icons = {}
     server.mock_icon_metadata = {}
     server.mock_icon_sources = {}
     server.mock_icon_source_counter = 1
     server.mock_boot_actions = []
+    server.mock_ha_remote_actions = [{"actions": []} for _ in range(3)]
     server.mock_boot_logo_slots = {}
     server.mock_images = {
         "/images/background.png": base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=")
     }
+    server.mock_image_library_config = {"directory": "/images", "interval_seconds": 10}
+    server.mock_file_data = {
+        "/config/device.json": b'{"name":"Mock device"}',
+        "/images/background.png": server.mock_images["/images/background.png"],
+    }
+    server.mock_directories = {"/", "/config", "/images", "/media", "/fonts", "/sounds",
+                               "/camera", "/camera/20261219"}
+    server.mock_file_lock = threading.Lock()
+    for index in range(105):
+        server.mock_file_data[f"/images/sample-{index:03}.png"] = server.mock_images["/images/background.png"]
+        server.mock_file_data[f"/fonts/sample-{index:03}.ttf"] = MOCK_FONT
+        server.mock_file_data[f"/sounds/Sample-{index:03}.mp3"] = b"ID3fixture"
+    server.mock_file_data["/sounds/chime.mp3"] = b"ID3fixture"
+    server.mock_file_data["/sounds/notification.mp3"] = b"ID3fixture"
+    server.mock_file_data["/media/example.mp3"] = b"ID3fixture"
+    server.mock_file_data["/camera/latest.jpg"] = MOCK_SNAPSHOT
+    server.mock_file_data["/camera/20261219/115015.jpg"] = MOCK_SNAPSHOT
+    server.mock_file_modified = {"/config/device.json": 1766100000}
     samples = b"\0\0" * (16000 * 3)
     wav = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(samples), b"WAVE",
                       b"fmt ", 16, 1, 1, 16000, 32000, 2, 16, b"data", len(samples)) + samples
@@ -245,10 +272,380 @@ CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
 }
+FILE_MANAGER_PAGE_SIZE = 100
 
 
 class PortalHandler(SimpleHTTPRequestHandler):
     """Route portal assets and emulate the device API locally."""
+
+    def _file_manager_descriptor(self, provider):
+        info = self._device_info()
+        specs = {
+            "storage": (True, "/", [], None, 190, None, None),
+            "music": (info.get("has_sound_player"), "/media", [".mp3"], None, 184, 32, "tracks"),
+            "images": (info.get("has_image_library"), "/images", [".jpg", ".jpeg", ".png"],
+                       4 * 1024 * 1024, 183, 128, "images"),
+            "fonts": (self._fonts_available(), "/fonts", [".ttf"], None, 31, None, None),
+            "sounds": (info.get("has_sound_player"), "/sounds", [".mp3"], 512 * 1024, 31, None, None),
+            "snapshots": (info.get("has_camera"), "/camera", [".jpg"], None, 191, None, None),
+        }
+        if provider not in specs or not specs[provider][0]:
+            return None
+        _, root, extensions, maximum, max_name, catalog_limit, catalog_label = specs[provider]
+        asset = provider in ("fonts", "sounds")
+        patterns = {
+            "storage": "Any filename except path separators, dot segments, and control bytes",
+            "music": "Any supported filename; path separators and dot segments are not allowed",
+            "images": "Letters, digits, spaces, dots, underscores, and hyphens",
+            "fonts": "^[a-z0-9_-]{1,31}$",
+            "sounds": "^[a-zA-Z0-9_-]{1,31}$",
+            "snapshots": "Existing camera snapshot names only",
+        }
+        descriptor = {
+            "id": provider, "root": root, "default_sort": "name",
+            "default_order": "desc" if provider == "snapshots" else "asc",
+            "page_size": FILE_MANAGER_PAGE_SIZE, "sorts": ["name", "modified"],
+            "naming": {"mode": "asset_id" if asset else "filename",
+                       "required_extension": extensions[0] if asset else None,
+                       "pattern": patterns[provider], "max_name_bytes": max_name},
+            "path_max_bytes": 191, "accepted_extensions": extensions,
+            "max_upload_bytes": maximum, "available_bytes": None,
+            "operations": {"upload": provider != "snapshots", "download": True, "delete_file": True,
+                           "browse_folders": provider in ("storage", "music", "images", "snapshots"),
+                           "create_folder": provider == "storage",
+                           "delete_folder": provider in ("storage", "snapshots"), "play": provider == "sounds"},
+            "runtime_catalog_limit": catalog_limit, "runtime_catalog_label": catalog_label,
+        }
+        if provider == "storage":
+            descriptor["warning"] = ("Raw Storage is unmanaged. Changes can break configuration, assets, "
+                                     "or indexed records; reboot may be needed.")
+        return descriptor
+
+    @staticmethod
+    def _file_manager_path_valid(descriptor, path, directory):
+        root = descriptor["root"]
+        if (not path.startswith("/") or len(path.encode("utf-8")) > 191 or "\\" in path or
+                any(ord(char) < 32 or ord(char) == 127 for char in path) or
+                (path != "/" and any(not part or part in (".", "..") for part in path.split("/")[1:])) or
+                not (root == "/" or path == root or path.startswith(root + "/"))):
+            return False
+        if path == root:
+            return directory
+        relative = path[len(root):].lstrip("/")
+        parts = relative.split("/")
+        provider = descriptor["id"]
+        if directory:
+            if not descriptor["operations"]["browse_folders"]:
+                return False
+            if provider == "images":
+                return len(parts) == 1
+            if provider == "snapshots":
+                return len(parts) == 1 and re.fullmatch(r"[0-9]{8}", parts[0]) is not None
+            return True
+        if provider == "storage":
+            return True
+        name = parts[-1]
+        if provider in ("fonts", "sounds"):
+            pattern = r"[a-z0-9_-]{1,31}\.ttf" if provider == "fonts" else r"[A-Za-z0-9_-]{1,31}\.mp3"
+            return len(parts) == 1 and re.fullmatch(pattern, name) is not None
+        if provider == "snapshots":
+            return (relative == "latest.jpg" or
+                    len(parts) == 2 and re.fullmatch(r"[0-9]{8}", parts[0]) is not None and
+                    re.fullmatch(r"[0-9]{6}\.jpg", name) is not None)
+        if provider == "images" and len(parts) > 2:
+            return False
+        return any(name.lower().endswith(ext) and len(name) > len(ext)
+                   for ext in descriptor["accepted_extensions"])
+
+    def _file_manager_entries(self, provider, query):
+        descriptor = self._file_manager_descriptor(provider)
+        if descriptor is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+            return
+        path = query.get("path", [descriptor["root"]])[0]
+        sort = query.get("sort", [descriptor["default_sort"]])[0]
+        order = query.get("order", [descriptor["default_order"]])[0]
+        if (not self._file_manager_path_valid(descriptor, path, True) or sort not in ("name", "modified") or
+                order not in ("asc", "desc")):
+            self._serve_json({"success": False, "message": "Invalid file listing request"}, 400)
+            return
+        root = descriptor["root"]
+        skipped = 0
+        if path not in self.server.mock_directories:
+            if provider != "storage" and path == root:
+                children = []
+            else:
+                self._serve_json({"success": False, "message": "Directory not found"}, 404)
+                return
+        else:
+            children = []
+            prefix = "/" if path == "/" else path + "/"
+            direct_paths = set()
+            for directory in self.server.mock_directories:
+                if directory.startswith(prefix) and directory != path:
+                    suffix = directory[len(prefix):]
+                    if suffix and "/" not in suffix:
+                        direct_paths.add(directory)
+            for filename in self.server.mock_file_data:
+                if filename.startswith(prefix):
+                    suffix = filename[len(prefix):]
+                    if suffix and "/" not in suffix:
+                        direct_paths.add(filename)
+            for child_path in direct_paths:
+                name = child_path.rsplit("/", 1)[-1]
+                is_directory = child_path in self.server.mock_directories
+                if provider != "storage" and (name.startswith(".upload-") or name.endswith(".tmp")):
+                    continue
+                if not is_directory and provider != "storage" and not any(
+                        name.lower().endswith(ext) and len(name) > len(ext)
+                        for ext in descriptor["accepted_extensions"]):
+                    continue
+                if not self._file_manager_path_valid(descriptor, child_path, is_directory):
+                    if not is_directory or descriptor["operations"]["browse_folders"]:
+                        skipped += 1
+                    continue
+                item = {
+                    "path": child_path, "name": name,
+                    "type": "directory" if is_directory else "file",
+                    "size_bytes": None if is_directory else len(self.server.mock_file_data[child_path]),
+                    "modified_at": self.server.mock_file_modified.get(child_path),
+                }
+                if provider in ("fonts", "sounds") and not is_directory:
+                    item["asset_id"] = name.rsplit(".", 1)[0]
+                children.append(item)
+
+        def compare(left, right):
+            def cmp(a, b):
+                return (a > b) - (a < b)
+            result = cmp(left["type"] != "directory", right["type"] != "directory")
+            if result:
+                return result
+            if sort == "modified":
+                a, b = left["modified_at"], right["modified_at"]
+                result = cmp(a is None, b is None)
+                if result:
+                    return result
+                if a is not None and b is not None and a != b:
+                    return cmp(a, b) * (-1 if order == "desc" else 1)
+            fold = lambda name: name.encode("utf-8").translate(bytes.maketrans(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ", b"abcdefghijklmnopqrstuvwxyz"))
+            result = cmp(fold(left["name"]), fold(right["name"]))
+            if result:
+                return result * (-1 if sort == "name" and order == "desc" else 1)
+            return cmp(left["path"].encode(), right["path"].encode())
+
+        children.sort(key=functools.cmp_to_key(compare))
+        total_entries = len(children)
+        total_files = sum(item["type"] == "file" for item in children)
+        cursor = query.get("cursor", [None])[0]
+        if cursor:
+            try:
+                decoded = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+                if (not isinstance(decoded, dict) or decoded.get("provider") != provider or
+                        decoded.get("path") != path or decoded.get("sort") != sort or
+                        decoded.get("order") != order or not isinstance(decoded.get("last"), dict)):
+                    raise ValueError()
+                last = decoded["last"]
+                if (set(last) != {"path", "name", "type", "modified_at"} or
+                        not isinstance(last["path"], str) or not isinstance(last["name"], str) or
+                        last["type"] not in ("file", "directory") or
+                        (last["modified_at"] is not None and type(last["modified_at"]) is not int) or
+                        not self._file_manager_path_valid(descriptor, last["path"], last["type"] == "directory") or
+                        last["path"].rsplit("/", 1)[-1] != last["name"] or
+                        (last["path"].rsplit("/", 1)[0] or "/") != path):
+                    raise ValueError()
+                children = [item for item in children if compare(item, last) > 0]
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+                self._serve_json({"success": False, "message": "Invalid or mismatched cursor"}, 400)
+                return
+        page = children[:FILE_MANAGER_PAGE_SIZE]
+        next_cursor = None
+        if len(children) > FILE_MANAGER_PAGE_SIZE:
+            token = {"provider": provider, "path": path, "sort": sort, "order": order,
+                     "last": {key: page[-1][key] for key in ("path", "name", "type", "modified_at")}}
+            next_cursor = base64.urlsafe_b64encode(
+                json.dumps(token, separators=(",", ":")).encode()).decode().rstrip("=")
+        operations = descriptor["operations"].copy()
+        if provider != "storage" and path != root:
+            operations["upload"] = False
+        self._serve_json({"path": path, "sort": sort, "order": order,
+                          "operations": operations, "entries": page,
+                          "total_entries": total_entries, "total_files": total_files,
+                          "next_cursor": next_cursor, "skipped_entries": skipped,
+                          "warnings": ([descriptor["warning"]] if descriptor.get("warning") else []) +
+                                      (["Some entries could not be addressed because their names or paths exceed the supported limit."]
+                                       if skipped else [])})
+
+    def _file_manager_get(self, path, query):
+        parts = path.split("/")
+        if len(parts) != 5 or parts[1] != "api" or parts[2] != "files":
+            self._serve_json({"success": False, "message": "Unknown file resource"}, 404)
+            return
+        provider, resource = parts[3], parts[4]
+        descriptor = self._file_manager_descriptor(provider)
+        if descriptor is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+        elif resource == "capabilities":
+            self._serve_json(descriptor)
+        elif resource == "entries":
+            self._file_manager_entries(provider, query)
+        elif resource == "file":
+            file_path = query.get("path", [""])[0]
+            if not self._file_manager_path_valid(descriptor, file_path, False):
+                self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+                return
+            if file_path not in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "File not found"}, 404)
+                return
+            extension = Path(file_path).suffix.lower()
+            content_type = {
+                ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                ".gif": "image/gif", ".webp": "image/webp", ".mp3": "audio/mpeg",
+                ".wav": "audio/wav", ".ogg": "audio/ogg", ".ttf": "font/ttf",
+            }.get(extension, "application/octet-stream")
+            headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+            if query.get("download") == ["1"]:
+                name = Path(file_path).name
+                filename = name.encode("ascii", "replace").decode().replace("\\", "\\\\").replace('"', '\\"')
+                headers["Content-Disposition"] = f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quote(name)}'
+            self._serve_bytes(self.server.mock_file_data[file_path], content_type, headers=headers)
+        else:
+            self._serve_json({"success": False, "message": "Unknown file resource"}, 404)
+
+    @staticmethod
+    def _valid_static_ttf(body):
+        valid = len(body) >= 12 and body[:4] == b"\0\1\0\0"
+        count = int.from_bytes(body[4:6], "big") if valid else 0
+        valid = valid and 0 < count <= (len(body) - 12) // 16
+        tables = set()
+        for index in range(count if valid else 0):
+            table = body[12 + index * 16:28 + index * 16]
+            offset, size = int.from_bytes(table[8:12], "big"), int.from_bytes(table[12:16], "big")
+            valid = valid and offset <= len(body) and size <= len(body) - offset
+            tables.add(table[:4])
+        return valid and {b"head", b"hhea", b"hmtx", b"maxp", b"cmap", b"loca", b"glyf"} <= tables and not (
+            {b"fvar", b"CFF ", b"CFF2"} & tables)
+
+    def _file_manager_mutate(self, route, query, method):
+        parts = route.split("/")
+        if method == "DELETE" and len(parts) == 5 and parts[4] == "directory":
+            descriptor = self._file_manager_descriptor(parts[3])
+            if descriptor and descriptor["operations"]["delete_folder"] and query.get("recursive") != ["1"]:
+                self._serve_json({"success": False, "message": "Recursive folder deletion must be explicitly requested"}, 400)
+                return
+        if not self.server.mock_file_lock.acquire(blocking=False):
+            self._serve_json({"success": False, "message": "File manager is busy"}, 503)
+            return
+        try:
+            self._file_manager_mutate_locked(route, query, method)
+        finally:
+            self.server.mock_file_lock.release()
+
+    def _file_manager_mutate_locked(self, route, query, method):
+        parts = route.split("/")
+        if len(parts) != 5 or self._file_manager_descriptor(parts[3]) is None:
+            self._serve_json({"success": False, "message": "Unknown file provider"}, 404)
+            return
+        provider, resource = parts[3], parts[4]
+        descriptor = self._file_manager_descriptor(provider)
+        operation = {("POST", "directory"): "create_folder", ("POST", "file"): "upload",
+                     ("DELETE", "directory"): "delete_folder", ("DELETE", "file"): "delete_file"}.get((method, resource))
+        if operation is None or not descriptor["operations"][operation]:
+            self._serve_json({"success": False, "message": "Unsupported file operation"}, 405)
+            return
+        target = query.get("path", [""])[0]
+        if target == descriptor["root"] or not self._file_manager_path_valid(descriptor, target, resource == "directory"):
+            self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+            return
+        if method == "POST":
+            parent = target.rsplit("/", 1)[0] or "/"
+            if provider != "storage" and resource == "file" and parent != descriptor["root"]:
+                self._serve_json({"success": False, "message": "Unsupported file operation"}, 405)
+            elif target in self.server.mock_directories or target in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "File or directory already exists"}, 409)
+            elif parent not in self.server.mock_directories and not (provider != "storage" and parent == descriptor["root"]):
+                self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+            else:
+                if resource == "directory":
+                    self.server.mock_directories.add(target)
+                else:
+                    length_header = self.headers.get("Content-Length", "")
+                    if (self.headers.get_content_type() != "application/octet-stream" or
+                            not length_header.isdecimal() or self.headers.get("Transfer-Encoding") is not None):
+                        self._serve_json({"success": False, "message": "A raw upload with Content-Length is required"}, 400)
+                        return
+                    length = int(length_header)
+                    if descriptor["max_upload_bytes"] is not None and length > descriptor["max_upload_bytes"]:
+                        remaining = length
+                        while remaining:
+                            chunk = self.rfile.read(min(65536, remaining))
+                            if not chunk:
+                                break
+                            remaining -= len(chunk)
+                        self._serve_json({"success": False, "message": "Upload is too large"}, 413)
+                        return
+                    chunks = bytearray()
+                    while len(chunks) < length:
+                        chunk = self.rfile.read(min(65536, length - len(chunks)))
+                        if not chunk:
+                            self._serve_json({"success": False, "message": "Incomplete upload"}, 400)
+                            return
+                        chunks.extend(chunk)
+                    body = bytes(chunks)
+                    if provider == "images":
+                        name = target.rsplit("/", 1)[-1]
+                        if name.startswith(".") or re.fullmatch(r"[A-Za-z0-9 ._-]+", name) is None:
+                            self._serve_json({"success": False, "message": "Invalid image filename"}, 400)
+                            return
+                        jpeg = body.startswith(b"\xff\xd8\xff") and body.endswith(b"\xff\xd9")
+                        png = (len(body) >= 24 and body.startswith(b"\x89PNG\r\n\x1a\n") and
+                               body[8:16] == b"\x00\x00\x00\rIHDR" and body.endswith(b"\xaeB`\x82") and
+                               0 < int.from_bytes(body[16:20], "big") * int.from_bytes(body[20:24], "big") <= 2000000)
+                        if not (jpeg or png):
+                            self._serve_json({"success": False, "message": "Invalid image content"}, 400)
+                            return
+                    if provider == "fonts" and not self._valid_static_ttf(body):
+                        self._serve_json({"success": False, "message": "Unsupported static TrueType file"}, 400)
+                        return
+                    if provider == "sounds" and not (len(body) >= 3 and
+                            (body.startswith(b"ID3") or body[0] == 255 and body[1] & 0xe0 == 0xe0)):
+                        self._serve_json({"success": False, "message": "Invalid MP3 content"}, 400)
+                        return
+                    if provider == "music" and not body:
+                        self._serve_json({"success": False, "message": "Empty upload"}, 400)
+                        return
+                    if self.server.scenario == "save-error":
+                        self._serve_json({"success": False, "message": "Mock storage failure"}, 507)
+                        return
+                    self.server.mock_directories.add(parent)
+                    self.server.mock_file_data[target] = body
+                    if provider == "images":
+                        self.server.mock_images[target] = body
+                self._serve_json({"success": True}, 201)
+        elif resource == "directory":
+            if target in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+            elif target not in self.server.mock_directories:
+                self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+            else:
+                prefix = target + "/"
+                for filename in list(self.server.mock_file_data):
+                    if filename.startswith(prefix):
+                        del self.server.mock_file_data[filename]
+                        self.server.mock_file_modified.pop(filename, None)
+                self.server.mock_directories.difference_update(
+                    directory for directory in list(self.server.mock_directories)
+                    if directory == target or directory.startswith(prefix))
+                self._serve_json({"success": True})
+        elif target in self.server.mock_directories:
+            self._serve_json({"success": False, "message": "Invalid file path"}, 400)
+        elif target not in self.server.mock_file_data:
+            self._serve_json({"success": False, "message": "File or directory not found"}, 404)
+        else:
+            del self.server.mock_file_data[target]
+            self.server.mock_file_modified.pop(target, None)
+            if provider == "images":
+                self.server.mock_images.pop(target, None)
+            self._serve_json({"success": True})
 
     def _selected_profile(self):
         cookie = SimpleCookie(self.headers.get("Cookie", ""))
@@ -258,7 +655,24 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def _profile(self):
         profile = self._selected_profile()
+        if profile in (*JC4880P433_PROFILES, SPEAKER_HA_PROFILE):
+            return "esp32-p4-lcd4b"
         return SD_PROFILE_BASES.get(profile, profile)
+
+    def _ha_state(self):
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        selected = cookie.get("portal_mock_ha_state")
+        return selected.value if selected else ""
+
+    def _ha_voice_capable(self):
+        profile = self._selected_profile()
+        return SD_PROFILE_BASES.get(profile, profile) in ("esp32-p4-lcd4b", "reterminal-sticky-interactive")
+
+    def _ha_voice_speaker_capable(self):
+        return self._ha_voice_capable() and self._device_info().get("has_sound_player") is True
+
+    def _microphone_capable(self):
+        return self._ha_voice_capable() or self._profile() == "reterminal-sticky-interactive"
 
     def _bthome_capable(self):
         return self._profile() == "reterminal-sticky-interactive"
@@ -278,10 +692,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if self._profile() == "crowpanel-4.2-interactive":
             defaults.update(self.server.pad_fixture["epaper_firmware_defaults"])
         return defaults
-
-    @staticmethod
-    def _valid_font_name(name):
-        return re.fullmatch(r"[a-z0-9_-]{1,31}", name) is not None
 
     @staticmethod
     def _valid_icon_source_id(source_id):
@@ -371,12 +781,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
             else:
                 self._serve_json({"error": "Power savings is unavailable"}, 404)
         elif path == "/portal-live-microphone.js":
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 self._serve_file(APP_WEB_DIR / "portal_live_microphone.js")
             else:
                 self._serve_json({"error": "Live Microphone is unavailable"}, 404)
         elif path == "/portal-microphone.js":
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 self._serve_file(APP_WEB_DIR / "portal_microphone.js")
             else:
                 self._serve_json({"error": "Microphone unavailable"}, 404)
@@ -409,6 +819,13 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_file(APP_WEB_DIR / "portal_fonts.js")
             else:
                 self.send_error(404, "Fonts unavailable")
+        elif path in ("/portal-camera.js", "/portal-camera.css"):
+            if not self._device_info().get("has_camera"):
+                self.send_error(404, "Camera unavailable")
+            elif path.endswith(".js"):
+                self._serve_bundle("portal_camera.js.bundle", "application/javascript; charset=utf-8")
+            else:
+                self._serve_file(APP_WEB_DIR / "portal-camera.css")
         elif path == "/portal_templates.js":
             if self._template_catalog_available():
                 self._serve_file(APP_WEB_DIR / "portal_templates.js")
@@ -427,6 +844,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
         # Mock nav API
         elif path == "/api/portal/nav":
             self._serve_json(self._navigation(self._profile()))
+        elif path.startswith("/api/files/"):
+            self._file_manager_get(path, query)
+        elif path == "/api/component/storage/status":
+            self._serve_json({"backend": "sdmmc", "mounted": True, "card_type": "sdhc",
+                              "used_bytes": sum(len(data) for data in self.server.mock_file_data.values()),
+                              "total_bytes": 64 * 1024 * 1024,
+                              "free_bytes": 64 * 1024 * 1024 -
+                                  sum(len(data) for data in self.server.mock_file_data.values())})
 
         # Device API fixtures. POSTs are accepted in do_POST below.
         elif path == "/api/config":
@@ -434,7 +859,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"success": False, "message": "Mock configuration load failed"}, 503)
                 return
             config = copy.deepcopy(self.server.mock_config)
-            if self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if self._microphone_capable():
                 config.setdefault("microphone_gain_db", 0)
                 config.setdefault("microphone_reduce_rumble", False)
                 config.setdefault("current_microphone_gain_db", config["microphone_gain_db"])
@@ -464,10 +889,30 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 config.setdefault("external_data", [])
             else:
                 config.pop("external_data", None)
-            config.setdefault("mqtt_host", "broker.example.test" if self._mqtt_enabled() else "")
             config.setdefault("ha_url", "")
             config["ha_token"] = ""
             config.setdefault("ha_token_set", False)
+            config["ha_api_key"] = ""
+            state = self._ha_state()
+            if state == "unpaired":
+                config["ha_api_key_set"] = False
+            else:
+                config.setdefault("ha_api_key_set", True)
+            config["ha_api_status"] = {
+                "waiting": "Waiting for Home Assistant. Add this device in the ESPHome integration.",
+                "connected": "Connected to Home Assistant.",
+                "unpaired": "Ready to add in Home Assistant.",
+            }.get(state, "Waiting for Home Assistant. Add this device in the ESPHome integration.")
+            if self._ha_voice_capable():
+                if self._ha_voice_speaker_capable():
+                    config.setdefault("ha_satellite_allow_start_conversation", True)
+                    config["ha_satellite_allow_start_conversation_active"] = True
+                else:
+                    config.pop("ha_satellite_allow_start_conversation", None)
+                    config.pop("ha_satellite_allow_start_conversation_active", None)
+                config["ha_satellite_status"] = config["ha_api_status"]
+            else:
+                config.pop("ha_satellite_allow_start_conversation", None)
             display_available = self._profile() in (
                 "esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive")
             config["caps"]["boot_appearance"] = display_available
@@ -523,22 +968,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             config.setdefault("timezone", "Europe/Brussels")
             config["screen_saver_keeps_panel_awake"] = self._profile() == "jc3248w535"
             self._serve_json(config)
-        elif path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            handle_text = query.get("handle", [""])[0]
-            if not handle_text.isdecimal() or int(handle_text) <= 0:
-                self._serve_json({"error": "invalid_handle"}, 400)
-                return
-            inspection = self.server.mock_mqtt_inspections.get(int(handle_text))
-            if inspection is None:
-                self._serve_json({"error": "unknown_handle"}, 404)
-            elif inspection["status"] == "expired":
-                self._serve_json({"handle": int(handle_text), "status": "expired",
-                                  "error": "expired", "cleanup_failed": False}, 410)
-            else:
-                self._serve_json(copy.deepcopy(inspection))
         elif path == "/api/ha/lookup":
             if self._profile() != "esp32-p4-lcd4b":
                 self._serve_json({"error": "HA lookup unavailable"}, 404)
@@ -689,6 +1118,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"artifacts": artifacts, "cache_count": 0})
         elif path == "/api/component/named-colors/config":
             self._serve_json(self.server.mock_named_colors)
+        elif path == "/api/component/image-library/config":
+            if self._file_manager_descriptor("images") is None:
+                self._serve_json({"success": False, "message": "Image library unavailable"}, 404)
+            else:
+                self._serve_json(self.server.mock_image_library_config)
         elif path in ("/api/component/button-defaults/config", "/api/component/pad-defaults/config",
                       "/api/component/fonts/config"):
             active = getattr(self.server, "mock_typography", {"default_font": "@builtin", "base_text_size": 0})
@@ -703,6 +1137,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"error": "Alarm unavailable"}, 404)
             else:
                 self._serve_json(self.server.mock_alarms if path.endswith("/config") else self.server.mock_alarm_status)
+        elif path == "/api/component/ha-remote-actions/config":
+            flags = self._portal_flags()
+            if "HAS_HOME_ASSISTANT" not in flags or not ({"HAS_DISPLAY", "HAS_BUTTON"} & flags):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
+            else:
+                self._serve_json({"action_format_version": 1, "buttons": self.server.mock_ha_remote_actions})
         elif path == "/api/component/boot-actions/config":
             if self._profile() not in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                 self._serve_json({"error": "Boot actions unavailable"}, 404)
@@ -739,8 +1179,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 schema["schemes"].append({"name": "voice_note", "min_params": 1, "max_params": 1,
                     "widget_max_params": 1, "format_param": -1, "validation_mode": 0,
                     "free_form": False, "keys": voice_keys})
-            if not self._mqtt_capable():
-                schema["schemes"] = [scheme for scheme in schema["schemes"] if scheme["name"] != "mqtt"]
             if self._profile() != "esp32-p4-lcd4b":
                 schema["schemes"] = [scheme for scheme in schema["schemes"] if scheme["name"] != "ha"]
             if self._profile() == "reterminal-e1003-frame":
@@ -748,12 +1186,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if "docs" in query:
                 available = {scheme["name"] for scheme in schema["schemes"]}
                 docs["schemes"] = [s for s in docs["schemes"] if s["name"] not in ("alarm", "ha", "ext", "voice_note") or s["name"] in available]
-                mqtt_scheme = next((scheme for scheme in docs["schemes"] if scheme["name"] == "mqtt"), None)
-                if mqtt_scheme:
-                    if not self._mqtt_configured():
-                        mqtt_scheme["status"] = "No MQTT broker configured"
-                    else:
-                        mqtt_scheme.pop("status", None)
                 self._serve_json(docs)
             else:
                 self._serve_json(schema)
@@ -777,24 +1209,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                               "button_w": max(0, width - gap * (cols - 1)) // cols,
                               "button_h": max(0, height - gap * (rows - 1)) // rows,
                               "padding": 4, "gap": gap, "pixel_shift_margin": margin, "font_small_h": 18})
-        elif path == "/api/sounds/list":
-            self._serve_json(self.server.pad_fixture["sounds"])
-        elif path == "/api/fonts/list":
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-            else:
-                self._serve_json([{"name": name, "size_bytes": len(data)} for name, data in getattr(self.server, "mock_fonts", {}).items()])
         elif path == "/api/extensions":
             self._serve_json(self.server.pad_fixture["extensions"])
-        elif path == "/api/images":
-            if "file" in query:
-                image = self.server.mock_images.get(query["file"][0])
-                if image is None:
-                    self._serve_json({"message": "Image file not found"}, 404)
-                else:
-                    self._serve_bytes(image, "image/png", headers={"Cache-Control": "no-store"})
-            else:
-                self._serve_json({"directory": "/images", "files": list(self.server.mock_images)})
         elif path == "/api/health":
             self._serve_json(self._health())
         elif path == "/api/health/history":
@@ -952,7 +1368,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             else:
                 self._serve_json({"error": "Unknown voice notes action"}, 404)
         elif path == "/api/component/microphone/levels":
-            if self._profile() not in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if not self._microphone_capable():
                 self._serve_json({"error": "Microphone unavailable"}, 404)
             elif not self.headers.get("X-Microphone-Test"):
                 self._serve_json({"error": "Browser request required"}, 403)
@@ -973,11 +1389,24 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"error": "Live audio is unavailable in the development server"}, 503)
         elif path.startswith("/api/section/"):
             fragment = path[len("/api/section/"):]
-            if fragment == "microphone" and self._profile() not in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            provider = {"music": "music", "sounds": "sounds", "camera-snapshots": "snapshots"}.get(fragment)
+            if provider and self._file_manager_descriptor(provider) is None:
+                self.send_error(404, "File provider unavailable")
+                return
+            if fragment == "microphone" and not self._microphone_capable():
                 self.send_error(404, "Microphone unavailable")
                 return
             if fragment in ("voice-notes", "voice-notes-settings") and not self._voice_notes_capable():
                 self.send_error(404, "Voice notes unavailable")
+                return
+            if fragment == "ha-voice" and not self._ha_voice_capable():
+                self.send_error(404, "Voice Assistant unavailable")
+                return
+            if fragment == "ha-camera" and self._selected_profile() not in JC4880P433_PROFILES:
+                self.send_error(404, "Camera unavailable")
+                return
+            if fragment == "ha-remote-actions" and not ({"HAS_DISPLAY", "HAS_BUTTON"} & self._portal_flags()):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
                 return
             if fragment == "bluetooth" and not self._bthome_capable():
                 self.send_error(404, "BTHome events unavailable")
@@ -1005,7 +1434,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                                   "dev-mock", self._profile() != "esp32-p4-lcd4b",
                                   has_binding_help=False,
                                   widget_flags=self._portal_flags(),
-                                  has_microphone_streaming=self._profile() in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"))
+                                  has_microphone_streaming=self._microphone_capable())
                     self._serve_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
                     return
             self.send_error(404, f"Fragment not found: {fragment}")
@@ -1017,9 +1446,25 @@ class PortalHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+        if path.startswith("/api/files/"):
+            self._file_manager_mutate(path, query, "POST")
+            return
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length else b""
 
+        if path == "/api/sounds/play":
+            descriptor = self._file_manager_descriptor("sounds")
+            name = query.get("name", [""])[0]
+            sound = "/sounds/" + name + ".mp3"
+            if descriptor is None:
+                self._serve_json({"success": False, "message": "Sounds unavailable"}, 404)
+            elif not self._file_manager_path_valid(descriptor, sound, False):
+                self._serve_json({"success": False, "message": "Invalid sound ID"}, 400)
+            elif sound not in self.server.mock_file_data:
+                self._serve_json({"success": False, "message": "Sound not found"}, 404)
+            else:
+                self._serve_json({"status": "ok"})
+            return
         if path == "/api/templates":
             if not self._template_catalog_available():
                 self._serve_json({"success": False, "message": "Template catalog unavailable",
@@ -1090,77 +1535,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"success": True, "note_id": clip_id, "state": "accepted"}, 202)
             return
 
-        if path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            if not self._mqtt_configured():
-                self._serve_json({"error": "broker_unconfigured"}, 503)
-                return
-            if len(body) > 826:
-                self._serve_json({"error": "body_too_large"}, 400)
-                return
-            try:
-                data = json.loads(body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            topic = data.get("topic") if isinstance(data, dict) and len(data) == 1 else None
-            if not isinstance(topic, str):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            try:
-                topic_bytes = topic.encode("utf-8")
-            except UnicodeEncodeError:
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            if (not 1 <= len(topic_bytes) <= 127 or "\0" in topic or
-                    any(char in topic for char in "+#;[]|")):
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            scenario = topic.rsplit("/", 1)[-1] if topic.startswith("mock/") else "received"
-            if scenario == "disconnected":
-                self._serve_json({"error": "broker_disconnected"}, 503)
-                return
-            if scenario == "capacity":
-                self._serve_json({"error": "capacity_exhausted"}, 429)
-                return
-
-            handle = self.server.mock_mqtt_next_handle
-            self.server.mock_mqtt_next_handle += 1
-            inspection = {
-                "handle": handle, "status": "waiting", "received": False,
-                "truncated": False, "cached": False,
-            }
-            if scenario == "failed":
-                inspection.update(status="failed", error="subscribe_failed")
-            elif scenario == "expired":
-                inspection.update(status="expired", error="expired")
-            elif scenario == "empty":
-                inspection.update(status="received", received=True, sample="")
-            elif scenario == "zero":
-                inspection.update(status="received", received=True, sample="0")
-            elif scenario == "timeout":
-                inspection.update(status="failed", error="timeout")
-            elif scenario == "placeholder":
-                inspection.update(status="received", received=True, sample="---")
-            elif scenario == "error":
-                inspection.update(status="received", received=True, sample="ERR:mock")
-            elif scenario == "malformed":
-                inspection.update(status="received", received=True, sample='{"temperature":')
-            elif scenario == "truncated":
-                inspection.update(status="received", received=True,
-                                  truncated=True, sample="x" * 2047)
-            elif scenario == "received":
-                inspection.update(status="received", received=True,
-                                  sample='{"temperature":21.37,"active":true,"nested":{"value":"ok"}}')
-            elif scenario != "waiting":
-                self._serve_json({"error": "invalid_topic_or_json"}, 400)
-                return
-            self.server.mock_mqtt_inspections[handle] = inspection
-            self._serve_json({"handle": handle, "status": "queued"}, 202)
-            return
-
         if path == "/api/icons/source":
             content_type = self.headers.get_content_type()
             maximum = 512 * 1024 if content_type == "image/png" else 64 * 1024
@@ -1191,6 +1565,34 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self.server.mock_icon_source_counter += 1
             self.server.mock_icon_sources[source_id] = source
             self._serve_json({"id": source_id}, 201)
+            return
+
+        if path == "/api/component/ha-remote-actions/config":
+            flags = self._portal_flags()
+            if "HAS_HOME_ASSISTANT" not in flags or not ({"HAS_DISPLAY", "HAS_BUTTON"} & flags):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
+                return
+            try:
+                data = json.loads(body.decode("utf-8")) if body else {}
+                buttons = data["buttons"]
+                if (type(data.get("action_format_version")) is not int or data["action_format_version"] != 1
+                        or not isinstance(buttons, list) or len(buttons) != 3):
+                    raise ValueError()
+                for button in buttons:
+                    actions = button["actions"]
+                    if (not isinstance(actions, list) or len(actions) > 3 or
+                            not all(isinstance(action, dict) and isinstance(action.get("op"), str) and
+                                    action["op"] and isinstance(action.get("args"), dict) and "type" not in action
+                                    for action in actions)):
+                        raise ValueError()
+            except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+                self._serve_json({"error": "Invalid Home Assistant actions"}, 400)
+                return
+            if self.server.scenario == "save-error":
+                self._serve_json({"error": "Mock Home Assistant action save failure"}, 503)
+                return
+            self.server.mock_ha_remote_actions = copy.deepcopy(buttons)
+            self._serve_json({"success": True})
             return
 
         if path == "/api/component/boot-actions/config":
@@ -1238,40 +1640,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             slot = 1 if active_slot == 0 else 0
             self.server.mock_boot_logo_slots[slot] = (body, content_type)
             self._serve_json({"success": True, "slot": slot})
-            return
-
-        if path == "/api/fonts/upload":
-            name = query.get("name", [""])[0]
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-                return
-            if not self._valid_font_name(name):
-                self._serve_json({"message": "Invalid font ID"}, 400)
-                return
-            fonts = getattr(self.server, "mock_fonts", {})
-            if name in fonts:
-                self._serve_json({"message": "Font ID already exists; delete it before replacing"}, 409)
-                return
-            valid = len(body) >= 12 and body[:4] == b"\0\1\0\0"
-            table_count = int.from_bytes(body[4:6], "big") if valid else 0
-            valid = valid and 0 < table_count <= (len(body) - 12) // 16
-            tables = set()
-            for index in range(table_count if valid else 0):
-                table = body[12 + index * 16:28 + index * 16]
-                offset, size = int.from_bytes(table[8:12], "big"), int.from_bytes(table[12:16], "big")
-                valid = valid and offset <= len(body) and size <= len(body) - offset
-                tables.add(table[:4])
-            valid = valid and {b"head", b"hhea", b"hmtx", b"maxp", b"cmap", b"loca", b"glyf"} <= tables
-            valid = valid and not ({b"fvar", b"CFF ", b"CFF2"} & tables)
-            if not valid:
-                self._serve_json({"message": "Unsupported static TrueType file"}, 400)
-                return
-            if self.server.scenario == "save-error":
-                self._serve_json({"message": "Mock font storage failure"}, 507)
-                return
-            fonts[name] = body
-            self.server.mock_fonts = fonts
-            self._serve_json({"success": True})
             return
 
         if path.startswith("/api/component/alarms/") or path == "/__mock/alarm":
@@ -1354,6 +1722,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
         if path in ("/api/pad", "/api/pad/resolve", "/api/component/button-defaults/config",
                     "/api/component/named-colors/config",
+                    "/api/component/image-library/config",
                     "/api/component/pad-defaults/config", "/api/component/fonts/config",
                     "/api/component/dialog-appearance/test",
                     "/api/component/display/screen", "/api/recipes/catalog", "/__mock/reset"):
@@ -1404,6 +1773,18 @@ class PortalHandler(SimpleHTTPRequestHandler):
                     self._serve_json({"error": "Invalid pad layout"}, 400)
                     return
                 self.server.mock_pads[page] = data
+            elif path == "/api/component/image-library/config":
+                if self._file_manager_descriptor("images") is None:
+                    self._serve_json({"success": False, "message": "Image library unavailable"}, 404)
+                    return
+                directory = data.get("directory", "/images")
+                interval = data.get("interval_seconds", 10)
+                if (not isinstance(directory, str) or len(directory.encode("utf-8")) > 191 or
+                        not re.fullmatch(r"/images(?:/(?!\.\.?$)[^/\\\x00-\x1f\x7f]+)?", directory) or
+                        type(interval) is not int or not 0 <= interval <= 3600):
+                    self._serve_json({"success": False, "message": "Invalid slideshow configuration"}, 400)
+                    return
+                self.server.mock_image_library_config = {"directory": directory, "interval_seconds": interval}
             elif path in ("/api/component/button-defaults/config", "/api/component/pad-defaults/config",
                           "/api/component/fonts/config"):
                 font = data.get("default_font", "@builtin")
@@ -1494,6 +1875,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"error": "Power savings is unavailable"}, 404)
                 return
             self._serve_bytes(b"", "application/json", 204)
+            return
+
+        if path == "/api/ha/key":
+            if self.headers.get("X-Portal-Key") != "reveal":
+                self._serve_json({"error": "Use Reveal or Copy in the portal"}, 403)
+            elif not self.server.mock_config.get("ha_api_key_set", self._ha_state() != "unpaired"):
+                self._serve_json({"error": "No saved encryption key. Restart to retry key setup."}, 503)
+            else:
+                self._serve_json({"key": getattr(self.server, "mock_ha_key", MOCK_HA_KEY)})
             return
 
         if path == "/api/config":
@@ -1615,6 +2005,35 @@ class PortalHandler(SimpleHTTPRequestHandler):
                         saved.append({"name": name, "url": url, "refresh_seconds": interval,
                                       "state": "healthy" if name == "weather" else "waiting"})
                     update["external_data"] = saved
+                api_keys = ("ha_api_key", "ha_api_key_clear")
+                voice_update = "ha_satellite_allow_start_conversation" in update
+                if voice_update or any(key in update for key in api_keys):
+                    if voice_update and not self._ha_voice_speaker_capable():
+                        self._serve_json({"success": False, "message": "Unsupported Home Assistant settings"}, 400)
+                        return
+                    key = update.pop("ha_api_key", "")
+                    clear = update.pop("ha_api_key_clear", False)
+                    key_set = self.server.mock_config.get("ha_api_key_set", self._ha_state() != "unpaired")
+                    allow_start = update.pop("ha_satellite_allow_start_conversation",
+                                             self.server.mock_config.get("ha_satellite_allow_start_conversation", True))
+                    if not isinstance(allow_start, bool):
+                        self._serve_json({"success": False, "message": "ha_satellite_allow_start_conversation must be a boolean"}, 400)
+                        return
+                    if not isinstance(clear, bool) or not isinstance(key, str) or (clear and key):
+                        self._serve_json({"success": False, "message": "Invalid encryption key settings"}, 400)
+                        return
+                    if clear:
+                        key_set = False
+                    if key:
+                        if not re.fullmatch(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=", key):
+                            self._serve_json({"success": False, "message": "ha_api_key must be a base64 encoded 32-byte key"}, 400)
+                            return
+                        key_set = True
+                    self.server.mock_config["ha_api_key_set"] = key_set
+                    if key or clear:
+                        self.server.mock_ha_key = key if key else None
+                    if voice_update:
+                        self.server.mock_config["ha_satellite_allow_start_conversation"] = allow_start
                 if update.pop("ha_token", ""):
                     self.server.mock_config["ha_token_set"] = True
                 if update.pop("save_current_volume", False):
@@ -1703,6 +2122,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/files/"):
+            self._file_manager_mutate(parsed.path, parse_qs(parsed.query), "DELETE")
+            return
         if parsed.path == "/api/component/voice-notes/delete":
             if not self._voice_notes_capable():
                 self._serve_json({"error": "Voice notes unavailable"}, 404)
@@ -1719,23 +2141,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self.server.mock_voice_enrichments.pop(clip_id, None)
                 self._serve_json({"success": True})
             return
-        if parsed.path == "/api/mqtt/inspect":
-            if not self._mqtt_capable():
-                self._serve_json({"error": "MQTT inspection unavailable"}, 404)
-                return
-            handle_text = parse_qs(parsed.query).get("handle", [""])[0]
-            if not handle_text.isdecimal() or int(handle_text) <= 0:
-                self._serve_json({"error": "invalid_handle"}, 400)
-                return
-            handle = int(handle_text)
-            inspection = self.server.mock_mqtt_inspections.get(handle)
-            if inspection is None:
-                self._serve_json({"error": "unknown_handle"}, 404)
-                return
-            inspection.update(status="released", received=False)
-            inspection.pop("sample", None)
-            self._serve_json({"handle": handle, "status": "released"}, 202)
-            return
         if parsed.path == "/api/boot-logo":
             if self._profile() not in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                 self._serve_json({"message": "Boot logo unavailable"}, 404)
@@ -1745,19 +2150,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"message": "Mock boot-logo deletion failure"}, 507)
             else:
                 self.server.mock_boot_logo_slots.clear()
-                self._serve_json({"success": True})
-            return
-        if parsed.path == "/api/fonts":
-            name = parse_qs(parsed.query).get("name", [""])[0]
-            fonts = getattr(self.server, "mock_fonts", {})
-            if not self._fonts_available():
-                self._serve_json({"message": "Fonts unavailable"}, 404)
-            elif not self._valid_font_name(name):
-                self._serve_json({"message": "Invalid font ID"}, 400)
-            elif name not in fonts:
-                self._serve_json({"message": "Font not found"}, 404)
-            else:
-                del fonts[name]
                 self._serve_json({"success": True})
             return
         if parsed.path == "/api/icons/file":
@@ -1824,6 +2216,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self._serve_json({"error": "Unknown mock profile"}, 400)
             return
         self.profile_cookie = "portal_mock_profile=" + profile + "; Path=/; SameSite=Lax"
+        state = query.get("ha_state", [""])[0]
+        if state not in ("", "waiting", "connected", "unpaired"):
+            self._serve_json({"error": "Unknown Home Assistant state"}, 400)
+            return
+        self.ha_state_cookie = "portal_mock_ha_state=" + state + "; Path=/; SameSite=Lax"
         profile = SD_PROFILE_BASES.get(profile, profile)
         shell = (APP_WEB_DIR / "shell.html").read_text(encoding="utf-8")
         replacements = {
@@ -1855,24 +2252,39 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self._serve_bundle("portal.js.bundle", "application/javascript; charset=utf-8")
 
     def _portal_flags(self):
-        flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS", "HAS_MQTT"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME", "HAS_MQTT"}
+        flags = {"HAS_DISPLAY", "HAS_STORAGE_BROWSER", "HAS_SOUND_PLAYER", "HAS_NATIVE_EXTENSIONS"} if self._profile() in ("esp32-p4-lcd4b", "jc3248w535") else {"IS_EPAPER_FRAME"}
         if self._profile() == "esp32-p4-lcd4b":
-            flags.add("HAS_HA_LIVE")
+            flags.add("HAS_HA_HISTORY")
+        if self._ha_voice_capable():
+            flags.add("HAS_HA_VOICE")
+        if self._selected_profile() in ("esp32-p4-lcd4b", "jc4880p433", SPEAKER_HA_PROFILE):
+            flags.add("HAS_HA_MEDIA_PLAYER")
         if self._profile() == "crowpanel-4.2-interactive":
-            flags = {"HAS_DISPLAY", "HAS_MQTT"}
+            flags = {"HAS_DISPLAY"}
         if self._profile() == "reterminal-sticky-interactive":
-            flags = {"HAS_DISPLAY", "HAS_MQTT", "HAS_AUTO_SHUTDOWN"}
+            flags = {"HAS_DISPLAY", "HAS_TOUCH", "HAS_HA_VOICE", "HAS_AUTO_SHUTDOWN"}
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            flags = {"HAS_HOME_ASSISTANT", "HAS_BLE"}
+        flags.update(("HAS_FILESYSTEM", "HAS_STORAGE_BROWSER"))
+        info = self._device_info()
+        flags.update(gate for gate in ("HAS_AUDIO", "HAS_SOUND_PLAYER", "HAS_BLE", "HAS_USB_HID", "HAS_BLE_HID")
+                     if info.get(gate.lower()) is True)
+        if self._microphone_capable():
+            flags.add("HAS_AUDIO_INPUT")
+        if info.get("has_camera"):
+            flags.add("HAS_CAMERA")
+        if self._fonts_available():
+            flags.add("HAS_TTF_FONTS")
         if "HAS_DISPLAY" in flags:
-            flags.add("HAS_FILESYSTEM")
             flags.update(("HAS_FACE_WIDGET", "HAS_PROGRESS_WIDGET"))
-            info = self._device_info()
             if info.get("psram_size", 0) > 0:
                 flags.add("HAS_PSRAM")
                 flags.add("HAS_STATE_ICON_WIDGET")
-            flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID")
+            flags.update(gate for gate in ("HAS_TOUCH", "HAS_USB_HID", "HAS_BLE_HID", "HAS_IMAGE_LIBRARY")
                          if info.get(gate.lower()) is True)
         if self._profile() == "jc3248w535":
             flags.discard("HAS_SOUND_PLAYER")
+        flags.add("HAS_HOME_ASSISTANT")
         return flags
 
     def _template_catalog_available(self):
@@ -1909,7 +2321,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
             elif enabled and line and not line.startswith("#"):
                 source = APP_WEB_DIR / line
                 files.append(source if source.is_file() else EPAPER_WEB_DIR / line)
-        bundle = "\n\n".join(path.read_text(encoding="utf-8") for path in files)
+        bundle = "\n\n".join(source_blocks(path.read_text(encoding="utf-8"), condition)
+                             if path.suffix == ".js" else path.read_text(encoding="utf-8")
+                             for path in files)
         self._serve_bytes(bundle.encode("utf-8"), content_type)
 
     def _serve_production_styles(self):
@@ -1948,15 +2362,38 @@ class PortalHandler(SimpleHTTPRequestHandler):
 
     def _navigation(self, profile):
         nav = json.loads((MOCK_DIR / "nav.json").read_text(encoding="utf-8"))
+        info = self._device_info()
+        items = [{"id": "ha-overview", "display_name": "Overview"},
+                 {"id": "ha-connection", "display_name": "Connections"}]
+        if self._ha_voice_capable():
+            items.append({"id": "ha-voice", "display_name": "Voice Assistant"})
+        if self._selected_profile() in JC4880P433_PROFILES:
+            items.append({"id": "ha-camera", "display_name": "Camera"})
+        nav["categories"].insert(5, {"id": "home-assistant", "display_name": "Home Assistant",
+                                     "icon": "home", "items": items})
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            nav["categories"] = [category for category in nav["categories"]
+                                 if category["id"] in ("device", "home-assistant", "firmware")]
+            nav["primary"] = {"fragment": "welcome", "label": "Device"}
+            return nav
         if self._alarm_capable():
             actions_index = next(index for index, category in enumerate(nav["categories"]) if category["id"] == "actions")
             nav["categories"].insert(actions_index + 1, {"id": "alarm", "display_name": "Alarm", "icon": "\u23f0", "items": [
                 {"id": "alarm-schedule", "display_name": "Schedule", "portal_script": "/portal_alarms.js"},
                 {"id": "alarm-behavior", "display_name": "Behavior", "portal_script": "/portal_alarms.js"}]})
         for category in nav["categories"]:
-            if category["id"] == "audio" and profile in ("esp32-p4-lcd4b", "reterminal-sticky-interactive"):
+            if category["id"] == "device":
+                category["items"].append({"id": "storage", "display_name": "Storage"})
+            if category["id"] == "display" and profile in ("esp32-p4-lcd4b", "esp32-p4-lcd4b-sd"):
+                category["items"].append({"id": "image-library", "display_name": "Image Library"})
+            if category["id"] == "audio" and self._microphone_capable():
                 category["items"].append({"id": "microphone", "display_name": "Microphone",
                                           "portal_script": "/portal-microphone.js"})
+            if category["id"] == "audio":
+                if info.get("has_sound_player"):
+                    category["items"].append({"id": "music", "display_name": "Music Library"})
+                else:
+                    category["items"] = [item for item in category["items"] if item["id"] != "sounds"]
             if category["id"] == "pads":
                 index = next(index for index, item in enumerate(category["items"]) if item["id"] == "button-defaults")
                 category["items"][index]["display_name"] = "Button defaults"
@@ -1996,6 +2433,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 if item["id"] == "ble":
                     item["id"] = "hid"
                     item["display_name"] = "Keyboard, Mouse & Gamepad"
+        if info.get("has_camera"):
+            nav["categories"].append({
+                "id": "camera", "display_name": "Camera", "icon": "camera",
+                "items": [{"id": "camera-snapshots", "display_name": "Snapshots",
+                           "portal_script": "/portal-camera.js", "portal_style": "/portal-camera.css"}],
+            })
         if self._voice_notes_capable():
             audio_index = next(index for index, category in enumerate(nav["categories"]) if category["id"] == "audio")
             nav["categories"].insert(audio_index, {"id": "voice-notes", "display_name": "Voice Notes", "icon": "voice",
@@ -2026,9 +2469,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
             "chip_model": "ESP32-P4", "chip_revision": 100, "chip_cores": 2,
             "cpu_freq": 360, "flash_chip_size": 16 * 1024 * 1024,
             "psram_size": 32 * 1024 * 1024, "device_class": "E-paper Frame",
-            "ap_active": False, "has_mqtt": True, "has_alarm": False,
+            "ap_active": False, "has_alarm": False,
             "has_audio_amplifier_mute": self._profile() == "esp32-p4-lcd4b",
             "has_touch": True, "has_usb_hid": True, "has_ttf_fonts": self._fonts_available()}
+        if self._selected_profile() == BASIC_HA_PROFILE:
+            info.update(device_class="Sensor", board=BASIC_HA_PROFILE, chip_model="ESP32-C6",
+                        chip_cores=1, flash_chip_size=4 * 1024 * 1024, psram_size=0, has_display=False, has_touch=False,
+                        has_usb_hid=False, has_audio=False, has_sound_player=False,
+                        has_camera=False, has_ble=True)
         if self._profile() in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive", "reterminal-sticky-interactive"):
             info.update(device_class="Macropad", board=self._selected_profile(), has_display=True,
                         has_backlight=True, has_audio=True, has_sound_player=True, has_alarm=True,
@@ -2044,6 +2492,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 info.update(chip_model="ESP32-S3", has_audio=False, has_sound_player=False,
                             has_alarm=False, has_image_fetch=False, has_image_library=False,
                             display_coord_width=480, display_coord_height=320)
+            if self._selected_profile() in JC4880P433_PROFILES:
+                info.update(has_camera=True, has_ble=True, has_ble_hid=True,
+                            display_coord_width=480, display_coord_height=800)
             if self._profile() == "crowpanel-4.2-interactive":
                 info.update(chip_model="ESP32-S3", has_touch=False, has_audio=False, has_sound_player=False,
                             has_backlight=False, has_usb_hid=False, has_native_extensions=False,
@@ -2056,6 +2507,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                             display_coord_width=384, display_coord_height=472)
             if include_catalog:
                 enabled = {
+                    "ha_assist": self._ha_voice_capable(),
                     "alarm": info["has_alarm"], "alarm_tone": info["has_alarm"] and info["has_audio"],
                     "alarm_mp3": info["has_alarm"] and info["has_sound_player"],
                     "volume": info["has_audio"], "save_volume": info["has_audio"],
@@ -2086,6 +2538,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 info["widget_catalog"] = [
                     widget for widget in self.server.pad_fixture["widget_catalog"]
                     if widget.get("type") != "slider" or info["has_touch"]
+                    if widget.get("type") != "ha_assist" or self._ha_voice_capable()
                 ]
                 if self._template_catalog_available():
                     info["widget_catalog"].append({"type": "template", "name": "Template", "icon": "widgets"})
@@ -2102,7 +2555,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "cpu_cores": 2, "uptime_seconds": 93752, "reset_reason": "Power-on",
             "cpu_temperature": 38.2, "flash_used": 41, "flash_total": 100,
                 "filesystem_used": 18, "filesystem_total": 100, "ip_address": "127.0.0.1",
-                "wifi_rssi": -42, "mqtt_connected": False, "mqtt_enabled": False,
+                "wifi_rssi": -42,
                 "keyboard_transport": transport, "keyboard_status": "disabled" if transport == "none" else "ready",
                 "keyboard_layout": self.server.mock_config["keyboard_active_layout"],
                 "keyboard_output_status": "idle", "keyboard_completed_bytes": 0, "keyboard_total_bytes": 0,
@@ -2123,8 +2576,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "last_result": "updated", "sidecar_http_status": 200,
                 "battery_mv": 3920, "battery_pct": 76, "last_crc32": 305419896,
                 "timing": {"wifi_rssi": -42, "total_active_ms": 8420,
-                           "boot_to_wifi_ms": 2100, "crc_to_draw_ms": 3900,
-                           "draw_to_mqtt_ms": 710}}
+                           "boot_to_wifi_ms": 2100, "crc_to_draw_ms": 3900}}
 
     def _serve_file(self, filepath: Path):
         try:
@@ -2139,33 +2591,21 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self._serve_bytes(data, content_type)
 
     def _serve_json(self, payload, status=200):
-        self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status)
-
-    def _mqtt_enabled(self):
-        return self._mqtt_capable() and self._mqtt_configured()
-
-    def _mqtt_capable(self):
-        available_profiles = {
-            "esp32-p4-lcd4b", "jc3248w535", "reterminal-e1003-frame",
-            "crowpanel-4.2-interactive"
-        }
-        config = getattr(self.server, "mock_config", {})
-        caps = config.get("caps", {})
-        return self._profile() in available_profiles and caps.get("mqtt") is True
-
-    def _mqtt_configured(self):
-        config = getattr(self.server, "mock_config", {})
-        return isinstance(config.get("mqtt_host"), str) and bool(config["mqtt_host"].strip())
+        headers = {"Cache-Control": "no-store"} if self.path.startswith(("/api/files/", "/api/ha/key")) else None
+        self._serve_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status, headers)
 
     def _serve_bytes(self, data, content_type, status=200, headers=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        if not headers or "Cache-Control" not in headers:
+            self.send_header("Cache-Control", "no-cache")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         if hasattr(self, "profile_cookie"):
             self.send_header("Set-Cookie", self.profile_cookie)
+        if hasattr(self, "ha_state_cookie"):
+            self.send_header("Set-Cookie", self.ha_state_cookie)
         self.end_headers()
         self.wfile.write(data)
 
@@ -2202,7 +2642,6 @@ def main():
         },
         **SCREENSAVER_DEFAULTS,
         "device_name": "Kitchen Pad",
-        "mqtt_host": "broker.example.test",
         "ha_url": "http://ha.example.test",
         "ha_token_set": True,
         "wifi_failure_mode": "ap",
@@ -2216,7 +2655,7 @@ def main():
         "bluetooth_tx_power_dbm": 9,
         "bluetooth_active_tx_power_dbm": 9,
         **BTHOME_EVENT_DEFAULTS,
-        "caps": {"ble": True, "mqtt": True, "ble_hid": True, "usb_hid": True},
+        "caps": {"ble": True, "ble_hid": True, "usb_hid": True},
         "keyboard_transport": "none",
         "keyboard_layout": "us",
         "keyboard_active_layout": "us",
@@ -2241,8 +2680,6 @@ def main():
         "epaper_frame_wake_wifi_budget_ms": 5500,
         "epaper_frame_wake_fetch_target_ms": 2000,
         "epaper_frame_wake_fetch_budget_ms": 3500,
-        "epaper_frame_wake_mqtt_target_ms": 750,
-        "epaper_frame_wake_mqtt_budget_ms": 1500,
         "epaper_frame_wake_cutoff_retry_seconds": 0,
         "ep_sch_hrs": (1 << 24) - 1,
         "ep_sch_tz": 0,

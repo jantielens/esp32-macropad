@@ -260,10 +260,8 @@ public:
 static binding_resolver_fn s_print_resolver = nullptr;
 
 bool binding_template_register(const char* scheme, binding_resolver_fn resolver,
-                               binding_topic_collector_fn collector,
                                const BindingSchemeSpec& spec) {
     (void)scheme;
-    (void)collector;
     (void)spec;
     s_print_resolver = resolver;
     return true;

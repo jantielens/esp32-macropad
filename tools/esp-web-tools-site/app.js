@@ -36,11 +36,6 @@
       title: 'Darkroom Timer',
       description: 'Light metering and print timing with relay control.',
     },
-    {
-      key: 'voice_assistant',
-      title: 'Voice Assistant',
-      description: 'Cloud transcription and configurable voice actions.',
-    },
   ];
 
   const initialBoards = Array.from(container.querySelectorAll(':scope > .board'));

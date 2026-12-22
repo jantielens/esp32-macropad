@@ -34,8 +34,8 @@ from interaction-priority targets; keep update rates modest.
 
 ## Storage and firmware limits
 
-Wi-Fi, touch, and interactive pads are supported. MQTT and native Extensions
-are disabled to keep the firmware image within its fixed app partition. MCP,
+Wi-Fi, touch, and interactive pads are supported. Native Extensions are
+disabled to keep the firmware image within its fixed app partition. MCP,
 BLE keyboard output, audio, remote image fetching, the image library, and Home
 Assistant history are also disabled.
 

@@ -24,13 +24,10 @@ PRELUDE = r'''
 #include <ArduinoJson.h>
 #include <freertos/portmacro.h>
 #include "board_config.h"
-#undef HAS_MQTT
-#define HAS_MQTT 1
 #include "pad_config.h"
 #include "action_list.h"
 #include "binding_template.h"
 #include "binding_value.h"
-#include "mqtt_sub_store.h"
 #include "psram_json_allocator.h"
 #include "bounded_psram_json_allocator.h"
 #include "json_key_validation.h"
@@ -62,24 +59,12 @@ bool storage_write_atomic(const char* path, const uint8_t* data, size_t length) 
     storage_test_files[path] = std::string(reinterpret_cast<const char*>(data), length);
     return true;
 }
-bool binding_template_register(const char*, binding_resolver_fn, binding_topic_collector_fn,
+bool binding_template_register(const char*, binding_resolver_fn,
                               const BindingSchemeSpec&) { return true; }
 bool binding_template_display_resolution_active() { return false; }
 template <typename Value> Value constrain(Value value, Value low, Value high) {
     return std::max(low, std::min(value, high));
 }
-bool mqtt_sub_store_active() { return true; }
-void mqtt_sub_store_collect_topic(void*, const char*) {}
-bool mqtt_sub_store_get(const char*, char* output, size_t length, bool*, bool* truncated) {
-    assert(length == MQTT_SUB_STORE_MAX_VALUE_LEN);
-    std::string payload = "{\"value\":42,\"padding\":\"";
-    payload.append(1900 - payload.size() - 2, 'x');
-    payload += "\"}";
-    strlcpy(output, payload.c_str(), length);
-    *truncated = false;
-    return true;
-}
-
 int pad_font_pixel_size(int) { return 24; }
 struct DeviceTypography { const char* font_name; uint16_t base_size; };
 const DeviceTypography& device_typography_get() {
@@ -98,9 +83,6 @@ CHECKS = r'''
 int main() {
     allocator_probe::run_checks();
 
-    char output[128] = {};
-    mqtt_binding_init();
-    assert(mqtt_binding_resolve("topic", output, sizeof(output)) == BINDING_RESOLVER_UNAVAILABLE);
     button_defaults_init();
     const ButtonDefaults* fallback = button_defaults_get();
     assert(fallback && fallback->bg_color[0] == '\0');
@@ -121,12 +103,8 @@ int main() {
     assert(button_defaults_get() == defaults && rebuilds == 1);
     assert(!strcmp(defaults->bg_color, "#123456"));
 
-    mqtt_binding_init();
-    assert(mqtt_binding_resolve("topic;value", output, sizeof(output)) == BINDING_RESOLVER_RESOLVED);
-    assert(!strcmp(output, "42"));
     const unsigned allocated = allocations;
     allocation_fail = true;
-    mqtt_binding_init();
     button_defaults_init();
     assert(allocations == allocated);
     assert(button_defaults_get() == defaults);
@@ -182,7 +160,7 @@ def main():
     if not compiler:
         raise SystemExit("g++ is required")
     json_headers = pathlib.Path.home() / "Arduino/libraries/ArduinoJson/src"
-    sources = ["button_defaults.cpp", "mqtt_binding.cpp"]
+    sources = ["button_defaults.cpp"]
     with tempfile.TemporaryDirectory(prefix="static-state-") as directory:
         source = pathlib.Path(directory) / "test.cpp"
         executable = pathlib.Path(directory) / "test"
