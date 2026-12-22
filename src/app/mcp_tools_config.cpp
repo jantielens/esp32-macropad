@@ -115,7 +115,7 @@
 #include "audio.h"
 #endif
 
-#if HAS_DISPLAY || HAS_BUTTON
+#if HAS_DISPLAY || HAS_BUTTON || HAS_STORAGE_BROWSER
 #include "storage.h"
 #endif
 
