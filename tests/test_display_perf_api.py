@@ -7,7 +7,7 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
 source = (root / "src/app/device_telemetry.cpp").read_text()
-start = source.index("\tif (include_api_only_fields)", source.index("// Display FPS"))
+start = source.index("#if HAS_DISPLAY", source.index("// Display FPS"))
 end = source.index("// WiFi stats", start)
 block = source[start:end]
 runtime_type = source[source.index("struct RuntimeDiagnostics {"):
@@ -44,7 +44,7 @@ static bool display_manager_get_presentation_stats(DisplayPresentationStats* out
     return presentation_ready;
 }
 #endif
-static void fill(JsonDocument& doc, bool include_api_only_fields) {
+static void fill(JsonDocument& doc) {
 '''
 harness += block
 harness += r'''
@@ -78,7 +78,7 @@ int main() {
     snapshot.fps = 42;
     snapshot.cycle_us = 400;
     snapshot.cycle_peak_us = 800;
-    fill(doc, true);
+    fill(doc);
     assert(!doc.overflowed());
     assert(doc["display_fps"].as<int>() == 42);
     assert(doc["display_perf"]["last_render"].isNull());
@@ -130,7 +130,7 @@ int main() {
     update.success = false;
     update.upload_us = 30000;
     presentation.add(update);
-    fill(doc, true);
+    fill(doc);
     assert(doc["display_perf"]["last_render"]["flush_pixels"].as<int>() == 7488);
     assert(doc["display_perf"]["last_render"]["lv_timer_other_us"].as<int>() == 1000000);
     assert(doc["display_perf"]["slowest_render"]["cycle_us"].as<int>() == 6000000);
@@ -159,7 +159,7 @@ int main() {
     assert(!doc["display_presentation"]["last"]["success"].as<bool>());
     assert(!doc.overflowed());
     presentation_ready = false;
-    fill(doc, true);
+    fill(doc);
     assert(doc["display_presentation"].isNull());
 #else
     assert(doc["display_presentation"].isUnbound());
@@ -171,18 +171,15 @@ int main() {
     assert(doc["display_perf"]["slowest_render"].isUnbound());
     assert(doc["display_perf"]["last_navigation_render"].isUnbound());
 #endif
-    doc.clear();
-    fill(doc, false);
-    assert(doc.size() == 0);
     ready = false;
-    fill(doc, true);
+    fill(doc);
     assert(doc["display_fps"].isNull() && doc["display_perf"].isNull());
 #if !HAS_DISPLAY_DIAGNOSTICS
     assert(doc["display_presentation"].isUnbound());
 #endif
     ready = true;
     displayManager = false;
-    fill(doc, true);
+    fill(doc);
     assert(doc["display_perf"].isNull());
     assert(doc["display_presentation"].isNull());
 #if !HAS_DISPLAY_DIAGNOSTICS

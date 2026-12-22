@@ -61,6 +61,7 @@ set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/item_binding_scheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
     ${PROJECT_SOURCE_DIR}/src/app/binding_value.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ha_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pad_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/expr_binding.cpp
     ${PROJECT_SOURCE_DIR}/src/app/expr_eval.cpp
@@ -68,7 +69,8 @@ set(TEMPLATE_CATALOG_TEST_SOURCES stubs.cpp
 add_host_gtest(test_template_catalog test_template_catalog.cpp ${TEMPLATE_CATALOG_TEST_SOURCES})
 target_include_directories(test_template_catalog BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/tests/list_source_overrides
     "$ENV{HOME}/Arduino/libraries/ArduinoJson/src")
-target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 HAS_EXTERNAL_DATA=1 TEST_HEAP_CAPS_ALLOCATOR=1
+target_compile_definitions(test_template_catalog PRIVATE HAS_FILESYSTEM=1 HAS_EXTERNAL_DATA=1
+    HAS_HOME_ASSISTANT=1 TEST_HEAP_CAPS_ALLOCATOR=1
     TEMPLATE_CATALOG_SAMPLE="${PROJECT_SOURCE_DIR}/docs/samples/template-catalog.json"
     TEMPLATE_CALENDAR_STRESS="${PROJECT_SOURCE_DIR}/docs/samples/week-calendar-stress.json")
 target_compile_options(test_template_catalog PRIVATE
@@ -593,7 +595,8 @@ add_host_gtest(test_sparkline_widget test_sparkline_widget.cpp)
 target_sources(test_sparkline_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/pad_font_cache.cpp)
 target_sources(test_sparkline_widget PRIVATE ${PROJECT_SOURCE_DIR}/src/app/label_style.cpp)
 # Gauge's pointer-rich state needs more storage on the 64-bit host, not on firmware.
-target_compile_definitions(test_sparkline_widget PRIVATE WIDGET_STATE_MAX_BYTES=512 DISPLAY_DISABLE_ANIMATIONS=0)
+target_compile_definitions(test_sparkline_widget PRIVATE
+    WIDGET_STATE_MAX_BYTES=512 DISPLAY_DISABLE_ANIMATIONS=0 HAS_HOME_ASSISTANT=1)
 target_include_directories(test_sparkline_widget PRIVATE ${HOST_ARDUINOJSON_DIR})
 target_compile_options(test_sparkline_widget PRIVATE
     -Wno-deprecated-declarations -Wno-unused-parameter -Wno-unused-variable -Wno-format-truncation
@@ -1762,7 +1765,7 @@ add_host_legacy_test(test_factory_reset_storage SOURCES test_factory_reset_stora
 add_host_legacy_test(test_config_level_save SOURCES test_factory_reset_storage.cpp INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides DEFINITIONS HAS_AUDIO=1 OPTIONS -ffunction-sections -fdata-sections LIBRARIES -Wl,--gc-sections)
 add_host_legacy_test(test_config_microphone_save SOURCES test_factory_reset_storage.cpp INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR} DEFINITIONS HAS_AUDIO=1 HAS_AUDIO_INPUT=1 OPTIONS -ffunction-sections -fdata-sections LIBRARIES -Wl,--gc-sections)
 foreach(profile lcd epaper epaper_backlight)
-    set(config_defaults_definitions HAS_DISPLAY=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1)
+    set(config_defaults_definitions HAS_DISPLAY=1 HAS_PSRAM=1 ARDUINOJSON_ENABLE_ARDUINO_STRING=1)
     if(profile STREQUAL "lcd")
         list(APPEND config_defaults_definitions HAS_AUDIO=1 AUDIO_DEFAULT_VOLUME=40)
     else()
@@ -1773,6 +1776,7 @@ foreach(profile lcd epaper epaper_backlight)
     endif()
     add_host_legacy_test(test_config_defaults_${profile}
         SOURCES test_factory_reset_storage.cpp ${PROJECT_SOURCE_DIR}/src/app/dialog_appearance.cpp
+            ${PROJECT_SOURCE_DIR}/src/app/external_data_config.cpp
         INCLUDES ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides ${HOST_ARDUINOJSON_DIR}
         DEFINITIONS ${config_defaults_definitions}
         PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/factory_reset_overrides/board_config.h
@@ -2157,7 +2161,7 @@ target_compile_options(test_power_manager PRIVATE -Wno-unused-variable -Wno-depr
 
 add_host_legacy_test(test_power_manager_display
     SOURCES ${POWER_MANAGER_TEST_SOURCES}
-    DEFINITIONS OTA_ACTIVITY_HOST_TEST HAS_DISPLAY=1 HAS_BUTTON=1 HAS_BUILTIN_LED=0
+    DEFINITIONS OTA_ACTIVITY_HOST_TEST HAS_DISPLAY=1 HAS_PSRAM=1 HAS_BUTTON=1 HAS_BUILTIN_LED=0
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/power_manager_overrides ${HOST_ARDUINOJSON_DIR}
     LIBRARIES GTest::gtest_main
     OPTIONS -Wno-unused-variable -Wno-deprecated-declarations

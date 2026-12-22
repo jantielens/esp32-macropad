@@ -1,6 +1,8 @@
 #include "template_catalog.h"
 #include "binding_template.h"
 #include "expr_binding.h"
+#include "ha_binding.h"
+#include "ha_live.h"
 #include "item_binding.h"
 #include "list_source.h"
 #include "pad_binding.h"
@@ -16,6 +18,14 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+void ha_live_status(HaLiveStatus& status) {
+    status = {};
+}
+
+HaLiveRead ha_live_read(const char*, const char*, char*, size_t) {
+    return HaLiveRead::Unavailable;
+}
 
 namespace {
 size_t live_allocations = 0;
@@ -952,14 +962,9 @@ TEST(TemplateCatalog, ReferencedConsumersVisitTheirOwnResourcesOnly) {
         ASSERT_TRUE(template_catalog_visit_bindings(prepared_catalog, definition,
             [](const char* value, const ListSourceDescriptor*, const ItemBindingScopeSpec*,
                const char*, void* context) {
-                binding_template_visit_tokens(value,
-                    [](const char* scheme, size_t length, const char* params, void* nested) {
-                        if (length == 2 && !strncmp(scheme, "ha", length)) {
-                            const size_t entity_length = strcspn(params, ";");
-                            static_cast<std::vector<std::string>*>(nested)->emplace_back(
-                                params, entity_length);
-                        }
-                    }, context);
+                ha_binding_collect_entities(value, [](const char* entity, void* nested) {
+                    static_cast<std::vector<std::string>*>(nested)->emplace_back(entity);
+                }, context);
             }, &entities));
     }
     EXPECT_EQ(entities, (std::vector<std::string>{"sensor.visible", "sensor.hidden"}));

@@ -39,11 +39,8 @@ grep -q '"motion_age"' "$BINDING"
 grep -q 'camera_binding_init();' src/app/binding_builtin_schemes.cpp
 grep -q 'binding_builtin_schemes_init();' src/app/app.ino
 ! grep -Eq '^[[:space:]]+(camera|health|time|expr|pad|timer|music|audio_input|list|net)_binding_init\(\);' src/app/app.ino
-grep -q 'camera_presence/state' "$SENSOR"
-grep -q 'camera_presence_remove_discovery' "$SENSOR"
 grep -q '"Camera Presence"' "$SENSOR"
-grep -q '"presence"' "$SENSOR"
-grep -q 'camera_presence' "$SENSOR"
+grep -q '{"camera_presence"' "$SENSOR"
 grep -q 'camera_motion_actions_on_presence_started()' "$SENSOR"
 grep -q '#if CAMERA_MOTION_ACTIONS_ENABLED' "$SENSOR"
 grep -q 'camera_motion_take_confirmed_motion()' "$SENSOR"
@@ -54,7 +51,6 @@ grep -q 'CAMERA_MOTION_ACTIONS_ENABLED (HAS_CAMERA && (HAS_DISPLAY || HAS_BUTTON
 grep -q '"/config/camera_motion_actions.json"' "$ACTIONS"
 grep -q 'action_list_dispatch(snapshot->actions, count, "Camera motion")' "$ACTIONS"
 grep -q 'loop_bridge_dispatch(save_on_main' "$ACTIONS"
-grep -q 'camera_motion_actions_collect_binding_topics' "$ACTIONS"
 grep -q 'Failed to create motion actions lock' "$ACTIONS"
 grep -q 'camera_motion_enabled' src/app/config_manager.h
 grep -q 'camera_motion_keep_display_awake' src/app/config_manager.h

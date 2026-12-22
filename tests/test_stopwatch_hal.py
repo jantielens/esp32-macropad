@@ -96,7 +96,7 @@ using i2s_mclk_multiple_t = int;
 using esp_err_t = int;
 using gpio_num_t = int;
 using i2s_chan_handle_t = int*;
-#if HAS_VOICE_NOTES
+#if HAS_AUDIO_INPUT
 using portMUX_TYPE = int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(mux) ((void)(mux))
@@ -423,6 +423,8 @@ struct SensorCallbacks {
     const SensorField* fields = nullptr;
     size_t field_count = 0;
     const BatteryProvider* battery = nullptr;
+    uint32_t report_min_interval_ms = 0;
+    uint32_t report_max_interval_ms = 0;
 };
 class SensorRegistry {
 public:
@@ -457,8 +459,9 @@ audio = production("src/app/drivers/es8311_audio_driver.cpp")
 BODY += "\nAudioBoardControl audio_board_control_create() { return stopwatch_audio_control(); }\n"
 BODY += production("src/app/drivers/es8311_audio_driver.h").replace("private:", "public:")
 BODY += audio[audio.index("#define TAG"):audio.index("#if HAS_ES7210_MIC")]
+BODY += production("src/app/drivers/es7210_microphone.h")
 BODY += audio[audio.index("struct ES8311Coeff"):
-              audio.index("#if HAS_ES7210_MIC", audio.index("static bool es8311_write"))]
+              audio.index("bool ES8311AudioDriver::initCodec")]
 BODY += audio[audio.index("bool ES8311AudioDriver::initCodec"):
               audio.index("// The microphone shares")]
 BODY += audio[audio.index("bool ES8311AudioDriver::cleanup"):]
@@ -1635,7 +1638,10 @@ int main() {
         elif es8388:
             paths += ["src/app/drivers/es8388_audio_driver.h", "src/app/drivers/es8388_audio_driver.cpp"]
         else:
-            paths += ["src/app/drivers/es8311_audio_driver.h", "src/app/drivers/es8311_audio_driver.cpp"]
+            paths += ["src/app/drivers/es8311_audio_driver.h"]
+            if profile in ("es8311-microphone", "es8311-voice-notes"):
+                paths += ["src/app/drivers/es7210_microphone.h"]
+            paths += ["src/app/drivers/es8311_audio_driver.cpp"]
         body = "\n".join(production(path) for path in paths)
         source.write_text(prelude + body.replace("#pragma once", "") + LIFECYCLE_DOUBLES +
                           LIFECYCLE_CODE + GENERIC_TESTS)

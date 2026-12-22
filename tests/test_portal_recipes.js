@@ -131,7 +131,7 @@ assert.strictEqual(energy.provision.pad.bindings.solar, '[ha:sensor.solar]');
 assert.strictEqual(energy.layout.buttons[4].widget_type, 'sparkline');
 assert.strictEqual(energy.layout.buttons[4].widget_sparkline_ha_entity_3, 'sensor.home_history');
 assert.strictEqual(energy.provision.pad.bindings.home, '[expr:[ha:sensor.grid] + [ha:sensor.solar]]');
-assert.strictEqual(energyRecipe.parameters[0].description, 'Home Assistant value for imported and exported grid power in kW.');
+assert.strictEqual(energyRecipe.parameters[0].description, 'Home Assistant entity for imported and exported grid power in kW.');
 assert.strictEqual(context.recipeImpactSummary(energyRecipe), 'Adds 5 buttons | needs a 3x4 free area | adds 3 named bindings');
 const clockRecipe = catalog.recipes.find(recipe => recipe.id === 'alarm-clock');
 assert.strictEqual(clockRecipe.layout.buttons[0].fg_color, '333333');

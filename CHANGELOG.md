@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Notable changes for ESP32 Macropad releases.
-ms.date: 2026-12-21
+ms.date: 2026-12-22
 ms.topic: reference
 ---
 
@@ -13,28 +13,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
-### Added
-
-* Add three ESPHome remote action buttons with configurable device action lists
-  under **Actions > Home Assistant Actions**. Home Assistant automations can
-  invoke them with `button.press`; repeated presses of a busy slot are ignored.
-* Expose environmental readings, presence, last camera motion, scale readings,
-  and supported battery measurements through
-  [Home Assistant's ESPHome integration](docs/user/integrations/home-assistant.md#esphome-entities).
-  Local sensor providers can use instance IDs to distinguish multiple sources
-  of the same measurement.
-
-### Changed
-
-* Reduce ESPHome sensor traffic with a one-minute minimum between numeric
-  environmental and battery change reports, per-measurement change thresholds,
-  and a 15-minute refresh for valid readings. Scale changes report at most
-  once per second. Availability and on/off changes still report immediately,
-  and local sampling is unchanged. Check dashboards and automations if Home
-  Assistant discovers a replacement for an existing sensor entity.
-* Show an explicitly invalid local sensor reading as unavailable in bindings
-  and the health API. Skipped updates leave the last reading in place.
 
 ## [1.54.0] - 2026-12-21
 
@@ -99,6 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Enable, Disable, and Toggle actions and `[wakeword:key]` bindings provide
   runtime control and status. See
   [wake word setup](docs/user/integrations/home-assistant.md#wake-word).
+* Support Home Assistant satellite announcements and start-conversation prompts
+  on voice-capable boards with a speaker. Remote microphone starts can be
+  disabled with a setting that takes effect after restart. See
+  [satellite controls](docs/user/integrations/home-assistant.md#speaker-only-satellite-controls).
+* Expose environmental readings, presence, last camera motion, scale readings,
+  and supported battery measurements through
+  [Home Assistant's ESPHome integration](docs/user/integrations/home-assistant.md#esphome-entities).
+  Local sensor providers can use instance IDs to distinguish multiple sources
+  of the same measurement.
 * Play Home Assistant media, live radio, and TTS on supported speakers without
   requiring a microphone or Voice Assistant. Supports play, stop, and
   master-volume control; Home Assistant must proxy audio as MP3. See
@@ -107,14 +94,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Trigger Home Assistant automations with named events and optional data or one
   discoverable event entity offering 20 event types. See
   [Home Assistant event actions](docs/user/integrations/home-assistant.md#trigger-home-assistant-automations).
+* Add three ESPHome remote action buttons with configurable device action lists
+  under **Actions > Home Assistant Actions**. Home Assistant automations can
+  invoke them with `button.press`; repeated presses of a busy slot are ignored.
 * Expose device controls and diagnostics through ESPHome: Wi-Fi signal,
   screen controls, battery readings, and online E-Paper Frame refresh results
   where supported. Camera-capable firmware exposes **Camera presence** and
   **Save snapshot**, but not an MJPEG camera entity.
-* Support Home Assistant satellite announcements and start-conversation prompts
-  on voice-capable boards with a speaker. Remote microphone starts can be
-  disabled with a setting that takes effect after restart. See
-  [satellite controls](docs/user/integrations/home-assistant.md#speaker-only-satellite-controls).
 * Enable microphone capture and Home Assistant Voice Assistant on M5Stack
   StopWatch and on both standard and SD-primary M5Stack Tab5 firmware. Tab5 also
   supports browser microphone monitoring. Support text-only Assist on
@@ -130,6 +116,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Reduce ESPHome sensor traffic with a one-minute minimum between numeric
+  environmental and battery change reports, per-measurement change thresholds,
+  and a 15-minute refresh for valid readings. Scale changes report at most
+  once per second. Availability and on/off changes still report immediately,
+  and local sampling is unchanged. Check dashboards and automations if Home
+  Assistant discovers a replacement for an existing sensor entity.
+* Show an explicitly invalid local sensor reading as unavailable in bindings
+  and the health API. Skipped updates leave the last reading in place.
 * Use a consistent file browser for Music, Images, Fonts, Sounds, Snapshots,
   and Storage, with sorting, paging, downloads, and upload progress and
   cancellation where supported. The Snapshots browser now lists `latest.jpg`
