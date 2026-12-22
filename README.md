@@ -418,6 +418,7 @@ The [device power API](docs/dev/web-portal.md#device-power-control) includes:
 | `GET`, `POST`, `DELETE` | `/api/files/{provider}/...` | Shared paged management and inline/download access for Music, Images, Fonts, Sounds, Snapshots, and Storage; see the [file manager API](docs/dev/web-portal.md#shared-file-manager-api). |
 | `GET` | `/api/bindings` | Discover binding schemes, named composition support, runtime safety bounds and UTF-8 input byte limits; see the [binding metadata API](docs/dev/web-portal.md#get-apibindings). |
 | `POST` | `/api/ha/key` | Explicitly reveal/copy the saved ESPHome encryption key using portal authentication and `X-Portal-Key: reveal`; responses are not cached. |
+| `GET`, `POST` | `/api/component/ha-remote-actions/config` | Configure the three ESPHome remote action buttons; see [Home Assistant actions](docs/dev/web-portal.md#home-assistant-actions-api). |
 | `GET` | `/api/external-data` | Inspect cached external JSON values and binding paths; see [external data inspection](docs/dev/web-portal.md#external-data-inspection). |
 | `GET`, `POST` | `/api/templates` | Read or replace the complete Template widget catalog without rebooting; pad exports retain template IDs but not the catalog. See the [Template widget guide](docs/user/widgets/template.md). |
 | `GET`, `POST` | `/api/component/named-colors/config` | Read or replace device-wide named literal colors; references use `[color:name]`. See [named colors](docs/user/pads/appearance.md#reuse-named-colors). |

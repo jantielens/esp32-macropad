@@ -42,6 +42,27 @@ polling in a background tab so battery-powered devices can stay awake during
 pairing; other sections skip polling in hidden tabs. The local portal server
 uses deterministic fixtures and never contacts a Home Assistant instance.
 
+### Incoming remote actions
+
+With `HAS_DISPLAY || HAS_BUTTON`, the entity layer advertises three fixed
+buttons, `remote_action_1` through `remote_action_3`, with stable native keys.
+Their action lists are owned by `ha_remote_actions.*`, independently of pads.
+The [component API](web-portal.md#home-assistant-actions-api) persists their
+configuration and applies saves immediately.
+
+The native API task only admits requests. Each slot has atomic busy/pending
+flags and at most one admitted invocation. The main loop snapshots the saved
+list and dispatches it non-interactively with explicit empty pad context.
+The existing `ActionRunObserver.release` callback releases the busy slot when
+the run's final reference is dropped, including continuation completion,
+failure, cancellation, timeout, or dispatch allocation failure. Observer
+support is compiled for Home Assistant even when MCP is disabled.
+
+Different slots remain independent. Empty lists release their slot without
+dispatch. OTA admission and epoch checks reject update-time requests and
+discard pending work from before an update. There is no reconnect replay,
+argument payload, or execution-result response to HA.
+
 ## Optional HA URL and token
 
 Recorder history and the portal's entity lookup use the configured HA URL and

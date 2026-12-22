@@ -35,6 +35,7 @@ OWNERS = {
     "HAS_DISPLAY && !SCREENSAVER_BACKLIGHT_ONLY": "screensaver",
     "HAS_IMAGE_LIBRARY": "image_library",
     "HAS_HOME_ASSISTANT": "ha_overview ha_connection",
+    "HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)": "ha_remote_actions",
     "HAS_HOME_ASSISTANT && HAS_HA_VOICE": "ha_voice",
     "HAS_HOME_ASSISTANT && HAS_CAMERA": "ha_camera",
     "HAS_BUTTON": "hw_buttons",

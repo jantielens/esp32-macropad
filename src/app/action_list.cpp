@@ -18,7 +18,7 @@ static ActionResult dispatch_with_origin(const ButtonAction* actions, uint8_t co
                                          ActionContinuationOwner owner, bool interactive,
                                          const PadBinding* origin_bindings, uint8_t origin_binding_count,
                                          bool use_active_bindings
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
                                          , const ActionRunObserver* observer = nullptr
 #endif
                                          );
@@ -60,7 +60,7 @@ ActionResult action_list_dispatch_result(const ButtonAction* actions, uint8_t co
     return dispatch_with_origin(actions, count, label, owner, interactive, nullptr, 0, true);
 }
 
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 ActionResult action_list_dispatch_observed(const ButtonAction* actions, uint8_t count, const char* label,
                                           ActionContinuationOwner owner, bool interactive,
                                           const PadBinding* origin_bindings, uint8_t origin_binding_count,
@@ -108,7 +108,7 @@ static ActionResult dispatch_sequence(const ButtonAction* actions, uint8_t count
         continuation_context.release = [](void* value) { action_run_release(static_cast<ActionRunContext*>(value)); };
     }
     for (uint8_t i = 0; i < count; i++) {
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
         action_run_next_action(context);
 #endif
         uint32_t continuation_token = 0;
@@ -118,7 +118,7 @@ static ActionResult dispatch_sequence(const ButtonAction* actions, uint8_t count
                                            &continuation_token, owner, interactive,
                                            continuation_context)) {
                 LOGW("Action", "%s cannot reserve action continuation", label);
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
                 action_run_action_failed(context);
 #endif
                 return ACTION_FAILED;
@@ -129,13 +129,13 @@ static ActionResult dispatch_sequence(const ButtonAction* actions, uint8_t count
         if (!continuation_token) {
             if (result == ACTION_PENDING) {
                 LOGW("Action", "%s pending action started without continuation slot", label);
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
                 action_run_action_failed(context);
 #endif
                 return ACTION_FAILED;
             }
             if (result == ACTION_FAILED) {
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
                 action_run_action_failed(context);
 #endif
                 return ACTION_FAILED;
@@ -149,7 +149,7 @@ static ActionResult dispatch_sequence(const ButtonAction* actions, uint8_t count
         }
         action_continuation_release(continuation_token);
         if (result == ACTION_FAILED) {
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
             action_run_action_failed(context);
 #endif
             return ACTION_FAILED;
@@ -162,12 +162,12 @@ static ActionResult dispatch_with_origin(const ButtonAction* actions, uint8_t co
                                          ActionContinuationOwner owner, bool interactive,
                                          const PadBinding* origin_bindings, uint8_t origin_binding_count,
                                          bool use_active_bindings
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
                                          , const ActionRunObserver* observer
 #endif
                                          ) {
     if (!actions) {
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
         if (observer && observer->data && observer->release) observer->release(observer->data);
 #endif
         return ACTION_COMPLETE;
@@ -185,18 +185,18 @@ static ActionResult dispatch_with_origin(const ButtonAction* actions, uint8_t co
             action_storage_clear(storage);
             action_storage_free(snapshot);
             action_run_release(context);
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
             if (observer && observer->data && observer->release) observer->release(observer->data);
 #endif
             return ACTION_FAILED;
         }
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
         if (observer) action_run_set_observer(context, *observer);
 #endif
         actions = snapshot;
         break;
     }
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
     if (observer && !context) {
         if (observer->data && observer->release) observer->release(observer->data);
         return ACTION_FAILED;

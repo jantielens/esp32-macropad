@@ -287,6 +287,58 @@ static bool malformed_operation_templates() {
     return ok;
 }
 
+#if HAS_MCP || HAS_HOME_ASSISTANT
+static uint32_t observed_token = 0;
+static ActionResult observed_result = ACTION_PENDING;
+static ActionResult observe_pause(const ActionResolvedArgument*, const char*, uint32_t token) {
+    observed_token = token;
+    return observed_result;
+}
+static const ActionOperationDef observed_operations[] = {
+    {"test.observed", "Observed", nullptr, 0, observe_pause, ACTION_EXECUTION_PAUSABLE}
+};
+static const ActionTypeDef observed_type = {
+    "test_observed", nullptr, nullptr, ACTION_EXECUTION_PAUSABLE, true, false, observed_operations, 1
+};
+
+static bool observed_run_lifetime() {
+    action_type_register(&observed_type);
+    JsonDocument document;
+    if (deserializeJson(document, R"({"op":"test.observed","args":{}})")) return false;
+    ActionStorage storage = {};
+    ButtonAction actions[2] = {};
+    {
+        ActionStorageScope scope(&storage);
+        action_parse(document.as<JsonObject>(), actions[0]);
+    }
+    actions[1] = actions[0];
+    unsigned releases = 0;
+    const ActionRunObserver observer = {&releases, nullptr, nullptr,
+        [](void* data) { ++*static_cast<unsigned*>(data); }};
+    bool ok = !storage.failed && action_list_dispatch_observed(actions, 2, "observed",
+        ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == ACTION_PENDING && !releases;
+    ok = ok && action_continuation_complete(observed_token, true);
+    action_list_dispatch_continuation();
+    ok = ok && !releases && action_continuation_complete(observed_token, false);
+    action_list_dispatch_continuation();
+    ok = ok && releases == 1;
+    releases = 0;
+    ok = ok && action_list_dispatch_observed(actions, 1, "cancelled",
+        ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == ACTION_PENDING && !releases;
+    action_continuation_release(observed_token);
+    ok = ok && releases == 1;
+    for (ActionResult result : {ACTION_COMPLETE, ACTION_FAILED}) {
+        releases = 0;
+        observed_result = result;
+        ok = ok && action_list_dispatch_observed(actions, 1, "immediate",
+            ACTION_CONTINUATION_OWNER_LOOP, false, nullptr, 0, observer) == result && releases == 1;
+    }
+    observed_result = ACTION_PENDING;
+    action_storage_clear(storage);
+    return ok;
+}
+#endif
+
 #if HAS_DISPLAY && HAS_PSRAM
 #include "audio.h"
 #include "camera.h"
@@ -3854,6 +3906,12 @@ int main() {
     action_type_register(&sync_context_action);
     action_type_register(&wide_type);
     action_type_register(&number_type);
+#if HAS_MCP || HAS_HOME_ASSISTANT
+    if (!observed_run_lifetime()) {
+        std::puts("FAIL: observed run lifetime across continuations");
+        return 1;
+    }
+#endif
 #if HAS_DISPLAY
     if (!synchronous_operation_locks()) {
         std::puts("FAIL: synchronous operation lock ownership");

@@ -105,12 +105,31 @@ size_t find_entity(const char* key) {
 
 unsigned long millis() { return now_ms; }
 bool ota_activity_is_active() { return false; }
+static unsigned remote_requests = 0;
+static uint8_t requested_remote = 255;
+bool ha_remote_actions_request(uint8_t index) {
+    ++remote_requests;
+    requested_remote = index;
+    return true;
+}
 
 void sensor_manager_register_all(SensorRegistry& registry) {
     register_test_sensors(registry);
 }
 
 int main() {
+    for (uint8_t index = 0; index < 3; ++index) {
+        const uint8_t command[] = {0x0d, static_cast<uint8_t>(0x31 + index), 0x54, 0x4d, 0x52};
+        bool handled = false;
+        assert(ha_native_entities_on_message(proto::ButtonCommandRequest, command, sizeof(command), handled));
+        assert(handled && remote_requests == index + 1U && requested_remote == index);
+        assert(ha_native_entities_on_message(proto::SwitchCommandRequest, command, sizeof(command), handled));
+        assert(handled && remote_requests == index + 1U);
+    }
+    const uint8_t unknown[] = {0x0d, 0x34, 0x54, 0x4d, 0x52};
+    bool handled = false;
+    assert(ha_native_entities_on_message(proto::ButtonCommandRequest, unknown, sizeof(unknown), handled));
+    assert(handled && remote_requests == 3);
     battery_sample.set(BatteryField::Voltage, 4.0f);
     battery_sample.set(BatteryField::Current, 0.5f);
     battery_sample.set_status(BatteryStatus::Charging);

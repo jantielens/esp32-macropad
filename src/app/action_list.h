@@ -8,7 +8,7 @@
 #include "action_dispatch.h"
 #include "pad_config.h"   // ButtonAction
 #include <ArduinoJson.h>
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 #include "action_run_context.h"
 #endif
 
@@ -32,7 +32,7 @@ ActionResult action_list_dispatch_result(const ButtonAction* actions, uint8_t co
 ActionResult action_list_dispatch_result(const ButtonAction* actions, uint8_t count, const char* label,
                                          ActionContinuationOwner owner, bool interactive,
                                          const PadBinding* origin_bindings, uint8_t origin_binding_count);
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 ActionResult action_list_dispatch_observed(const ButtonAction* actions, uint8_t count, const char* label,
                                           ActionContinuationOwner owner, bool interactive,
                                           const PadBinding* origin_bindings, uint8_t origin_binding_count,

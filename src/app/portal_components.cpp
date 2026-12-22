@@ -83,6 +83,9 @@
 
 #if HAS_HOME_ASSISTANT
 #include "components/ha_discovery_component.cpp"
+#if HAS_DISPLAY || HAS_BUTTON
+#include "components/ha_remote_actions_component.cpp"
+#endif
 #endif
 #if HAS_EXTERNAL_DATA
 #include "components/external_data_component.cpp"

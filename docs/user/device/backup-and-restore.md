@@ -32,7 +32,7 @@ Record critical feature settings before an erase, reset, or layout change.
 | Images, sounds, music, fonts, snapshots, instrument logs/sessions                    | Separate files, not embedded in the device export                              |
 | Template widget catalog                                                              | Download and restore separately through **Pads > Widget Templates**            |
 | Native Extension packages and runtime state                                          | Retain original compatible packages separately                                 |
-| Alarm definitions, timer expiry lists, boot/swipe/physical-button action lists | Not collected by this export; record or separately back up their configuration |
+| Alarm definitions, timer expiry lists, boot/swipe/physical-button/HA remote action lists | Not collected by this export; record or separately back up their configuration |
 
 Template-widget buttons store their catalog ID, not the catalog entry. Pad
 export/import preserves `widget_template_id` but does not include the catalog.

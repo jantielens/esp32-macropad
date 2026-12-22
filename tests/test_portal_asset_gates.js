@@ -54,6 +54,7 @@ try {
             'voice_notes_enrichment.cpp', 'voice_notes_enrichment_request.cpp']],
         ['HAS_AUTO_SHUTDOWN', ['auto_shutdown.cpp']],
         ['HAS_HA_VOICE', ['ha_assist.cpp', 'ha_assist_pipeline.cpp', 'widgets/ha_assist_widget.cpp']],
+        ['HAS_HOME_ASSISTANT', ['ha_remote_actions.cpp']],
         ['HAS_AUDIO_INPUT', ['audio_input.cpp', 'web_portal_live_microphone.cpp']]
     ]) {
         for (const module of modules) {
@@ -234,6 +235,7 @@ try {
             ['HAS_HOME_ASSISTANT && HAS_DISPLAY', 'function haBindingBuilderHTML('],
             ['HAS_HOME_ASSISTANT', 'typeof updateHaApiSettings'],
             ['HAS_HOME_ASSISTANT', 'init_ha_overview_fragment'],
+            ['HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)', 'init_ha_remote_actions_fragment'],
             ['HAS_HOME_ASSISTANT && HAS_HA_VOICE', 'init_ha_voice_fragment'],
             ['HAS_HOME_ASSISTANT && HAS_CAMERA', 'init_ha_camera_fragment'],
             ['HAS_NATIVE_EXTENSIONS', 'init_extensions_fragment'],
@@ -285,6 +287,7 @@ try {
             ['HAS_DISPLAY', 'pad_defaults_fragment_html_gz'],
             ['HAS_HOME_ASSISTANT', 'ha_overview_fragment_html_gz'],
             ['HAS_HOME_ASSISTANT', 'ha_connection_fragment_html_gz'],
+            ['HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)', 'ha_remote_actions_fragment_html_gz'],
             ['HAS_HOME_ASSISTANT && HAS_HA_VOICE', 'ha_voice_fragment_html_gz'],
             ['HAS_HOME_ASSISTANT && HAS_CAMERA', 'ha_camera_fragment_html_gz'],
             ['HAS_BLE || HAS_BLE_HID', 'bluetooth_fragment_html_gz']

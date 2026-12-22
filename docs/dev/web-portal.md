@@ -4216,6 +4216,56 @@ Save boot action configuration to the selected storage backend.
 
 ---
 
+### Home Assistant Actions API
+
+Available with `HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)`, under
+**Actions > Home Assistant Actions**. The component and its fragment use
+`ha-remote-actions`. Both endpoints use portal authentication when enabled.
+Configuration is stored through `Storage` at `/config/ha_remote_actions.json`.
+
+`GET /api/component/ha-remote-actions/config` returns
+`action_format_version: 1`, `config_reset`, and exactly three positional
+`buttons`, each containing an `actions` array. The arrays are empty by default.
+An unavailable or malformed saved document returns HTTP 409 instead of an
+empty success response.
+
+`POST /api/component/ha-remote-actions/config` replaces all three lists.
+The maximum body size is 12,288 bytes. Each list accepts up to
+`MAX_BUTTON_ACTIONS` typed operations, using the existing action validator:
+
+```json
+{
+  "action_format_version": 1,
+  "buttons": [
+    {"actions": [{"op": "screen.open", "args": {"target": "pad_0"}}]},
+    {"actions": []},
+    {"actions": []}
+  ]
+}
+```
+
+The standard component save response is `{"success":true}` on success;
+validation, storage, and admission failures return a JSON error.
+Saves atomically replace the file before updating the cache, take effect
+without rebooting, and do not alter an in-flight action snapshot. A committed
+replacement updates the cache even if backup cleanup fails. If an interrupted
+replacement leaves the primary file missing, startup loads the validated
+backup and the next save restores the primary before replacing it. On load,
+an unavailable operation clears only its containing list in memory and sets
+`config_reset`; explicit Save replaces the stored configuration. Malformed
+actions and unsupported document versions remain errors.
+
+The three ESPHome buttons always exist on supported builds, regardless of
+whether their lists are configured. Presses queue work for the main loop;
+they never dispatch actions on the native API task. The slot stays busy until
+its final continuation finishes or is released. Same-slot repeated presses
+are rejected with a device warning, while different slots are independent.
+Lists have no active-pad or List-item context and do not implicitly wake the
+display. OTA-time requests are rejected and queued work is discarded after an
+OTA epoch change. See [incoming remote actions](home-assistant-native-api.md#incoming-remote-actions).
+
+---
+
 ### Hardware Buttons API
 
 Available when the board declares physical buttons. The board's `board_overrides.h` must set `HAS_BUTTON true` explicitly (it defaults to `false` and is not auto-derived) and define `NUM_HW_BUTTONS` plus the `HW_BUTTON_DEFS[]` table. Independent of `HAS_DISPLAY` — works on headless boards. Gated by Basic Auth when enabled. Per-button tap/hold action lists are stored on the `Storage` facade at `/config/hw_buttons.json` and applied immediately without reboot.

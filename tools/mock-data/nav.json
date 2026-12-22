@@ -39,6 +39,7 @@
       "items": [
         { "id": "swipe-actions", "display_name": "Swipes" },
         { "id": "boot-actions", "display_name": "Boot Actions" },
+        { "id": "ha-remote-actions", "display_name": "Home Assistant Actions" },
         { "id": "timers", "display_name": "Timers" }
       ]
     },

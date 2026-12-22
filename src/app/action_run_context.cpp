@@ -20,7 +20,7 @@ struct ActionRunContext {
     std::atomic<uint32_t> references;
     ActionEventData event;
     bool has_event;
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
     ActionRunObserver observer;
     uint8_t next_action;
     uint8_t current_action;
@@ -120,7 +120,7 @@ void action_run_retain(ActionRunContext* context) {
 
 void action_run_release(ActionRunContext* context) {
     if (!context || context->references.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
     if (context->observer.data && context->observer.release)
         context->observer.release(context->observer.data);
 #endif
@@ -135,7 +135,7 @@ const ActionEventData* action_run_event(const ActionRunContext* context) {
     return context && context->has_event ? &context->event : nullptr;
 }
 
-#if HAS_MCP
+#if HAS_MCP || HAS_HOME_ASSISTANT
 void action_run_set_observer(ActionRunContext* context, const ActionRunObserver& observer) {
     if (context) context->observer = observer;
 }
@@ -148,7 +148,9 @@ void action_run_action_failed(ActionRunContext* context) {
     if (context && context->observer.data && context->observer.failed)
         context->observer.failed(context->observer.data, context->current_action);
 }
+#endif
 
+#if HAS_MCP
 bool action_run_dispatch_ha(const HaServicePayload& payload, ActionResult* result) {
     const ActionRunContext* context = action_run_current();
     return context && context->observer.data && context->observer.dispatch_ha &&

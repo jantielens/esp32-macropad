@@ -793,6 +793,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_native.cpp
   - src/app/ha_native.h
   - src/app/ha_native_entities.cpp
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/hw_button_config.cpp
@@ -970,6 +972,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_native.cpp
   - src/app/ha_native.h
   - src/app/ha_native_entities.cpp
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
   - src/app/ha_service.cpp
   - src/app/ha_service.h
   - src/app/health_binding.cpp
@@ -1269,6 +1273,10 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/boards/esp32-p4-lcd4b/board_overrides.h
   - src/boards/m5stack-stopwatch/board_overrides.h
 - **HAS_HOME_ASSISTANT**
+  - src/app/action_list.cpp
+  - src/app/action_list.h
+  - src/app/action_run_context.cpp
+  - src/app/action_run_context.h
   - src/app/actions/ha_event_action.cpp
   - src/app/actions/ha_service_action.cpp
   - src/app/app.ino
@@ -1299,6 +1307,8 @@ Legend: ✅ = enabled/true, blank = disabled/false, ? = unknown/undefined
   - src/app/ha_native_entities.h
   - src/app/ha_native_proto.cpp
   - src/app/ha_native_proto.h
+  - src/app/ha_remote_actions.cpp
+  - src/app/ha_remote_actions.h
   - src/app/ha_service.cpp
   - src/app/mcp_tools_config.cpp
   - src/app/mcp_tools_pads.cpp

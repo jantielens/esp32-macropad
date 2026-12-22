@@ -178,6 +178,31 @@ class PortalDevServerTest(unittest.TestCase):
         with urlopen(request, timeout=5) as response:
             self.assertEqual(response.headers["Cache-Control"], "no-store")
 
+    def test_ha_remote_actions(self):
+        path = "/api/component/ha-remote-actions/config"
+        payload = {"action_format_version": 1, "buttons": [
+            {"actions": [{"op": "screen.open", "args": {"target": "pad_1"}}]},
+            {"actions": []}, {"actions": []},
+        ]}
+        nav = self.request("/api/portal/nav")[1]
+        actions = next(category for category in nav["categories"] if category["id"] == "actions")
+        self.assertIn("ha-remote-actions", [item["id"] for item in actions["items"]])
+        self.assertEqual(self.request("/api/section/ha-remote-actions", raw=True)[0], 200)
+        self.assertEqual(self.request(path)[1]["buttons"], [{"actions": []}] * 3)
+        self.assertEqual(self.request(path, "POST", payload)[0], 200)
+        self.assertEqual(self.request(path)[1]["buttons"], payload["buttons"])
+        invalid = copy.deepcopy(payload)
+        invalid["buttons"][0]["actions"] = [{"type": "screen"}]
+        self.assertEqual(self.request(path, "POST", invalid)[0], 400)
+        self.assertEqual(self.request(path)[1]["buttons"], payload["buttons"])
+        self.server.scenario = "save-error"
+        self.assertEqual(self.request(path, "POST", payload)[0], 503)
+        self.assertEqual(self.request(path)[1]["buttons"], payload["buttons"])
+        for profile in ("firebeetle2-esp32c6-aht10", "reterminal-e1003-frame"):
+            self.assertEqual(self.request(path, profile=profile)[0], 404)
+            self.assertEqual(self.request(path, "POST", payload, profile=profile)[0], 404)
+            self.assertEqual(self.request("/api/section/ha-remote-actions", profile=profile, raw=True)[0], 404)
+
     def test_ha_preview_navigation_and_status(self):
         profiles = {
             "firebeetle2-esp32c6-aht10": ["ha-overview", "ha-connection"],

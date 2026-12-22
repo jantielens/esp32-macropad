@@ -128,6 +128,7 @@
 #include "ha_live.h"
 #include "ha_assist.h"
 #include "ha_native.h"
+#include "ha_remote_actions.h"
 #include "ha_satellite.h"
 #include "wake_word.h"
 #include "wake_word_config.h"
@@ -326,6 +327,9 @@ static void start_normal_runtime(bool dispatch_boot_actions) {
 	#endif
 
 	hw_button_config_init();
+	#if HAS_HOME_ASSISTANT && (HAS_DISPLAY || HAS_BUTTON)
+	ha_remote_actions_init();
+	#endif
 	hw_buttons_init();
 	device_class_dispatch_normal_runtime(&device_config);
 	last_heartbeat_ms = millis();
@@ -904,6 +908,9 @@ void loop()
 	#if HAS_DISPLAY || HAS_BUTTON
 	device_telemetry_mark_main_loop(DEVICE_RUNTIME_PHASE_MAIN_ACTION_DISPATCH);
 	action_dispatch_loop();
+	#if HAS_HOME_ASSISTANT
+	ha_remote_actions_loop();
+	#endif
 	#endif
 
 	#if HAS_DISPLAY && HAS_PSRAM

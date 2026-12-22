@@ -111,6 +111,11 @@ values, are sent immediately.
 | **Restart** | Button (Diagnostics) | Restarts the device. |
 | **Internal heap free** | Sensor (Diagnostics) | Free internal RAM in bytes. Disabled by default; enable it in HA when troubleshooting. |
 
+Firmware with a display or physical buttons also exposes **Remote action 1**,
+**Remote action 2**, and **Remote action 3** button entities. Configure their
+device-wide action lists under **Actions > Home Assistant Actions** and invoke
+them from HA automations. See [Run configured actions](home-assistant-control.md#run-configured-actions).
+
 Firmware with camera support also exposes these entities:
 
 | Entity | Type | Behavior |

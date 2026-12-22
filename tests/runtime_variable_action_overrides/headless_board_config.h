@@ -6,7 +6,8 @@
 #undef HAS_DISPLAY
 #define HAS_DISPLAY 0
 #define HAS_BUTTON 1
-#undef HAS_HOME_ASSISTANT
+#ifndef HAS_HOME_ASSISTANT
 #define HAS_HOME_ASSISTANT 0
+#endif
 
 #endif

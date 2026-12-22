@@ -10,8 +10,8 @@ enabled independently; choose the path for the data or controls you need.
 * [Keyboard, mouse, and gamepad](keyboard-mouse-gamepad.md) sends input to a host.
 * [Home Assistant setup](home-assistant.md) covers ESPHome pairing, live state,
   service actions, and optional direct access.
-* [Home Assistant controls](home-assistant-control.md) covers screen navigation,
-  display power, and restart entities.
+* [Home Assistant controls](home-assistant-control.md) covers configured action
+  buttons, screen navigation, display power, and restart entities.
 * [AI assistants through MCP](ai-assistants.md) inspect, control, and author with
   separate permissions.
 

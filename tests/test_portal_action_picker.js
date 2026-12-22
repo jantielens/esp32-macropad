@@ -646,4 +646,46 @@ async function testBrewTemplateLoading() {
     await context.actionEditorLoadBrewTemplates('brew-test', operation);
     assert(document.getElementById(base + '-load-error').textContent.includes('Could not load'));
 }
-soundPickerTest.then(testBrewTemplateLoading).catch(error => { console.error(error); process.exitCode = 1; });
+async function testHaRemoteActions() {
+    const messages = [];
+    context.window = context;
+    context.getDeviceInfo = async () => context.deviceInfoCache;
+    context.actionConfigShowReset = () => {};
+    context.actionEditorWireFragment = () => {};
+    context.showMessage = (message, kind) => messages.push({message, kind});
+    vm.runInContext(fs.readFileSync('src/app/web/portal_ha_remote_actions.js', 'utf8'), context);
+    const config = {action_format_version: 1, buttons: [
+        {actions: [{op: 'variable.set', args: {name: 'note', value: 'hello'}}]},
+        {actions: [{op: 'delay.wait', args: {duration_ms: 42}}]},
+        {actions: []}
+    ]};
+    let posted;
+    context.fetch = async (url, options) => {
+        assert.strictEqual(url, '/api/component/ha-remote-actions/config');
+        if (options) {
+            posted = JSON.parse(options.body);
+            return {ok: true, json: async () => ({success: true})};
+        }
+        return {ok: true, json: async () => config};
+    };
+    await context.init_ha_remote_actions_fragment();
+    assert.strictEqual(document.getElementById('ha-remote-actions-save').disabled, false);
+    await context.saveHaRemoteActions();
+    assert.deepStrictEqual(posted, config, 'all three action lists survive load/save independently');
+    assert.strictEqual(messages.at(-1).kind, 'success');
+
+    context.fetch = async () => ({ok: false, json: async () => ({error: 'storage unavailable'})});
+    await context.saveHaRemoteActions();
+    assert.strictEqual(messages.at(-1).kind, 'error');
+    assert(messages.at(-1).message.includes('storage unavailable'));
+    await context.init_ha_remote_actions_fragment();
+    assert.strictEqual(document.getElementById('ha-remote-actions-save').disabled, true);
+    posted = null;
+    context.fetch = async () => { throw new Error('must not save after a failed load'); };
+    await context.saveHaRemoteActions();
+    assert.strictEqual(posted, null);
+    assert(messages.at(-1).message.includes('Load Home Assistant actions'));
+}
+
+soundPickerTest.then(testBrewTemplateLoading).then(testHaRemoteActions)
+    .catch(error => { console.error(error); process.exitCode = 1; });

@@ -21,6 +21,11 @@ ActionRunContext* action_run_capture(const PadBinding*, uint8_t, bool) { return 
 void action_run_retain(ActionRunContext*) {}
 void action_run_release(ActionRunContext*) {}
 const ActionEventData* action_run_event(const ActionRunContext*) { return nullptr; }
+#if HAS_MCP || HAS_HOME_ASSISTANT
+void action_run_set_observer(ActionRunContext*, const ActionRunObserver&) {}
+void action_run_next_action(ActionRunContext*) {}
+void action_run_action_failed(ActionRunContext*) {}
+#endif
 #if HAS_DISPLAY && HAS_PSRAM
 ListSourceSnapshot* action_run_item(const ActionRunContext*) { return nullptr; }
 #endif

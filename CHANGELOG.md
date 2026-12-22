@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Add three ESPHome remote action buttons with configurable device action lists
+  under **Actions > Home Assistant Actions**. Home Assistant automations can
+  invoke them with `button.press`; repeated presses of a busy slot are ignored.
 * Expose environmental readings, presence, last camera motion, scale readings,
   and supported battery measurements through
   [Home Assistant's ESPHome integration](docs/user/integrations/home-assistant.md#esphome-entities).

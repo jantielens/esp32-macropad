@@ -5,6 +5,7 @@
 #include "ha_native_api.h"
 #include "ha_native_proto.h"
 #include "ha_events.h"
+#include "ha_remote_actions.h"
 #include "log_manager.h"
 #include "sensors/sensor_manager.h"
 #include "wifi_manager.h"
@@ -40,6 +41,24 @@ namespace proto = ha_native_proto;
 
 constexpr const char* TAG = "HA API";
 constexpr uint32_t diagnostic_interval_ms = 60000;
+
+#if HAS_DISPLAY || HAS_BUTTON
+constexpr proto::EntityInfo remote_action_buttons[HA_REMOTE_ACTION_COUNT] = {
+    {0x524d5431, "remote_action_1", "Remote action 1", "mdi:gesture-tap-button", nullptr, 0},
+    {0x524d5432, "remote_action_2", "Remote action 2", "mdi:gesture-tap-button", nullptr, 0},
+    {0x524d5433, "remote_action_3", "Remote action 3", "mdi:gesture-tap-button", nullptr, 0},
+};
+
+bool list_remote_action_buttons(api::Connection& connection) {
+    for (const auto& button : remote_action_buttons) {
+        if (!connection.send_encoded(proto::ListEntitiesButtonResponse,
+                [&](uint8_t* out, size_t capacity, size_t& size) {
+                    return proto::encode_button_info(out, capacity, size, button);
+                })) return false;
+    }
+    return true;
+}
+#endif
 
 // Last states sent to the active connection.
 struct Reported {
@@ -676,6 +695,7 @@ bool ha_native_entities_list(api::Connection& connection) {
     return list_sensor(connection, proto::wifi_signal_sensor)
            && list_sensor_entities(connection)
 #if HAS_DISPLAY || HAS_BUTTON
+           && list_remote_action_buttons(connection)
            && connection.send_encoded(proto::ListEntitiesEventResponse,
                [](uint8_t* out, size_t capacity, size_t& size) {
                    return proto::encode_event_info(out, capacity, size, proto::automation_event,
@@ -741,6 +761,16 @@ bool ha_native_entities_on_message(uint16_t type, const uint8_t* payload, size_t
     if (!handled) return true;
     proto::EntityCommand command;
     if (!proto::decode_entity_command(payload, size, command)) return false;
+#if HAS_DISPLAY || HAS_BUTTON
+    if (type == proto::ButtonCommandRequest) {
+        for (uint8_t index = 0; index < HA_REMOTE_ACTION_COUNT; ++index) {
+            if (command.key == remote_action_buttons[index].key) {
+                ha_remote_actions_request(index);
+                return true;
+            }
+        }
+    }
+#endif
 #if HAS_CAMERA
     if (type == proto::ButtonCommandRequest && command.key == save_snapshot_button.key) {
         snapshot_pending = true;

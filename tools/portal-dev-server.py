@@ -146,6 +146,7 @@ def reset_pad_fixtures(server, scenario="normal"):
     server.mock_icon_sources = {}
     server.mock_icon_source_counter = 1
     server.mock_boot_actions = []
+    server.mock_ha_remote_actions = [{"actions": []} for _ in range(3)]
     server.mock_boot_logo_slots = {}
     server.mock_images = {
         "/images/background.png": base64.b64decode(
@@ -1132,6 +1133,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 self._serve_json({"error": "Alarm unavailable"}, 404)
             else:
                 self._serve_json(self.server.mock_alarms if path.endswith("/config") else self.server.mock_alarm_status)
+        elif path == "/api/component/ha-remote-actions/config":
+            flags = self._portal_flags()
+            if "HAS_HOME_ASSISTANT" not in flags or not ({"HAS_DISPLAY", "HAS_BUTTON"} & flags):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
+            else:
+                self._serve_json({"action_format_version": 1, "buttons": self.server.mock_ha_remote_actions})
         elif path == "/api/component/boot-actions/config":
             if self._profile() not in ("esp32-p4-lcd4b", "jc3248w535", "crowpanel-4.2-interactive"):
                 self._serve_json({"error": "Boot actions unavailable"}, 404)
@@ -1394,6 +1401,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if fragment == "ha-camera" and self._selected_profile() not in JC4880P433_PROFILES:
                 self.send_error(404, "Camera unavailable")
                 return
+            if fragment == "ha-remote-actions" and not ({"HAS_DISPLAY", "HAS_BUTTON"} & self._portal_flags()):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
+                return
             if fragment == "bluetooth" and not self._bthome_capable():
                 self.send_error(404, "BTHome events unavailable")
                 return
@@ -1551,6 +1561,34 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self.server.mock_icon_source_counter += 1
             self.server.mock_icon_sources[source_id] = source
             self._serve_json({"id": source_id}, 201)
+            return
+
+        if path == "/api/component/ha-remote-actions/config":
+            flags = self._portal_flags()
+            if "HAS_HOME_ASSISTANT" not in flags or not ({"HAS_DISPLAY", "HAS_BUTTON"} & flags):
+                self._serve_json({"error": "Home Assistant actions unavailable"}, 404)
+                return
+            try:
+                data = json.loads(body.decode("utf-8")) if body else {}
+                buttons = data["buttons"]
+                if (type(data.get("action_format_version")) is not int or data["action_format_version"] != 1
+                        or not isinstance(buttons, list) or len(buttons) != 3):
+                    raise ValueError()
+                for button in buttons:
+                    actions = button["actions"]
+                    if (not isinstance(actions, list) or len(actions) > 3 or
+                            not all(isinstance(action, dict) and isinstance(action.get("op"), str) and
+                                    action["op"] and isinstance(action.get("args"), dict) and "type" not in action
+                                    for action in actions)):
+                        raise ValueError()
+            except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+                self._serve_json({"error": "Invalid Home Assistant actions"}, 400)
+                return
+            if self.server.scenario == "save-error":
+                self._serve_json({"error": "Mock Home Assistant action save failure"}, 503)
+                return
+            self.server.mock_ha_remote_actions = copy.deepcopy(buttons)
+            self._serve_json({"success": True})
             return
 
         if path == "/api/component/boot-actions/config":

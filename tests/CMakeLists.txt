@@ -355,7 +355,7 @@ add_host_legacy_test(test_ha_sensor_entities
     SOURCES test_ha_sensor_entities.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_native_proto.cpp
         ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
     INCLUDES ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS HAS_HOME_ASSISTANT=1 HAS_BATTERY_INFO=1 HAS_DISPLAY=0 HAS_BUTTON=0
+    DEFINITIONS HAS_HOME_ASSISTANT=1 HAS_BATTERY_INFO=1 HAS_DISPLAY=0 HAS_BUTTON=1
         HAS_CAMERA=0 HAS_HA_MEDIA_PLAYER=0 IS_EPAPER_FRAME=0 HAS_PSRAM=0
     OPTIONS -Wno-deprecated-declarations -ffunction-sections -fdata-sections
     LIBRARIES -Wl,--gc-sections
@@ -1195,6 +1195,9 @@ add_host_legacy_test(test_runtime_variable_actions_${runtime_profile}
 if(runtime_profile STREQUAL "headless_no_psram")
     target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE HAS_PSRAM=0)
 endif()
+if(runtime_profile STREQUAL "headless")
+    target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE HAS_HOME_ASSISTANT=1)
+endif()
 if(runtime_profile STREQUAL "display" OR runtime_profile STREQUAL "coffee" OR runtime_profile STREQUAL "darkroom" OR runtime_profile STREQUAL "shutter" OR runtime_profile STREQUAL "relay" OR runtime_profile STREQUAL "stopwatch" OR runtime_profile STREQUAL "sticky")
     target_compile_definitions(test_runtime_variable_actions_${runtime_profile} PRIVATE ALARM_ENABLED=1 HAS_VOICE_NOTES=1 HAS_AUDIO=1 HAS_SOUND_PLAYER=1 HAS_CAMERA=1 HAS_MCP=1)
     target_sources(test_runtime_variable_actions_${runtime_profile} PRIVATE
@@ -1495,14 +1498,14 @@ add_test(NAME test_timer_commands_pre_init_controls COMMAND test_timer_commands 
 add_test(NAME test_timer_commands_mutex_failure COMMAND test_timer_commands mutex-failure)
 add_test(NAME test_timer_commands_allocation_failure COMMAND test_timer_commands allocation-failure)
 add_host_legacy_test(test_timer_config
-    SOURCES test_timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/boot_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/swipe_config.cpp ${PROJECT_SOURCE_DIR}/src/app/camera_motion_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
+    SOURCES test_timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/timer_config.cpp ${PROJECT_SOURCE_DIR}/src/app/boot_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/swipe_config.cpp ${PROJECT_SOURCE_DIR}/src/app/camera_motion_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/ha_remote_actions.cpp ${PROJECT_SOURCE_DIR}/src/app/config_psram.cpp
         ${PROJECT_SOURCE_DIR}/src/app/actions.cpp ${PROJECT_SOURCE_DIR}/src/app/music_command.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_parse.cpp ${PROJECT_SOURCE_DIR}/src/app/action_continuation.cpp
         ${PROJECT_SOURCE_DIR}/src/app/action_validate.cpp ${PROJECT_SOURCE_DIR}/src/app/binding_template.cpp
         ${PROJECT_SOURCE_DIR}/src/app/runtime_variables.cpp
         ${PROJECT_SOURCE_DIR}/src/app/pad_cycle.cpp ${PROJECT_SOURCE_DIR}/src/app/action_registry.cpp stubs.cpp
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides ${HOST_ARDUINOJSON_DIR}
-    DEFINITIONS HAS_FILESYSTEM=1 HAS_CAMERA=1
+    DEFINITIONS HAS_FILESYSTEM=1 HAS_CAMERA=1 HAS_HOME_ASSISTANT=1
     OPTIONS -Wno-deprecated-declarations
     PREINCLUDE ${PROJECT_SOURCE_DIR}/tests/timer_test_overrides/board_config.h ${PROJECT_SOURCE_DIR}/tests/log_manager.h ${PROJECT_SOURCE_DIR}/tests/Arduino.h
     LIBRARIES m pthread
